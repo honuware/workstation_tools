@@ -1,0 +1,18 @@
+Install finished successfully
+[knottyyoga] toolchain: /build/conan/conan_toolchain.cmake
+[knottyyoga] honuware : pinned SHA (FetchContent will clone it)
+[knottyyoga] cmake configure ...
+Hash 7009371595872519618 from tableArray1 not found in tableArray2.
+[       OK ] TestHelperTest.CompareKeyValueTableArraysMinusColumns (0 ms)
+[----------] 6 tests from TestHelperTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 6194 tests from 614 test suites ran. (267101 ms total)
+[  PASSED  ] 6194 tests.
+[knottyyoga] tests executed: 6194 (floor: 4800)
+[knottyyoga] OK
+GATE_EXIT=0
+Copying CA certificate bundle to build output
+[100%] Built target knottyyoga_the_server
+PROGRAMS_EXIT=0
+NPROC=12

@@ -1,0 +1,41 @@
+#!/bin/bash
+# An app's Linux gate (knottyyoga or CommunityFinder), run by gate.ps1 in the app's build
+# image, with the app's server/ folder at /src and its build volume at /build.
+#   GATE_BUILD_FUNCTION  knotty_yoga_build or cf_build (from docker/build_common.sh)
+#   GATE_TESTS           the test program's name
+#   GATE_PROGRAMS        the programs to build after the tests
+# Each step prints "STEP <name> exit=<code>", and every step runs even when one before it
+# failed, so a failing test never hides a program that doesn't build.
+cd /src
+failed=0
+
+# A gate stopped part-way through linking leaves a half-written program that make thinks
+# is up to date. The marker says the last gate on this volume didn't finish.
+if [ -f /build/.gate_running ]; then
+  echo "The last gate on this volume was stopped part-way; relinking its programs."
+  for t in "$GATE_TESTS" $GATE_PROGRAMS; do find /build -name "$t" -type f -delete; done
+fi
+touch /build/.gate_running
+
+bash docker/build_and_test.sh "$@"
+code=$?
+echo "STEP tests exit=$code"
+[ $code -ne 0 ] && failed=1
+
+. docker/build_common.sh
+for t in $GATE_PROGRAMS; do
+  "$GATE_BUILD_FUNCTION" "$t" > "/tmp/build_$t.log" 2>&1
+  code=$?
+  echo "STEP $t exit=$code"
+  if [ $code -ne 0 ]; then failed=1; tail -n 40 "/tmp/build_$t.log"; fi
+done
+
+if [ -n "$HONUWARE_SRC_DIR" ]; then
+  echo "HONUWARE local $HONUWARE_SRC_DIR"
+else
+  for d in $(find /build -maxdepth 3 -type d -name honuware-src); do
+    echo "HONUWARE pinned $(git -C "$d" rev-parse --short HEAD)"
+  done
+fi
+rm -f /build/.gate_running
+exit $failed

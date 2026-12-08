@@ -1,0 +1,14 @@
+Excerpts of real gate logs, for `GateResults.Tests.ps1`. Each is the summary part of a log
+from an actual run (a few separate stretches of one log, joined, in `app_linux_pass.log`;
+the whole log in `karma_windows_fail.log`), copied byte for byte, colour codes included.
+
+| File | From |
+|---|---|
+| `gtest_windows_pass.log` | knottyyoga Windows tests, 6,194 passed (12/5/2026) |
+| `gtest_windows_fail.log` | CommunityFinder Windows tests with one failure |
+| `app_linux_pass.log` | knottyyoga Linux gate, pinned honuware, 6,194 passed (12/7/2026) |
+| `karma_windows_pass.log` | knottyyoga Angular on Windows, 5,352 passed (12/7/2026) |
+| `karma_linux_pass.log` | knottyyoga Angular on Linux, 5,320 passed (12/5/2026) |
+| `karma_windows_fail.log` | a Karma run with 9 failures (Beta feedback Phase 10, mid-work) |
+| `vitest_windows_pass.log` | CommunityFinder Angular (Vitest) on Windows, 713 passed |
+| `vitest_linux_pass.log` | CommunityFinder Angular (Vitest) on Linux, 733 passed |

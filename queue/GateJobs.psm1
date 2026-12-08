@@ -1,0 +1,327 @@
+# The gates: what each heavy job runs, for your own checkouts or for a stream's worktrees.
+#
+# A stream's settings come from stream.json in its worktree (written by new_stream in
+# Phase 2). Without one, the gates run against your checkouts in source\repos, with the
+# Docker volumes they use today. stream.json fields read here (all optional):
+#   name           the stream's name, used in logs and container names
+#   repos          folder per repo: knottyyoga, server_components, communityfinder,
+#                  honuware-web-components, creator_studio
+#   honuwareCoDev  true: the apps build against repos.server_components, not the pin
+#   linuxVolumes   Docker build volume per gate (keys as in $DefaultVolumes below)
+#   cpus           how many CPUs a build may use (default 12, measured in 0.2)
+Set-StrictMode -Version 2.0
+
+$script:VsDevCmd = 'C:\Program Files\Microsoft Visual Studio\18\Community\Common7\Tools\VsDevCmd.bat'
+$script:ReposRoot = 'C:\Users\mason\source\repos'
+$script:DefaultVolumes = [ordered]@{
+    'knottyyoga-pinned'      = 'knottyyoga-linux-build-pinned'
+    'knottyyoga-codev'       = 'knottyyoga-linux-build'
+    'communityfinder-pinned' = 'communityfinder-linux-build-pinned'
+    'communityfinder-codev'  = 'communityfinder-linux-build'
+    'honuware'               = 'honuware-linux-build'
+    'obs_probe'              = 'creator-studio-obs-probe-linux-build'
+    'npm-cache'              = 'workstation-tools-npm-cache'
+}
+
+# name = what it builds and runs. Groups expand to several gates, run one at a time.
+$script:Gates = [ordered]@{
+    'ky-win'      = 'knottyyoga C++ on Windows: the tests and the four programs'
+    'ky-linux'    = 'knottyyoga C++ on Linux (Docker): the tests and the four programs'
+    'ky-ui-win'   = 'knottyyoga Angular on Windows: Karma, lint, build'
+    'ky-ui-linux' = 'knottyyoga Angular on Linux (Docker): Karma'
+    'hw-win'      = 'honuware on Windows: build and tests'
+    'hw-linux'    = 'honuware on Linux (Docker): build and tests'
+    'cf-win'      = 'CommunityFinder C++ on Windows: the tests and the four programs'
+    'cf-linux'    = 'CommunityFinder C++ on Linux (Docker): the tests and the four programs'
+    'cf-ui-win'   = 'CommunityFinder Angular on Windows: Vitest, build'
+    'cf-ui-linux' = 'CommunityFinder Angular on Linux (Docker): Vitest'
+    'hwui-win'    = '@honuware/ui on Windows: Karma, lint, build'
+    'hwui-linux'  = '@honuware/ui on Linux (Docker): Karma, lint, build'
+    'obs-win'     = 'creator_studio obs_probe on Windows: build and tests'
+    'obs-linux'   = 'creator_studio obs_probe on Linux (Docker): build and tests'
+}
+$script:Groups = [ordered]@{
+    'ky'    = @('ky-win', 'ky-linux', 'ky-ui-win', 'ky-ui-linux')
+    'ky-cpp' = @('ky-win', 'ky-linux')
+    'ky-ui' = @('ky-ui-win', 'ky-ui-linux')
+    'hw'    = @('hw-win', 'hw-linux')
+    'cf'    = @('cf-win', 'cf-linux', 'cf-ui-win', 'cf-ui-linux')
+    'hwui'  = @('hwui-win', 'hwui-linux')
+    'obs'   = @('obs-win', 'obs-linux')
+}
+
+function Get-GateList { [pscustomobject]@{ Gates = $script:Gates; Groups = $script:Groups } }
+
+function Resolve-GateNames([string[]]$Names) {
+    $out = @()
+    foreach ($n in $Names) {
+        foreach ($part in ($n -split ',')) {
+            $p = $part.Trim()
+            if (-not $p) { continue }
+            if ($script:Groups.Contains($p)) { $out += $script:Groups[$p] }
+            elseif ($script:Gates.Contains($p)) { $out += $p }
+            else { throw "Unknown gate '$p'. Gates: $($script:Gates.Keys -join ', '). Groups: $($script:Groups.Keys -join ', ')." }
+        }
+    }
+    , $out
+}
+
+function Find-StreamFile([string]$Start) {
+    # stream.json in -Start or a folder above it.
+    if (-not $Start) { return $null }
+    if ((Test-Path $Start -PathType Leaf) -and $Start -like '*.json') { return (Resolve-Path $Start).Path }
+    $dir = (Resolve-Path $Start -ErrorAction SilentlyContinue)
+    if (-not $dir) { throw "No such folder: $Start" }
+    $dir = $dir.Path
+    while ($dir) {
+        $candidate = Join-Path $dir 'stream.json'
+        if (Test-Path $candidate) { return $candidate }
+        $parent = Split-Path $dir -Parent
+        if ($parent -eq $dir) { break }
+        $dir = $parent
+    }
+    $null
+}
+
+function Get-StreamSettings {
+    param([string]$StreamFile, [string]$ReposRoot = $script:ReposRoot)
+    $s = [ordered]@{
+        Name          = 'master'
+        Repos         = [ordered]@{
+            'knottyyoga'              = Join-Path $ReposRoot 'knottyyoga'
+            'server_components'       = Join-Path $ReposRoot 'server_components'
+            'communityfinder'         = Join-Path $ReposRoot 'communityfinder'
+            'honuware-web-components' = Join-Path $ReposRoot 'honuware-web-components'
+            'creator_studio'          = Join-Path $ReposRoot 'creator_studio'
+        }
+        HonuwareCoDev = $false
+        Volumes       = [ordered]@{}
+        Cpus          = 12
+        File          = $null
+    }
+    foreach ($k in $script:DefaultVolumes.Keys) { $s.Volumes[$k] = $script:DefaultVolumes[$k] }
+    if ($StreamFile) {
+        $j = Get-Content $StreamFile -Raw | ConvertFrom-Json
+        $s.File = $StreamFile
+        $props = @($j.PSObject.Properties.Name)
+        if ($props -contains 'name' -and $j.name) { $s.Name = [string]$j.name }
+        if ($props -contains 'repos' -and $j.repos) { foreach ($p in $j.repos.PSObject.Properties) { $s.Repos[$p.Name] = [string]$p.Value } }
+        if ($props -contains 'honuwareCoDev') { $s.HonuwareCoDev = [bool]$j.honuwareCoDev }
+        if ($props -contains 'linuxVolumes' -and $j.linuxVolumes) { foreach ($p in $j.linuxVolumes.PSObject.Properties) { $s.Volumes[$p.Name] = [string]$p.Value } }
+        if ($props -contains 'cpus' -and $j.cpus) { $s.Cpus = [int]$j.cpus }
+    }
+    [pscustomobject]$s
+}
+
+function ConvertTo-DockerPath([string]$Path) { $Path.TrimEnd('\') -replace '\\', '/' }
+
+function Get-CpuSet([int]$Cpus) { '0-' + ($Cpus - 1) }
+
+function Get-RunningFrom([string]$Folder) {
+    # Program files running from under -Folder (your server or helper, say), by name.
+    $prefix = $Folder.TrimEnd('\') + '\'
+    @(Get-CimInstance Win32_Process -Property Name, ExecutablePath |
+        Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) } |
+        ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_.Name) })
+}
+
+function New-WindowsCppScript {
+    <# A .cmd that configures if needed, builds each target on its own line, runs the tests,
+       and prints STEP <name> exit=<code> after each step. #>
+    param(
+        [string]$SourceDir, [string]$TestsTarget, [string]$TestsDir, [string]$TestsExe,
+        [string[]]$Programs = @(), [string[]]$Running = @(), [int]$Cpus = 12,
+        [string]$Filter, [switch]$ReportHonuware
+    )
+    $build = Join-Path $SourceDir 'out\build\x64-Debug'
+    $lines = @(
+        '@echo off'
+        "call `"$script:VsDevCmd`" -arch=x64 -host_arch=x64 >nul 2>&1"
+        'set FAILED=0'
+        "cd /d `"$SourceDir`""
+        "if exist `"$build\CMakeCache.txt`" goto configured"
+        'cmake --preset x64-Debug'
+        'set CODE=%ERRORLEVEL%'
+        'echo STEP configure exit=%CODE%'
+        'if not "%CODE%"=="0" exit /b 1'
+        ':configured'
+        "cd /d `"$build`""
+    )
+    if ($ReportHonuware) {
+        $lines += "set HW_LOCAL="
+        $lines += "for /f `"tokens=1* delims==`" %%a in ('findstr /b /c:`"FETCHCONTENT_SOURCE_DIR_HONUWARE:`" `"$build\CMakeCache.txt`"') do set HW_LOCAL=%%b"
+    }
+    $targets = $(if ($TestsTarget) { @($TestsTarget) } else { @() })
+    foreach ($t in $targets) {
+        $lines += "cmake --build . -j $Cpus --target $t"
+        $lines += 'set CODE=%ERRORLEVEL%'
+        $lines += "echo STEP $t exit=%CODE%"
+        $lines += 'if not "%CODE%"=="0" set FAILED=1'
+        $lines += 'if not "%CODE%"=="0" goto programs'
+    }
+    if (-not $TestsTarget) {
+        $lines += "cmake --build . -j $Cpus"
+        $lines += 'set CODE=%ERRORLEVEL%'
+        $lines += 'echo STEP build exit=%CODE%'
+        $lines += 'if not "%CODE%"=="0" set FAILED=1'
+        $lines += 'if not "%CODE%"=="0" goto programs'
+    }
+    $filterArg = $(if ($Filter) { " --gtest_filter=$Filter" } else { '' })
+    $lines += "cd /d `"$TestsDir`""
+    $lines += ".\$TestsExe --gtest_brief=1$filterArg"
+    $lines += 'set CODE=%ERRORLEVEL%'
+    $lines += 'echo STEP tests exit=%CODE%'
+    $lines += 'if not "%CODE%"=="0" set FAILED=1'
+    $lines += ':programs'
+    $lines += "cd /d `"$build`""
+    foreach ($p in $Programs) {
+        if ($Running -contains $p) {
+            # Its program file is in use (your server, say), so linking it would fail.
+            $lines += "echo STEP $p skipped running from this build folder"
+            continue
+        }
+        $lines += "cmake --build . -j $Cpus --target $p"
+        $lines += 'set CODE=%ERRORLEVEL%'
+        $lines += "echo STEP $p exit=%CODE%"
+        $lines += 'if not "%CODE%"=="0" set FAILED=1'
+    }
+    if ($ReportHonuware) {
+        $lines += 'if defined HW_LOCAL echo HONUWARE local %HW_LOCAL%'
+        $lines += "if not defined HW_LOCAL for /f %%s in ('git -C `"$build\_deps\honuware-src`" rev-parse --short HEAD 2^>nul') do echo HONUWARE pinned %%s"
+    }
+    $lines += 'exit /b %FAILED%'
+    $lines -join "`r`n"
+}
+
+function New-AngularWindowsScript {
+    param([string]$UiDir, [string[]]$Steps)   # Steps: "name=command"
+    $lines = @('@echo off', 'set FAILED=0', "cd /d `"$UiDir`"")
+    foreach ($s in $Steps) {
+        $name, $command = $s -split '=', 2
+        $lines += "call $command"
+        $lines += 'set CODE=%ERRORLEVEL%'
+        $lines += "echo STEP $name exit=%CODE%"
+        $lines += 'if not "%CODE%"=="0" set FAILED=1'
+    }
+    $lines += 'exit /b %FAILED%'
+    $lines -join "`r`n"
+}
+
+function Get-ContainerName([string]$Gate, [string]$Stream) {
+    ('wq-' + $Gate + '-' + $Stream).ToLower() -replace '[^a-z0-9_.-]+', '-'
+}
+
+function New-DockerScript {
+    param([string[]]$DockerArgs)
+    @('@echo off', ('docker run --rm ' + ($DockerArgs -join ' '))) -join "`r`n"
+}
+
+function Get-GateJob {
+    <# Label, the .cmd text and the container name for one gate. #>
+    param(
+        [Parameter(Mandatory = $true)][string]$Gate,
+        [Parameter(Mandatory = $true)]$Settings,
+        [string]$Filter,
+        [string]$ToolsDir = (Split-Path -Parent $PSScriptRoot),
+        [string[]]$Running   # tests pass this instead of looking at the machine
+    )
+    $repos = $Settings.Repos
+    $cpus = $Settings.Cpus
+    $cpuset = Get-CpuSet $cpus
+    $container = Get-ContainerName $Gate $Settings.Name
+    $linuxTools = (ConvertTo-DockerPath (Join-Path $ToolsDir 'queue\linux')) + ':/tools:ro'
+    $filterArg = $(if ($Filter) { " --gtest_filter=$Filter" } else { '' })
+
+    $app = {
+        param([string]$Repo, [string]$ServerFolder, [string]$Name, [string]$TestsName, [string[]]$Programs, [string]$Image, [string]$BuildFunction, [string]$VolumeKey, [string]$Platform)
+        $server = Join-Path $repos[$Repo] 'server'
+        if ($Platform -eq 'win') {
+            $source = Join-Path $server $ServerFolder
+            $build = Join-Path $source 'out\build\x64-Debug'
+            $running = $(if ($null -ne $Running) { $Running } else { Get-RunningFrom $build })
+            return @{
+                Label  = "$Name Windows"
+                Script = New-WindowsCppScript -SourceDir $source -TestsTarget $TestsName -TestsDir (Join-Path $build 'test') -TestsExe "$TestsName.exe" `
+                    -Programs $Programs -Running $running -Cpus $cpus -Filter $Filter -ReportHonuware
+                Container = $null
+            }
+        }
+        $volume = $Settings.Volumes["$VolumeKey-$(if ($Settings.HonuwareCoDev) { 'codev' } else { 'pinned' })"]
+        $dockerArgs = @("--name $container", '--network knotty-net', "--cpuset-cpus=$cpuset",
+            "-v `"$(ConvertTo-DockerPath $server):/src`"")
+        if ($Settings.HonuwareCoDev) {
+            $dockerArgs += "-v `"$(ConvertTo-DockerPath $repos['server_components']):/honuware`""
+            $dockerArgs += '-e HONUWARE_SRC_DIR=/honuware'
+        }
+        $dockerArgs += @('-v honuware-conan2:/root/.conan2', "-v ${volume}:/build", "-v `"$linuxTools`"",
+            '-e HONUWARE_DB_SSLMODE=disable', "-e GATE_BUILD_FUNCTION=$BuildFunction",
+            "-e GATE_TESTS=$TestsName", "-e `"GATE_PROGRAMS=$($Programs -join ' ')`"", '-w /src',
+            $Image, "bash /tools/app_gate.sh$filterArg")
+        @{ Label = "$Name Linux"; Script = New-DockerScript $dockerArgs; Container = $container }
+    }
+
+    $angularLinux = {
+        param([string]$UiDir, [string]$Name, [bool]$Chromium, [string[]]$Steps)
+        $dockerArgs = @("--name $container", "--cpuset-cpus=$cpuset", "-v `"$(ConvertTo-DockerPath $UiDir):/src:ro`"",
+            "-v `"$linuxTools`"", "-v $($Settings.Volumes['npm-cache']):/root/.npm",
+            "-e GATE_CHROMIUM=$(if ($Chromium) { 1 } else { 0 })")
+        $i = 1
+        foreach ($s in $Steps) { $dockerArgs += "-e `"GATE_STEP_$i=$s`""; $i++ }
+        $dockerArgs += @('node:22-bookworm', 'bash /tools/angular_gate.sh')
+        @{ Label = "$Name Linux"; Script = New-DockerScript $dockerArgs; Container = $container }
+    }
+
+    $kyPrograms = @('knottyyoga_database_helper', 'knottyyoga_helper', 'knottyyoga_test_helper', 'knottyyoga_the_server')
+    $cfPrograms = @('communityfinder_database_helper', 'communityfinder_helper', 'communityfinder_test_helper', 'communityfinder_server')
+    $kyUi = Join-Path $repos['knottyyoga'] 'ui'
+    $cfUi = Join-Path $repos['communityfinder'] 'ui'
+    $hwui = $repos['honuware-web-components']
+    $obs = Join-Path $repos['creator_studio'] 'tools\obs_probe'
+    $hw = $repos['server_components']
+
+    $job = switch ($Gate) {
+        'ky-win' { & $app 'knottyyoga' 'knottyyoga_server' 'knottyyoga' 'knottyyoga_tests' $kyPrograms '' '' '' 'win' }
+        'ky-linux' { & $app 'knottyyoga' 'knottyyoga_server' 'knottyyoga' 'knottyyoga_tests' $kyPrograms 'knottyyoga_build:latest' 'knotty_yoga_build' 'knottyyoga' 'linux' }
+        'cf-win' { & $app 'communityfinder' 'communityfinder_server' 'CommunityFinder' 'communityfinder_tests' $cfPrograms '' '' '' 'win' }
+        'cf-linux' { & $app 'communityfinder' 'communityfinder_server' 'CommunityFinder' 'communityfinder_tests' $cfPrograms 'communityfinder_build:latest' 'cf_build' 'communityfinder' 'linux' }
+        'hw-win' {
+            @{ Label = 'honuware Windows'; Container = $null
+                Script = New-WindowsCppScript -SourceDir $hw -TestsDir (Join-Path $hw 'out\build\x64-Debug') -TestsExe 'honuware_test_runner.exe' -Cpus $cpus -Filter $Filter }
+        }
+        'hw-linux' {
+            $dockerArgs = @("--name $container", '--network knotty-net', "--cpuset-cpus=$cpuset", "-v `"$(ConvertTo-DockerPath $hw):/src`"",
+                '-v honuware-conan2:/root/.conan2', "-v $($Settings.Volumes['honuware']):/build", '-e HONUWARE_DB_SSLMODE=disable', '-w /src',
+                'honuware_build:latest', "bash docker/build_and_test.sh$filterArg")
+            @{ Label = 'honuware Linux'; Script = New-DockerScript $dockerArgs; Container = $container }
+        }
+        'obs-win' {
+            @{ Label = 'obs_probe Windows'; Container = $null
+                Script = New-WindowsCppScript -SourceDir $obs -TestsDir (Join-Path $obs 'out\build\x64-Debug\bin') -TestsExe 'obs_probe_tests.exe' -Cpus $cpus -Filter $Filter }
+        }
+        'obs-linux' {
+            $dockerArgs = @("--name $container", "--cpuset-cpus=$cpuset", "-v `"$(ConvertTo-DockerPath $obs):/src`"",
+                "-v $($Settings.Volumes['obs_probe']):/build", 'creator_studio_qt_build:latest', 'bash /src/docker/build_and_test.sh')
+            @{ Label = 'obs_probe Linux'; Script = New-DockerScript $dockerArgs; Container = $container }
+        }
+        'ky-ui-win' {
+            @{ Label = 'knottyyoga ui Windows'; Container = $null
+                Script = New-AngularWindowsScript $kyUi @('test=npx ng test --watch=false --browsers=ChromeHeadless', 'lint=npx ng lint', 'build=npx ng build') }
+        }
+        'ky-ui-linux' { & $angularLinux $kyUi 'knottyyoga ui' $true @('test=npx ng test --watch=false --browsers=ChromeHeadlessNoSandbox') }
+        'cf-ui-win' {
+            @{ Label = 'CommunityFinder ui Windows'; Container = $null
+                Script = New-AngularWindowsScript $cfUi @('test=npx ng test --watch=false', 'build=npx ng build') }
+        }
+        'cf-ui-linux' { & $angularLinux $cfUi 'CommunityFinder ui' $false @('test=npx ng test --watch=false') }
+        'hwui-win' {
+            @{ Label = '@honuware/ui Windows'; Container = $null
+                Script = New-AngularWindowsScript $hwui @('test=npm test', 'lint=npm run lint', 'build=npm run build') }
+        }
+        'hwui-linux' { & $angularLinux $hwui '@honuware/ui' $true @('test=npm test', 'lint=npm run lint', 'build=npm run build') }
+        default { throw "Unknown gate '$Gate'." }
+    }
+    [pscustomobject]@{ Gate = $Gate; Label = $job.Label; Script = $job.Script; Container = $job.Container }
+}
+
+Export-ModuleMember -Function Get-GateList, Resolve-GateNames, Find-StreamFile, Get-StreamSettings, Get-GateJob, Get-ContainerName,
+    New-WindowsCppScript, New-AngularWindowsScript

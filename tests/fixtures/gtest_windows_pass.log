@@ -1,0 +1,12 @@
+[       OK ] TestHelperTest.CompareDataResultsMinusColumnsDataMismatch (0 ms)
+[ RUN      ] TestHelperTest.CompareKeyValueTablesMinusColumns
+Key sets differ between tables.
+[       OK ] TestHelperTest.CompareKeyValueTablesMinusColumns (0 ms)
+[ RUN      ] TestHelperTest.CompareKeyValueTableArraysMinusColumns
+Hash 7097166518334034422 from tableArray1 not found in tableArray2.
+[       OK ] TestHelperTest.CompareKeyValueTableArraysMinusColumns (0 ms)
+[----------] 6 tests from TestHelperTest (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 6194 tests from 614 test suites ran. (791476 ms total)
+[  PASSED  ] 6194 tests.

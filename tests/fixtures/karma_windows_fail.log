@@ -1,0 +1,601 @@
+﻿node.exe : - Generating browser application bundles (phase: setup)...
+At C:\Program Files\nodejs\npx.ps1:29 char:3
++   & $NODE_EXE $NPX_CLI_JS $args
++   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (- Generating br...hase: setup)...:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+✔ Browser application bundle generation complete.
+04 12 2026 21:19:08.245:INFO [karma-server]: Karma v6.4.4 server started at http://localhost:9876/
+04 12 2026 21:19:08.246:INFO [launcher]: Launching browsers ChromeHeadless with concurrency unlimited
+04 12 2026 21:19:08.252:INFO [launcher]: Starting browser ChromeHeadless
+04 12 2026 21:19:08.619:INFO [Chrome Headless 157.0.0.0 (Windows 10)]: Connected on socket qEvJHk-nB1DIZ2BiAAAB with id 64991810
+Chrome Headless 157.0.0.0 (Windows 10): Executed 0 of 434[32m SUCCESS[39m (0 secs / 0 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 1 of 434[32m SUCCESS[39m (0 secs / 0.063 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 2 of 434[32m SUCCESS[39m (0 secs / 0.093 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 3 of 434[32m SUCCESS[39m (0 secs / 0.1 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 4 of 434[32m SUCCESS[39m (0 secs / 0.106 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 5 of 434[32m SUCCESS[39m (0 secs / 0.111 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 6 of 434[32m SUCCESS[39m (0 secs / 0.116 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 7 of 434[32m SUCCESS[39m (0 secs / 0.121 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 8 of 434[32m SUCCESS[39m (0 secs / 0.123 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 9 of 434[32m SUCCESS[39m (0 secs / 0.128 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 10 of 434[32m SUCCESS[39m (0 secs / 0.134 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 11 of 434[32m SUCCESS[39m (0 secs / 0.141 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 12 of 434[32m SUCCESS[39m (0 secs / 0.148 secs)
+04 12 2026 21:19:10.031:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/4/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 13 of 434[32m SUCCESS[39m (0 secs / 0.153 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 14 of 434[32m SUCCESS[39m (0 secs / 0.159 secs)
+04 12 2026 21:19:10.045:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/1/300/300
+04 12 2026 21:19:10.046:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 15 of 434[32m SUCCESS[39m (0 secs / 0.164 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 16 of 434[32m SUCCESS[39m (0 secs / 0.17 secs)
+04 12 2026 21:19:10.056:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/1/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 17 of 434[32m SUCCESS[39m (0 secs / 0.174 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 18 of 434[32m SUCCESS[39m (0 secs / 0.177 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 19 of 434[32m SUCCESS[39m (0 secs / 0.181 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 20 of 434[32m SUCCESS[39m (0 secs / 0.185 secs)
+04 12 2026 21:19:10.072:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/1/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 21 of 434[32m SUCCESS[39m (0 secs / 0.189 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 22 of 434[32m SUCCESS[39m (0 secs / 0.193 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 23 of 434[32m SUCCESS[39m (0 secs / 0.197 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 24 of 434[32m SUCCESS[39m (0 secs / 0.2 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 25 of 434[32m SUCCESS[39m (0 secs / 0.203 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 26 of 434[32m SUCCESS[39m (0 secs / 0.23 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 27 of 434[32m SUCCESS[39m (0 secs / 0.234 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 28 of 434[32m SUCCESS[39m (0 secs / 0.241 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 29 of 434[32m SUCCESS[39m (0 secs / 0.243 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 30 of 434[32m SUCCESS[39m (0 secs / 0.246 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 31 of 434[32m SUCCESS[39m (0 secs / 0.267 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 32 of 434[32m SUCCESS[39m (0 secs / 0.271 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 33 of 434[32m SUCCESS[39m (0 secs / 0.273 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 34 of 434[32m SUCCESS[39m (0 secs / 0.275 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 35 of 434[32m SUCCESS[39m (0 secs / 0.277 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 36 of 434[32m SUCCESS[39m (0 secs / 0.285 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 37 of 434[32m SUCCESS[39m (0 secs / 0.293 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 38 of 434[32m SUCCESS[39m (0 secs / 0.296 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 39 of 434[32m SUCCESS[39m (0 secs / 0.302 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 40 of 434[32m SUCCESS[39m (0 secs / 0.306 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 41 of 434[32m SUCCESS[39m (0 secs / 0.309 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 42 of 434[32m SUCCESS[39m (0 secs / 0.311 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 43 of 434[32m SUCCESS[39m (0 secs / 0.317 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 44 of 434[32m SUCCESS[39m (0 secs / 0.32 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 45 of 434[32m SUCCESS[39m (0 secs / 0.322 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 46 of 434[32m SUCCESS[39m (0 secs / 0.323 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 47 of 434[32m SUCCESS[39m (0 secs / 0.327 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 48 of 434[32m SUCCESS[39m (0 secs / 0.329 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 49 of 434[32m SUCCESS[39m (0 secs / 0.334 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 50 of 434[32m SUCCESS[39m (0 secs / 0.337 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 51 of 434[32m SUCCESS[39m (0 secs / 0.34 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 52 of 434[32m SUCCESS[39m (0 secs / 0.356 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 53 of 434[32m SUCCESS[39m (0 secs / 0.362 secs)
+04 12 2026 21:19:10.262:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/5/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 54 of 434[32m SUCCESS[39m (0 secs / 0.365 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 55 of 434[32m SUCCESS[39m (0 secs / 0.368 secs)
+04 12 2026 21:19:10.271:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/5/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 56 of 434[32m SUCCESS[39m (0 secs / 0.372 secs)
+04 12 2026 21:19:10.275:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/home_sections/11/426/426
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 57 of 434[32m SUCCESS[39m (0 secs / 0.373 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 58 of 434[32m SUCCESS[39m (0 secs / 0.377 secs)
+04 12 2026 21:19:10.282:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/home_sections/11/426/426
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 59 of 434[32m SUCCESS[39m (0 secs / 0.379 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 60 of 434[32m SUCCESS[39m (0 secs / 0.38 secs)
+04 12 2026 21:19:10.286:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/home_sections/11/426/426
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 61 of 434[32m SUCCESS[39m (0 secs / 0.41 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 62 of 434[32m SUCCESS[39m (0 secs / 0.419 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 63 of 434[32m SUCCESS[39m (0 secs / 0.426 secs)
+[1A[2K[31mChrome Headless 157.0.0.0 (Windows 10) AppComponent hands the page's own scroller to the router's scrolling FAILED[39m
+	Expected $[1] = 0 to equal 250.
+	    at <Jasmine>
+	    at UserContext.apply (src/app/app.component.spec.ts:66:63)
+	    at _ZoneDelegate.invoke (node_modules/zone.js/fesm2015/zone.js:369:28)
+	    at ProxyZoneSpec.onInvoke (node_modules/zone.js/fesm2015/zone-testing.js:2082:39)
+	    at _ZoneDelegate.invoke (node_modules/zone.js/fesm2015/zone.js:368:34)
+Chrome Headless 157.0.0.0 (Windows 10): Executed 64 of 434[31m (1 FAILED)[39m (0 secs / 0.433 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 65 of 434[31m (1 FAILED)[39m (0 secs / 0.438 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 66 of 434[31m (1 FAILED)[39m (0 secs / 0.438 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 67 of 434[31m (1 FAILED)[39m (0 secs / 0.438 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 68 of 434[31m (1 FAILED)[39m (0 secs / 0.439 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 69 of 434[31m (1 FAILED)[39m (0 secs / 0.439 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 70 of 434[31m (1 FAILED)[39m (0 secs / 0.439 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 71 of 434[31m (1 FAILED)[39m (0 secs / 0.439 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 72 of 434[31m (1 FAILED)[39m (0 secs / 0.439 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 73 of 434[31m (1 FAILED)[39m (0 secs / 0.439 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 74 of 434[31m (1 FAILED)[39m (0 secs / 0.44 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 75 of 434[31m (1 FAILED)[39m (0 secs / 0.44 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 76 of 434[31m (1 FAILED)[39m (0 secs / 0.44 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 77 of 434[31m (1 FAILED)[39m (0 secs / 0.44 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 78 of 434[31m (1 FAILED)[39m (0 secs / 0.44 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 79 of 434[31m (1 FAILED)[39m (0 secs / 0.44 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 80 of 434[31m (1 FAILED)[39m (0 secs / 0.441 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 81 of 434[31m (1 FAILED)[39m (0 secs / 0.441 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 82 of 434[31m (1 FAILED)[39m (0 secs / 0.441 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 83 of 434[31m (1 FAILED)[39m (0 secs / 0.441 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 84 of 434[31m (1 FAILED)[39m (0 secs / 0.441 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 85 of 434[31m (1 FAILED)[39m (0 secs / 0.441 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 86 of 434[31m (1 FAILED)[39m (0 secs / 0.441 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 87 of 434[31m (1 FAILED)[39m (0 secs / 0.441 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 88 of 434[31m (1 FAILED)[39m (0 secs / 0.442 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 89 of 434[31m (1 FAILED)[39m (0 secs / 0.442 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 90 of 434[31m (1 FAILED)[39m (0 secs / 0.442 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 91 of 434[31m (1 FAILED)[39m (0 secs / 0.442 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 92 of 434[31m (1 FAILED)[39m (0 secs / 0.442 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 93 of 434[31m (1 FAILED)[39m (0 secs / 0.442 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 94 of 434[31m (1 FAILED)[39m (0 secs / 0.442 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 95 of 434[31m (1 FAILED)[39m (0 secs / 0.442 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 96 of 434[31m (1 FAILED)[39m (0 secs / 0.442 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 97 of 434[31m (1 FAILED)[39m (0 secs / 0.456 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 98 of 434[31m (1 FAILED)[39m (0 secs / 0.458 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 99 of 434[31m (1 FAILED)[39m (0 secs / 0.46 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 100 of 434[31m (1 FAILED)[39m (0 secs / 0.472 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 101 of 434[31m (1 FAILED)[39m (0 secs / 0.473 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 102 of 434[31m (1 FAILED)[39m (0 secs / 0.483 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 103 of 434[31m (1 FAILED)[39m (0 secs / 0.487 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 104 of 434[31m (1 FAILED)[39m (0 secs / 0.489 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 105 of 434[31m (1 FAILED)[39m (0 secs / 0.493 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 106 of 434[31m (1 FAILED)[39m (0 secs / 0.497 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 107 of 434[31m (1 FAILED)[39m (0 secs / 0.5 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 108 of 434[31m (1 FAILED)[39m (0 secs / 0.503 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 109 of 434[31m (1 FAILED)[39m (0 secs / 0.506 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 110 of 434[31m (1 FAILED)[39m (0 secs / 0.51 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 111 of 434[31m (1 FAILED)[39m (0 secs / 0.519 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 112 of 434[31m (1 FAILED)[39m (0 secs / 0.523 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 113 of 434[31m (1 FAILED)[39m (0 secs / 0.527 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 114 of 434[31m (1 FAILED)[39m (0 secs / 0.53 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 115 of 434[31m (1 FAILED)[39m (0 secs / 0.533 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 116 of 434[31m (1 FAILED)[39m (0 secs / 0.535 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 117 of 434[31m (1 FAILED)[39m (0 secs / 0.538 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 118 of 434[31m (1 FAILED)[39m (0 secs / 0.542 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 119 of 434[31m (1 FAILED)[39m (0 secs / 0.544 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 120 of 434[31m (1 FAILED)[39m (0 secs / 0.547 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 121 of 434[31m (1 FAILED)[39m (0 secs / 0.551 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 122 of 434[31m (1 FAILED)[39m (0 secs / 0.563 secs)
+04 12 2026 21:19:10.489:WARN [web-server]: 404: /_karma_webpack_/api/get_scaled_photo/people/5/32/32
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 123 of 434[31m (1 FAILED)[39m (0 secs / 0.567 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 124 of 434[31m (1 FAILED)[39m (0 secs / 0.573 secs)
+04 12 2026 21:19:10.500:WARN [web-server]: 404: /_karma_webpack_/api/get_scaled_photo/people/5/32/32
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 125 of 434[31m (1 FAILED)[39m (0 secs / 0.581 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 126 of 434[31m (1 FAILED)[39m (0 secs / 0.588 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 127 of 434[31m (1 FAILED)[39m (0 secs / 0.594 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 128 of 434[31m (1 FAILED)[39m (0 secs / 0.601 secs)
+04 12 2026 21:19:10.529:WARN [web-server]: 404: /_karma_webpack_/api/get_scaled_photo/people/5/32/32
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 129 of 434[31m (1 FAILED)[39m (0 secs / 0.608 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 130 of 434[31m (1 FAILED)[39m (0 secs / 0.612 secs)
+04 12 2026 21:19:10.542:WARN [web-server]: 404: /_karma_webpack_/api/get_scaled_photo/people/5/32/32
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 131 of 434[31m (1 FAILED)[39m (0 secs / 0.612 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 132 of 434[31m (1 FAILED)[39m (0 secs / 0.613 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 133 of 434[31m (1 FAILED)[39m (0 secs / 0.613 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 134 of 434[31m (1 FAILED)[39m (0 secs / 0.614 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 135 of 434[31m (1 FAILED)[39m (0 secs / 0.615 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 136 of 434[31m (1 FAILED)[39m (0 secs / 0.615 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 137 of 434[31m (1 FAILED)[39m (0 secs / 0.615 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 138 of 434[31m (1 FAILED)[39m (0 secs / 0.615 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 139 of 434[31m (1 FAILED)[39m (0 secs / 0.615 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 140 of 434[31m (1 FAILED)[39m (0 secs / 0.616 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 141 of 434[31m (1 FAILED)[39m (0 secs / 0.616 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 142 of 434[31m (1 FAILED)[39m (0 secs / 0.618 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 143 of 434[31m (1 FAILED)[39m (0 secs / 0.618 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 144 of 434[31m (1 FAILED)[39m (0 secs / 0.618 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 145 of 434[31m (1 FAILED)[39m (0 secs / 0.619 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 146 of 434[31m (1 FAILED)[39m (0 secs / 0.619 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 147 of 434[31m (1 FAILED)[39m (0 secs / 0.619 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 148 of 434[31m (1 FAILED)[39m (0 secs / 0.62 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 149 of 434[31m (1 FAILED)[39m (0 secs / 0.621 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 150 of 434[31m (1 FAILED)[39m (0 secs / 0.622 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 151 of 434[31m (1 FAILED)[39m (0 secs / 0.622 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 152 of 434[31m (1 FAILED)[39m (0 secs / 0.622 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 153 of 434[31m (1 FAILED)[39m (0 secs / 0.622 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 154 of 434[31m (1 FAILED)[39m (0 secs / 0.623 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 155 of 434[31m (1 FAILED)[39m (0 secs / 0.624 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 156 of 434[31m (1 FAILED)[39m (0 secs / 0.625 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 157 of 434[31m (1 FAILED)[39m (0 secs / 0.625 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 158 of 434[31m (1 FAILED)[39m (0 secs / 0.625 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 159 of 434[31m (1 FAILED)[39m (0 secs / 0.625 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 160 of 434[31m (1 FAILED)[39m (0 secs / 0.626 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 161 of 434[31m (1 FAILED)[39m (0 secs / 0.627 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 162 of 434[31m (1 FAILED)[39m (0 secs / 0.633 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 163 of 434[31m (1 FAILED)[39m (0 secs / 0.638 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 164 of 434[31m (1 FAILED)[39m (0 secs / 0.644 secs)
+04 12 2026 21:19:10.576:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/home_sections/7/2048/624
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 165 of 434[31m (1 FAILED)[39m (0 secs / 0.648 secs)
+04 12 2026 21:19:10.580:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/image_carousel_photos/1/900/560
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 166 of 434[31m (1 FAILED)[39m (0 secs / 0.653 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 167 of 434[31m (1 FAILED)[39m (0 secs / 0.656 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 168 of 434[31m (1 FAILED)[39m (0 secs / 0.661 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 169 of 434[31m (1 FAILED)[39m (0 secs / 0.663 secs)
+04 12 2026 21:19:10.596:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/image_carousel_photos/1/900/560
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 170 of 434[31m (1 FAILED)[39m (0 secs / 0.665 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 171 of 434[31m (1 FAILED)[39m (0 secs / 0.668 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 172 of 434[31m (1 FAILED)[39m (0 secs / 0.67 secs)
+04 12 2026 21:19:10.603:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/home_sections/7/2048/624
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 173 of 434[31m (1 FAILED)[39m (0 secs / 0.672 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 174 of 434[31m (1 FAILED)[39m (0 secs / 0.678 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 175 of 434[31m (1 FAILED)[39m (0 secs / 0.68 secs)
+04 12 2026 21:19:10.614:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/home_sections/7/2048/624
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 176 of 434[31m (1 FAILED)[39m (0 secs / 0.682 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 177 of 434[31m (1 FAILED)[39m (0 secs / 0.684 secs)
+04 12 2026 21:19:10.623:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/home_sections/7/2048/2048
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 178 of 434[31m (1 FAILED)[39m (0 secs / 0.692 secs)
+04 12 2026 21:19:10.632:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/home_sections/7/2048/624
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 179 of 434[31m (1 FAILED)[39m (0 secs / 0.702 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 180 of 434[31m (1 FAILED)[39m (0 secs / 0.707 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 181 of 434[31m (1 FAILED)[39m (0 secs / 0.71 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 182 of 434[31m (1 FAILED)[39m (0 secs / 0.713 secs)
+04 12 2026 21:19:10.650:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/home_sections/7/2048/2048
+04 12 2026 21:19:10.651:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/home_sections/7/2048/624
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 183 of 434[31m (1 FAILED)[39m (0 secs / 0.715 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 184 of 434[31m (1 FAILED)[39m (0 secs / 0.718 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 185 of 434[31m (1 FAILED)[39m (0 secs / 0.718 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 186 of 434[31m (1 FAILED)[39m (0 secs / 0.719 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 187 of 434[31m (1 FAILED)[39m (0 secs / 0.721 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 188 of 434[31m (1 FAILED)[39m (0 secs / 0.723 secs)
+04 12 2026 21:19:10.662:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/home_sections/7/2048/624
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 189 of 434[31m (1 FAILED)[39m (0 secs / 0.724 secs)
+04 12 2026 21:19:10.667:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/home_sections/7/2048/624
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 190 of 434[31m (1 FAILED)[39m (0 secs / 0.759 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 191 of 434[31m (1 FAILED)[39m (0 secs / 0.779 secs)
+04 12 2026 21:19:10.720:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 192 of 434[31m (1 FAILED)[39m (0 secs / 0.782 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 193 of 434[31m (1 FAILED)[39m (0 secs / 0.785 secs)
+04 12 2026 21:19:10.727:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 194 of 434[31m (1 FAILED)[39m (0 secs / 0.788 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 195 of 434[31m (1 FAILED)[39m (0 secs / 0.792 secs)
+04 12 2026 21:19:10.735:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 196 of 434[31m (1 FAILED)[39m (0 secs / 0.796 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 197 of 434[31m (1 FAILED)[39m (0 secs / 0.8 secs)
+04 12 2026 21:19:10.743:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 198 of 434[31m (1 FAILED)[39m (0 secs / 0.803 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 199 of 434[31m (1 FAILED)[39m (0 secs / 0.809 secs)
+04 12 2026 21:19:10.753:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 200 of 434[31m (1 FAILED)[39m (0 secs / 0.812 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 201 of 434[31m (1 FAILED)[39m (0 secs / 0.814 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 202 of 434[31m (1 FAILED)[39m (0 secs / 0.817 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 203 of 434[31m (1 FAILED)[39m (0 secs / 0.82 secs)
+04 12 2026 21:19:10.766:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 204 of 434[31m (1 FAILED)[39m (0 secs / 0.823 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 205 of 434[31m (1 FAILED)[39m (0 secs / 0.826 secs)
+04 12 2026 21:19:10.773:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 206 of 434[31m (1 FAILED)[39m (0 secs / 0.829 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 207 of 434[31m (1 FAILED)[39m (0 secs / 0.835 secs)
+04 12 2026 21:19:10.784:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 208 of 434[31m (1 FAILED)[39m (0 secs / 0.838 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 209 of 434[31m (1 FAILED)[39m (0 secs / 0.841 secs)
+04 12 2026 21:19:10.790:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 210 of 434[31m (1 FAILED)[39m (0 secs / 0.844 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 211 of 434[31m (1 FAILED)[39m (0 secs / 0.847 secs)
+04 12 2026 21:19:10.797:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 212 of 434[31m (1 FAILED)[39m (0 secs / 0.85 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 213 of 434[31m (1 FAILED)[39m (0 secs / 0.853 secs)
+04 12 2026 21:19:10.804:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 214 of 434[31m (1 FAILED)[39m (0 secs / 0.857 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 215 of 434[31m (1 FAILED)[39m (0 secs / 0.86 secs)
+04 12 2026 21:19:10.810:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 216 of 434[31m (1 FAILED)[39m (0 secs / 0.863 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 217 of 434[31m (1 FAILED)[39m (0 secs / 0.866 secs)
+04 12 2026 21:19:10.818:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 218 of 434[31m (1 FAILED)[39m (0 secs / 0.869 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 219 of 434[31m (1 FAILED)[39m (0 secs / 0.872 secs)
+04 12 2026 21:19:10.824:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 220 of 434[31m (1 FAILED)[39m (0 secs / 0.875 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 221 of 434[31m (1 FAILED)[39m (0 secs / 0.878 secs)
+04 12 2026 21:19:10.831:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 222 of 434[31m (1 FAILED)[39m (0 secs / 0.881 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 223 of 434[31m (1 FAILED)[39m (0 secs / 0.884 secs)
+04 12 2026 21:19:10.838:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 224 of 434[31m (1 FAILED)[39m (0 secs / 0.887 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 225 of 434[31m (1 FAILED)[39m (0 secs / 0.89 secs)
+04 12 2026 21:19:10.845:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 226 of 434[31m (1 FAILED)[39m (0 secs / 0.893 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 227 of 434[31m (1 FAILED)[39m (0 secs / 0.895 secs)
+04 12 2026 21:19:10.851:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 228 of 434[31m (1 FAILED)[39m (0 secs / 0.898 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 229 of 434[31m (1 FAILED)[39m (0 secs / 0.9 secs)
+04 12 2026 21:19:10.857:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 230 of 434[31m (1 FAILED)[39m (0 secs / 0.92 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 231 of 434[31m (1 FAILED)[39m (0 secs / 0.922 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 232 of 434[31m (1 FAILED)[39m (0 secs / 0.925 secs)
+04 12 2026 21:19:10.885:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 233 of 434[31m (1 FAILED)[39m (0 secs / 0.933 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 234 of 434[31m (1 FAILED)[39m (0 secs / 0.937 secs)
+04 12 2026 21:19:10.898:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 235 of 434[31m (1 FAILED)[39m (0 secs / 0.951 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 236 of 434[31m (1 FAILED)[39m (0 secs / 0.955 secs)
+04 12 2026 21:19:10.918:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 237 of 434[31m (1 FAILED)[39m (0 secs / 0.959 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 238 of 434[31m (1 FAILED)[39m (0 secs / 0.966 secs)
+04 12 2026 21:19:10.930:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 239 of 434[31m (1 FAILED)[39m (0 secs / 0.97 secs)
+04 12 2026 21:19:10.936:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 240 of 434[31m (1 FAILED)[39m (0 secs / 0.974 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 241 of 434[31m (1 FAILED)[39m (0 secs / 0.977 secs)
+04 12 2026 21:19:10.943:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 242 of 434[31m (1 FAILED)[39m (0 secs / 0.98 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 243 of 434[31m (1 FAILED)[39m (0 secs / 0.984 secs)
+04 12 2026 21:19:10.951:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 244 of 434[31m (1 FAILED)[39m (0 secs / 0.987 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 245 of 434[31m (1 FAILED)[39m (0 secs / 0.99 secs)
+04 12 2026 21:19:10.958:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 246 of 434[31m (1 FAILED)[39m (0 secs / 0.994 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 247 of 434[31m (1 FAILED)[39m (0 secs / 0.997 secs)
+04 12 2026 21:19:10.967:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 248 of 434[31m (1 FAILED)[39m (0 secs / 1.001 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 249 of 434[31m (1 FAILED)[39m (0 secs / 1.004 secs)
+04 12 2026 21:19:10.974:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 250 of 434[31m (1 FAILED)[39m (0 secs / 1.007 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 251 of 434[31m (1 FAILED)[39m (0 secs / 1.01 secs)
+04 12 2026 21:19:10.981:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 252 of 434[31m (1 FAILED)[39m (0 secs / 1.015 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 253 of 434[31m (1 FAILED)[39m (0 secs / 1.018 secs)
+04 12 2026 21:19:10.989:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 254 of 434[31m (1 FAILED)[39m (0 secs / 1.022 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 255 of 434[31m (1 FAILED)[39m (0 secs / 1.025 secs)
+04 12 2026 21:19:10.997:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 256 of 434[31m (1 FAILED)[39m (0 secs / 1.029 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 257 of 434[31m (1 FAILED)[39m (0 secs / 1.032 secs)
+04 12 2026 21:19:11.005:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 258 of 434[31m (1 FAILED)[39m (0 secs / 1.035 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 259 of 434[31m (1 FAILED)[39m (0 secs / 1.038 secs)
+04 12 2026 21:19:11.012:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 260 of 434[31m (1 FAILED)[39m (0 secs / 1.041 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 261 of 434[31m (1 FAILED)[39m (0 secs / 1.048 secs)
+04 12 2026 21:19:11.024:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/900/1200
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 262 of 434[31m (1 FAILED)[39m (0 secs / 1.049 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 263 of 434[31m (1 FAILED)[39m (0 secs / 1.049 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 264 of 434[31m (1 FAILED)[39m (0 secs / 1.05 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 265 of 434[31m (1 FAILED)[39m (0 secs / 1.05 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 266 of 434[31m (1 FAILED)[39m (0 secs / 1.05 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 267 of 434[31m (1 FAILED)[39m (0 secs / 1.051 secs)
+[1A[2K[31mChrome Headless 157.0.0.0 (Windows 10) ShellScroller (Beta feedback 10.1) opens a new page at the top FAILED[39m
+	Error: Timeout - Async function did not complete within 5000ms (set by jasmine.DEFAULT_TIMEOUT_INTERVAL)
+	    at <Jasmine>
+Chrome Headless 157.0.0.0 (Windows 10): Executed 268 of 434[31m (2 FAILED)[39m (0 secs / 6.066 secs)
+[1A[2K[31mChrome Headless 157.0.0.0 (Windows 10) ShellScroller (Beta feedback 10.1) returns to where you were on Back, and on Forward FAILED[39m
+	Error: Timeout - Async function did not complete within 5000ms (set by jasmine.DEFAULT_TIMEOUT_INTERVAL)
+	    at <Jasmine>
+Chrome Headless 157.0.0.0 (Windows 10): Executed 269 of 434[31m (3 FAILED)[39m (0 secs / 11.081 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 270 of 434[31m (3 FAILED)[39m (0 secs / 11.082 secs)
+[1A[2K[31mChrome Headless 157.0.0.0 (Windows 10) ShellScroller (Beta feedback 10.1) stops waiting when the reader scrolls on their own FAILED[39m
+	Error: Timeout - Async function did not complete within 5000ms (set by jasmine.DEFAULT_TIMEOUT_INTERVAL)
+	    at <Jasmine>
+Chrome Headless 157.0.0.0 (Windows 10): Executed 271 of 434[31m (4 FAILED)[39m (0 secs / 16.088 secs)
+[1A[2K[31mChrome Headless 157.0.0.0 (Windows 10) ShellScroller (Beta feedback 10.1) opens at a #fragment once the content holding it has loaded FAILED[39m
+	Error: Timeout - Async function did not complete within 5000ms (set by jasmine.DEFAULT_TIMEOUT_INTERVAL)
+	    at <Jasmine>
+Chrome Headless 157.0.0.0 (Windows 10): Executed 272 of 434[31m (5 FAILED)[39m (0 secs / 21.097 secs)
+[1A[2K[31mChrome Headless 157.0.0.0 (Windows 10) ShellScroller (Beta feedback 10.1) gives up after a while, rather than jumping much later FAILED[39m
+	Error: Timeout - Async function did not complete within 5000ms (set by jasmine.DEFAULT_TIMEOUT_INTERVAL)
+	    at <Jasmine>
+Chrome Headless 157.0.0.0 (Windows 10): Executed 273 of 434[31m (6 FAILED)[39m (0 secs / 26.109 secs)
+[1A[2K[31mChrome Headless 157.0.0.0 (Windows 10) ShellScroller (Beta feedback 10.1) waits on Back for a page whose content loads late FAILED[39m
+	Error: Timeout - Async function did not complete within 5000ms (set by jasmine.DEFAULT_TIMEOUT_INTERVAL)
+	    at <Jasmine>
+Chrome Headless 157.0.0.0 (Windows 10): Executed 274 of 434[31m (7 FAILED)[39m (0 secs / 31.117 secs)
+[1A[2K[31mChrome Headless 157.0.0.0 (Windows 10) ShellScroller (Beta feedback 10.1) keeps its place when only the query changes (a filter, a week) FAILED[39m
+	Error: Timeout - Async function did not complete within 5000ms (set by jasmine.DEFAULT_TIMEOUT_INTERVAL)
+	    at <Jasmine>
+Chrome Headless 157.0.0.0 (Windows 10): Executed 275 of 434[31m (8 FAILED)[39m (0 secs / 36.13 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 276 of 434[31m (8 FAILED)[39m (0 secs / 36.182 secs)
+04 12 2026 21:19:46.175:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/1/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 277 of 434[31m (8 FAILED)[39m (0 secs / 36.188 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 278 of 434[31m (8 FAILED)[39m (0 secs / 36.198 secs)
+04 12 2026 21:19:46.192:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/1/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 279 of 434[31m (8 FAILED)[39m (0 secs / 36.204 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 280 of 434[31m (8 FAILED)[39m (0 secs / 36.21 secs)
+04 12 2026 21:19:46.206:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/1/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 281 of 434[31m (8 FAILED)[39m (0 secs / 36.217 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 282 of 434[31m (8 FAILED)[39m (0 secs / 36.227 secs)
+04 12 2026 21:19:46.225:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/2/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 283 of 434[31m (8 FAILED)[39m (0 secs / 36.237 secs)
+04 12 2026 21:19:46.238:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/1/300/300
+04 12 2026 21:19:46.239:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/5/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 284 of 434[31m (8 FAILED)[39m (0 secs / 36.247 secs)
+04 12 2026 21:19:46.247:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/2/300/300
+04 12 2026 21:19:46.247:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/3/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 285 of 434[31m (8 FAILED)[39m (0 secs / 36.255 secs)
+04 12 2026 21:19:46.257:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/1/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 286 of 434[31m (8 FAILED)[39m (0 secs / 36.259 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 287 of 434[31m (8 FAILED)[39m (0 secs / 36.265 secs)
+04 12 2026 21:19:46.270:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/1/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 288 of 434[31m (8 FAILED)[39m (0 secs / 36.271 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 289 of 434[31m (8 FAILED)[39m (0 secs / 36.277 secs)
+04 12 2026 21:19:46.284:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/1/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 290 of 434[31m (8 FAILED)[39m (0 secs / 36.286 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 291 of 434[31m (8 FAILED)[39m (0 secs / 36.293 secs)
+04 12 2026 21:19:46.303:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/1/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 292 of 434[31m (8 FAILED)[39m (0 secs / 36.305 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 293 of 434[31m (8 FAILED)[39m (0 secs / 36.32 secs)
+04 12 2026 21:19:46.334:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/2/300/300
+04 12 2026 21:19:46.335:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/1/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 294 of 434[31m (8 FAILED)[39m (0 secs / 36.326 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 295 of 434[31m (8 FAILED)[39m (0 secs / 36.331 secs)
+04 12 2026 21:19:46.350:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/1/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 296 of 434[31m (8 FAILED)[39m (0 secs / 36.338 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 297 of 434[31m (8 FAILED)[39m (0 secs / 36.347 secs)
+04 12 2026 21:19:46.363:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/1/300/300
+04 12 2026 21:19:46.364:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/2/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 298 of 434[31m (8 FAILED)[39m (0 secs / 36.353 secs)
+04 12 2026 21:19:46.372:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/1/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 299 of 434[31m (8 FAILED)[39m (0 secs / 36.365 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 300 of 434[31m (8 FAILED)[39m (0 secs / 36.374 secs)
+04 12 2026 21:19:46.399:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/1/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 301 of 434[31m (8 FAILED)[39m (0 secs / 36.386 secs)
+04 12 2026 21:19:46.417:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/1/300/300
+04 12 2026 21:19:46.417:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/2/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 302 of 434[31m (8 FAILED)[39m (0 secs / 36.395 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 303 of 434[31m (8 FAILED)[39m (0 secs / 36.401 secs)
+04 12 2026 21:19:46.435:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/1/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 304 of 434[31m (8 FAILED)[39m (0 secs / 36.408 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 305 of 434[31m (8 FAILED)[39m (0 secs / 36.413 secs)
+04 12 2026 21:19:46.449:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/1/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 306 of 434[31m (8 FAILED)[39m (0 secs / 36.419 secs)
+04 12 2026 21:19:46.454:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/2/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 307 of 434[31m (8 FAILED)[39m (0 secs / 36.426 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 308 of 434[31m (8 FAILED)[39m (0 secs / 36.432 secs)
+04 12 2026 21:19:46.469:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/1/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 309 of 434[31m (8 FAILED)[39m (0 secs / 36.441 secs)
+04 12 2026 21:19:46.487:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/1/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 310 of 434[31m (8 FAILED)[39m (0 secs / 36.467 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 311 of 434[31m (8 FAILED)[39m (0 secs / 36.473 secs)
+04 12 2026 21:19:46.513:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/1/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 312 of 434[31m (8 FAILED)[39m (0 secs / 36.479 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 313 of 434[31m (8 FAILED)[39m (0 secs / 36.486 secs)
+04 12 2026 21:19:46.529:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/1/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 314 of 434[31m (8 FAILED)[39m (0 secs / 36.508 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 315 of 434[31m (8 FAILED)[39m (0 secs / 36.519 secs)
+04 12 2026 21:19:46.566:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/1/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 316 of 434[31m (8 FAILED)[39m (0 secs / 36.527 secs)
+04 12 2026 21:19:46.577:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/1/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 317 of 434[31m (8 FAILED)[39m (0 secs / 36.534 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 318 of 434[31m (8 FAILED)[39m (0 secs / 36.538 secs)
+04 12 2026 21:19:46.590:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/1/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 319 of 434[31m (8 FAILED)[39m (0 secs / 36.542 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 320 of 434[31m (8 FAILED)[39m (0 secs / 36.548 secs)
+04 12 2026 21:19:46.601:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/1/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 321 of 434[31m (8 FAILED)[39m (0 secs / 36.553 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 322 of 434[31m (8 FAILED)[39m (0 secs / 36.557 secs)
+04 12 2026 21:19:46.610:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/1/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 323 of 434[31m (8 FAILED)[39m (0 secs / 36.566 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 324 of 434[31m (8 FAILED)[39m (0 secs / 36.571 secs)
+04 12 2026 21:19:46.626:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/1/300/300
+04 12 2026 21:19:46.627:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/4/300/300
+04 12 2026 21:19:46.627:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/5/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 325 of 434[31m (8 FAILED)[39m (0 secs / 36.58 secs)
+04 12 2026 21:19:46.637:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/6/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 326 of 434[31m (8 FAILED)[39m (0 secs / 36.585 secs)
+04 12 2026 21:19:46.642:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/classes/1/300/300
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 327 of 434[31m (8 FAILED)[39m (0 secs / 36.592 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 328 of 434[31m (8 FAILED)[39m (0 secs / 36.609 secs)
+04 12 2026 21:19:46.668:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/products/10/1152/1152
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 329 of 434[31m (8 FAILED)[39m (0 secs / 36.612 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 330 of 434[31m (8 FAILED)[39m (0 secs / 36.614 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 331 of 434[31m (8 FAILED)[39m (0 secs / 36.616 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 332 of 434[31m (8 FAILED)[39m (0 secs / 36.618 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 333 of 434[31m (8 FAILED)[39m (0 secs / 36.618 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 334 of 434[31m (8 FAILED)[39m (0 secs / 36.62 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 335 of 434[31m (8 FAILED)[39m (0 secs / 36.623 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 336 of 434[31m (8 FAILED)[39m (0 secs / 36.627 secs)
+04 12 2026 21:19:46.690:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/products/10/1152/1152
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 337 of 434[31m (8 FAILED)[39m (0 secs / 36.63 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 338 of 434[31m (8 FAILED)[39m (0 secs / 36.632 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 339 of 434[31m (8 FAILED)[39m (0 secs / 36.635 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 340 of 434[31m (8 FAILED)[39m (0 secs / 36.637 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 341 of 434[31m (8 FAILED)[39m (0 secs / 36.642 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 342 of 434[31m (8 FAILED)[39m (0 secs / 36.645 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 343 of 434[31m (8 FAILED)[39m (0 secs / 36.647 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 344 of 434[31m (8 FAILED)[39m (0 secs / 36.65 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 345 of 434[31m (8 FAILED)[39m (0 secs / 36.652 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 346 of 434[31m (8 FAILED)[39m (0 secs / 36.655 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 347 of 434[31m (8 FAILED)[39m (0 secs / 36.657 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 348 of 434[31m (8 FAILED)[39m (0 secs / 36.66 secs)
+04 12 2026 21:19:46.727:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/products/10/1152/1152
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 349 of 434[31m (8 FAILED)[39m (0 secs / 36.665 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 350 of 434[31m (8 FAILED)[39m (0 secs / 36.667 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 351 of 434[31m (8 FAILED)[39m (0 secs / 36.67 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 352 of 434[31m (8 FAILED)[39m (0 secs / 36.675 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 353 of 434[31m (8 FAILED)[39m (0 secs / 36.678 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 354 of 434[31m (8 FAILED)[39m (0 secs / 36.684 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 355 of 434[31m (8 FAILED)[39m (0 secs / 36.688 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 356 of 434[31m (8 FAILED)[39m (0 secs / 36.692 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 357 of 434[31m (8 FAILED)[39m (0 secs / 36.696 secs)
+04 12 2026 21:19:46.771:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/product_listings/40/1152/1152
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 358 of 434[31m (8 FAILED)[39m (0 secs / 36.702 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 359 of 434[31m (8 FAILED)[39m (0 secs / 36.706 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 360 of 434[31m (8 FAILED)[39m (0 secs / 36.71 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 361 of 434[31m (8 FAILED)[39m (0 secs / 36.714 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 362 of 434[31m (8 FAILED)[39m (0 secs / 36.718 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 363 of 434[31m (8 FAILED)[39m (0 secs / 36.721 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 364 of 434[31m (8 FAILED)[39m (0 secs / 36.731 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 365 of 434[31m (8 FAILED)[39m (0 secs / 36.734 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 366 of 434[31m (8 FAILED)[39m (0 secs / 36.737 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 367 of 434[31m (8 FAILED)[39m (0 secs / 36.74 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 368 of 434[31m (8 FAILED)[39m (0 secs / 36.74 secs)
+[1A[2K[31mChrome Headless 157.0.0.0 (Windows 10) Template wording (Beta feedback 10.9) no template says what the site used to do, or names a phase or question FAILED[39m
+	./pages/account/my-schedule/my-schedule.component.html: Expected '"…--danger badge-stale din This time slot no longer exists — pick a new one } @els…"' to be ''.
+	    at <Jasmine>
+	    at UserContext.apply (src/app/template-wording.spec.ts:69:28)
+	    at _ZoneDelegate.invoke (node_modules/zone.js/fesm2015/zone.js:369:28)
+	    at ProxyZoneSpec.onInvoke (node_modules/zone.js/fesm2015/zone-testing.js:2082:39)
+	    at _ZoneDelegate.invoke (node_modules/zone.js/fesm2015/zone.js:368:34)
+	src/app/pages/account/my-schedule/my-schedule.component.html: Expected '"…--danger badge-stale din This time slot no longer exists — pick a new one } @els…"' to be ''.
+	    at <Jasmine>
+	    at UserContext.apply (src/app/template-wording.spec.ts:69:28)
+	    at _ZoneDelegate.invoke (node_modules/zone.js/fesm2015/zone.js:369:28)
+	    at ProxyZoneSpec.onInvoke (node_modules/zone.js/fesm2015/zone-testing.js:2082:39)
+	    at _ZoneDelegate.invoke (node_modules/zone.js/fesm2015/zone.js:368:34)
+Chrome Headless 157.0.0.0 (Windows 10): Executed 369 of 434[31m (9 FAILED)[39m (0 secs / 36.765 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 370 of 434[31m (9 FAILED)[39m (0 secs / 36.777 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 371 of 434[31m (9 FAILED)[39m (0 secs / 36.803 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 372 of 434[31m (9 FAILED)[39m (0 secs / 36.818 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 373 of 434[31m (9 FAILED)[39m (0 secs / 36.836 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 374 of 434[31m (9 FAILED)[39m (0 secs / 36.855 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 375 of 434[31m (9 FAILED)[39m (0 secs / 36.881 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 376 of 434[31m (9 FAILED)[39m (0 secs / 36.914 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 377 of 434[31m (9 FAILED)[39m (0 secs / 36.933 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 378 of 434[31m (9 FAILED)[39m (0 secs / 36.94 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 379 of 434[31m (9 FAILED)[39m (0 secs / 36.945 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 380 of 434[31m (9 FAILED)[39m (0 secs / 36.947 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 381 of 434[31m (9 FAILED)[39m (0 secs / 36.949 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 382 of 434[31m (9 FAILED)[39m (0 secs / 36.95 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 383 of 434[31m (9 FAILED)[39m (0 secs / 36.951 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 384 of 434[31m (9 FAILED)[39m (0 secs / 36.953 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 385 of 434[31m (9 FAILED)[39m (0 secs / 36.955 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 386 of 434[31m (9 FAILED)[39m (0 secs / 36.957 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 387 of 434[31m (9 FAILED)[39m (0 secs / 36.963 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 388 of 434[31m (9 FAILED)[39m (0 secs / 36.968 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 389 of 434[31m (9 FAILED)[39m (0 secs / 36.975 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 390 of 434[31m (9 FAILED)[39m (0 secs / 36.981 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 391 of 434[31m (9 FAILED)[39m (0 secs / 36.985 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 392 of 434[31m (9 FAILED)[39m (0 secs / 36.989 secs)
+04 12 2026 21:19:47.085:WARN [web-server]: 404: /_karma_webpack_/api/site_asset/logo.svg
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 393 of 434[31m (9 FAILED)[39m (0 secs / 36.994 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 394 of 434[31m (9 FAILED)[39m (0 secs / 37.004 secs)
+04 12 2026 21:19:47.100:WARN [web-server]: 404: /_karma_webpack_/api/site_asset/logo.svg
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 395 of 434[31m (9 FAILED)[39m (0 secs / 37.009 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 396 of 434[31m (9 FAILED)[39m (0 secs / 37.013 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 397 of 434[31m (9 FAILED)[39m (0 secs / 37.021 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 398 of 434[31m (9 FAILED)[39m (0 secs / 37.025 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 399 of 434[31m (9 FAILED)[39m (0 secs / 37.028 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 400 of 434[31m (9 FAILED)[39m (0 secs / 37.031 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 401 of 434[31m (9 FAILED)[39m (0 secs / 37.044 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 402 of 434[31m (9 FAILED)[39m (0 secs / 37.047 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 403 of 434[31m (9 FAILED)[39m (0 secs / 37.052 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 404 of 434[31m (9 FAILED)[39m (0 secs / 37.055 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 405 of 434[31m (9 FAILED)[39m (0 secs / 37.059 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 406 of 434[31m (9 FAILED)[39m (0 secs / 37.063 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 407 of 434[31m (9 FAILED)[39m (0 secs / 37.065 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 408 of 434[31m (9 FAILED)[39m (0 secs / 37.068 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 409 of 434[31m (9 FAILED)[39m (0 secs / 37.071 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 410 of 434[31m (9 FAILED)[39m (0 secs / 37.08 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 411 of 434[31m (9 FAILED)[39m (0 secs / 37.096 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 412 of 434[31m (9 FAILED)[39m (0 secs / 37.104 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 413 of 434[31m (9 FAILED)[39m (0 secs / 37.107 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 414 of 434[31m (9 FAILED)[39m (0 secs / 37.112 secs)
+04 12 2026 21:19:47.223:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/home_sections/1/2048/624
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 415 of 434[31m (9 FAILED)[39m (0 secs / 37.114 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 416 of 434[31m (9 FAILED)[39m (0 secs / 37.118 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 417 of 434[31m (9 FAILED)[39m (0 secs / 37.126 secs)
+04 12 2026 21:19:47.242:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/home_sections/1/2048/624
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 418 of 434[31m (9 FAILED)[39m (0 secs / 37.134 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 419 of 434[31m (9 FAILED)[39m (0 secs / 37.136 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 420 of 434[31m (9 FAILED)[39m (0 secs / 37.145 secs)
+04 12 2026 21:19:47.262:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/home_sections/2/2048/624
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 421 of 434[31m (9 FAILED)[39m (0 secs / 37.148 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 422 of 434[31m (9 FAILED)[39m (0 secs / 37.151 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 423 of 434[31m (9 FAILED)[39m (0 secs / 37.158 secs)
+04 12 2026 21:19:47.278:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/home_sections/3/426/426
+04 12 2026 21:19:47.279:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/home_sections/2/2048/624
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 424 of 434[31m (9 FAILED)[39m (0 secs / 37.162 secs)
+04 12 2026 21:19:47.284:WARN [web-server]: 404: /_karma_webpack_/api/public_photo/home_sections/1/2048/624
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 425 of 434[31m (9 FAILED)[39m (0 secs / 37.165 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 426 of 434[31m (9 FAILED)[39m (0 secs / 37.175 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 427 of 434[31m (9 FAILED)[39m (0 secs / 37.177 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 428 of 434[31m (9 FAILED)[39m (0 secs / 37.18 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 429 of 434[31m (9 FAILED)[39m (0 secs / 37.184 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 430 of 434[31m (9 FAILED)[39m (0 secs / 37.187 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 431 of 434[31m (9 FAILED)[39m (0 secs / 37.19 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 432 of 434[31m (9 FAILED)[39m (0 secs / 37.192 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 433 of 434[31m (9 FAILED)[39m (0 secs / 37.195 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 434 of 434[31m (9 FAILED)[39m (0 secs / 37.198 secs)
+[1A[2KChrome Headless 157.0.0.0 (Windows 10): Executed 434 of 434[31m (9 FAILED)[39m (37.454 secs / 37.198 secs)
+[31mTOTAL: 9 FAILED, 425 SUCCESS[39m
+✔ Browser application bundle generation complete.

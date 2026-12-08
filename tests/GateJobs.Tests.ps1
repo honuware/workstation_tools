@@ -1,0 +1,128 @@
+# What each gate runs: your checkouts by default, a stream's worktrees and volumes from its
+# stream.json, pinned or co-dev honuware, and the .cmd scripts' step reporting (run for real).
+Import-Module (Join-Path $PSScriptRoot '..\queue\GateJobs.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot '..\queue\GateResults.psm1') -Force
+$tools = Split-Path -Parent $PSScriptRoot
+
+function New-StreamFile([hashtable]$Content) {
+    $dir = Join-Path ([IO.Path]::GetTempPath()) ('workstation_tools_stream_' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Force (Join-Path $dir 'server\knottyyoga_server') | Out-Null
+    $Content | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $dir 'stream.json') -Encoding UTF8
+    $dir
+}
+
+Describe 'Gate names' {
+    It 'expands a group into its gates, in order' {
+        (Resolve-GateNames @('ky')) -join ',' | Should Be 'ky-win,ky-linux,ky-ui-win,ky-ui-linux'
+    }
+    It 'takes a comma list' {
+        (Resolve-GateNames @('hw,ky-cpp')) -join ',' | Should Be 'hw-win,hw-linux,ky-win,ky-linux'
+    }
+    It 'refuses an unknown gate and lists the real ones' {
+        { Resolve-GateNames @('ky-mac') } | Should Throw "Unknown gate 'ky-mac'"
+    }
+    It 'makes container names Docker accepts' {
+        Get-ContainerName 'ky-linux' 'Beta P13.1' | Should Be 'wq-ky-linux-beta-p13.1'
+    }
+}
+
+Describe 'Stream settings' {
+    It 'uses your checkouts and today''s volumes without a stream.json' {
+        $s = Get-StreamSettings
+        $s.Name | Should Be 'master'
+        $s.Repos['knottyyoga'] | Should Be 'C:\Users\mason\source\repos\knottyyoga'
+        $s.Volumes['knottyyoga-pinned'] | Should Be 'knottyyoga-linux-build-pinned'
+        $s.HonuwareCoDev | Should Be $false
+        $s.Cpus | Should Be 12
+    }
+    It 'reads a stream''s folders, volumes and honuware mode, keeping defaults for the rest' {
+        $dir = New-StreamFile @{ name = 'beta-p13'; repos = @{ knottyyoga = 'C:\Users\mason\wt\ky\a'; server_components = 'C:\Users\mason\wt\hw\a' }
+            honuwareCoDev = $true; linuxVolumes = @{ 'knottyyoga-codev' = 'stream-a-knottyyoga' }; ports = @{ server = 18081 } }
+        $s = Get-StreamSettings -StreamFile (Join-Path $dir 'stream.json')
+        $s.Name | Should Be 'beta-p13'
+        $s.Repos['knottyyoga'] | Should Be 'C:\Users\mason\wt\ky\a'
+        $s.Repos['communityfinder'] | Should Be 'C:\Users\mason\source\repos\communityfinder'
+        $s.HonuwareCoDev | Should Be $true
+        $s.Volumes['knottyyoga-codev'] | Should Be 'stream-a-knottyyoga'
+        $s.Volumes['honuware'] | Should Be 'honuware-linux-build'
+        Remove-Item $dir -Recurse -Force
+    }
+    It 'finds stream.json from a folder inside the worktree' {
+        $dir = New-StreamFile @{ name = 'x' }
+        Find-StreamFile (Join-Path $dir 'server\knottyyoga_server') | Should Be (Join-Path $dir 'stream.json')
+        Remove-Item $dir -Recurse -Force
+    }
+    It 'finds none outside a worktree' {
+        Find-StreamFile ([IO.Path]::GetTempPath()) | Should BeNullOrEmpty
+    }
+}
+
+Describe 'Linux gates' {
+    It 'builds knottyyoga against the pin on the pinned volume, 12 CPUs' {
+        $job = Get-GateJob -Gate 'ky-linux' -Settings (Get-StreamSettings) -ToolsDir $tools
+        $job.Label | Should Be 'knottyyoga Linux'
+        $job.Container | Should Be 'wq-ky-linux-master'
+        $job.Script | Should Match '-v knottyyoga-linux-build-pinned:/build'
+        $job.Script | Should Match '--cpuset-cpus=0-11'
+        $job.Script | Should Match '-v "C:/Users/mason/source/repos/knottyyoga/server:/src"'
+        $job.Script | Should Match '"GATE_PROGRAMS=knottyyoga_database_helper knottyyoga_helper knottyyoga_test_helper knottyyoga_the_server"'
+        $job.Script | Should Not Match 'HONUWARE_SRC_DIR'
+        $job.Script | Should Not Match ':/honuware'
+    }
+    It 'builds a co-dev stream against its own honuware worktree, on its own volume' {
+        $dir = New-StreamFile @{ name = 'beta-p13'; repos = @{ knottyyoga = 'C:\Users\mason\wt\ky\a'; server_components = 'C:\Users\mason\wt\hw\a' }
+            honuwareCoDev = $true; linuxVolumes = @{ 'knottyyoga-codev' = 'stream-a-knottyyoga' } }
+        $job = Get-GateJob -Gate 'ky-linux' -Settings (Get-StreamSettings -StreamFile (Join-Path $dir 'stream.json')) -ToolsDir $tools
+        $job.Script | Should Match '-v "C:/Users/mason/wt/ky/a/server:/src"'
+        $job.Script | Should Match '-v "C:/Users/mason/wt/hw/a:/honuware" -e HONUWARE_SRC_DIR=/honuware'
+        $job.Script | Should Match '-v stream-a-knottyyoga:/build'
+        $job.Container | Should Be 'wq-ky-linux-beta-p13'
+        Remove-Item $dir -Recurse -Force
+    }
+    It 'passes a test filter to the Linux gate' {
+        $job = Get-GateJob -Gate 'cf-linux' -Settings (Get-StreamSettings) -Filter 'ListingTargetTest.*' -ToolsDir $tools
+        $job.Script | Should Match 'bash /tools/app_gate.sh --gtest_filter=ListingTargetTest\.\*$'
+        $job.Script | Should Match 'GATE_BUILD_FUNCTION=cf_build'
+    }
+    It 'runs Karma on Linux with Chromium and the npm cache volume' {
+        $job = Get-GateJob -Gate 'ky-ui-linux' -Settings (Get-StreamSettings) -ToolsDir $tools
+        $job.Script | Should Match '-v "C:/Users/mason/source/repos/knottyyoga/ui:/src:ro"'
+        $job.Script | Should Match 'GATE_CHROMIUM=1'
+        $job.Script | Should Match '"GATE_STEP_1=test=npx ng test --watch=false --browsers=ChromeHeadlessNoSandbox"'
+        $job.Script | Should Match 'workstation-tools-npm-cache:/root/.npm'
+    }
+}
+
+Describe 'Windows gates' {
+    It 'builds each target on its own line with -j 12 and runs the tests' {
+        $job = Get-GateJob -Gate 'ky-win' -Settings (Get-StreamSettings) -ToolsDir $tools -Running @()
+        $job.Script | Should Match 'cmake --build \. -j 12 --target knottyyoga_tests'
+        $job.Script | Should Match 'cmake --build \. -j 12 --target knottyyoga_the_server'
+        $job.Script | Should Match '\.\\knottyyoga_tests\.exe --gtest_brief=1\r?\n'
+        $job.Script | Should Match 'echo HONUWARE pinned'
+    }
+    It 'skips a program that is running from the build folder, instead of failing to link it' {
+        $job = Get-GateJob -Gate 'ky-win' -Settings (Get-StreamSettings) -ToolsDir $tools -Running @('knottyyoga_the_server')
+        $job.Script | Should Match 'echo STEP knottyyoga_the_server skipped running from this build folder'
+        $job.Script | Should Not Match '--target knottyyoga_the_server'
+    }
+    It 'passes a test filter to the test program' {
+        $job = Get-GateJob -Gate 'hw-win' -Settings (Get-StreamSettings) -Filter 'CsrfGuard*' -ToolsDir $tools
+        $job.Script | Should Match '\.\\honuware_test_runner\.exe --gtest_brief=1 --gtest_filter=CsrfGuard\*'
+    }
+}
+
+Describe 'The .cmd step reporting, run for real' {
+    It 'runs every step, reports each exit code (a negative one too) and fails the script' {
+        $dir = Join-Path ([IO.Path]::GetTempPath()) ('workstation_tools_cmd_' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Force $dir | Out-Null
+        $script = New-AngularWindowsScript $dir @('first=cmd /c exit 0', 'second=cmd /c exit 3', 'third=cmd /c exit -1')
+        Set-Content (Join-Path $dir 'gate.cmd') $script -Encoding ASCII
+        $output = cmd /c "`"$(Join-Path $dir 'gate.cmd')`"" 2>&1
+        $code = $LASTEXITCODE
+        $summary = Read-GateLog -Text ($output -join "`n")
+        ($summary.Steps | ForEach-Object { "$($_.Name)=$($_.Exit)" }) -join ',' | Should Be 'first=0,second=3,third=-1'
+        $code | Should Be 1
+        Remove-Item $dir -Recurse -Force
+    }
+}

@@ -1,0 +1,15 @@
+chunk-T5Z3NPBH.js                                                         | guide-routes                                                           | 883 bytes | 
+chunk-J74AXNPM.js                                                         | contributions                                                          | 508 bytes | 
+chunk-LP7MPJCR.js                                                         | tips                                                                   | 502 bytes | 
+
+Application bundle generation complete. [5.750 seconds] - 2026-12-05T19:15:27.146Z
+
+
+ RUN  v4.1.10 C:/Users/mason/source/repos/communityfinder/ui
+
+
+ Test Files  84 passed (84)
+      Tests  713 passed (713)
+   Start at  11:15:27
+   Duration  20.69s (transform 14.41s, setup 85.64s, import 91.46s, tests 61.57s, environment 704.50s)
+

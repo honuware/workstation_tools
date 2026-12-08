@@ -1,0 +1,12 @@
+[90mstderr[2m | src/app/pages/events/submit-event.spec.ts[2m > [22m[2mSubmitEventPage[2m > [22m[2mafter sending[2m > [22m[2mstarts a fresh form for another
+[22m[39mNG0956: The configured tracking expression (track by identity) caused re-creation of the entire collection of size 1. This is an expensive operation requiring destruction and subsequent creation of DOM nodes, directives, components etc. Please review the "track expression" and make sure that it uniquely identifies items in a collection. Find more at https://v21.angular.dev/errors/NG0956
+
+ [32m✓[39m [30m[46m communityfinder-ui [49m[39m src/app/pages/events/submit-event.spec.ts [2m([22m[2m43 tests[22m[2m)[22m[33m 5509[2mms[22m[39m
+       [33m[2m✓[22m[39m shows the paused notice on load, and the form once they are back on [33m 348[2mms[22m[39m
+       [33m[2m✓[22m[39m takes up to 12 dates [33m 396[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m84 passed[39m[22m[90m (84)[39m
+[2m      Tests [22m [1m[32m733 passed[39m[22m[90m (733)[39m
+[2m   Start at [22m 08:14:52
+[2m   Duration [22m 7.10s[2m (transform 1.82s, setup 1.32s, import 5.94s, tests 25.31s, environment 26.66s)[22m
+
