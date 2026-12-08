@@ -10,5 +10,8 @@ plan is `Better using Claude for Agentic development.md` in
   gate logs in `tests\fixtures`; add a real log excerpt when supporting a new output format.
 - The `.sh` files run inside Linux containers and must keep LF line endings
   (`.gitattributes` enforces it).
+- Function names use approved PowerShell verbs (`Get-Verb`); `Import-Module` warns otherwise.
+- Don't name a variable after a parameter in another case (`$now` vs `$Now`): PowerShell
+  variables are case-insensitive, and assigning converts to the parameter's type.
 - Generated `.cmd` scripts compare exit codes with `if not "%CODE%"=="0"`, never
   `if errorlevel 1` (ninja exits -1, which `errorlevel 1` misses).

@@ -14,7 +14,8 @@ comes from.
 .\gate.ps1 ky                          # knottyyoga: C++ and Angular, Windows and Linux
 .\gate.ps1 ky-win -Filter 'ClassHelperTest.*'
 .\gate.ps1 hw,ky-cpp                   # honuware, then knottyyoga's C++ on both platforms
-.\gate.ps1 -Status                     # what's running, what's waiting, the last results
+.\gate.ps1 cf -Priority 4              # CommunityFinder, at Low priority
+.\gate.ps1 -Status                     # what's running, what's waiting (in run order), the last results
 .\gate.ps1 -List                       # every gate and group
 ```
 
@@ -28,9 +29,13 @@ knottyyoga Windows (pinned a3fd7ef): 6356 passed; knottyyoga_the_server not buil
 
 ### What it does
 
-- **One job at a time.** A system-wide lock; waiting jobs go in arrival order. If a job is
-  killed (Claude Code stops background work when memory runs low), Windows releases its lock
-  and the next job starts.
+- **One job at a time.** A system-wide lock. If a job is killed (Claude Code stops background
+  work when memory runs low), Windows releases its lock and the next job starts.
+- **Highest priority first.** Waiting jobs run by priority: `1` Urgent, `2` High, `3` Normal
+  (the default), `4` Low, `5` Someday; oldest first among equals. A running job is never
+  stopped. A job moves up one level for every two hours it waits, so low-priority work still
+  finishes. The priority comes from `-Priority`, else the stream's `stream.json` (the work
+  item's priority, set by the dispatcher), else Normal.
 - **A quiet machine first.** Before a job starts, it waits until nothing heavy runs outside
   the queue (a compiler, a test program, an Angular test run, a build container) and at least
   10 GB of memory is free (`-MinFreeGB`), and it says what it's waiting for. `-NoWait` refuses
@@ -60,8 +65,9 @@ Groups: `ky`, `ky-cpp`, `ky-ui`, `hw`, `cf`, `hwui`, `obs`.
 ### Streams
 
 Run from inside a stream's worktree (or with `-Stream <folder>`), the gates read the stream's
-`stream.json`: its repo folders, its own Docker build volumes, and whether the apps build
-against the pinned honuware or the stream's own honuware worktree (`honuwareCoDev`). Without a
+`stream.json`: its repo folders, its own Docker build volumes, whether the apps build
+against the pinned honuware or the stream's own honuware worktree (`honuwareCoDev`), and the
+priority of the work item in it (`priority`). Without a
 `stream.json`, they use your checkouts in `C:\Users\mason\source\repos` and the volumes the
 gates have always used. The fields are listed at the top of `queue\GateJobs.psm1`.
 

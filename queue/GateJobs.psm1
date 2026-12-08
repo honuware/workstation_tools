@@ -1,9 +1,11 @@
 # The gates: what each heavy job runs, for your own checkouts or for a stream's worktrees.
 #
-# A stream's settings come from stream.json in its worktree (written by new_stream in
-# Phase 2). Without one, the gates run against your checkouts in source\repos, with the
-# Docker volumes they use today. stream.json fields read here (all optional):
+# A stream's settings come from stream.json in its slot's worktree (written by new_slot in
+# the plan's 2.2; checkout_item sets priority for the work item in the slot). Without one,
+# the gates run against your checkouts in source\repos, with the Docker volumes they use
+# today. stream.json fields read here (all optional):
 #   name           the stream's name, used in logs and container names
+#   priority       the work item's priority, 1 (Urgent) to 5 (Someday); default 3 (Normal)
 #   repos          folder per repo: knottyyoga, server_components, communityfinder,
 #                  honuware-web-components, creator_studio
 #   honuwareCoDev  true: the apps build against repos.server_components, not the pin
@@ -97,6 +99,7 @@ function Get-StreamSettings {
         HonuwareCoDev = $false
         Volumes       = [ordered]@{}
         Cpus          = 12
+        Priority      = 3
         File          = $null
     }
     foreach ($k in $script:DefaultVolumes.Keys) { $s.Volumes[$k] = $script:DefaultVolumes[$k] }
@@ -109,6 +112,13 @@ function Get-StreamSettings {
         if ($props -contains 'honuwareCoDev') { $s.HonuwareCoDev = [bool]$j.honuwareCoDev }
         if ($props -contains 'linuxVolumes' -and $j.linuxVolumes) { foreach ($p in $j.linuxVolumes.PSObject.Properties) { $s.Volumes[$p.Name] = [string]$p.Value } }
         if ($props -contains 'cpus' -and $j.cpus) { $s.Cpus = [int]$j.cpus }
+        if ($props -contains 'priority' -and $null -ne $j.priority) {
+            $p = 0
+            if (-not [int]::TryParse([string]$j.priority, [ref]$p) -or $p -lt 1 -or $p -gt 5) {
+                throw "stream.json's priority must be 1 (Urgent) to 5 (Someday), not '$($j.priority)': $StreamFile"
+            }
+            $s.Priority = $p
+        }
     }
     [pscustomobject]$s
 }

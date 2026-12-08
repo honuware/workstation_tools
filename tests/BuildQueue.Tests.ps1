@@ -1,4 +1,4 @@
-# The queue: one job at a time, in arrival order; a killed job frees the lock; what counts as
+﻿# The queue: one job at a time, by priority then arrival; a killed job frees the lock; what counts as
 # heavy work; waiting for a quiet machine. The ordering tests start real PowerShell processes
 # against a private lock and state folder, so they never touch the real queue.
 Import-Module (Join-Path $PSScriptRoot '..\queue\BuildQueue.psm1') -Force
@@ -11,11 +11,17 @@ function New-TestQueue {
     [pscustomobject]@{ Lock = "Local\workstation_tools_test_$id"; State = $dir; Marks = (Join-Path $dir 'marks.txt') }
 }
 
-function Start-QueuedJob($Queue, [string]$Name, [int]$Seconds) {
+function Start-QueuedJob($Queue, [string]$Name, [int]$Seconds, [int]$Priority = 3) {
     $out = Join-Path $Queue.State "$Name.out"
     Start-Process powershell -PassThru -WindowStyle Hidden -RedirectStandardOutput $out -ArgumentList @(
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$helper`"", '-Name', $Name,
-        '-LockName', $Queue.Lock, '-StateDir', "`"$($Queue.State)`"", '-Marks', "`"$($Queue.Marks)`"", '-Seconds', $Seconds)
+        '-LockName', $Queue.Lock, '-StateDir', "`"$($Queue.State)`"", '-Marks', "`"$($Queue.Marks)`"", '-Seconds', $Seconds,
+        '-Priority', $Priority)
+}
+
+function New-Ticket([string]$Job, [int]$Priority, [datetime]$Since, [string]$File = '') {
+    if (-not $File) { $File = '{0:yyyyMMdd-HHmmss-fffffff}-1.json' -f $Since }
+    [pscustomobject]@{ job = $Job; stream = 'test'; priority = $Priority; since = $Since.ToString('o'); file = $File }
 }
 
 function Read-Marks($Queue) {
@@ -73,6 +79,126 @@ Describe 'The queue runs one job at a time' {
             (Get-QueueStatus -StateDir $q.State).Running | Should BeNullOrEmpty
         }
         finally { Stop-Leftovers $q; Remove-Item $q.State -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
+    It 'runs a later high-priority job before an earlier low-priority one, and never stops the running job' {
+        $q = New-TestQueue
+        try {
+            $a = Start-QueuedJob $q 'A' 6 5      # Someday, running first
+            (Wait-Until { (Read-Marks $q).ContainsKey('start A') }) | Should Be $true
+            $b = Start-QueuedJob $q 'B' 1 4      # Low, queued first
+            (Wait-Until { @((Get-QueueStatus -StateDir $q.State).Waiting).Count -eq 1 }) | Should Be $true
+            $c = Start-QueuedJob $q 'C' 1 1      # Urgent, queued second
+            (Wait-Until { @((Get-QueueStatus -StateDir $q.State).Waiting).Count -eq 2 }) | Should Be $true
+            $status = Get-QueueStatus -StateDir $q.State
+            ($status.Waiting | ForEach-Object { $_.job }) -join ',' | Should Be 'C,B'
+            $status.Running.job | Should Be 'A'
+            $status.Running.priority | Should Be 5
+
+            foreach ($p in @($a, $b, $c)) { $p.WaitForExit(60000) | Should Be $true }
+            $m = Read-Marks $q
+            $m.Count | Should Be 6
+            $m['end A'] -le $m['start C'] | Should Be $true     # A finished; it wasn't stopped
+            $m['end C'] -le $m['start B'] | Should Be $true     # C went ahead of B
+        }
+        finally { Stop-Leftovers $q; Remove-Item $q.State -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
+    It 'keeps arrival order among equal priorities' {
+        $q = New-TestQueue
+        try {
+            $a = Start-QueuedJob $q 'A' 5 2
+            (Wait-Until { (Read-Marks $q).ContainsKey('start A') }) | Should Be $true
+            $b = Start-QueuedJob $q 'B' 1 2
+            (Wait-Until { @((Get-QueueStatus -StateDir $q.State).Waiting).Count -eq 1 }) | Should Be $true
+            $c = Start-QueuedJob $q 'C' 1 2
+            (Wait-Until { @((Get-QueueStatus -StateDir $q.State).Waiting).Count -eq 2 }) | Should Be $true
+            foreach ($p in @($a, $b, $c)) { $p.WaitForExit(60000) | Should Be $true }
+            $m = Read-Marks $q
+            $m['end B'] -le $m['start C'] | Should Be $true
+        }
+        finally { Stop-Leftovers $q; Remove-Item $q.State -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+Describe 'Queue order' {
+    $now = [datetime]'2026-12-08T12:00:00'
+
+    It 'puts a later high-priority job before an earlier low-priority one' {
+        $order = Get-QueueOrder -Now $now -Tickets @(
+            (New-Ticket 'low' 4 $now.AddMinutes(-30)),
+            (New-Ticket 'high' 2 $now.AddMinutes(-5)))
+        ($order | ForEach-Object { $_.job }) -join ',' | Should Be 'high,low'
+    }
+    It 'keeps arrival order among equal priorities' {
+        $order = Get-QueueOrder -Now $now -Tickets @(
+            (New-Ticket 'second' 3 $now.AddMinutes(-5)),
+            (New-Ticket 'first' 3 $now.AddMinutes(-20)),
+            (New-Ticket 'third' 3 $now.AddMinutes(-1)))
+        ($order | ForEach-Object { $_.job }) -join ',' | Should Be 'first,second,third'
+    }
+    It 'breaks a tie at the same instant by ticket name' {
+        $t = $now.AddMinutes(-3)
+        $order = Get-QueueOrder -Now $now -Tickets @(
+            (New-Ticket 'b' 3 $t '20261208-115700-0000000-200.json'),
+            (New-Ticket 'a' 3 $t '20261208-115700-0000000-100.json'))
+        ($order | ForEach-Object { $_.job }) -join ',' | Should Be 'a,b'
+    }
+    It 'moves a job up a level once it has waited two hours, ahead of newer jobs at that level' {
+        $order = Get-QueueOrder -Now $now -Tickets @(
+            (New-Ticket 'normal-new' 3 $now.AddMinutes(-10)),
+            (New-Ticket 'low-old' 4 $now.AddHours(-2.1)))
+        ($order | ForEach-Object { $_.job }) -join ',' | Should Be 'low-old,normal-new'
+    }
+    It 'doesn''t move a job up before two hours' {
+        $order = Get-QueueOrder -Now $now -Tickets @(
+            (New-Ticket 'normal-new' 3 $now.AddMinutes(-10)),
+            (New-Ticket 'low-old' 4 $now.AddHours(-1.9)))
+        ($order | ForEach-Object { $_.job }) -join ',' | Should Be 'normal-new,low-old'
+    }
+    It 'treats a ticket without a priority as Normal' {
+        $old = [pscustomobject]@{ job = 'old'; stream = 'test'; since = $now.AddMinutes(-20).ToString('o'); file = 'x.json' }
+        $order = Get-QueueOrder -Now $now -Tickets @((New-Ticket 'low' 4 $now.AddMinutes(-30)), $old)
+        ($order | ForEach-Object { $_.job }) -join ',' | Should Be 'old,low'
+    }
+    It 'returns an empty list for no tickets' {
+        (Get-QueueOrder -Tickets @()).Count | Should Be 0
+    }
+}
+
+Describe 'Get-EffectivePriority' {
+    $now = [datetime]'2026-12-08T12:00:00'
+    It 'is the job''s own priority for under two hours' {
+        Get-EffectivePriority -Priority 4 -Since $now.AddMinutes(-119) -Now $now | Should Be 4
+    }
+    It 'rises one level for every two hours' {
+        Get-EffectivePriority -Priority 4 -Since $now.AddHours(-2) -Now $now | Should Be 3
+        Get-EffectivePriority -Priority 5 -Since $now.AddHours(-5) -Now $now | Should Be 3
+    }
+    It 'never rises above Urgent' {
+        Get-EffectivePriority -Priority 3 -Since $now.AddHours(-30) -Now $now | Should Be 1
+    }
+    It 'ignores a start time in the future (a clock change)' {
+        Get-EffectivePriority -Priority 3 -Since $now.AddHours(3) -Now $now | Should Be 3
+    }
+}
+
+Describe 'Format-QueueStatus' {
+    $now = [datetime]'2026-12-08T12:00:00'
+    It 'shows the running job and each waiting job with its priority, in run order' {
+        $status = [pscustomobject]@{
+            Running = [pscustomobject]@{ job = 'ky-win'; stream = 'ky-a'; priority = 2; since = $now.AddMinutes(-4).ToString('o'); log = 'C:\x.log' }
+            Waiting = @((New-Ticket 'cf-linux' 4 $now.AddMinutes(-3)))
+        }
+        $lines = Format-QueueStatus $status -Now $now
+        $lines[0] | Should Match '^Running: ky-win for ky-a, priority 2 High, since .*Log: C:\\x\.log$'
+        $lines[1] | Should Match '^Waiting: cf-linux for test, priority 4 Low, since '
+    }
+    It 'says when waiting has raised a job''s priority' {
+        $status = [pscustomobject]@{ Running = $null; Waiting = @((New-Ticket 'obs-linux' 5 $now.AddHours(-2.5))) }
+        $lines = Format-QueueStatus $status -Now $now
+        $lines[0] | Should Be 'Running: nothing'
+        $lines[1] | Should Match 'priority 4 Low \(raised from 5 Someday after waiting\)'
     }
 }
 

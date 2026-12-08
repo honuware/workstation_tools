@@ -34,6 +34,22 @@ Describe 'Stream settings' {
         $s.Volumes['knottyyoga-pinned'] | Should Be 'knottyyoga-linux-build-pinned'
         $s.HonuwareCoDev | Should Be $false
         $s.Cpus | Should Be 12
+        $s.Priority | Should Be 3
+    }
+    It 'reads the work item''s priority' {
+        $dir = New-StreamFile @{ name = 'ky-a'; priority = 2 }
+        (Get-StreamSettings -StreamFile (Join-Path $dir 'stream.json')).Priority | Should Be 2
+        Remove-Item $dir -Recurse -Force
+    }
+    It 'keeps Normal when stream.json has no priority' {
+        $dir = New-StreamFile @{ name = 'ky-a' }
+        (Get-StreamSettings -StreamFile (Join-Path $dir 'stream.json')).Priority | Should Be 3
+        Remove-Item $dir -Recurse -Force
+    }
+    It 'refuses a priority outside 1 to 5' {
+        $dir = New-StreamFile @{ name = 'ky-a'; priority = 7 }
+        { Get-StreamSettings -StreamFile (Join-Path $dir 'stream.json') } | Should Throw "priority must be 1 (Urgent) to 5 (Someday), not '7'"
+        Remove-Item $dir -Recurse -Force
     }
     It 'reads a stream''s folders, volumes and honuware mode, keeping defaults for the rest' {
         $dir = New-StreamFile @{ name = 'beta-p13'; repos = @{ knottyyoga = 'C:\Users\mason\wt\ky\a'; server_components = 'C:\Users\mason\wt\hw\a' }

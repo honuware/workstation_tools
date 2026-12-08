@@ -10,8 +10,12 @@
   results.log beside the logs.
 
   Run from a stream's worktree (or pass -Stream), the gates use that stream's stream.json:
-  its folders, Docker volumes and honuware mode. Anywhere else they use your checkouts in
-  C:\Users\mason\source\repos.
+  its folders, Docker volumes, honuware mode and priority. Anywhere else they use your
+  checkouts in C:\Users\mason\source\repos.
+
+  Waiting gates run highest priority first (1 Urgent, 2 High, 3 Normal, 4 Low, 5 Someday),
+  oldest first among equals. A running gate is never stopped, and a gate moves up one level
+  for every two hours it waits. -Priority overrides stream.json's; the default is 3 (Normal).
 
 .EXAMPLE
   .\gate.ps1 ky                        # knottyyoga: C++ and Angular, Windows and Linux
@@ -19,6 +23,8 @@
   .\gate.ps1 ky-win -Filter 'ClassHelperTest.*'
 .EXAMPLE
   .\gate.ps1 hw,ky-cpp -Stream C:\Users\mason\wt\ky\a
+.EXAMPLE
+  .\gate.ps1 cf -Priority 4
 .EXAMPLE
   .\gate.ps1 -Status
 .EXAMPLE
@@ -29,6 +35,7 @@ param(
     [Parameter(ParameterSetName = 'Run', Position = 0, Mandatory = $true)][string[]]$Gates,
     [Parameter(ParameterSetName = 'Run')][string]$Stream,
     [Parameter(ParameterSetName = 'Run')][string]$Filter,
+    [Parameter(ParameterSetName = 'Run')][ValidateRange(1, 5)][int]$Priority,
     [Parameter(ParameterSetName = 'Run')][switch]$NoWait,
     [Parameter(ParameterSetName = 'Run')][double]$MinFreeGB = 10,
     [Parameter(ParameterSetName = 'Status')][switch]$Status,
@@ -52,10 +59,7 @@ if ($List) {
 }
 
 if ($Status) {
-    $s = Get-QueueStatus -StateDir $stateDir
-    if ($s.Running) { "Running: $($s.Running.job) for $($s.Running.stream), since $(([datetime]$s.Running.since).ToString('t')). Log: $($s.Running.log)" }
-    else { 'Running: nothing' }
-    if ($s.Waiting.Count -gt 0) { foreach ($w in $s.Waiting) { "Waiting: $($w.job) for $($w.stream), since $(([datetime]$w.since).ToString('t'))" } }
+    Format-QueueStatus (Get-QueueStatus -StateDir $stateDir)
     $busy = Get-HeavyWork
     if (@($busy).Count -gt 0) { "Heavy work outside the queue: $($busy -join '; ')" }
     'Free memory: {0:N1} GB' -f (Get-FreeMemoryGB)
@@ -70,6 +74,7 @@ $names = Resolve-GateNames $Gates
 $streamFile = Find-StreamFile $(if ($Stream) { $Stream } else { (Get-Location).Path })
 if ($Stream -and -not $streamFile) { throw "No stream.json in $Stream or above it." }
 $settings = Get-StreamSettings -StreamFile $streamFile
+$jobPriority = $(if ($PSBoundParameters.ContainsKey('Priority')) { $Priority } else { $settings.Priority })
 Remove-OldLogs -StateDir $stateDir
 $scripts = Join-Path $stateDir 'scripts'
 New-Item -ItemType Directory -Force $scripts | Out-Null
@@ -79,8 +84,8 @@ foreach ($gate in $names) {
     $job = Get-GateJob -Gate $gate -Settings $settings -Filter $Filter -ToolsDir $PSScriptRoot
     $commandFile = Join-Path $scripts ('{0}-{1}.cmd' -f $gate, $PID)
     Set-Content -Path $commandFile -Value $job.Script -Encoding ASCII
-    Write-Host "[$((Get-Date).ToString('t'))] $($job.Label) for $($settings.Name): queued"
-    $run = Invoke-QueuedJob -Job $gate -Stream $settings.Name -CommandFile $commandFile -MinFreeGB $MinFreeGB -NoWait:$NoWait -StateDir $stateDir
+    Write-Host "[$((Get-Date).ToString('t'))] $($job.Label) for $($settings.Name): queued, priority $(Get-PriorityName $jobPriority)"
+    $run = Invoke-QueuedJob -Job $gate -Stream $settings.Name -Priority $jobPriority -CommandFile $commandFile -MinFreeGB $MinFreeGB -NoWait:$NoWait -StateDir $stateDir
     Remove-Item $commandFile -ErrorAction SilentlyContinue
     $summary = Read-GateLog -Text ([IO.File]::ReadAllText($run.Log))
     $line = Format-GateResult -Label $job.Label -Summary $summary -ExitCode $run.ExitCode
