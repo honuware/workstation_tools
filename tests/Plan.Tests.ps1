@@ -1,4 +1,4 @@
-# The dispatcher's decisions (plan 2.7's and 2.8's test lists), on plain objects.
+﻿# The dispatcher's decisions (plan 2.7's and 2.8's test lists), on plain objects.
 $root = Split-Path -Parent $PSScriptRoot
 Import-Module (Join-Path $root 'dispatch\Plan.psm1') -Force
 
@@ -304,5 +304,76 @@ Describe 'Stacked work items (D15)' {
         Get-Clash $a $b $byName | Should BeNullOrEmpty
         $c = New-TestItem 'C' -HotFiles @('main.cpp'); $byName['C'] = $c
         Get-Clash $a $c $byName | Should Be 'both change main.cpp'
+    }
+    It 'runs a sweep ("hot files: everything") alone in its repo, but beside another repo''s work' {
+        $byName = @{}
+        $sweep = New-TestItem 'Sweep' -HotFiles @('everything'); $byName['Sweep'] = $sweep
+        $small = New-TestItem 'Small'; $byName['Small'] = $small
+        $other = New-TestItem 'Other' -Repo server_components; $byName['Other'] = $other
+        Get-Clash $small $sweep $byName | Should Be 'Sweep changes files all over knottyyoga'
+        Get-Clash $sweep $other $byName | Should BeNullOrEmpty
+    }
+}
+
+Describe 'Deciding by looking: options side by side (D10)' {
+    $optionProps = { param([string]$Letter) @{ option_of = '[[Beta 11.4]]'; option = $Letter; option_text = "Option $Letter" } }
+    function New-Parent([string]$Status = 'waiting-options', [string]$Slot = '') {
+        New-TestItem 'Beta 11.4' -State Active -Status $Status -Stage build -StageState done -Branch 'claude/ky/beta-11.4' -Slot $Slot `
+            -Props @{ options_question = 'Where Book goes' }
+    }
+    It 'builds an option with the option stage (Sonnet, high), once its item has built something' {
+        $a = New-TestItem 'Beta 11.4 option A' -DependsOn @('Beta 11.4') -Props (& $optionProps 'A')
+        Get-NextStage $a | Should Be 'option'
+        (Get-StageModel -Stage option) | ForEach-Object { "$($_.Model) $($_.Effort)" } | Should Be 'sonnet high'
+        $plan = Get-DispatchPlan -Items @((New-Parent), $a) -Projects $projects -Now $now
+        "$((Get-Starts $plan).Item) $((Get-Starts $plan).Stage)" | Should Be 'Beta 11.4 option A option'
+        $building = New-TestItem 'Beta 11.4' -State Active -Stage build -StageState running -Branch 'claude/ky/beta-11.4' -Session 'x'
+        @(Get-Starts (Get-DispatchPlan -Items @($building, $a) -Projects $projects -Now $now -Sessions @([pscustomobject]@{ Id = 'x'; SessionId = ''; State = 'working' }))).Count | Should Be 0
+    }
+    It 'walks an option through after it''s built, with no review, then frees its slot for the comparison' {
+        $a = New-TestItem 'Beta 11.4 option A' -State Active -Stage option -StageState done -Slot a -DependsOn @('Beta 11.4') -Props (& $optionProps 'A')
+        Get-NextStage $a | Should Be 'walkthrough'
+        $a.Stage = 'walkthrough'
+        Get-NextStage $a | Should Be 'option-ready'
+        $plan = Get-DispatchPlan -Items @((New-Parent), $a) -Projects $projects -Now $now -Slots @{ a = @{ item = 'Beta 11.4 option A' } }
+        (Get-Kinds $plan) | Should Be @('OptionReady Beta 11.4 option A')
+        $plan.Actions[0].Slot | Should Be 'a'
+        $a.Status = 'option-ready'
+        (Get-Kinds (Get-DispatchPlan -Items @((New-Parent), $a) -Projects $projects -Now $now)).Count | Should Be 0
+    }
+    It 'takes the waiting item out of its slot, and says how its options are getting on' {
+        $a = New-TestItem 'Beta 11.4 option A' -State Active -Status option-ready -Stage walkthrough -StageState done -DependsOn @('Beta 11.4') -Props (& $optionProps 'A')
+        $b = New-TestItem 'Beta 11.4 option B' -State Active -Stage option -StageState running -Session 's' -Slot b -DependsOn @('Beta 11.4') -Props (& $optionProps 'B')
+        $plan = Get-DispatchPlan -Items @((New-Parent -Slot a), $a, $b) -Projects $projects -Now $now -Slots @{ a = @{ item = 'Beta 11.4' }; b = @{ item = 'Beta 11.4 option B' } } `
+            -Sessions @([pscustomobject]@{ Id = 's'; SessionId = ''; State = 'working' })
+        (Get-Kinds $plan) | Should Be @('Release Beta 11.4')
+        ($plan.Waiting -join "`n") | Should Match 'Beta 11\.4: its options are being built \(A ready, B building\) \(D10\)'
+    }
+    It 'asks for the comparison once every option is ready, in letter order, with the question' {
+        $b = New-TestItem 'Beta 11.4 option B' -State Active -Status option-ready -Stage walkthrough -StageState done -DependsOn @('Beta 11.4') -Props (& $optionProps 'B')
+        $a = New-TestItem 'Beta 11.4 option A' -State Active -Status option-ready -Stage walkthrough -StageState done -DependsOn @('Beta 11.4') -Props (& $optionProps 'A')
+        $plan = Get-DispatchPlan -Items @((New-Parent), $b, $a) -Projects $projects -Now $now
+        (Get-Kinds $plan) | Should Be @('Compare Beta 11.4')
+        (@($plan.Actions[0].Options) | ForEach-Object { "$($_.Name)=$($_.Item)" }) -join '|' | Should Be 'A=Beta 11.4 option A|B=Beta 11.4 option B'
+        $plan.Actions[0].Question | Should Be 'Where Book goes'
+    }
+    It 'waits for you while the comparison is open, and carries on with the one you tick' {
+        $a = New-TestItem 'Beta 11.4 option A' -State Active -Status option-ready -Stage walkthrough -StageState done -DependsOn @('Beta 11.4') -Props (& $optionProps 'A')
+        $b = New-TestItem 'Beta 11.4 option B' -State Active -Status option-ready -Stage walkthrough -StageState done -DependsOn @('Beta 11.4') -Props (& $optionProps 'B')
+        $open = [pscustomobject]@{ Name = 'Beta 11.4- Where Book goes'; Path = 'C:\v\For you\c.md'; Item = 'Beta 11.4'; Chosen = ''
+            OptionItems = [ordered]@{ A = 'Beta 11.4 option A'; B = 'Beta 11.4 option B' } }
+        $plan = Get-DispatchPlan -Items @((New-Parent), $a, $b) -Projects $projects -Now $now -Comparisons @($open)
+        (Get-Kinds $plan).Count | Should Be 0
+        ($plan.Waiting -join "`n") | Should Match 'Beta 11\.4: waits for you to choose in Beta 11\.4- Where Book goes \(D10\)'
+        $open.Chosen = 'B'
+        $plan = Get-DispatchPlan -Items @((New-Parent), $a, $b) -Projects $projects -Now $now -Comparisons @($open)
+        (Get-Kinds $plan) | Should Be @('Choose Beta 11.4')
+        $plan.Actions[0].ChosenItem | Should Be 'Beta 11.4 option B'
+        @($plan.Actions[0].Others) | Should Be @('Beta 11.4 option A')
+        $plan.Actions[0].Comparison | Should Be 'C:\v\For you\c.md'
+    }
+    It 'counts a decided option as finished' {
+        $done = New-TestItem 'Beta 11.4 option A' -State Completed -Status not-chosen -Props (& $optionProps 'A')
+        (Get-Kinds (Get-DispatchPlan -Items @($done) -Projects $projects -Now $now)).Count | Should Be 0
     }
 }

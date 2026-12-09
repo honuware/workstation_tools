@@ -124,6 +124,46 @@ function Get-DecisionEvent {
     $new
 }
 
+function Get-GuardEvent {
+    <# What the stream guard refused since the last run (D8: "refused, and notifies you
+       instead"), from guard_blocked.jsonl, named by the work item whose slot folder the session
+       was in (-Folders: folder -> item). One event per item and reason, however many tries.
+       The records move to guard_history.jsonl, so each is told once. #>
+    param([Parameter(Mandatory = $true)][string]$StateDir, [System.Collections.IDictionary]$Folders = @{})
+    $path = Join-Path $StateDir 'guard_blocked.jsonl'
+    $reading = Join-Path $StateDir 'guard_blocked.reading.jsonl'
+    # The guard may append while we read: take the file away first (a rename is atomic), and
+    # pick up one a stopped run left behind.
+    if (Test-Path $path) {
+        if (Test-Path $reading) { [IO.File]::AppendAllText($reading, [IO.File]::ReadAllText($path), $script:Utf8NoBom); Remove-Item -LiteralPath $path -Force }
+        else { Move-Item -LiteralPath $path -Destination $reading }
+    }
+    if (-not (Test-Path $reading)) { return }
+    $text = [IO.File]::ReadAllText($reading)
+    [IO.File]::AppendAllText((Join-Path $StateDir 'guard_history.jsonl'), $text, $script:Utf8NoBom)
+    Remove-Item -LiteralPath $reading -Force
+    $groups = [ordered]@{}
+    foreach ($line in @($text -split "`r?`n" | Where-Object { $_.Trim() })) {
+        try { $r = $line | ConvertFrom-Json } catch { continue }
+        $cwd = ([string]$r.cwd -replace '/', '\').TrimEnd('\')
+        $item = $null; $best = -1
+        foreach ($f in @($Folders.Keys)) {
+            $folder = ([string]$f -replace '/', '\').TrimEnd('\')
+            if (($cwd -ieq $folder -or $cwd.StartsWith("$folder\", [StringComparison]::OrdinalIgnoreCase)) -and $folder.Length -gt $best) {
+                $item = [string]$Folders[$f]; $best = $folder.Length
+            }
+        }
+        $key = "$item|$($r.reason)"
+        if (-not $groups.Contains($key)) { $groups[$key] = [pscustomobject]@{ Item = $item; Cwd = $cwd; Reason = [string]$r.reason; Count = 0 } }
+        $groups[$key].Count++
+    }
+    foreach ($g in $groups.Values) {
+        $who = $(if ($g.Item) { $g.Item } else { "A session in $($g.Cwd)" })
+        $what = $(if ($g.Count -eq 1) { 'a command' } else { "$($g.Count) commands" })
+        New-DispatchEvent -Kind other -Item $(if ($g.Item) { $g.Item } else { '' }) -Text "${who}: the stream guard refused $what ($($g.Reason))."
+    }
+}
+
 # ---------------------------------------------------------------- sending
 
 function Get-NotifySetting {
@@ -189,4 +229,4 @@ function Send-Notification {
 }
 
 Export-ModuleMember -Function New-DispatchEvent, Test-QuietHour, Get-HeldEvent, Get-NightSummary, Submit-DispatchEvent,
-    Get-HeldQueueLines, Get-DecisionEvent, Get-NotifySetting, Get-PhoneRequest, Send-PhoneNotification, Send-Notification
+    Get-HeldQueueLines, Get-DecisionEvent, Get-GuardEvent, Get-NotifySetting, Get-PhoneRequest, Send-PhoneNotification, Send-Notification

@@ -206,7 +206,7 @@ Describe 'The stage prompts' {
     $repo = [pscustomobject]@{ Name = 'knottyyoga'; MainBranch = 'master'; Gates = 'ky' }
     $item = [pscustomobject]@{ Name = 'B'; Path = 'C:\v\Active\B.md'; Doc = 'C:\plans\Beta.md'; Phase = '13.2'; Branch = 'claude/ky/b'; Base = 'claude/ky/a'; BaseCommit = 'a1b2c3d' }
     It 'has a prompt for every stage, with nothing left unfilled' {
-        foreach ($s in 'build', 'review', 'fix', 'walkthrough', 'tweaks', 'merge', 'restack') {
+        foreach ($s in 'build', 'option', 'review', 'fix', 'walkthrough', 'tweaks', 'merge', 'restack') {
             $text = Get-StagePrompt -Stage $s -Item $item -Repo $repo -Folder 'C:\wt\ky\a' -Vault 'C:\v' -Moved ([pscustomobject]@{ Base = 'claude/ky/a'; Commit = 'a9' })
             $text | Should Not Match '\{[a-z_]+\}'
             $text | Should Match 'stage_state: done'

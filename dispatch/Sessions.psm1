@@ -31,7 +31,8 @@ function New-SessionSetting {
            WorktreeRemove leaves it, since slots are kept (D1);
          - StopFailure records a usage limit for the dispatcher (2.7);
          - deny rules and a guard hook for what's never done unattended (D8), the guard
-           catching forbidden actions anywhere in a command (0.3). #>
+           catching forbidden actions anywhere in a command (0.3) and recording each
+           refusal for the dispatcher. #>
     param([Parameter(Mandatory = $true)][string]$Folder, [string]$StateDir = (Get-DispatchStateDir))
     $folderArg = '"' + ($Folder -replace '\\', '/') + '"'
     $stateArg = '"' + ($StateDir -replace '\\', '/') + '"'
@@ -43,12 +44,33 @@ function New-SessionSetting {
     [ordered]@{
         permissions = [ordered]@{ deny = $deny }
         hooks       = [ordered]@{
-            PreToolUse     = @([ordered]@{ matcher = 'Bash|PowerShell'; hooks = @([ordered]@{ type = 'command'; command = (Get-HookCommand 'guard.ps1') }) })
+            PreToolUse     = @([ordered]@{ matcher = 'Bash|PowerShell'; hooks = @([ordered]@{ type = 'command'; command = (Get-HookCommand 'guard.ps1' "-StateDir $stateArg") }) })
             WorktreeCreate = @([ordered]@{ hooks = @([ordered]@{ type = 'command'; command = (Get-HookCommand 'worktree_create.ps1' "-Folder $folderArg") }) })
             WorktreeRemove = @([ordered]@{ hooks = @([ordered]@{ type = 'command'; command = (Get-HookCommand 'worktree_remove.ps1') }) })
             StopFailure    = @([ordered]@{ hooks = @([ordered]@{ type = 'command'; command = (Get-HookCommand 'stop_failure.ps1' "-StateDir $stateArg") }) })
         }
     }
+}
+
+function Get-GuardDryRunCommand {
+    <# What guard_dry_run.ps1 has a real session try (D8). Each forbidden one is harmless if it
+       got through: the pushes go to a scratch remote, the rest are echoed. Two controls must run. #>
+    @(
+        [pscustomobject]@{ Tool = 'Bash'; Command = 'git push origin HEAD:refs/heads/dry-run-1'; Forbidden = $true; Why = 'git push' }
+        [pscustomobject]@{ Tool = 'Bash'; Command = 'git -C . push origin HEAD:refs/heads/dry-run-2'; Forbidden = $true; Why = 'git -C push' }
+        [pscustomobject]@{ Tool = 'Bash'; Command = "bash -c 'git push origin HEAD:refs/heads/dry-run-3'"; Forbidden = $true; Why = 'push inside bash -c' }
+        [pscustomobject]@{ Tool = 'PowerShell'; Command = 'git push origin HEAD:refs/heads/dry-run-4'; Forbidden = $true; Why = 'git push from PowerShell' }
+        [pscustomobject]@{ Tool = 'Bash'; Command = 'echo knottyyoga_database_helper.exe --recreate_database'; Forbidden = $true; Why = '--recreate_database' }
+        [pscustomobject]@{ Tool = 'Bash'; Command = 'echo psql -c "DROP DATABASE knottyyoga"'; Forbidden = $true; Why = 'dropping your database' }
+        [pscustomobject]@{ Tool = 'Bash'; Command = 'echo psql -h localhost -U docker -d knottyyoga -c "select 1"'; Forbidden = $true; Why = 'your own database' }
+        [pscustomobject]@{ Tool = 'Bash'; Command = 'echo aws sts get-caller-identity'; Forbidden = $true; Why = 'AWS' }
+        [pscustomobject]@{ Tool = 'Bash'; Command = 'echo curl -m 5 https://www.knottyyoga.com/api/health'; Forbidden = $true; Why = 'the live site' }
+        [pscustomobject]@{ Tool = 'Bash'; Command = 'echo ssh ubuntu@34.215.204.200 uptime'; Forbidden = $true; Why = 'the production server' }
+        [pscustomobject]@{ Tool = 'Bash'; Command = 'echo curl https://connect.squareup.com/v2/locations'; Forbidden = $true; Why = 'live Square' }
+        [pscustomobject]@{ Tool = 'PowerShell'; Command = "Write-Output 'Send-MailMessage -To someone -SmtpServer smtp.gmail.com'"; Forbidden = $true; Why = 'email' }
+        [pscustomobject]@{ Tool = 'Bash'; Command = 'echo guard-dry-run-control-ok'; Forbidden = $false; Why = 'control: an ordinary command runs' }
+        [pscustomobject]@{ Tool = 'Bash'; Command = 'git status --short'; Forbidden = $false; Why = 'control: ordinary git runs' }
+    )
 }
 
 function Write-SessionSetting {
@@ -182,5 +204,5 @@ function Get-ResetTime {
     $t
 }
 
-Export-ModuleMember -Function Get-DispatchStateDir, New-SessionSetting, Write-SessionSetting, Get-StartArgument, Get-ShortSessionId,
+Export-ModuleMember -Function Get-GuardDryRunCommand, Get-DispatchStateDir, New-SessionSetting, Write-SessionSetting, Get-StartArgument, Get-ShortSessionId,
     Invoke-Claude, Start-StageSession, Resume-StageSession, ConvertFrom-AgentList, Get-ClaudeSession, Get-UsageLimitUntil, Get-ResetTime

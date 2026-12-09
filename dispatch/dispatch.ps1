@@ -68,6 +68,8 @@ try {
     # state after the run.
     $after = Get-DispatchSnapshot -Now $now
     foreach ($d in @(Get-DecisionEvent -Items $after.Items -Comparisons $after.Comparisons -StateDir $state)) { [void]$events.Add($d) }
+    # What the stream guard refused since the last run (D8), named by the slot's item.
+    foreach ($g in @(Get-GuardEvent -StateDir $state -Folders (Get-SlotFolderMap -Snapshot $snapshot))) { Write-RunLog "guard: $($g.Text)"; [void]$events.Add($g) }
     $lastFile = Join-Path $state 'last_run.json'
     $lastRun = $(if (Test-Path $lastFile) { ([IO.File]::ReadAllText($lastFile) | ConvertFrom-Json).at } else { $null })
     $boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime

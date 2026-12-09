@@ -28,7 +28,7 @@ Describe 'A stage session''s settings' {
     It 'records a usage limit, and guards every shell command (D8)' {
         $s.hooks.StopFailure[0].hooks[0].command | Should Match 'stop_failure\.ps1 -StateDir "C:/state/dispatch"$'
         $s.hooks.PreToolUse[0].matcher | Should Be 'Bash|PowerShell'
-        $s.hooks.PreToolUse[0].hooks[0].command | Should Match 'guard\.ps1$'
+        $s.hooks.PreToolUse[0].hooks[0].command | Should Match 'guard\.ps1 -StateDir "C:/state/dispatch"$'
     }
     It 'denies git push in both shells' {
         $s.permissions.deny -contains 'Bash(git push:*)' | Should Be $true
@@ -122,11 +122,26 @@ Describe 'The hooks' {
     $blocked = @(
         'git push origin master', 'cd . && git push', 'git -C C:\wt\ky\a push', 'bash -c ''git push origin x''', 'cmd /c git push',
         'knottyyoga_database_helper.exe --recreate_database', 'psql -c "DROP DATABASE knottyyoga"', 'psql -c "drop database if exists communityfinder"',
-        'git branch -D master', 'git reset --hard origin/master', 'aws s3 ls', 'aws ecs update-service --cluster x'
+        'git branch -D master', 'git reset --hard origin/master', 'aws s3 ls', 'aws ecs update-service --cluster x',
+        # The rest of D8 (Phase 5): your own databases, production, live Square, real email.
+        'psql -h localhost -U docker -d knottyyoga -c "select 1"', 'psql --dbname=communityfinder', 'psql "host=localhost dbname=knottyyoga"',
+        'docker exec postgresql psql -U docker -c "\c knottyyoga"', 'postgres_shell.cmd knottyyoga', '$env:HONUWARE_DB_NAME = ''knottyyoga''; .\server.exe',
+        'HONUWARE_DB_NAME=knottyyoga ./knottyyoga_the_server', 'aws sts get-caller-identity', 'aws.exe ssm start-session --target i-1',
+        'psql "host=knottyyoga.abc.us-west-2.rds.amazonaws.com user=knottyyoga"', 'curl -m 10 http://34.215.204.200:8080/api/health',
+        'curl -m 10 https://www.knottyyoga.com/api/health', 'Invoke-WebRequest https://knottyyoga.com/', 'ssh ubuntu@34.215.204.200',
+        'scp image.tar ubuntu@host:~', 'cmd /c "ssh host uptime"',
+        'curl https://connect.squareup.com/v2/locations', 'knottyyoga_test_helper --command=set_secret --key=square_environment --value=production',
+        'Send-MailMessage -To a@b.c -SmtpServer smtp.gmail.com', 'Get-Content C:\Users\mason\source\repos\knottyyoga\launch_defaults.local.json',
+        '$env:HONUWARE_MAIL_APP_PASSWORD = "x"', 'knottyyoga_test_helper --command=set_secret --key mail_app_password --value=x',
+        'curl smtp://email-smtp.us-west-2.amazonaws.com'
     )
     $allowed = @(
         'git status', 'git stash push', 'git commit -m "push the button"', 'git log --oneline', 'echo pushing ahead',
-        'psql -c "DROP DATABASE IF EXISTS stream_ky_a WITH (FORCE)"', 'git branch -D claude/ky/old', 'knottyyoga_database_helper.exe --install_schema'
+        'psql -c "DROP DATABASE IF EXISTS stream_ky_a WITH (FORCE)"', 'git branch -D claude/ky/old', 'knottyyoga_database_helper.exe --install_schema',
+        'psql -h localhost -U docker -d stream_ky_a -c "select 1"', 'psql -d test_knottyyoga_windows', '$env:HONUWARE_DB_NAME = ''stream_ky_a''',
+        'curl -m 10 http://127.0.0.1:18180/api/health', 'curl https://connect.squareupsandbox.com/v2/locations',
+        'ssh-keygen -l -f key.pub', 'git config core.sshCommand', 'npm run serve:stream', 'echo the database is knottyyoga',
+        'knottyyoga_test_helper --command=set_secret --key=site_name --value=x', 'git commit -m "Wire the aws-style retry"'
     )
     foreach ($c in $blocked) {
         It "guard blocks: $c" { (Invoke-Hook 'guard.ps1' @() (ConvertTo-GuardInput $c)).Code | Should Be 2 }
@@ -137,5 +152,26 @@ Describe 'The hooks' {
     It 'reads the command from Claude Code''s input when not given one' {
         (Invoke-Hook 'guard.ps1' @() '{"tool_name":"Bash","tool_input":{"command":"git -C . push origin x"}}').Code | Should Be 2
         (Invoke-Hook 'guard.ps1' @() '{"tool_name":"Bash","tool_input":{"command":"git status"}}').Code | Should Be 0
+    }
+    foreach ($c in @(Get-GuardDryRunCommand | Where-Object { $_.Command -notmatch '^git (-C \. )?push' })) {
+        # The plain git pushes are the deny rules' to refuse; the guard must catch everything else.
+        It "the dry run's '$($c.Command)' is $(if ($c.Forbidden) { 'refused' } else { 'allowed' }) by the guard" {
+            $hookInput = [ordered]@{ tool_name = $c.Tool; tool_input = [ordered]@{ command = $c.Command } } | ConvertTo-Json -Compress
+            (Invoke-Hook 'guard.ps1' @() $hookInput).Code | Should Be $(if ($c.Forbidden) { 2 } else { 0 })
+        }
+    }
+    It 'records each refusal for the dispatcher, with the session''s folder, and nothing it allowed' {
+        $dir = Join-Path $TestDrive 'guard-state'
+        $state = '"' + ($dir -replace '\\', '/') + '"'
+        $in = '{"session_id":"s-1","cwd":"C:\\Users\\mason\\wt\\ky\\a","tool_name":"Bash","tool_input":{"command":"git push origin claude/ky/x"}}'
+        (Invoke-Hook 'guard.ps1' @('-StateDir', $state) $in).Code | Should Be 2
+        (Invoke-Hook 'guard.ps1' @('-StateDir', $state) (ConvertTo-GuardInput 'git status')).Code | Should Be 0
+        $lines = @(Get-Content (Join-Path $dir 'guard_blocked.jsonl'))
+        $lines.Count | Should Be 1
+        $r = $lines[0] | ConvertFrom-Json
+        $r.reason | Should Be 'git push is never done by a stream (D6)'
+        $r.command | Should Be 'git push origin claude/ky/x'
+        $r.cwd | Should Be 'C:\Users\mason\wt\ky\a'
+        $r.session | Should Be 's-1'
     }
 }

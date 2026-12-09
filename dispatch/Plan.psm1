@@ -8,6 +8,7 @@ Import-Module (Join-Path $PSScriptRoot '..\streams\WorkVault.psm1')
 # D12/D13: each stage's model and effort. Code stages take a project's overrides (D16).
 $script:StageModel = [ordered]@{
     build       = @{ Model = 'sonnet'; Effort = 'high'; Code = $true }
+    option      = @{ Model = 'sonnet'; Effort = 'high'; Code = $true }     # D10: one option, built as far as it shows
     review      = @{ Model = 'opus'; Effort = 'high'; Code = $false }
     fix         = @{ Model = 'sonnet'; Effort = 'high'; Code = $true }
     walkthrough = @{ Model = 'sonnet'; Effort = 'medium'; Code = $false }
@@ -17,7 +18,7 @@ $script:StageModel = [ordered]@{
 }
 $script:ResumeWindow = [TimeSpan]::FromHours(48)   # D11: a session older than this restarts its stage
 $script:MaxResumes = 3                              # then it's blocked: something keeps stopping it
-$script:Finished = @('completed', 'rejected', 'dropped')
+$script:Finished = @('completed', 'rejected', 'dropped', 'chosen', 'not-chosen')
 
 function Get-StageModel {
     <# The model and effort a stage's session starts with. A merge that conflicts gets high
@@ -35,6 +36,7 @@ function Get-StageModel {
 }
 
 function Get-ItemProperty([object]$Item, [string]$Name, $Default = '') {
+    if ($Item.PSObject.Properties.Name -notcontains 'Properties') { return $Default }
     if ($Item.Properties -and $Item.Properties.Contains($Name) -and $null -ne $Item.Properties[$Name] -and "$($Item.Properties[$Name])" -ne '') {
         return $Item.Properties[$Name]
     }
@@ -43,17 +45,26 @@ function Get-ItemProperty([object]$Item, [string]$Name, $Default = '') {
 
 function Test-ItemFinished($Item) { $Item.State -eq 'Completed' -or $script:Finished -contains $Item.Status }
 
+function Get-OptionOf {
+    <# The work item -Item is an option of (D10), or ''. #>
+    param($Item)
+    ([string](Get-ItemProperty $Item 'option_of' '')) -replace '^\[\[([^\]|]+)(\|[^\]]*)?\]\]$', '$1'
+}
+
 function Get-NextStage {
     <# What comes after -Item's stage, once it's done (D13's table). 'for-you' hands the item
        to you; 'completed' files it. A restack goes back to review if it changed the item's
-       code (D15), else on to what was next before it. #>
+       code (D15), else on to what was next before it. An option of a decision (D10) is built
+       as far as it shows and walked through, with no review: it's ready for the comparison. #>
     param([Parameter(Mandatory = $true)]$Item)
+    $option = [bool](Get-OptionOf $Item)
     switch ($Item.Stage) {
-        '' { return 'build' }
+        '' { if ($option) { return 'option' } else { return 'build' } }
         'build' { return 'review' }
+        'option' { return 'walkthrough' }
         'review' { if ([int](Get-ItemProperty $Item 'findings' 0) -gt 0) { return 'fix' } else { return 'walkthrough' } }
         'fix' { return 'walkthrough' }
-        'walkthrough' { return 'for-you' }
+        'walkthrough' { if ($option) { return 'option-ready' } else { return 'for-you' } }
         'tweaks' { return 'for-you' }
         'merge' { return 'completed' }
         'restack' {
@@ -128,6 +139,8 @@ function Get-Clash {
     param($A, $B, [hashtable]$ByName)
     if ($A.Repo -ne $B.Repo) { return $null }
     if ((Get-DependencyClosure $A.Name $ByName) -contains $B.Name -or (Get-DependencyClosure $B.Name $ByName) -contains $A.Name) { return $null }
+    # A sweep through most of a repo's files (Touches: "hot files: everything") runs alone there.
+    foreach ($x in @($A, $B)) { if ($x.HotFiles -contains 'everything') { return "$($x.Name) changes files all over $($A.Repo)" } }
     foreach ($f in $A.HotFiles) {
         if ($B.HotFiles -contains $f -and -not ($A.AppendOnly -contains $f -and $B.AppendOnly -contains $f)) { return "both change $f" }
     }
@@ -155,12 +168,14 @@ function Get-DispatchPlan {
          -Sessions   Get-ClaudeSession: Id, SessionId, State (working, blocked, done, failed, stopped)
          -BaseMoved  item name -> its base branch's new commit (D15)
          -LimitUntil when a usage limit ends, if one is in force
+         -Comparisons Get-ComparisonNote's notes: Item, OptionItems, Chosen (D10)
        Returns the actions, in order, and why each waiting item waits. #>
     param(
         [AllowEmptyCollection()]$Items = @(), [AllowEmptyCollection()]$Projects = @(),
         [System.Collections.IDictionary]$Slots = @{}, [AllowEmptyCollection()]$Sessions = @(),
         [hashtable]$BaseMoved = @{}, [datetime]$Now = (Get-Date), $LimitUntil = $null,
-        [AllowEmptyCollection()][string[]]$MasterOrder = @(), [int]$SlotCount = 2
+        [AllowEmptyCollection()][string[]]$MasterOrder = @(), [int]$SlotCount = 2,
+        [AllowEmptyCollection()]$Comparisons = @()
     )
     $actions = New-Object System.Collections.ArrayList
     $waiting = New-Object System.Collections.ArrayList
@@ -242,7 +257,34 @@ function Get-DispatchPlan {
             if ($i.Status -in 'waiting-decision', 'blocked') { [void]$waiting.Add("$($i.Name): $($i.Status)"); continue }
             $block = Get-DependencyBlock $i $byName
             if ($block) { [void]$waiting.Add("$($i.Name): $block"); continue }
-            $next = 'build'
+            $next = Get-NextStage $i
+        } elseif ($i.Status -eq 'option-ready') {
+            continue    # built and walked through; waits for the comparison (D10), in no slot
+        } elseif ($i.Status -eq 'waiting-options') {
+            # D10: a choice only you can make, built as options side by side. The item waits in
+            # no slot while its options are built; when all are walked through, a comparison
+            # note asks you; when you tick one, it carries on in this item.
+            if ($holds -and $i.StageState -ne 'running') { [void]$actions.Add((New-Action 'Release' @{ Item = $i.Name; Slot = $slotHeld })); $slotOf.Remove($i.Name) }
+            $options = @($Items | Where-Object { (Get-OptionOf $_) -eq $i.Name -and $_.Status -notin 'dropped', 'rejected', 'not-chosen' })
+            $comparison = @($Comparisons | Where-Object { $null -ne $_ -and $_.Item -eq $i.Name })
+            if ($comparison.Count -and $comparison[0].Chosen) {
+                $c = $comparison[0]
+                if (-not $c.OptionItems.Contains($c.Chosen) -or -not $byName.ContainsKey([string]$c.OptionItems[$c.Chosen])) {
+                    [void]$waiting.Add("$($i.Name): option $($c.Chosen) in $($c.Name) isn't one of its work items"); continue
+                }
+                [void]$actions.Add((New-Action 'Choose' @{ Item = $i.Name; Chosen = $c.Chosen; ChosenItem = [string]$c.OptionItems[$c.Chosen]
+                    Others = @($c.OptionItems.Keys | Where-Object { $_ -ne $c.Chosen } | ForEach-Object { [string]$c.OptionItems[$_] }); Comparison = $c.Path }))
+            } elseif ($comparison.Count) {
+                [void]$waiting.Add("$($i.Name): waits for you to choose in $($comparison[0].Name) (D10)")
+            } elseif ($options.Count -ge 2 -and -not @($options | Where-Object { $_.Status -ne 'option-ready' }).Count) {
+                $list = @($options | Sort-Object { [string](Get-ItemProperty $_ 'option' '') } | ForEach-Object { @{ Name = [string](Get-ItemProperty $_ 'option' '?'); Item = $_.Name } })
+                [void]$actions.Add((New-Action 'Compare' @{ Item = $i.Name; Options = $list; Question = [string](Get-ItemProperty $i 'options_question' 'which option') }))
+            } else {
+                $state = @($options | Sort-Object { [string](Get-ItemProperty $_ 'option' '') } | ForEach-Object {
+                    "$(Get-ItemProperty $_ 'option' '?') $(if ($_.Status -eq 'option-ready') { 'ready' } elseif ($_.Status -eq 'blocked') { 'blocked' } else { 'building' })" })
+                [void]$waiting.Add("$($i.Name): its options are being built ($($state -join ', ')) (D10)")
+            }
+            continue
         } elseif ($i.Status -in 'waiting-decision', 'blocked') {
             [void]$waiting.Add("$($i.Name): $($i.Status)"); continue
         } elseif ($i.StageState -eq 'pending') {
@@ -267,6 +309,11 @@ function Get-DispatchPlan {
         if ($next -eq 'for-you') {
             if (-not $forYou) { [void]$actions.Add((New-Action 'HandToYou' @{ Item = $i.Name; Slot = $slotHeld })); if ($holds) { $slotOf.Remove($i.Name) } }
             continue    # waiting for you holds no slot (D14)
+        }
+        if ($next -eq 'option-ready') {
+            [void]$actions.Add((New-Action 'OptionReady' @{ Item = $i.Name; Slot = $slotHeld }))
+            if ($holds) { $slotOf.Remove($i.Name) }
+            continue
         }
         if ($next -eq 'completed') {
             [void]$actions.Add((New-Action 'Complete' @{ Item = $i.Name; Slot = $slotHeld }))
@@ -331,5 +378,5 @@ function Get-DispatchPlan {
     [pscustomobject]@{ Actions = @($actions); Waiting = @($waiting) }
 }
 
-Export-ModuleMember -Function Get-StageModel, Get-NextStage, Get-OpenTweakCount, Get-DependencyClosure, Get-EffectivePriority,
+Export-ModuleMember -Function Get-StageModel, Get-NextStage, Get-OptionOf, Get-OpenTweakCount, Get-DependencyClosure, Get-EffectivePriority,
     Get-DependencyBlock, Get-Clash, Find-Session, Get-DispatchPlan

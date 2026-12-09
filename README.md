@@ -150,6 +150,27 @@ item's note.
   recordings, then a table per Part, a row per step and a column per option. You tick the one
   you want; `Queue.md` lists it until you do.
 
+## Work items from a plan: `new_item.ps1`
+
+Each planned phase has a **Touches** line under its heading (plan D7), which says what it can
+run beside:
+
+```
+**Touches:** repos: knottyyoga, server_components · hot files: web_app.cpp (adds), create_database.cpp · migration: app · depends on: 12.4a
+```
+
+`(adds)` means it only adds to that file's list; `everything` means a sweep that runs alone;
+`none` means no hot files. The `touches-line` agent writes one when a phase is planned.
+
+```powershell
+.\new_item.ps1 -Doc '<plan doc>' -Phase 12.4c -Name 'Beta 12.4c' -DryRun   # what it would make
+.\new_item.ps1 -Doc '<plan doc>' -Phase 12.4c -Name 'Beta 12.4c' -Priority '2 High'
+```
+
+It makes one work item per repo in `Queued\`: a library's first (`Beta 12.4c hw`), and the
+app's depending on it. A dependency on a phase that's already a work item becomes
+`depends_on`; one that isn't is reported for you to check.
+
 ## The dispatcher: `dispatch\`
 
 One short run every five minutes and at log-on (Task Scheduler): resume interrupted stages,
@@ -179,9 +200,25 @@ restack items whose base moved, fill free slots by priority, move notes, rewrite
   <session> --bg`), an older one restarted; one that stopped three times is reported.
 - **The usage limit**: a StopFailure hook records it; nothing starts or resumes until the
   reset time in its message (an hour, when the message has none).
-- **Never unattended** (D8): each session's settings deny `git push`, and a guard hook refuses
-  `git push` anywhere in a command, `--recreate_database`, dropping a non-`stream_*`
-  database, and AWS.
+- **Never unattended** (D8): each session's settings deny `git push`, and a guard hook
+  (`dispatch\hooks\guard.ps1`) refuses, anywhere in a command (inside `bash -c`, `git -C`):
+  - `git push`, deleting `master`, `reset --hard origin/`;
+  - `--recreate_database`, dropping a non-`stream_*` database, and anything naming your own
+    `knottyyoga` or `communityfinder` database;
+  - AWS, the production hosts and the live site, `ssh`/`scp`/`sftp`;
+  - live Square, and sending mail.
+
+  Each refusal goes to `guard_blocked.jsonl` in the state folder, and the dispatcher tells
+  you once per item and reason. `.\dispatch\guard_dry_run.ps1` has a real Haiku session try
+  every one of them (harmlessly) and checks each was refused; run it after changing the guard.
+- **Options for a choice only you can make** (D10): a build stage runs
+  `.\options.ps1 -Item 'Beta 11.4' -Question 'Where Book goes' -A '...' -B '...' -Default 'A: ...'`.
+  Each option becomes a work item built on the item's branch and walked through (no gates).
+  Then a comparison note in `For you\` asks you. Tick one: the item's branch moves up to it,
+  the others are deleted, and the item's build carries on.
+- **Subagents** (D12, `agents\`): `gate-log-reader`, `hot-file-merge-check`,
+  `decision-options` and `touches-line`. `.\install_agents.ps1` copies them to
+  `~/.claude/agents/`; edit them here and run it again.
 - **Notifications** (D4, `dispatch\Notify.psm1`): when an item is ready for you, merged or
   blocked, when a decision only you can make appears (a work item waiting on you, or a
   comparison note; once each), and after a restart. Each names the work item.

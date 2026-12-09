@@ -206,11 +206,18 @@ function Get-TweakScreenshotLines {
 function Get-ComparisonLines {
     <# A note comparing a decision's options (D10, 3.2): their recordings, then each Part as a
        table, a row per step and a column per option, so you choose by looking. A step one
-       option doesn't have shows a dash. -Options: objects with Name and Run. #>
-    param([Parameter(Mandatory = $true)][string]$Title, [Parameter(Mandatory = $true)][object[]]$Options, [int]$Width = 360, [datetime]$When = (Get-Date))
-    $lines = @('---', 'kind: comparison', "created: $($When.ToString('yyyy-MM-ddTHH:mm:ss'))", 'options:')
+       option doesn't have shows a dash. -Options: objects with Name and Run. -Item is the work
+       item the decision is for (the dispatcher carries the chosen option on in it), and
+       -Decision the lines under The decision. #>
+    param([Parameter(Mandatory = $true)][string]$Title, [Parameter(Mandatory = $true)][object[]]$Options, [int]$Width = 360, [datetime]$When = (Get-Date),
+          [string]$Item, [AllowEmptyCollection()][string[]]$Decision = @())
+    $lines = @('---', 'kind: comparison', "created: $($When.ToString('yyyy-MM-ddTHH:mm:ss'))")
+    if ($Item) { $lines += "item: `"[[$Item]]`"" }
+    $lines += 'options:'
     foreach ($o in $Options) { $lines += "  - `"[[$($o.Item)]]`"" }
-    $lines += @('chosen:', '---', "# $Title", '', '## The decision', '*What has to be chosen, and what differs between the options: written by the stage that built them.*', '')
+    $lines += @('chosen:', '---', "# $Title", '', '## The decision')
+    if ($Decision.Count) { $lines += $Decision } else { $lines += '*What has to be chosen, and what differs between the options: written by the stage that built them.*' }
+    $lines += ''
     $lines += '## Which one?'
     $lines += '*Tick one. The other options'' branches are deleted, and the chosen one carries on.*'
     foreach ($o in $Options) { $lines += "- [ ] Option $($o.Name): [[$($o.Item)]]" }
@@ -254,30 +261,37 @@ function Get-ComparisonLines {
 }
 
 function Get-ComparisonNote {
-    <# The comparison notes in For you\ (kind: comparison): their name, when they were made,
-       their options, and the option ticked under Which one? (empty while none is). #>
-    param([Parameter(Mandatory = $true)][string]$Vault)
-    $dir = Join-Path $Vault 'For you'
+    <# The comparison notes in For you\ (kind: comparison), or in -Folder: their name, when they
+       were made, the work item they decide (Item), their options (letters, and OptionItems:
+       letter -> the option's work item), and the option ticked under Which one? (empty while
+       none is). #>
+    param([Parameter(Mandatory = $true)][string]$Vault, [string]$Folder = 'For you')
+    $dir = Join-Path $Vault $Folder
     if (-not (Test-Path $dir)) { return @() }
-    foreach ($f in Get-ChildItem $dir -Filter *.md -File) {
+    foreach ($f in Get-ChildItem $dir -Filter *.md -File -Recurse) {
         $n = Get-Note $f.FullName
         if ((Get-PropertyValue $n.Properties 'kind' '') -ne 'comparison') { continue }
         $ticked = [regex]::Match($n.Body, '(?m)^- \[[xX]\] Option ([A-Z])\b')
+        $optionItems = [ordered]@{}
+        foreach ($m in [regex]::Matches($n.Body, '(?m)^- \[[ xX]\] Option ([A-Z]):\s*\[\[([^\]|]+)')) { $optionItems[$m.Groups[1].Value] = $m.Groups[2].Value.Trim() }
         [pscustomobject]@{
-            Name    = $n.Name
-            Path    = $n.Path
-            Created = [string](Get-PropertyValue $n.Properties 'created' '')
-            Options = @([regex]::Matches($n.Body, '(?m)^- \[[ xX]\] Option ([A-Z]):') | ForEach-Object { $_.Groups[1].Value })
-            Chosen  = $(if ($ticked.Success) { $ticked.Groups[1].Value } else { '' })
+            Name        = $n.Name
+            Path        = $n.Path
+            Created     = [string](Get-PropertyValue $n.Properties 'created' '')
+            Item        = Get-LinkTarget ([string](Get-PropertyValue $n.Properties 'item' ''))
+            Options     = @($optionItems.Keys)
+            OptionItems = $optionItems
+            Chosen      = $(if ($ticked.Success) { $ticked.Groups[1].Value } else { '' })
         }
     }
 }
 
 function New-ComparisonNote {
     <# Writes the comparison note into For you\ in the work vault, from each option's latest
-       run. -Options: hashtables with Name (A, B, C) and Item (the option's work item). #>
+       run. -Options: hashtables with Name (A, B, C) and Item (the option's work item). -Item
+       and -Decision as Get-ComparisonLines. #>
     param([Parameter(Mandatory = $true)][string]$Vault, [Parameter(Mandatory = $true)][string]$Title,
-          [Parameter(Mandatory = $true)][object[]]$Options)
+          [Parameter(Mandatory = $true)][object[]]$Options, [string]$Item, [AllowEmptyCollection()][string[]]$Decision = @())
     if ($Options.Count -lt 2 -or $Options.Count -gt 3) { throw 'A decision has two or three options (D10).' }
     $resolved = foreach ($o in $Options) {
         $run = Get-WalkthroughRun -MediaDir (Get-ItemMediaDir -Vault $Vault -Item $o.Item)
@@ -287,8 +301,13 @@ function New-ComparisonNote {
     $safe = ($Title -replace '[\\/:*?"<>|]', '-').Trim()
     $path = Join-Path (Join-Path $Vault 'For you') "$safe.md"
     if (Test-Path $path) { throw "There's already a note called $safe in For you." }
-    Write-NoteText $path ((Get-ComparisonLines -Title $Title -Options @($resolved)) -join "`n")
+    Write-NoteText $path ((Get-ComparisonLines -Title $Title -Options @($resolved) -Item $Item -Decision $Decision) -join "`n")
     $path
+}
+
+function Test-DecidedOption($Item) {
+    # An option of a decision you've made (D10): its own work is over, chosen or not.
+    [string](Get-PropertyValue $Item.Properties 'status' '') -in 'chosen', 'not-chosen'
 }
 
 # ---------------------------------------------------------------- clean-up (4.3)
@@ -316,10 +335,11 @@ function Remove-MediaEmbed {
 
 function Get-MediaCleanupItem {
     <# Work items whose media goes (D3): in Completed\, signed off, merged at least -Days days
-       ago (completed_on), and not cleaned yet. A note waiting for you never is, however old. #>
+       ago (completed_on), and not cleaned yet. A note waiting for you never is, however old.
+       A decided option (D10) counts from the day you chose. #>
     param([Parameter(Mandatory = $true)][string]$Vault, [Parameter(Mandatory = $true)][datetime]$Now, [int]$Days = 30)
     foreach ($i in @(Get-WorkItem -Vault $Vault)) {
-        if ($i.State -ne 'Completed' -or -not $i.SignedOff) { continue }
+        if ($i.State -ne 'Completed' -or -not ($i.SignedOff -or (Test-DecidedOption $i))) { continue }
         if ([string](Get-PropertyValue $i.Properties 'media_removed_on' '')) { continue }
         $on = [string](Get-PropertyValue $i.Properties 'completed_on' '')
         if (-not $on) { continue }
@@ -340,6 +360,14 @@ function Invoke-MediaCleanup {
         $text = Read-NoteText $i.Path
         $new = Remove-MediaEmbed -Text $text -Item $i.Name -When $Now
         if ($new -ne $text) { Write-NoteText $i.Path $new }
+        # A decided option's recording and screenshots are also in its comparison note.
+        if (Test-DecidedOption $i) {
+            foreach ($c in @(Get-ComparisonNote -Vault $Vault -Folder 'Completed')) {
+                $ct = Read-NoteText $c.Path
+                $cn = Remove-MediaEmbed -Text $ct -Item $i.Name -When $Now
+                if ($cn -ne $ct) { Write-NoteText $c.Path $cn }
+            }
+        }
         Set-NoteProperty -Path $i.Path -Values ([ordered]@{ media_removed_on = $Now.ToString('yyyy-MM-dd') })
         "removed $($runs.Count) runs of $($i.Name)"
     }

@@ -43,10 +43,17 @@ function Get-DispatchSnapshot {
 
 function Get-SnapshotPlan($Snapshot, [int]$SlotCount = 2) {
     Get-DispatchPlan -Items $Snapshot.Items -Projects $Snapshot.Projects -Slots $Snapshot.Slots -Sessions $Snapshot.Sessions `
-        -BaseMoved $Snapshot.BaseMoved -Now $Snapshot.Now -LimitUntil $Snapshot.LimitUntil -MasterOrder $Snapshot.MasterOrder -SlotCount $SlotCount
+        -BaseMoved $Snapshot.BaseMoved -Now $Snapshot.Now -LimitUntil $Snapshot.LimitUntil -MasterOrder $Snapshot.MasterOrder -SlotCount $SlotCount `
+        -Comparisons $(if ($Snapshot.PSObject.Properties.Name -contains 'Comparisons') { @($Snapshot.Comparisons) } else { @() })
 }
 
 # ---------------------------------------------------------------- stage prompts
+
+function Get-ItemText($Item, [string]$Name) {
+    # A property of an item as text, '' when it has none (or no properties at all).
+    if ($Item.PSObject.Properties.Name -notcontains 'Properties' -or -not $Item.Properties) { return '' }
+    [string](Get-PropertyValue $Item.Properties $Name '')
+}
 
 function Get-StagePrompt {
     <# The instructions a stage's session reads (D13): its stage's prompt and the rules for
@@ -55,13 +62,20 @@ function Get-StagePrompt {
           [Parameter(Mandatory = $true)][string]$Folder, [string]$Vault = (Get-WorkVaultPath), $Moved = $null, [int]$Conflicts = 0)
     $file = Join-Path $script:PromptDir "$Stage.md"
     if (-not (Test-Path $file)) { throw "No prompt for the $Stage stage." }
+    $optionOf = Get-OptionOf $Item
+    $gates = $(if ($Repo.Gates) { '`gate.ps1 ' + $Repo.Gates + '`' } else { 'this repo has no gates: its own tests' })
+    $walkthroughGates = $(if ($optionOf) { '**No gates** for an option of a decision: they run only on the option Mason picks (D10).' }
+                          else { "**The gates** on the branch's latest commit ($gates), if they haven't run on it." })
     $values = [ordered]@{
         item = $Item.Name; note = $Item.Path; doc = $Item.Doc; phase = $Item.Phase; repo = $Repo.Name
         branch = $Item.Branch; base = $(if ($Item.Base) { $Item.Base } else { $Repo.MainBranch }); base_commit = $Item.BaseCommit
         folder = $Folder; vault = $Vault; main = $Repo.MainBranch
-        gates = $(if ($Repo.Gates) { "``gate.ps1 $($Repo.Gates)``" } else { 'this repo has no gates: its own tests' })
+        gates = $gates
         base_now = $(if ($Moved) { $Moved.Commit } else { '' })
         stack_line = $(if ($Item.Base -and $Item.Base -ne $Repo.MainBranch) { " (another work item's branch: build on it, and don't change its code)" } else { '' })
+        option_of = $optionOf; option = (Get-ItemText $Item 'option'); option_text = (Get-ItemText $Item 'option_text')
+        question = $(if ($optionOf) { Get-ItemText (@(Get-WorkItem -Vault $Vault -Name $optionOf)[0]) 'options_question' } else { '' })
+        walkthrough_gates = $walkthroughGates
         conflict_line = $(if ($Conflicts) { ", with $Conflicts files in conflict: resolve them first (``git diff --name-only --diff-filter=U``), keeping both sides' intent, and commit the merge" } else { ', cleanly' })
     }
     $text = [IO.File]::ReadAllText($file) + "`n" + [IO.File]::ReadAllText((Join-Path $script:PromptDir 'common.md'))
@@ -156,11 +170,95 @@ function Invoke-DispatchAction {
             [void]$Events.Add((New-DispatchEvent -Kind merged -Item $name -Text "$name merged."))
             return "$name completed."
         }
+        'OptionReady' {
+            if ($Action.Slot) { Exit-SlotItem -Item $name -Vault $vault | Out-Null }
+            Set-WorkItemProperty -Vault $vault -Name $name -Values ([ordered]@{ status = 'option-ready' })
+            return "$name is built and walked through; it waits for its comparison (D10)."
+        }
+        'Compare' {
+            $parent = Get-ItemByName $Snapshot $name
+            $decision = @(Get-OptionDecisionLines -Item $parent -Options $Action.Options -Snapshot $Snapshot)
+            $path = New-ComparisonNote -Vault $vault -Title "${name}: $($Action.Question)" -Options @($Action.Options) -Item $name -Decision $decision
+            return "$name's options compared in $(Split-Path -Leaf $path)."
+        }
+        'Choose' { return Invoke-OptionChoice -Action $Action -Snapshot $Snapshot -Events $Events }
         { $_ -in 'Start', 'Restart', 'Resume' } {
             return Start-ActionStage -Action $Action -Snapshot $Snapshot -ClaudeRunner $ClaudeRunner -Runner $Runner -StateDir $StateDir -SlotCount $SlotCount
         }
     }
     throw "No such action: $($Action.Kind)."
+}
+
+function Get-OptionDecisionLines {
+    <# The comparison note's "The decision" (D10): the question, each option as its stage was
+       asked to build it, and the default, from options.ps1's properties. #>
+    param([Parameter(Mandatory = $true)]$Item, [Parameter(Mandatory = $true)][object[]]$Options, [Parameter(Mandatory = $true)]$Snapshot)
+    $lines = @("**For** [[$($Item.Name)]]: $(Get-PropertyValue $Item.Properties 'options_question' '')", '')
+    foreach ($o in $Options) {
+        $opt = @($Snapshot.Items | Where-Object { $_.Name -eq $o.Item })
+        $what = $(if ($opt.Count) { [string](Get-PropertyValue $opt[0].Properties 'option_text' '') } else { '' })
+        $lines += "- **Option $($o.Name):** $(ConvertTo-SafeMarkdown $what)"
+    }
+    $default = [string](Get-PropertyValue $Item.Properties 'options_default' '')
+    if ($default) { $lines += @('', "**My default:** $(ConvertTo-SafeMarkdown $default)") }
+    $lines
+}
+
+function Invoke-OptionChoice {
+    <# You ticked an option in a comparison note (D10): the item's branch moves up to the chosen
+       option's (which was built on it), every option's branch is deleted, the options are filed
+       as chosen or not, the comparison note goes to Completed\, and the item carries on with
+       the rest of its build. #>
+    param([Parameter(Mandatory = $true)]$Action, [Parameter(Mandatory = $true)]$Snapshot, [System.Collections.ArrayList]$Events)
+    $vault = $Snapshot.Vault
+    $name = $Action.Item
+    $parent = Get-ItemByName $Snapshot $name
+    $chosen = Get-ItemByName $Snapshot $Action.ChosenItem
+    $repo = @($Snapshot.Repos | Where-Object { $_.Name -eq $parent.Repo })
+    if (-not $repo.Count) { throw "$name's repo '$($parent.Repo)' has no repo note." }
+    $folder = $repo[0].Folder
+    if (-not $parent.Branch -or -not $chosen.Branch) { throw "$name or $($chosen.Name) has no branch." }
+    # @(...): one line of output comes back as a string, and [0] would take its first letter.
+    $old = @(Invoke-Git $folder rev-parse --verify "refs/heads/$($parent.Branch)")[0]
+    $new = @(Invoke-Git $folder rev-parse --verify "refs/heads/$($chosen.Branch)")[0]
+    try { Invoke-Git $folder merge-base --is-ancestor $old $new | Out-Null }
+    catch { throw "$($chosen.Branch) isn't built on $($parent.Branch) as it is now, so it can't carry on there: $($_.Exception.Message)" }
+    # Only moves the branch forward (the old value is checked), and never a checked-out one:
+    # the item and its options are in no slot by now.
+    Invoke-Git $folder update-ref "refs/heads/$($parent.Branch)" $new $old | Out-Null
+    $when = $Snapshot.Now
+    foreach ($o in @($Action.ChosenItem) + @($Action.Others)) {
+        $it = Get-ItemByName $Snapshot $o
+        if ($it.Slot) { Exit-SlotItem -Item $o -Vault $vault | Out-Null }
+        if ($it.Branch) { try { Invoke-Git $folder branch -D $it.Branch | Out-Null } catch { } }
+        if ($it.Migration) { Remove-MigrationReservation -Repo $it.Repo -Item $o }
+        $status = $(if ($o -eq $Action.ChosenItem) { 'chosen' } else { 'not-chosen' })
+        Move-WorkItem -Vault $vault -Name $o -To Completed -When $when -Status $status | Out-Null
+        Set-WorkItemProperty -Vault $vault -Name $o -Values ([ordered]@{ branch = $null; migration = $null; completed_on = $when.ToString('yyyy-MM-dd') })
+    }
+    # The comparison note is filed with the completed work of the month.
+    if ($Action.Comparison -and (Test-Path -LiteralPath $Action.Comparison)) {
+        $dir = Join-Path $vault ('Completed\{0:yyyy}\{0:MM}' -f $when)
+        New-Item -ItemType Directory -Force $dir | Out-Null
+        $dest = Join-Path $dir (Split-Path -Leaf $Action.Comparison)
+        if (-not (Test-Path -LiteralPath $dest)) { Move-Item -LiteralPath $Action.Comparison -Destination $dest } else { $dest = $Action.Comparison }
+        Set-NoteProperty -Path $dest -Values ([ordered]@{ chosen = $Action.Chosen; decided_on = $when.ToString('yyyy-MM-dd') })
+    }
+    Set-WorkItemProperty -Vault $vault -Name $name -Values ([ordered]@{
+        status = 'active'; stage = 'build'; stage_state = 'pending'; chosen_option = "$($Action.Chosen): $(Get-PropertyValue $chosen.Properties 'option_text' '')" })
+    $text = Read-NoteText $parent.Path
+    $line = "**You chose option $($Action.Chosen)** on $($when.ToString('M/d/yyyy')) ([[$($Action.ChosenItem)]]): its code is now on ``$($parent.Branch)``, and the build carries on from there."
+    Set-NoteSection -Path $parent.Path -Heading 'Options' -Lines @(Get-OptionsSectionLines -Text $text -Add $line) | Out-Null
+    [void]$Events.Add((New-DispatchEvent -Kind other -Item $name -Text "${name}: you chose option $($Action.Chosen); it carries on."))
+    "$name carries on with option $($Action.Chosen) ($($Action.ChosenItem)); $(@($Action.Others).Count) other option(s) deleted."
+}
+
+function Get-OptionsSectionLines {
+    <# The note's ## Options lines, with -Add at the end. #>
+    param([AllowEmptyString()][string]$Text, [string]$Add)
+    $m = [regex]::Match($Text, '(?ms)^## Options\s*$\r?\n(.*?)(?=^## |\z)')
+    $lines = @($(if ($m.Success) { $m.Groups[1].Value.TrimEnd() -split '\r?\n' } else { @() }))
+    @($lines | Where-Object { $null -ne $_ }) + @('', $Add)
 }
 
 function Start-ActionStage {
@@ -206,6 +304,18 @@ function Start-ActionStage {
     $notice = Get-StackNotice -Item (Get-ItemByName $Snapshot $name) -MainBranch $repo.MainBranch -Moved $(if ($Action.Stage -eq 'restack') { $moved } else { $null })
     Set-StackNotice -Path $it.Path -Lines $notice
     "$name's $($Action.Stage) started in slot $($it.Slot) ($($model.Model), $($model.Effort); session $session)."
+}
+
+function Get-SlotFolderMap {
+    <# Each slotted item's worktree folder -> the item, so a guard refusal can name its item. #>
+    param([Parameter(Mandatory = $true)]$Snapshot)
+    $map = @{}
+    foreach ($i in @($Snapshot.Items | Where-Object { $_.Slot })) {
+        $repo = @($Snapshot.Repos | Where-Object { $_.Name -eq $i.Repo })
+        if (-not $repo.Count) { continue }
+        try { $map[(Get-SlotAllocation -Repo $repo[0] -Slot $i.Slot).Folder] = $i.Name } catch { }
+    }
+    $map
 }
 
 # ---------------------------------------------------------------- Queue.md
@@ -309,5 +419,5 @@ function Get-DispatcherTask {
     }
 }
 
-Export-ModuleMember -Function Get-DispatchSnapshot, Get-SnapshotPlan, Get-StagePrompt, Write-StagePrompt, Invoke-DispatchAction,
+Export-ModuleMember -Function Get-DispatchSnapshot, Get-SnapshotPlan, Get-StagePrompt, Write-StagePrompt, Invoke-DispatchAction, Get-SlotFolderMap,
     Get-QueueText, Write-QueueNote, Get-BackNotice, Update-KeepAwake, Get-DispatcherTask

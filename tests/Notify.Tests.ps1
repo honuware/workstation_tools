@@ -113,6 +113,44 @@ Describe 'Decisions, noticed once' {
     }
 }
 
+Describe 'What the stream guard refused (D8)' {
+    function Add-Refusal([string]$State, [string]$Cwd, [string]$Reason, [string]$Command = 'git push') {
+        $line = ([ordered]@{ at = '2026-12-09T10:00:00'; reason = $Reason; command = $Command; cwd = $Cwd; session = 's' } | ConvertTo-Json -Compress) + "`n"
+        [IO.File]::AppendAllText((Join-Path $State 'guard_blocked.jsonl'), $line)
+    }
+    $folders = @{ 'C:\Users\mason\wt\ky\a' = 'Beta 12.4e'; 'C:\Users\mason\wt\ky\b' = 'Beta 12.4f' }
+    It 'names the item whose slot the session was in, once per item and reason' {
+        $state = New-StateDir 'g1'
+        Add-Refusal $state 'C:\Users\mason\wt\ky\a' 'git push is never done by a stream (D6)'
+        Add-Refusal $state 'C:/Users/mason/wt/ky/a/ui' 'git push is never done by a stream (D6)'
+        Add-Refusal $state 'C:\Users\mason\wt\ky\b' 'no real Square calls outside the sandbox (D8)'
+        $e = @(Get-GuardEvent -StateDir $state -Folders $folders)
+        $e.Count | Should Be 2
+        $e[0].Item | Should Be 'Beta 12.4e'
+        $e[0].Text | Should Be 'Beta 12.4e: the stream guard refused 2 commands (git push is never done by a stream (D6)).'
+        $e[1].Text | Should Be 'Beta 12.4f: the stream guard refused a command (no real Square calls outside the sandbox (D8)).'
+    }
+    It 'tells each refusal once, keeping it in the history' {
+        $state = New-StateDir 'g2'
+        Add-Refusal $state 'C:\Users\mason\wt\ky\a' 'r'
+        @(Get-GuardEvent -StateDir $state -Folders $folders).Count | Should Be 1
+        @(Get-GuardEvent -StateDir $state -Folders $folders).Count | Should Be 0
+        @(Get-Content (Join-Path $state 'guard_history.jsonl')).Count | Should Be 1
+    }
+    It 'says where a session outside any slot was, and doesn''t mistake wt\ky\ab for wt\ky\a' {
+        $state = New-StateDir 'g3'
+        Add-Refusal $state 'C:\Users\mason\wt\ky\ab' 'r'
+        (@(Get-GuardEvent -StateDir $state -Folders $folders))[0].Text | Should Be 'A session in C:\Users\mason\wt\ky\ab: the stream guard refused a command (r).'
+    }
+    It 'picks up what a stopped run left half-read, and nothing when there''s nothing' {
+        $state = New-StateDir 'g4'
+        [IO.File]::WriteAllText((Join-Path $state 'guard_blocked.reading.jsonl'), '{"reason":"old","cwd":"C:\\Users\\mason\\wt\\ky\\a"}' + "`n")
+        Add-Refusal $state 'C:\Users\mason\wt\ky\b' 'new'
+        @(Get-GuardEvent -StateDir $state -Folders $folders | ForEach-Object Item) -join '|' | Should Be 'Beta 12.4e|Beta 12.4f'
+        @(Get-GuardEvent -StateDir (New-StateDir 'g5') -Folders $folders).Count | Should Be 0
+    }
+}
+
 Describe 'Sending' {
     It 'goes to the desktop only, and logs it, when notify.json names no phone' {
         $state = New-StateDir 's1'
