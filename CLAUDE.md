@@ -15,3 +15,18 @@ plan is `Better using Claude for Agentic development.md` in
   variables are case-insensitive, and assigning converts to the parameter's type.
 - Generated `.cmd` scripts compare exit codes with `if not "%CODE%"=="0"`, never
   `if errorlevel 1` (ninja exits -1, which `errorlevel 1` misses).
+- A script with any non-ASCII character (`·`, `—`) is saved as UTF-8 **with** a byte-order
+  mark: PowerShell 5.1 reads one without as ANSI, and the text comes out garbled
+  (`tests\Hygiene.Tests.ps1` checks).
+- Functions return plain output, never `, $array`: callers wrap with `@(...)`, which nests a
+  comma-returned array. Index a command's result as `@(cmd)[0]`, never `(cmd)[0]`, which
+  takes the first character of a single string.
+- Under `$ErrorActionPreference = 'Stop'`, git writing to stderr throws even with `2>$null`.
+  A git call that may fail sets `'Continue'` locally (`Test-BranchExists`, `Invoke-GitQuiet`).
+- `Invoke-Git <folder> <args>` has no param block on purpose: with one, PowerShell takes git's
+  flags as its own parameters (`-D` as `-Debug`, `-f` as `-Folder`).
+- Never put `"$name: ..."` in a string: `$name:` reads as a drive. Write `"${name}: ..."`.
+- The work vault, slots and dispatcher: `streams\` (notes, vault, slots, stacks,
+  walkthrough), `dispatch\` (the planner is pure: `Plan.psm1`, tested on plain objects).
+  Tests that touch git build a scratch world (`tests\helpers\ScratchWorld.ps1`) and never the
+  real repos, vault, worktrees, locks or state.

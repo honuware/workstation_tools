@@ -2,7 +2,7 @@
 
 Scripts for running several Claude Code sessions on one workstation without them getting in
 each other's way. The plan they come from is `Better using Claude for Agentic development.md`
-in the Obsidian vault (Phase 1).
+in the Obsidian vault (Phases 1 and 2).
 
 ## The build queue: `gate.ps1`
 
@@ -66,7 +66,7 @@ Groups: `ky`, `ky-cpp`, `ky-ui`, `hw`, `cf`, `hwui`, `obs`.
 
 Run from inside a stream's worktree (or with `-Stream <folder>`), the gates read the stream's
 `stream.json`: its repo folders, its own Docker build volumes, whether the apps build
-against the pinned honuware or the stream's own honuware worktree (`honuwareCoDev`), and the
+against the pinned honuware or the stream's own honuware worktree (`honuwareCoDev`; the Windows gate then reconfigures with `FETCHCONTENT_SOURCE_DIR_HONUWARE` pointing at it, only when the cache differs), and the
 priority of the work item in it (`priority`). Without a
 `stream.json`, they use your checkouts in `C:\Users\mason\source\repos` and the volumes the
 gates have always used. The fields are listed at the top of `queue\GateJobs.psm1`.
@@ -75,6 +75,92 @@ gates have always used. The fields are listed at the top of `queue\GateJobs.psm1
 
 `%LOCALAPPDATA%\workstation_tools\queue\`: `logs\` (one per gate, kept 30 days),
 `results.log`, and the queue's own state.
+
+## The work vault: `vault\`
+
+`C:\Users\mason\Documents\Obsidian\Agent Work` (plan D11, D16): the work items, one note each
+for its whole life, in `Queued\`, `Active\`, `For you\` and `Completed\<year>\<month>\`; the
+master list `Work items.md`; `Queue.md`; `Project Info.md`; the completed dashboard; and a
+note per project (`Projects\`) and per repo (`Repos\`), which every script reads.
+
+```powershell
+.\vault\setup_work_vault.ps1                 # makes it, or adds what's missing; never overwrites a note
+.\vault\setup_work_vault.ps1 -Remote <url>   # and sets its GitHub remote
+```
+
+A new work item: a note from **Templates/Work item** in `Queued\`, with its project, repo,
+plan doc (`doc`), `phase`, `depends_on`, and `hot_files`/`append_only` from its Touches line.
+`priority` empty means the project's.
+
+## Slots: `new_slot.ps1`, `checkout_item.ps1`, `release_item.ps1`, `walkthrough.ps1`
+
+Two slots, `a` and `b` (plan D1). A slot has a long-lived worktree per repo,
+`C:\Users\mason\wt\<short name>\<slot>`, with its own build tree, Linux volumes (the gates'
+names ending `-a`), ports (server +100 per slot, `ng serve` and walkthrough +10) and
+walkthrough database (`stream_<short>_<slot>`), all from the repo's note.
+
+```powershell
+.\new_slot.ps1 knottyyoga a          # make the slot's worktree, database, volumes, npm ci, stream.json
+.\new_slot.ps1 -Check                # the repo notes checked against the repos; no two slots share anything
+.\checkout_item.ps1 'Beta 13.2'      # the item's branch (claude/ky/beta-13.2) in a free slot
+.\checkout_item.ps1 -Status
+.\release_item.ps1 'Beta 13.2'       # out of the slot, branch kept (-DeleteBranch once merged)
+.\walkthrough.ps1 -Slot C:\Users\mason\wt\ky\a -Database -Server   # blank stream_ky_a, server on 18180
+.\merge_item.ps1 -Item 'Beta 13.2' -Prepare | -Summary <json> | -Finish
+```
+
+- An item's branch starts from `master`, or from the branch of the unmerged item it depends
+  on (D15). An app item that depends on an unmerged honuware item builds against that
+  branch in the same slot's `wt\hw\<slot>` (co-dev).
+- `needs_migration: true` reserves the next free number for the item (under a lock, in
+  `reservations.json`), freed if the item is dropped, permanent once it merges.
+- The walkthrough database is made with `CREATE DATABASE` and `--install_schema`, never
+  `--recreate_database` (which drops `knottyyoga`). Only `stream_*` databases are dropped.
+- The test databases (`test_knottyyoga_windows`, `_linux`) keep their compiled-in names, so
+  slots share them; the build queue runs one suite at a time, so they never collide.
+
+## The dispatcher: `dispatch\`
+
+One short run every five minutes and at log-on (Task Scheduler): resume interrupted stages,
+restack items whose base moved, fill free slots by priority, move notes, rewrite
+`Queue.md`, notify, and keep the machine awake while work is active (plan D11-D15).
+
+```powershell
+.\dispatch\dispatch.ps1 -DryRun            # what it would do now
+.\dispatch\dispatch.ps1 -Pause             # stop starting things (-Resume to undo)
+.\dispatch\install_dispatcher.ps1          # your step: register it with Task Scheduler (-Remove)
+```
+
+- **Stages** (D13), each a new background session (`claude --bg`) in the item's slot, with
+  its model and effort (D12): build (Sonnet, high), review (Opus, high; sees only the plan
+  and the diff against the base), fix (only with findings), walkthrough (Sonnet, medium),
+  then to you. Your tweaks (unticked lines under "Anything you'd like different?") and your
+  sign-off (`signed_off`) bring it back for the tweaks or the merge. A stage marks itself
+  done with `stage_state: done` in the note.
+- **Priority** (D14): the item's, else its project's; on a tie the project's priority, its
+  rank, the master list's order, then age. An item something depends on takes the priority
+  of what needs it. Items that share a hot file (not append-only for both) don't run side by
+  side. At a stage boundary, a lower-priority item gives its slot to a higher one; nothing is
+  stopped mid-stage. An item waiting for you holds no slot.
+- **Stacks** (D15): a moved base gets a restack, bottom up; merges go in order; a rejected
+  base sends everything above it back to `Queued\` (branches kept).
+- **Restarts**: a stage interrupted in the last 48 hours is resumed (`claude --resume
+  <session> --bg`), an older one restarted; one that stopped three times is reported.
+- **The usage limit**: a StopFailure hook records it; nothing starts or resumes until the
+  reset time in its message (an hour, when the message has none).
+- **Never unattended** (D8): each session's settings deny `git push`, and a guard hook refuses
+  `git push` anywhere in a command, `--recreate_database`, dropping a non-`stream_*`
+  database, and AWS.
+- State and logs: `%LOCALAPPDATA%\workstation_tools\dispatch\` (`logs\`, `settings\`,
+  `prompts\`, `notifications.log`, `usage_limit.json`).
+
+### For after a restart (your steps)
+
+1. **Autologon** (Sysinternals): `autologon64.exe`, enter your password once; it's stored
+   encrypted. The dispatcher runs at log-on, since Docker and your Claude sign-in need it.
+2. **Power on after a power cut**: in the BIOS, "Restore on AC power loss" (or "AC back",
+   "After power failure") set to "Power on".
+3. Windows Update's **active hours** to cover the night, so it doesn't restart mid-gate.
 
 ## Tests
 

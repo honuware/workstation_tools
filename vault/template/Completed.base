@@ -1,0 +1,17 @@
+filters:
+  and:
+    - file.inFolder("Completed")
+    - fileClass == "Work item"
+views:
+  - type: table
+    name: Completed
+    order:
+      - file.name
+      - project
+      - phase
+      - repo
+      - branch
+      - file.mtime
+    sort:
+      - property: file.mtime
+        direction: DESC

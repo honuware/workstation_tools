@@ -1,0 +1,8 @@
+# Obsidian local state (causes conflicts)
+.obsidian/workspace.json
+.obsidian/workspace-mobile.json
+.obsidian/cache/
+
+# Screenshots and recordings: kept on this machine only, deleted a month after sign-off
+# (plan OQ-4, D3, 4.3).
+media/

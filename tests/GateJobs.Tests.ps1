@@ -122,6 +122,39 @@ Describe 'Windows gates' {
         $job.Script | Should Match 'echo STEP knottyyoga_the_server skipped running from this build folder'
         $job.Script | Should Not Match '--target knottyyoga_the_server'
     }
+    It 'never reconfigures your own checkout: configures only when there is no build folder yet' {
+        $job = Get-GateJob -Gate 'ky-win' -Settings (Get-StreamSettings) -ToolsDir $tools -Running @()
+        $job.Script | Should Match 'goto configured\r?\ncmake --preset x64-Debug\r?\n'
+        $job.Script | Should Not Match 'FETCHCONTENT_SOURCE_DIR_HONUWARE='
+    }
+    It 'builds a co-dev stream against its honuware worktree, reconfiguring when the cache differs' {
+        $dir = New-StreamFile @{ name = 'a'; repos = @{ knottyyoga = (Join-Path $TestDrive 'ky\a'); server_components = 'C:\Users\mason\wt\hw\a' }; honuwareCoDev = $true }
+        $job = Get-GateJob -Gate 'ky-win' -Settings (Get-StreamSettings -StreamFile (Join-Path $dir 'stream.json')) -ToolsDir $tools -Running @()
+        $job.Script | Should Match 'cmake --preset x64-Debug "-DFETCHCONTENT_SOURCE_DIR_HONUWARE=C:/Users/mason/wt/hw/a"'
+        $job.Script | Should Not Match 'goto configured\r?\ncmake'
+        Remove-Item $dir -Recurse -Force
+    }
+    It 'puts a stream back on the pinned honuware, and skips configuring once the cache agrees' {
+        $slot = Join-Path $TestDrive 'ky\b'
+        $cache = Join-Path $slot 'server\knottyyoga_server\out\build\x64-Debug'
+        New-Item -ItemType Directory -Force $cache | Out-Null
+        Set-Content (Join-Path $cache 'CMakeCache.txt') "FETCHCONTENT_SOURCE_DIR_HONUWARE:PATH=C:/Users/mason/wt/hw/b"
+        $dir = New-StreamFile @{ name = 'b'; repos = @{ knottyyoga = $slot } }
+        $settings = Get-StreamSettings -StreamFile (Join-Path $dir 'stream.json')
+        $job = Get-GateJob -Gate 'ky-win' -Settings $settings -ToolsDir $tools -Running @()
+        $job.Script | Should Match 'cmake --preset x64-Debug "-DFETCHCONTENT_SOURCE_DIR_HONUWARE="\r?\n'
+        $job.Script | Should Not Match 'goto configured\r?\ncmake'
+        Set-Content (Join-Path $cache 'CMakeCache.txt') "FETCHCONTENT_SOURCE_DIR_HONUWARE:PATH="
+        $again = Get-GateJob -Gate 'ky-win' -Settings $settings -ToolsDir $tools -Running @()
+        $again.Script | Should Match 'goto configured\r?\ncmake --preset'
+        Remove-Item $dir -Recurse -Force
+    }
+    It 'runs the ui''s own node tests (stream settings) after Karma, lint and build' {
+        $win = Get-GateJob -Gate 'ky-ui-win' -Settings (Get-StreamSettings) -ToolsDir $tools
+        $win.Script | Should Match 'call npm run test:tools'
+        $linux = Get-GateJob -Gate 'ky-ui-linux' -Settings (Get-StreamSettings) -ToolsDir $tools
+        $linux.Script | Should Match '"GATE_STEP_2=tools=npm run test:tools"'
+    }
     It 'passes a test filter to the test program' {
         $job = Get-GateJob -Gate 'hw-win' -Settings (Get-StreamSettings) -Filter 'CsrfGuard*' -ToolsDir $tools
         $job.Script | Should Match '\.\\honuware_test_runner\.exe --gtest_brief=1 --gtest_filter=CsrfGuard\*'

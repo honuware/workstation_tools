@@ -54,6 +54,13 @@ $script:Groups = [ordered]@{
 
 function Get-GateList { [pscustomobject]@{ Gates = $script:Gates; Groups = $script:Groups } }
 
+function Get-DefaultVolume {
+    # The Docker build volumes your own checkouts use; a slot's are these names ending -a, -b.
+    $copy = [ordered]@{}
+    foreach ($k in $script:DefaultVolumes.Keys) { $copy[$k] = $script:DefaultVolumes[$k] }
+    $copy
+}
+
 function Resolve-GateNames([string[]]$Names) {
     $out = @()
     foreach ($n in $Names) {
@@ -141,16 +148,30 @@ function New-WindowsCppScript {
     param(
         [string]$SourceDir, [string]$TestsTarget, [string]$TestsDir, [string]$TestsExe,
         [string[]]$Programs = @(), [string[]]$Running = @(), [int]$Cpus = 12,
-        [string]$Filter, [switch]$ReportHonuware
+        [string]$Filter, [switch]$ReportHonuware,
+        # A stream's app build: which honuware to build against, '' for the pinned commit.
+        # Reconfigures when the build folder's cache says otherwise (a slot's next work item
+        # may differ). Your own checkouts never pass this, so your cache is never touched.
+        [AllowNull()][string]$HonuwareSource, [switch]$SetHonuware
     )
     $build = Join-Path $SourceDir 'out\build\x64-Debug'
+    $configure = 'cmake --preset x64-Debug'
+    $forceConfigure = $false
+    if ($SetHonuware) {
+        $want = $(if ($HonuwareSource) { $HonuwareSource.TrimEnd('\') -replace '\\', '/' } else { '' })
+        $configure += " `"-DFETCHCONTENT_SOURCE_DIR_HONUWARE=$want`""
+        $have = Get-CacheValue (Join-Path $build 'CMakeCache.txt') 'FETCHCONTENT_SOURCE_DIR_HONUWARE'
+        $forceConfigure = ([string]$have -ne $want)
+    }
     $lines = @(
         '@echo off'
         "call `"$script:VsDevCmd`" -arch=x64 -host_arch=x64 >nul 2>&1"
         'set FAILED=0'
         "cd /d `"$SourceDir`""
-        "if exist `"$build\CMakeCache.txt`" goto configured"
-        'cmake --preset x64-Debug'
+    )
+    if (-not $forceConfigure) { $lines += "if exist `"$build\CMakeCache.txt`" goto configured" }
+    $lines += @(
+        $configure
         'set CODE=%ERRORLEVEL%'
         'echo STEP configure exit=%CODE%'
         'if not "%CODE%"=="0" exit /b 1'
@@ -203,6 +224,16 @@ function New-WindowsCppScript {
     $lines -join "`r`n"
 }
 
+function Get-CacheValue([string]$CacheFile, [string]$Name) {
+    # A CMakeCache.txt entry's value (NAME:TYPE=value), $null when there's no cache or entry.
+    if (-not (Test-Path $CacheFile)) { return $null }
+    # ReadAllLines, not ReadLines: returning mid-loop would leave the file open (and locked).
+    foreach ($line in [IO.File]::ReadAllLines($CacheFile)) {
+        if ($line -match ('^' + [regex]::Escape($Name) + ':[A-Z]+=(.*)$')) { return $Matches[1] }
+    }
+    $null
+}
+
 function New-AngularWindowsScript {
     param([string]$UiDir, [string[]]$Steps)   # Steps: "name=command"
     $lines = @('@echo off', 'set FAILED=0', "cd /d `"$UiDir`"")
@@ -252,7 +283,8 @@ function Get-GateJob {
             return @{
                 Label  = "$Name Windows"
                 Script = New-WindowsCppScript -SourceDir $source -TestsTarget $TestsName -TestsDir (Join-Path $build 'test') -TestsExe "$TestsName.exe" `
-                    -Programs $Programs -Running $running -Cpus $cpus -Filter $Filter -ReportHonuware
+                    -Programs $Programs -Running $running -Cpus $cpus -Filter $Filter -ReportHonuware `
+                    -SetHonuware:([bool]$Settings.File) -HonuwareSource $(if ($Settings.HonuwareCoDev) { $repos['server_components'] } else { '' })
                 Container = $null
             }
         }
@@ -315,9 +347,9 @@ function Get-GateJob {
         }
         'ky-ui-win' {
             @{ Label = 'knottyyoga ui Windows'; Container = $null
-                Script = New-AngularWindowsScript $kyUi @('test=npx ng test --watch=false --browsers=ChromeHeadless', 'lint=npx ng lint', 'build=npx ng build') }
+                Script = New-AngularWindowsScript $kyUi @('test=npx ng test --watch=false --browsers=ChromeHeadless', 'lint=npx ng lint', 'build=npx ng build', 'tools=npm run test:tools') }
         }
-        'ky-ui-linux' { & $angularLinux $kyUi 'knottyyoga ui' $true @('test=npx ng test --watch=false --browsers=ChromeHeadlessNoSandbox') }
+        'ky-ui-linux' { & $angularLinux $kyUi 'knottyyoga ui' $true @('test=npx ng test --watch=false --browsers=ChromeHeadlessNoSandbox', 'tools=npm run test:tools') }
         'cf-ui-win' {
             @{ Label = 'CommunityFinder ui Windows'; Container = $null
                 Script = New-AngularWindowsScript $cfUi @('test=npx ng test --watch=false', 'build=npx ng build') }
@@ -333,5 +365,5 @@ function Get-GateJob {
     [pscustomobject]@{ Gate = $Gate; Label = $job.Label; Script = $job.Script; Container = $job.Container }
 }
 
-Export-ModuleMember -Function Get-GateList, Resolve-GateNames, Find-StreamFile, Get-StreamSettings, Get-GateJob, Get-ContainerName,
+Export-ModuleMember -Function Get-GateList, Get-DefaultVolume,Resolve-GateNames, Find-StreamFile, Get-StreamSettings, Get-GateJob, Get-ContainerName,
     New-WindowsCppScript, New-AngularWindowsScript
