@@ -41,6 +41,13 @@ Describe 'Stream settings' {
         (Get-StreamSettings -StreamFile (Join-Path $dir 'stream.json')).Priority | Should Be 2
         Remove-Item $dir -Recurse -Force
     }
+    It 'reads the work item, its branch and its repo, for the results log' {
+        $dir = New-StreamFile @{ name = 'a'; repo = 'knottyyoga'; item = 'Beta 13.2'; branch = 'claude/ky/beta-13.2' }
+        $s = Get-StreamSettings -StreamFile (Join-Path $dir 'stream.json')
+        @($s.Repo, $s.Item, $s.Branch) | Should Be @('knottyyoga', 'Beta 13.2', 'claude/ky/beta-13.2')
+        $idle = Get-StreamSettings -StreamFile (Join-Path (New-StreamFile @{ name = 'b'; item = '' }) 'stream.json')
+        $idle.Item | Should Be ''
+    }
     It 'keeps Normal when stream.json has no priority' {
         $dir = New-StreamFile @{ name = 'ky-a' }
         (Get-StreamSettings -StreamFile (Join-Path $dir 'stream.json')).Priority | Should Be 3

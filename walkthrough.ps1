@@ -21,6 +21,7 @@ param(
     [switch]$Database, [switch]$Server, [switch]$Scheduler, [switch]$Stop
 )
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'streams\Notes.psm1')
 Import-Module (Join-Path $PSScriptRoot 'streams\Walkthrough.psm1')
 Import-Module (Join-Path $PSScriptRoot 'streams\WorkVault.psm1')
 

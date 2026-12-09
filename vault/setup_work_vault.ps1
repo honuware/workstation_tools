@@ -78,8 +78,16 @@ if (-not (Test-Path (Join-Path $Vault '.git'))) {
     $added += 'a git repository (branch main)'
 }
 if ($Remote) {
+    # git writes "No such remote" to stderr, which throws under Stop even with 2>$null.
+    $ErrorActionPreference = 'Continue'
     $existing = & git -C $Vault remote get-url origin 2>$null
-    if ($LASTEXITCODE -ne 0) { & git -C $Vault remote add origin $Remote; $added += "remote origin $Remote" }
+    $hasOrigin = ($LASTEXITCODE -eq 0)
+    $ErrorActionPreference = 'Stop'
+    if (-not $hasOrigin) {
+        & git -C $Vault remote add origin $Remote
+        if ($LASTEXITCODE -ne 0) { throw "git remote add failed in $Vault." }
+        $added += "remote origin $Remote"
+    }
     elseif ($existing -ne $Remote) { throw "origin is already $existing, not $Remote." }
 }
 

@@ -1,2 +1,5 @@
 # Logs and queue state live in %LOCALAPPDATA%\workstation_tools, not here.
 *.tmp
+
+# Visual Studio's per-machine state.
+.vs/

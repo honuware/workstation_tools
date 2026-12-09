@@ -7,6 +7,7 @@ Import-Module (Join-Path $PSScriptRoot '..\streams\WorkVault.psm1')
 Import-Module (Join-Path $PSScriptRoot '..\queue\GateJobs.psm1')
 Import-Module (Join-Path $PSScriptRoot '..\streams\Slots.psm1')
 Import-Module (Join-Path $PSScriptRoot '..\streams\Stacks.psm1')
+Import-Module (Join-Path $PSScriptRoot '..\streams\Packet.psm1')
 Import-Module (Join-Path $PSScriptRoot 'Plan.psm1')
 Import-Module (Join-Path $PSScriptRoot 'Sessions.psm1')
 
@@ -34,6 +35,7 @@ function Get-DispatchSnapshot {
         LimitUntil  = Get-UsageLimitUntil -StateDir $StateDir -Now $Now
         MasterOrder = @(Get-MasterListOrder -Vault $Vault)
         Problems    = @(Test-RepoConfig -Repos $repos -CheckGit -DefaultVolumes (Get-DefaultVolume))
+        Comparisons = @(Get-ComparisonNote -Vault $Vault)
         Now         = $Now
     }
 }
@@ -211,12 +213,18 @@ function Get-QueueText {
        items, a usage-limit hold, repo-note problems, and why the rest are waiting. #>
     param([Parameter(Mandatory = $true)]$Snapshot, [Parameter(Mandatory = $true)]$Plan)
     $lines = @()
-    $mine = @($Snapshot.Items | Where-Object { $_.State -eq 'For you' -and $_.Status -eq 'for-you' } |
-        Sort-Object { [string](Get-PropertyValue $_.Properties 'for_you_since' '9999') })
-    foreach ($i in $mine) {
+    # Review notes and open comparisons (D10), oldest first.
+    $mine = @()
+    foreach ($i in @($Snapshot.Items | Where-Object { $_.State -eq 'For you' -and $_.Status -eq 'for-you' })) {
         $what = $(if ($i.SignedOff) { 'signed off; merging' } elseif ($i.OpenTweaks) { "your $($i.OpenTweaks) tweaks are being made" } else { 'ready to review' })
-        $lines += "- [[$($i.Name)]]: $what (since $(Get-PropertyValue $i.Properties 'for_you_since' '?'))"
+        $since = [string](Get-PropertyValue $i.Properties 'for_you_since' '')
+        $mine += [pscustomobject]@{ Since = $since; Line = "- [[$($i.Name)]]: $what (since $(if ($since) { $since } else { '?' }))" }
     }
+    $comparisons = $(if ($Snapshot.PSObject.Properties.Name -contains 'Comparisons') { @($Snapshot.Comparisons) } else { @() })
+    foreach ($c in @($comparisons | Where-Object { -not $_.Chosen })) {
+        $mine += [pscustomobject]@{ Since = $c.Created; Line = "- [[$($c.Name)]]: choose between $(@($c.Options).Count) options (since $(if ($c.Created) { $c.Created } else { '?' }))" }
+    }
+    foreach ($m in @($mine | Sort-Object { if ($_.Since) { $_.Since } else { '9999' } })) { $lines += $m.Line }
     foreach ($i in @($Snapshot.Items | Where-Object { $_.Status -eq 'waiting-decision' })) { $lines += "- [[$($i.Name)]]: a decision is waiting (see its note's Decision needed)" }
     foreach ($i in @($Snapshot.Items | Where-Object { $_.Status -eq 'blocked' })) { $lines += "- [[$($i.Name)]]: blocked: $(Get-PropertyValue $i.Properties 'blocked_reason' 'see its note')" }
     foreach ($a in @($Plan.Actions | Where-Object { $_.Kind -eq 'Hold' })) { $lines += "- Nothing new starts: $($a.Reason)." }

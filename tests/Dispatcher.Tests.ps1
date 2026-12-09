@@ -138,13 +138,19 @@ Describe 'Queue.md' {
             [pscustomobject]@{ Name = 'Stuck'; State = 'Active'; Status = 'blocked'; SignedOff = $false; OpenTweaks = 0; Properties = [ordered]@{ blocked_reason = 'the build session is waiting for an answer' } }
         )
         Problems = @('creator_studio: C:\x isn''t a git repository.')
+        Comparisons = @(
+            [pscustomobject]@{ Name = 'Beta 11.4: where Book goes'; Created = '2026-12-08T23:00:00'; Options = @('A', 'B'); Chosen = '' },
+            [pscustomobject]@{ Name = 'Already chosen'; Created = '2026-12-08T01:00:00'; Options = @('A', 'B', 'C'); Chosen = 'B' }
+        )
     }
     $plan = [pscustomobject]@{ Actions = @([pscustomobject]@{ Kind = 'Hold'; Reason = 'the usage limit, until 3:00 PM' }); Waiting = @('B: waits for <A> to build') }
     $text = Get-QueueText -Snapshot $snap -Plan $plan
-    It 'lists what''s waiting for you oldest first, then what''s blocked, the hold and the repo-note problems' {
+    It 'lists what''s waiting for you (review notes and open comparisons) oldest first, then what''s blocked, the hold and the repo-note problems' {
         $lines = $text -split "`n"
         $lines[0] | Should Match '^\- \[\[Older\]\]'
-        $lines[1] | Should Match '^\- \[\[Newer\]\]'
+        $lines[1] | Should Match '^\- \[\[Beta 11.4: where Book goes\]\]: choose between 2 options \(since 2026-12-08T23:00:00\)$'
+        $lines[2] | Should Match '^\- \[\[Newer\]\]'
+        $text | Should Not Match 'Already chosen'
         $text | Should Match '\[\[Stuck\]\]: blocked: the build session is waiting for an answer'
         $text | Should Match 'Nothing new starts: the usage limit, until 3:00 PM'
         $text | Should Match 'A repo note needs fixing: creator_studio'

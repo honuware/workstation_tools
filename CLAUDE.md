@@ -30,3 +30,8 @@ plan is `Better using Claude for Agentic development.md` in
   walkthrough), `dispatch\` (the planner is pure: `Plan.psm1`, tested on plain objects).
   Tests that touch git build a scratch world (`tests\helpers\ScratchWorld.ps1`) and never the
   real repos, vault, worktrees, locks or state.
+- The review packet: `packet\` is Node (ESM, no dependencies: a walkthrough script passes in
+  its own repo's Playwright), tested with `node --test packet\tests`, which
+  `tests\Packet.Tests.ps1` runs. `streams\Packet.psm1` writes the note's sections; a run's
+  folder is `media\<item>\run-<n>`, and every embed is vault-relative
+  (`![[media/<item>/run-<n>/<file>]]`).

@@ -2,7 +2,7 @@
 
 Scripts for running several Claude Code sessions on one workstation without them getting in
 each other's way. The plan they come from is `Better using Claude for Agentic development.md`
-in the Obsidian vault (Phases 1 and 2).
+in the Obsidian vault (Phases 1 to 3).
 
 ## The build queue: `gate.ps1`
 
@@ -119,6 +119,37 @@ walkthrough database (`stream_<short>_<slot>`), all from the repo's note.
 - The test databases (`test_knottyyoga_windows`, `_linux`) keep their compiled-in names, so
   slots share them; the build queue runs one suite at a time, so they never collide.
 
+## The review packet: `packet\`, `packet.ps1`
+
+What you review a work item from (plan D3): a recording of its walkthrough, a screenshot per
+step with the step's Expect lines, the gate counts, and what was done and why, all in the
+item's note.
+
+- `packet\walkthrough-kit.mjs`: what each phase's walkthrough script is written with. It
+  records a video per window, with a caption box and a mouse dot drawn over the page, marks
+  each Part, takes a screenshot per step tied to its Expects, and writes `walkthrough.json`.
+  It won't start within 15 minutes of midnight, and fails a run that crosses it.
+- `packet\record.mjs`: cuts a clip per Part from its window's video, joins them in order into
+  `walkthrough.mp4` (H.264, which Obsidian plays inline), and makes `contact-sheet.jpg`
+  (24 frames across the recording) for a quick look. Needs ffmpeg (`winget install
+  yt-dlp.FFmpeg`).
+
+```powershell
+.\packet.ps1 -Item 'Beta 13.2' -Run          # its media\<item>\walkthrough.mjs, in its slot, into media\<item>\run-<n>
+.\packet.ps1 -Item 'Beta 13.2' -Write        # the note's Walkthrough and Gates sections
+.\packet.ps1 -Item 'Beta 13.2' -Tweak -Steps A2,B1     # a tweak's screens, before and after
+.\packet.ps1 -Compare -Options 'A=Beta 11.4 a','B=Beta 11.4 b' -Title 'Beta 11.4: where Book goes'
+```
+
+- Each run keeps its own folder, so a tweak can show the screen before and after it.
+- The media lives in the work vault's `media\` (not in git), and is deleted a month after
+  sign-off (Phase 4).
+- Gate results now carry the work item, branch and commit (columns 8 to 10 of `results.log`),
+  so the Gates section shows the item's own counts, and says when one ran on an older commit.
+- A decision only you can make (D10) gets a comparison note in `For you\`: the options'
+  recordings, then a table per Part, a row per step and a column per option. You tick the one
+  you want; `Queue.md` lists it until you do.
+
 ## The dispatcher: `dispatch\`
 
 One short run every five minutes and at log-on (Task Scheduler): resume interrupted stages,
@@ -168,7 +199,7 @@ restack items whose base moved, fill free slots by priority, move notes, rewrite
 .\tests\run_tests.ps1
 ```
 
-They use the Pester that ships with Windows PowerShell (3.4), so nothing needs installing. The
+They use the Pester that ships with Windows PowerShell (3.4), so nothing needs installing; the walkthrough kit's own tests (`node --test packet\tests`) run as part of them, including a real two-window recording when Playwright and ffmpeg are on the machine. The
 queue's ordering tests start real PowerShell processes against a private lock, so they never
 touch the real queue. The result-line tests read excerpts of real gate logs in
 `tests\fixtures`.

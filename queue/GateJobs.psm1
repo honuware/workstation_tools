@@ -107,6 +107,9 @@ function Get-StreamSettings {
         Volumes       = [ordered]@{}
         Cpus          = 12
         Priority      = 3
+        Repo          = ''
+        Item          = ''
+        Branch        = ''
         File          = $null
     }
     foreach ($k in $script:DefaultVolumes.Keys) { $s.Volumes[$k] = $script:DefaultVolumes[$k] }
@@ -119,6 +122,7 @@ function Get-StreamSettings {
         if ($props -contains 'honuwareCoDev') { $s.HonuwareCoDev = [bool]$j.honuwareCoDev }
         if ($props -contains 'linuxVolumes' -and $j.linuxVolumes) { foreach ($p in $j.linuxVolumes.PSObject.Properties) { $s.Volumes[$p.Name] = [string]$p.Value } }
         if ($props -contains 'cpus' -and $j.cpus) { $s.Cpus = [int]$j.cpus }
+        foreach ($k in 'repo', 'item', 'branch') { if ($props -contains $k -and $j.$k) { $s[(Get-Culture).TextInfo.ToTitleCase($k)] = [string]$j.$k } }
         if ($props -contains 'priority' -and $null -ne $j.priority) {
             $p = 0
             if (-not [int]::TryParse([string]$j.priority, [ref]$p) -or $p -lt 1 -or $p -gt 5) {

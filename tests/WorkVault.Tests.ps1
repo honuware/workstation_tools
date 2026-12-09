@@ -42,6 +42,15 @@ Describe 'Setting up the work vault' {
     It 'keeps media out of git' {
         (Get-Content (Join-Path $vault '.gitignore')) -contains 'media/' | Should Be $true
     }
+    It 'adds the remote when there''s none, even when errors stop the caller, and refuses a different one' {
+        $ErrorActionPreference = 'Stop'
+        try {
+            & (Join-Path $root 'vault\setup_work_vault.ps1') -Vault $vault -SourceVault $source -Remote 'https://example.invalid/me/agent_work.git' | Out-Null
+            (& git -C $vault remote get-url origin) | Should Be 'https://example.invalid/me/agent_work.git'
+            { & (Join-Path $root 'vault\setup_work_vault.ps1') -Vault $vault -SourceVault $source -Remote 'https://example.invalid/me/agent_work.git' } | Should Not Throw
+            { & (Join-Path $root 'vault\setup_work_vault.ps1') -Vault $vault -SourceVault $source -Remote 'https://example.invalid/me/other.git' } | Should Throw 'origin is already'
+        } finally { $ErrorActionPreference = 'Continue' }
+    }
     It 'never overwrites a note you''ve edited when run again' {
         $note = Join-Path $vault 'Projects\Knotty Yoga.md'
         Set-NoteProperty -Path $note -Values ([ordered]@{ priority = '1 Urgent' })

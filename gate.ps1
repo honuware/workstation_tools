@@ -80,6 +80,14 @@ $scripts = Join-Path $stateDir 'scripts'
 New-Item -ItemType Directory -Force $scripts | Out-Null
 
 $failures = 0
+# A stream's results also say which work item, branch and commit they're for, so the item's
+# review packet can show its own gate counts (Phase 3.2).
+$commit = ''
+if ($settings.Repo -and $settings.Repos.Contains($settings.Repo)) {
+    $saved = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    $commit = [string](& git -C $settings.Repos[$settings.Repo] rev-parse --short HEAD 2>$null)
+    $ErrorActionPreference = $saved
+}
 foreach ($gate in $names) {
     $job = Get-GateJob -Gate $gate -Settings $settings -Filter $Filter -ToolsDir $PSScriptRoot
     $commandFile = Join-Path $scripts ('{0}-{1}.cmd' -f $gate, $PID)
@@ -90,7 +98,7 @@ foreach ($gate in $names) {
     $summary = Read-GateLog -Text ([IO.File]::ReadAllText($run.Log))
     $line = Format-GateResult -Label $job.Label -Summary $summary -ExitCode $run.ExitCode
     $minutes = [math]::Round(($run.Ended - $run.Started).TotalMinutes, 1)
-    "{0}`t{1}`t{2}`t{3}`t{4}`t{5}`t{6}" -f $run.Started.ToString('yyyy-MM-dd HH:mm'), $settings.Name, $gate, $run.ExitCode, $minutes, $line, $run.Log |
+    "{0}`t{1}`t{2}`t{3}`t{4}`t{5}`t{6}`t{7}`t{8}`t{9}" -f $run.Started.ToString('yyyy-MM-dd HH:mm'), $settings.Name, $gate, $run.ExitCode, $minutes, $line, $run.Log, $settings.Item, $settings.Branch, $commit |
         Add-Content -Path $resultsFile -Encoding UTF8
     if ($line -match ': FAILED: ') { $failures++ }
     Write-Host "  log: $($run.Log) ($minutes min)"

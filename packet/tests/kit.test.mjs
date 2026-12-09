@@ -1,0 +1,167 @@
+// node --test packet/tests   (tests\Packet.Tests.ps1 runs it with the rest)
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, existsSync, readFileSync, statSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { checkClock, sameDay, slug, shotName, WalkthroughRecord, startWalkthrough } from '../walkthrough-kit.mjs';
+import { clipsFor, cutArgs, concatList, contactSheetArgs, findFfmpeg, makeRecording, RECORDING, CONTACT_SHEET } from '../record.mjs';
+
+const at = (h, m) => new Date(2026, 11, 8, h, m, 0);
+
+test('refuses to start within 15 minutes of midnight, and starts at any other time', () => {
+  assert.throws(() => checkClock(at(23, 45)), /within 15 minutes of midnight/);
+  assert.throws(() => checkClock(at(23, 59)), /within 15 minutes of midnight/);
+  assert.doesNotThrow(() => checkClock(at(23, 44)));
+  assert.doesNotThrow(() => checkClock(at(0, 0)));
+  assert.doesNotThrow(() => checkClock(at(12, 30)));
+});
+
+test('a run that ends on another day crossed midnight', () => {
+  assert.equal(sameDay(at(23, 50), at(23, 59)), true);
+  assert.equal(sameDay(at(23, 50), new Date(2026, 11, 9, 0, 1)), false);
+  let now = at(23, 40).getTime();
+  const r = new WalkthroughRecord({ clock: () => now });
+  r.addWindow('you');
+  r.part('you', 'A');
+  now = new Date(2026, 11, 9, 0, 5).getTime();
+  r.close();
+  assert.equal(r.crossedMidnight, true);
+});
+
+test('names screenshots by order, step and what they show', () => {
+  assert.equal(slug('Get Started!'), 'get-started');
+  assert.equal(shotName(3, 'A2', 'Get Started'), '03-a2-get-started.png');
+  assert.equal(shotName(12, 'B1', ''), '12-b1.png');
+  assert.equal(shotName(1, 'A1', 'a1'), '01-a1.png');
+});
+
+test('marks each Part in its own window\'s video, ending the one before', () => {
+  let now = 1000;
+  const r = new WalkthroughRecord({ clock: () => now });
+  r.addWindow('you');
+  now = 3000;
+  r.part('you', 'A', 'Signed out');
+  now = 9000;
+  r.addWindow('kit');
+  now = 10000;
+  r.part('kit', 'B', 'Kit books');
+  now = 15500;
+  r.part('you', 'C');
+  now = 20000;
+  r.close();
+  assert.deepEqual(r.parts.map((p) => [p.label, p.window, p.start, p.end]),
+    [['A', 'you', 2, 9], ['B', 'kit', 1, 6.5], ['C', 'you', 14.5, 19]]);
+});
+
+test('ties Expects and screenshots to the step they belong to, and counts what failed', () => {
+  const r = new WalkthroughRecord({ clock: () => 0 });
+  r.addWindow('you');
+  r.part('you', 'A');
+  assert.throws(() => r.expect('x', true), /Name a step/);
+  r.step('A1', 'Open the site.');
+  r.expect('The tab reads "Knotty Yoga"', true, 'Knotty Yoga');
+  assert.equal(r.nextShot('home'), '01-a1-home.png');
+  r.step('A2', 'Click Get Started.');
+  r.expect('The tab reads "Get Started | Knotty Yoga"', false, 'Knotty Yoga');
+  assert.throws(() => r.step('A2', 'again'), /already/);
+  r.close();
+  const json = r.toJSON();
+  assert.equal(json.steps[0].part, 'A');
+  assert.deepEqual(json.steps[0].shots, ['01-a1-home.png']);
+  assert.equal(json.expectCount, 2);
+  assert.equal(json.failed, 1);
+  assert.equal(json.failures[0].step, 'A2');
+});
+
+test('cuts a padded clip per Part, in the walkthrough\'s order, from each Part\'s window', () => {
+  const clips = clipsFor({
+    windows: { you: 'raw/you.webm', kit: 'raw/kit.webm' },
+    parts: [{ label: 'A', window: 'you', start: 0.1, end: 10 }, { label: 'B', window: 'kit', start: 2, end: 5 }],
+  });
+  assert.deepEqual(clips.map((c) => [c.label, c.video, c.start, Number(c.length.toFixed(2)), c.file]),
+    [['A', 'raw/you.webm', 0, 10.3, 'part-01-A.mp4'], ['B', 'raw/kit.webm', 1.7, 3.6, 'part-02-B.mp4']]);
+  assert.throws(() => clipsFor({ windows: {}, parts: [] }), /no Parts/);
+  assert.throws(() => clipsFor({ windows: { you: 'v' }, parts: [{ label: 'A', window: 'you', start: 0 }] }), /never ended/);
+  const args = cutArgs(clips[1], 'in.webm', 'out.mp4');
+  assert.deepEqual(args.slice(args.indexOf('-ss'), args.indexOf('-ss') + 6), ['-ss', '1.70', '-i', 'in.webm', '-t', '3.60']);
+  assert.equal(concatList(['C:\\a\\p1.mp4', "C:/it's.mp4"]), "file 'C:/a/p1.mp4'\nfile 'C:/it'\\''s.mp4'\n");
+  assert.ok(contactSheetArgs('in.mp4', 'out.jpg', 250).includes('fps=0.1000,scale=480:-1,tile=4x6,format=yuvj420p'));
+  assert.ok(contactSheetArgs('in.mp4', 'out.jpg', 5).includes('fps=5.0000,scale=480:-1,tile=4x6,format=yuvj420p'));
+});
+
+test('finds ffmpeg from FFMPEG, the PATH, or WinGet\'s package', () => {
+  const has = (paths) => (p) => paths.includes(p);
+  assert.equal(findFfmpeg({ env: { FFMPEG: 'X:/ff.exe' }, exists: has(['X:/ff.exe']) }), 'X:/ff.exe');
+  assert.equal(findFfmpeg({ env: { FFMPEG: 'X:/gone.exe' }, exists: has([]) }), null);
+  assert.equal(findFfmpeg({ env: { PATH: 'C:\\a;C:\\b' }, exists: has([join('C:\\b', 'ffmpeg.exe')]) }), join('C:\\b', 'ffmpeg.exe'));
+  const pkg = join('L:', 'Microsoft', 'WinGet', 'Packages');
+  const want = join(pkg, 'yt-dlp.FFmpeg_x', 'ffmpeg-N-1', 'bin', 'ffmpeg.exe');
+  const list = (dir) => (dir === pkg ? ['Other.Thing', 'yt-dlp.FFmpeg_x'] : dir === join(pkg, 'yt-dlp.FFmpeg_x') ? ['ffmpeg-N-1'] : []);
+  assert.equal(findFfmpeg({ env: { PATH: '', LOCALAPPDATA: 'L:' }, exists: has([want]), list }), want);
+  assert.equal(findFfmpeg({ env: { PATH: '' }, exists: has([]) }), null);
+});
+
+// A real run: two windows, two Parts, Playwright's video, ffmpeg's cut and join. Skipped,
+// saying why, on a machine without Playwright or ffmpeg.
+const playwrightModule = process.env.WALK_PLAYWRIGHT
+  || pathToFileURL('C:/Users/mason/source/repos/knottyyoga/ui/node_modules/playwright/index.mjs').href;
+const ffmpeg = findFfmpeg();
+const havePlaywright = existsSync(new URL(playwrightModule));
+test('records two windows into one recording, with a screenshot per step and its Expects',
+  { skip: !havePlaywright ? `no Playwright at ${playwrightModule}` : !ffmpeg ? 'no ffmpeg' : false, timeout: 120000 }, async () => {
+    const { chromium } = await import(playwrightModule);
+    const out = mkdtempSync(join(tmpdir(), 'walk-'));
+    try {
+      const walk = await startWalkthrough({ chromium, out, pause: 300, slowMo: 0, title: 'Kit test' });
+      const you = await walk.newWindow('you');
+      walk.part(you, 'A', 'Your window');
+      // data: pages have no sessionStorage, so the caption comes after the navigation here.
+      await you.goto('data:text/html,<title>One</title><h1>One</h1>');
+      await walk.step(you, 'A1', 'Open the page.');
+      walk.expect('The heading reads "One"', (await you.locator('h1').innerText()) === 'One', await you.locator('h1').innerText());
+      const caption = await you.locator('#__walk').innerText();
+      await walk.shot(you, 'one');
+      const kit = await walk.newWindow('kit');
+      walk.part(kit, 'B', 'Kit\'s window');
+      await walk.step(kit, 'B1', 'Kit opens hers.');
+      await kit.goto('data:text/html,<title>Two</title><h1>Two</h1>');
+      await kit.mouse.move(200, 200);
+      walk.expect('The heading reads "Two"', (await kit.locator('h1').innerText()) === 'Two');
+      await walk.shot(kit, 'two');
+      const code = await walk.finish();
+
+      assert.equal(code, 0);
+      assert.equal(caption, 'Part A, step 1\nOpen the page.');
+      const json = JSON.parse(readFileSync(join(out, 'walkthrough.json'), 'utf8'));
+      assert.deepEqual(json.steps.map((s) => [s.id, s.shots]), [['A1', ['01-a1-one.png']], ['B1', ['02-b1-two.png']]]);
+      assert.ok(existsSync(join(out, '01-a1-one.png')) && existsSync(join(out, '02-b1-two.png')));
+      assert.ok(json.windows.you.startsWith('raw/') && json.windows.kit.startsWith('raw/'));
+
+      const r = makeRecording(out, { ffmpeg });
+      assert.equal(r.parts, 2);
+      assert.ok(statSync(join(out, RECORDING)).size > 1000);
+      assert.ok(existsSync(join(out, CONTACT_SHEET)));
+      assert.equal(existsSync(join(out, 'raw')), false);
+      assert.equal(JSON.parse(readFileSync(join(out, 'walkthrough.json'), 'utf8')).recording, RECORDING);
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  });
+
+test('fails the run when an Expect didn\'t hold', { skip: !havePlaywright ? 'no Playwright' : false, timeout: 60000 }, async () => {
+  const { chromium } = await import(playwrightModule);
+  const out = mkdtempSync(join(tmpdir(), 'walk-'));
+  try {
+    const walk = await startWalkthrough({ chromium, out, pause: 0, slowMo: 0 });
+    const you = await walk.newWindow('you');
+    walk.part(you, 'A');
+    await walk.step(you, 'A1', 'Open the page.');
+    walk.expect('The heading reads "Three"', false, 'One');
+    assert.equal(await walk.finish(), 1);
+    assert.equal(JSON.parse(readFileSync(join(out, 'walkthrough.json'), 'utf8')).failed, 1);
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+});
