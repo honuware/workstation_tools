@@ -17,7 +17,9 @@ param([switch]$DryRun, [switch]$Pause, [switch]$Resume, [int]$SlotCount = 2)
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'Dispatcher.psm1')
 Import-Module (Join-Path $PSScriptRoot 'Sessions.psm1')
+Import-Module (Join-Path $PSScriptRoot 'Notify.psm1')
 Import-Module (Join-Path $PSScriptRoot '..\streams\WorkVault.psm1')
+Import-Module (Join-Path $PSScriptRoot '..\streams\Packet.psm1')
 
 $state = Get-DispatchStateDir
 $paused = Join-Path $state 'paused'
@@ -57,21 +59,31 @@ try {
             if ($a.PSObject.Properties.Name -contains 'Item' -and $a.Kind -in 'Start', 'Restart', 'Resume', 'Requeue') {
                 try {
                     Set-WorkItemProperty -Name $a.Item -Values ([ordered]@{ status = 'blocked'; blocked_reason = "the dispatcher couldn't $($a.Kind.ToLower()) it: $($_.Exception.Message)" })
-                    [void]$events.Add("$($a.Item) is blocked: the dispatcher couldn't $($a.Kind.ToLower()) it.")
+                    [void]$events.Add((New-DispatchEvent -Kind blocked -Item $a.Item -Text "$($a.Item) is blocked: the dispatcher couldn't $($a.Kind.ToLower()) it."))
                 } catch { Write-RunLog "  and couldn't mark it blocked: $($_.Exception.Message)" }
             }
         }
     }
-    # Queue.md and notifications from the state after the run.
+    # Notifications (D4: held from midnight to 9 AM, then one summary), then Queue.md, from the
+    # state after the run.
     $after = Get-DispatchSnapshot -Now $now
-    Write-QueueNote -Vault $after.Vault -Text (Get-QueueText -Snapshot $after -Plan $plan)
+    foreach ($d in @(Get-DecisionEvent -Items $after.Items -Comparisons $after.Comparisons -StateDir $state)) { [void]$events.Add($d) }
     $lastFile = Join-Path $state 'last_run.json'
     $lastRun = $(if (Test-Path $lastFile) { ([IO.File]::ReadAllText($lastFile) | ConvertFrom-Json).at } else { $null })
     $boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
     $pending = @($after.Items | Where-Object { $_.State -in 'Queued', 'Active' }).Count -gt 0
     $back = Get-BackNotice -LastRun $lastRun -BootTime $boot -Now $now -Resumed $resumed -WorkPending $pending
-    if ($back) { [void]$events.Insert(0, $back) }
-    foreach ($e in $events) { Send-Notification -Text $e -StateDir $state; Write-RunLog "notified: $e" }
+    if ($back) { [void]$events.Insert(0, (New-DispatchEvent -Kind other -Text $back)) }
+    $send = { param([string]$Text) Send-Notification -Text $Text -StateDir $state | Out-Null }
+    foreach ($line in @(Submit-DispatchEvent -Events $events -Now $now -StateDir $state -Sender $send)) { Write-RunLog "notify: $line" }
+    Write-QueueNote -Vault $after.Vault -Text (Get-QueueText -Snapshot $after -Plan $plan -Held (Get-HeldEvent -StateDir $state))
+    # The media clean-up (4.3), once a day.
+    $cleanFile = Join-Path $state 'media_cleanup.json'
+    $cleaned = $(if (Test-Path $cleanFile) { ([IO.File]::ReadAllText($cleanFile) | ConvertFrom-Json).on } else { '' })
+    if ($cleaned -ne $now.ToString('yyyy-MM-dd')) {
+        foreach ($line in @(Invoke-MediaCleanup -Vault $after.Vault -Now $now)) { Write-RunLog "media: $line" }
+        [IO.File]::WriteAllText($cleanFile, ([ordered]@{ on = $now.ToString('yyyy-MM-dd') } | ConvertTo-Json))
+    }
     $active = @($after.Items | Where-Object { $_.StageState -eq 'running' }).Count -gt 0
     Write-RunLog "keep awake: $(Update-KeepAwake -Active $active -StateDir $state -Now $now)"
     [IO.File]::WriteAllText($lastFile, ([ordered]@{ at = $now.ToString('s') } | ConvertTo-Json))

@@ -102,7 +102,9 @@ Describe 'A run on a scratch world' {
         $plan = Get-SnapshotPlan $snap
         $events = New-Object System.Collections.ArrayList
         Invoke-DispatchAction -Action $plan.Actions[0] -Snapshot $snap -Events $events -StateDir $state | Should Be 'Beta 13.2 is ready for you.'
-        $events[0] | Should Be 'Beta 13.2 is ready for you.'
+        $events[0].Text | Should Be 'Beta 13.2 is ready for you.'
+        $events[0].Kind | Should Be 'ready'
+        $events[0].Item | Should Be 'Beta 13.2'
         $it = @(Get-WorkItem -Name 'Beta 13.2')[0]
         $it.State | Should Be 'For you'
         $it.Slot | Should BeNullOrEmpty
@@ -157,6 +159,12 @@ Describe 'Queue.md' {
     }
     It 'says why the rest wait, with any < escaped' {
         $text | Should Match '- B: waits for \\<A> to build'
+    }
+    It 'lists what''s held overnight after what''s waiting, and before why the rest wait (D4)' {
+        $held = @([pscustomobject]@{ At = '2026-12-09T03:20:00'; Kind = 'ready'; Item = 'Newer'; Text = 'Newer is ready for you.' })
+        $withHeld = Get-QueueText -Snapshot $snap -Plan $plan -Held $held
+        $withHeld | Should Match ([regex]::Escape("A repo note needs fixing: creator_studio: C:\x isn't a git repository.`n`n**Overnight, for the 9 AM summary:**`n- 3:20 AM: Newer is ready for you.`n`n**Not started yet, and why:**"))
+        $text | Should Not Match 'Overnight'
     }
     It 'replaces only its own part of Queue.md' {
         $vault = Join-Path $TestDrive 'q'

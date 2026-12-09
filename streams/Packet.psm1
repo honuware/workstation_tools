@@ -9,6 +9,7 @@
 # Each run has its own folder, so a tweak can show the screen before and after it (3.3).
 Set-StrictMode -Version 2.0
 Import-Module (Join-Path $PSScriptRoot 'Notes.psm1')
+Import-Module (Join-Path $PSScriptRoot 'WorkVault.psm1')
 Import-Module (Join-Path $PSScriptRoot 'Stacks.psm1')
 
 function Get-ItemMediaDir {
@@ -290,5 +291,59 @@ function New-ComparisonNote {
     $path
 }
 
-Export-ModuleMember -Function Get-ItemMediaDir, New-WalkthroughRun, Get-WalkthroughRun, Get-WalkthroughLines, Get-GateResultRow,
+# ---------------------------------------------------------------- clean-up (4.3)
+
+function Remove-MediaEmbed {
+    <# The note's text with its embeds of media\<Item>\ taken out, and one line where the first
+       was: "Screenshots and recording removed on <date>." A line left empty by it goes; the rest
+       of the text is unchanged. The text itself when it has no such embeds. #>
+    param([Parameter(Mandatory = $true)][AllowEmptyString()][string]$Text, [Parameter(Mandatory = $true)][string]$Item,
+          [Parameter(Mandatory = $true)][datetime]$When)
+    $pattern = '!\[\[media/' + [regex]::Escape($Item) + '/[^\]]*\]\]'
+    if (-not [regex]::IsMatch($Text, $pattern)) { return $Text }
+    $nl = $(if ($Text.Contains("`r`n")) { "`r`n" } else { "`n" })
+    $marker = "*Screenshots and recording removed on $($When.ToString('M/d/yyyy')).*"
+    $out = New-Object System.Collections.Generic.List[string]
+    $placed = $false
+    foreach ($line in ($Text -split '\r?\n')) {
+        if (-not [regex]::IsMatch($line, $pattern)) { $out.Add($line); continue }
+        $left = [regex]::Replace($line, $pattern, '').TrimEnd()
+        if ($left.Trim()) { $out.Add($left) }
+        if (-not $placed) { $out.Add($marker); $placed = $true }
+    }
+    $out -join $nl
+}
+
+function Get-MediaCleanupItem {
+    <# Work items whose media goes (D3): in Completed\, signed off, merged at least -Days days
+       ago (completed_on), and not cleaned yet. A note waiting for you never is, however old. #>
+    param([Parameter(Mandatory = $true)][string]$Vault, [Parameter(Mandatory = $true)][datetime]$Now, [int]$Days = 30)
+    foreach ($i in @(Get-WorkItem -Vault $Vault)) {
+        if ($i.State -ne 'Completed' -or -not $i.SignedOff) { continue }
+        if ([string](Get-PropertyValue $i.Properties 'media_removed_on' '')) { continue }
+        $on = [string](Get-PropertyValue $i.Properties 'completed_on' '')
+        if (-not $on) { continue }
+        if (($Now.Date - ([datetime]$on).Date).TotalDays -ge $Days) { $i }
+    }
+}
+
+function Invoke-MediaCleanup {
+    <# Deletes each such item's screenshots and recordings (its media\<item>\run-* folders; the
+       walkthrough script stays), replaces the note's embeds with the "removed on" line, and
+       records media_removed_on. -DryRun only says what it would do. Returns a line per item. #>
+    param([Parameter(Mandatory = $true)][string]$Vault, [Parameter(Mandatory = $true)][datetime]$Now, [int]$Days = 30, [switch]$DryRun)
+    foreach ($i in @(Get-MediaCleanupItem -Vault $Vault -Now $Now -Days $Days)) {
+        $dir = Get-ItemMediaDir -Vault $Vault -Item $i.Name
+        $runs = @($(if (Test-Path $dir) { Get-ChildItem $dir -Directory }))
+        if ($DryRun) { "would remove $($runs.Count) runs of $($i.Name) (merged $(Get-PropertyValue $i.Properties 'completed_on' ''))"; continue }
+        foreach ($r in $runs) { Remove-Item -LiteralPath $r.FullName -Recurse -Force }
+        $text = Read-NoteText $i.Path
+        $new = Remove-MediaEmbed -Text $text -Item $i.Name -When $Now
+        if ($new -ne $text) { Write-NoteText $i.Path $new }
+        Set-NoteProperty -Path $i.Path -Values ([ordered]@{ media_removed_on = $Now.ToString('yyyy-MM-dd') })
+        "removed $($runs.Count) runs of $($i.Name)"
+    }
+}
+
+Export-ModuleMember -Function Remove-MediaEmbed, Get-MediaCleanupItem, Invoke-MediaCleanup, Get-ItemMediaDir, New-WalkthroughRun, Get-WalkthroughRun, Get-WalkthroughLines, Get-GateResultRow,
     Get-GateLines, Set-NoteSection, Write-ReviewPacket, Get-TweakScreenshotLines, Get-ComparisonLines, Get-ComparisonNote, New-ComparisonNote

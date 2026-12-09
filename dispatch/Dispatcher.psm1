@@ -10,6 +10,7 @@ Import-Module (Join-Path $PSScriptRoot '..\streams\Stacks.psm1')
 Import-Module (Join-Path $PSScriptRoot '..\streams\Packet.psm1')
 Import-Module (Join-Path $PSScriptRoot 'Plan.psm1')
 Import-Module (Join-Path $PSScriptRoot 'Sessions.psm1')
+Import-Module (Join-Path $PSScriptRoot 'Notify.psm1')
 
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $script:PromptDir = Join-Path $PSScriptRoot 'prompts'
@@ -104,7 +105,7 @@ function Invoke-DispatchAction {
         'SetResumeStage' { Set-WorkItemProperty -Vault $vault -Name $name -Values ([ordered]@{ resume_stage = $Action.Stage }); return "$name restacks, then $($Action.Stage)." }
         'ClearSignOff' {
             Set-WorkItemProperty -Vault $vault -Name $name -Values ([ordered]@{ signed_off = $false })
-            [void]$Events.Add("${name}: its restack changed its code, so it goes back through review; your sign-off is cleared.")
+            [void]$Events.Add((New-DispatchEvent -Kind other -Item $name -Text "${name}: its restack changed its code, so it goes back through review; your sign-off is cleared."))
             return "$name's sign-off cleared (code changed in a restack)."
         }
         'Release' { Exit-SlotItem -Item $name -Vault $vault | Out-Null; return "$name released from slot $($Action.Slot)." }
@@ -116,7 +117,7 @@ function Invoke-DispatchAction {
         }
         'Blocked' {
             Set-WorkItemProperty -Vault $vault -Name $name -Values ([ordered]@{ status = 'blocked'; blocked_reason = $Action.Reason })
-            [void]$Events.Add("$name is blocked: $($Action.Reason).")
+            [void]$Events.Add((New-DispatchEvent -Kind blocked -Item $name -Text "$name is blocked: $($Action.Reason)."))
             return "$name blocked: $($Action.Reason)."
         }
         'Requeue' {
@@ -132,7 +133,7 @@ function Invoke-DispatchAction {
                 branch = $null; base = $null; base_commit = $null; stage = $null; stage_state = $null; session = $null
                 session_started = $null; resume_stage = $null; previous_branch = $kept; signed_off = $false })
             Move-WorkItem -Vault $vault -Name $name -To Queued -Status queued | Out-Null
-            [void]$Events.Add("$name went back to Queued: $($Action.Reason). Its branch is kept as $kept.")
+            [void]$Events.Add((New-DispatchEvent -Kind other -Item $name -Text "$name went back to Queued: $($Action.Reason). Its branch is kept as $kept."))
             return "$name requeued ($($Action.Reason)); branch kept as $kept."
         }
         'Yield' {
@@ -144,14 +145,15 @@ function Invoke-DispatchAction {
             if ($Action.Slot) { Exit-SlotItem -Item $name -Vault $vault | Out-Null }
             Move-WorkItem -Vault $vault -Name $name -To 'For you' -Status 'for-you' | Out-Null
             Set-WorkItemProperty -Vault $vault -Name $name -Values ([ordered]@{ for_you_since = $Snapshot.Now.ToString('s') })
-            [void]$Events.Add("$name is ready for you.")
+            [void]$Events.Add((New-DispatchEvent -Kind ready -Item $name -Text "$name is ready for you."))
             return "$name is ready for you."
         }
         'Complete' {
             $it = Get-ItemByName $Snapshot $name
             if ($Action.Slot -and $it.Slot) { Exit-SlotItem -Item $name -Vault $vault | Out-Null }
             Move-WorkItem -Vault $vault -Name $name -To Completed -When $Snapshot.Now -Status completed | Out-Null
-            [void]$Events.Add("$name merged.")
+            Set-WorkItemProperty -Vault $vault -Name $name -Values ([ordered]@{ completed_on = $Snapshot.Now.ToString('yyyy-MM-dd') })
+            [void]$Events.Add((New-DispatchEvent -Kind merged -Item $name -Text "$name merged."))
             return "$name completed."
         }
         { $_ -in 'Start', 'Restart', 'Resume' } {
@@ -211,7 +213,7 @@ function Start-ActionStage {
 function Get-QueueText {
     <# What Queue.md lists (D4): what's waiting for you, oldest first, then decisions, blocked
        items, a usage-limit hold, repo-note problems, and why the rest are waiting. #>
-    param([Parameter(Mandatory = $true)]$Snapshot, [Parameter(Mandatory = $true)]$Plan)
+    param([Parameter(Mandatory = $true)]$Snapshot, [Parameter(Mandatory = $true)]$Plan, [AllowEmptyCollection()]$Held = @())
     $lines = @()
     # Review notes and open comparisons (D10), oldest first.
     $mine = @()
@@ -230,6 +232,7 @@ function Get-QueueText {
     foreach ($a in @($Plan.Actions | Where-Object { $_.Kind -eq 'Hold' })) { $lines += "- Nothing new starts: $($a.Reason)." }
     foreach ($p in $Snapshot.Problems) { $lines += "- A repo note needs fixing: $(ConvertTo-SafeMarkdown $p)" }
     if (-not $lines.Count) { $lines += 'Nothing waiting.' }
+    $lines += @(Get-HeldQueueLines -Held $Held)
     if ($Plan.Waiting.Count) {
         $lines += ''
         $lines += '**Not started yet, and why:**'
@@ -249,24 +252,7 @@ function Write-QueueNote {
     if ($new -ne $old) { Write-NoteText $path $new }
 }
 
-# ---------------------------------------------------------------- notifications, restarts, sleep
-
-function Send-Notification {
-    <# A desktop notification, and a line in the dispatcher's notification log. (Your phone and
-       the quiet hours come with Remote Control in Phase 4.) #>
-    param([Parameter(Mandatory = $true)][string]$Text, [string]$StateDir = (Get-DispatchStateDir))
-    Add-Content -Path (Join-Path $StateDir 'notifications.log') -Value "$((Get-Date).ToString('s')) $Text" -Encoding UTF8
-    try {
-        [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
-        $xml = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
-        $texts = $xml.GetElementsByTagName('text')
-        [void]$texts.Item(0).AppendChild($xml.CreateTextNode('Work streams'))
-        [void]$texts.Item(1).AppendChild($xml.CreateTextNode($Text))
-        $toast = New-Object Windows.UI.Notifications.ToastNotification $xml
-        $app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
-        [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Show($toast)
-    } catch { }
-}
+# ---------------------------------------------------------------- restarts, sleep (notifications: Notify.psm1)
 
 function Get-BackNotice {
     <# The one notification after a gap (D11): the machine restarted since the last run, or no
@@ -324,4 +310,4 @@ function Get-DispatcherTask {
 }
 
 Export-ModuleMember -Function Get-DispatchSnapshot, Get-SnapshotPlan, Get-StagePrompt, Write-StagePrompt, Invoke-DispatchAction,
-    Get-QueueText, Write-QueueNote, Send-Notification, Get-BackNotice, Update-KeepAwake, Get-DispatcherTask
+    Get-QueueText, Write-QueueNote, Get-BackNotice, Update-KeepAwake, Get-DispatcherTask

@@ -182,8 +182,27 @@ restack items whose base moved, fill free slots by priority, move notes, rewrite
 - **Never unattended** (D8): each session's settings deny `git push`, and a guard hook refuses
   `git push` anywhere in a command, `--recreate_database`, dropping a non-`stream_*`
   database, and AWS.
+- **Notifications** (D4, `dispatch\Notify.psm1`): when an item is ready for you, merged or
+  blocked, when a decision only you can make appears (a work item waiting on you, or a
+  comparison note; once each), and after a restart. Each names the work item.
+  - **Quiet hours, midnight to 9 AM:** nothing is sent. Events are held, and listed in
+    `Queue.md` under "Overnight"; the first run from 9 AM sends one summary ("Overnight: 3
+    ready to review, 1 decision waiting. Queue.md has them.").
+  - **Where they go:** the desktop, always; your phone too once `notify.json` (in the state
+    folder) names an [ntfy](https://ntfy.sh) topic:
+    `{ "phone_url": "https://ntfy.sh/<a long random topic>", "phone_token": "<optional access token>" }`.
+    Install the ntfy app on your phone and subscribe to the same topic. Without the file,
+    nothing leaves this machine. (Claude's own phone pushes only come from a Remote Control
+    session, which a script and a headless run can't be: tried 12/8.)
+  - Stage sessions never notify you themselves; the dispatcher does, so the quiet hours hold.
+- **Media clean-up** (D3, `clean_media.ps1`, run by the dispatcher once a day): a work item
+  signed off and merged a month ago (30 days; `completed_on`) loses its screenshots and
+  recordings, and its note's embeds become "Screenshots and recording removed on \<date>."
+  Its walkthrough script stays. A note waiting for you is never touched.
+  `.\clean_media.ps1 -DryRun` says what it would remove.
 - State and logs: `%LOCALAPPDATA%\workstation_tools\dispatch\` (`logs\`, `settings\`,
-  `prompts\`, `notifications.log`, `usage_limit.json`).
+  `prompts\`, `notifications.log`, `notify.json`, `held_notifications.json`,
+  `decisions_notified.json`, `usage_limit.json`).
 
 ### For after a restart (your steps)
 
@@ -192,6 +211,10 @@ restack items whose base moved, fill free slots by priority, move notes, rewrite
 2. **Power on after a power cut**: in the BIOS, "Restore on AC power loss" (or "AC back",
    "After power failure") set to "Power on".
 3. Windows Update's **active hours** to cover the night, so it doesn't restart mid-gate.
+4. **A long-lived Claude sign-in** for unattended runs: `claude setup-token`. An ordinary
+   sign-in lapses after a few weeks, and the dispatcher's sessions would stop with it.
+5. **Phone notifications** (optional): the ntfy app, and `notify.json` (above). Then a
+   Do Not Disturb or Focus schedule for it, midnight to 9 AM, as a second layer.
 
 ## Tests
 
