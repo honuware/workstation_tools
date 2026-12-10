@@ -1,0 +1,13 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "Bash|PowerShell", "hooks": [ { "type": "command", "command": "wst hook guard" } ] }
+    ],
+    "Stop": [
+      { "hooks": [ { "type": "command", "command": "wst hook stop" } ] }
+    ],
+    "StopFailure": [
+      { "hooks": [ { "type": "command", "command": "wst hook stop-failure" } ] }
+    ]
+  }
+}

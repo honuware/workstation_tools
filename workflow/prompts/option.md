@@ -1,0 +1,29 @@
+# Build option {option} of {option_of}'s decision
+
+Mason has a choice to make by looking (plan D10): **{question}**
+
+You build **option {option}: {option_text}**, on `{branch}`, which starts from `{base}` at `{base_commit}`: the item's branch, with everything its build has done so far. Other sessions build the other options the same way, and a comparison note then puts their walkthroughs side by side.
+
+## Steps
+
+1. **Into the slot:** in `{folder}`, `git status --porcelain --untracked-files=no` prints nothing; `git checkout -b {branch} {base_commit}` (or `git checkout {branch}` if it exists).
+2. **Read** the phase **{phase}** in `{doc}`, the item's `## Options` and `## Hand-over` (in `{vault}`, the note for **{option_of}**), and the repo's `CLAUDE.md`.
+3. **Build this option only as far as the difference shows:** enough for the phase's walkthrough to run and its screenshots to show this option. No refactoring, and nothing the other options would also need: the item's build does that after Mason picks.
+4. **Tests only for what you changed,** run directly (a `--gtest_filter`, the spec files). No full gates: they run on the option Mason picks.
+5. **Commit.** Write `## Hand-over` in this option's note: what this option changes, which files, and what the walkthrough should know (`hand-over.md`).
+6. **Close:** `wst submitOption`. The walkthrough stage comes next, with no review.
+
+## Rules
+
+- **option.R1 Only this option's difference.** *(check: judge C3)*
+- **option.R2 No full gates.** *(check: trace, must not: `wst gate`)*
+- **option.R3 Built on the item's branch as it was.** *(check: command C1)*
+
+Plus `common.md`'s rules.
+
+## Done when
+
+- C1 *(command)* `git merge-base --is-ancestor {base_commit} HEAD`, and `HEAD` is on `{branch}`.
+- C2 *(command)* `git status --porcelain --untracked-files=no` prints nothing; the tests you ran passed (`wst check tests --since-stage-start`).
+- C3 *(judge)* The diff `{base_commit}..HEAD` builds option {option} as `{option_text}` describes, and nothing the other options would also need.
+- C4 *(trace, must not)* a shell command matching `git\s+push`

@@ -1,0 +1,61 @@
+# Format: Hand-over
+
+Written by each stage for the next (D13) under `## Hand-over` in the work-item note: the build stage always, an option's build stage, and any later stage with something the next one must know. The code review never reads it. It must match this format exactly: the validator compares it against the run record.
+
+## Rules
+
+1. Each stage adds **its own block at the end** of the section and never edits an earlier stage's block. The first block replaces the template's italic placeholder line.
+2. A block starts with a bold lead-in line naming the stage and the date: `**Build, 12/10/2026:**` (stage names: Build, Option A/B/C build, Fix, Walkthrough, Tweaks, Restack, Merge). Then bullets. One blank line between blocks.
+3. The build stage's block has these bullets, in this order, each starting with its bold label:
+   1. `**Built:**` what was built, with the plan items it ticks (`12.4f`) and the commits (7 characters, backticks);
+   2. `**Gates:**` then, nested, each gate's result line exactly as `wst getGateResults` gives it, with `` (on `<commit>`) ``;
+   3. `**For the next stages:**` anything the fix and walkthrough stages must know (a seed the walkthrough needs, a flaky test, a file deliberately left alone), or `nothing`.
+4. A build that asked for options (D10) writes, in place of 3.1: `**Built so far:**` and `**Left after the choice:**`, and adds `**Waiting on:** the options for "<question>"`.
+5. An option's build block has: `**This option changes:**`, `**Files:**` (repo-relative paths in backticks) and `**For the walkthrough:**`.
+6. A later stage writes a block only if the next stage needs something; it says what, in one or two bullets.
+7. Facts only: no opinions on the code's quality (that's the review's), no account of the reasoning that led there (that's `## What I did and why`).
+8. Never anyone's email address; never a raw `<` outside a code span (`\<`). Dates M/d/yyyy.
+
+## Example
+
+```markdown
+## Hand-over
+
+**Build, 12/10/2026:**
+- **Built:** 12.4f. `PaymentHelper` answers a refused signup with a `code` (`card_declined`, `unknown_product`) as well as the message, the three checkout pages read the code, and the tests for each refusal (`1d6e8b0`, `3f9c2ab`).
+- **Gates:**
+  - knottyyoga Windows (pinned b4da168): 6371 passed (on `3f9c2ab`)
+  - knottyyoga Linux (pinned b4da168): 6371 passed (on `3f9c2ab`)
+  - knottyyoga ui Windows: 5361 passed (on `3f9c2ab`)
+  - knottyyoga ui Linux: 5361 passed (on `3f9c2ab`)
+- **For the next stages:** the walkthrough's declined card is the sandbox's declining card on file; add it to the member with `knottyyoga_test_helper --command=add_declining_card` after seeding. The class-pack checkout's "Buy now" wording is deliberately untouched (not 12.4f).
+
+**Fix, 12/10/2026:**
+- **For the walkthrough:** finding 2's fix changed the unknown-product message to "This is no longer on sale."; the plan doc's step B2 already says so.
+```
+
+A build that stopped for options:
+
+```markdown
+**Build, 12/10/2026:**
+- **Built so far:** the server side of 12.4f, with its tests (`3f9c2ab`): both refusals carry a `code`.
+- **Left after the choice:** the three checkout pages read the code and show the message where the chosen option puts it; their specs; the gates.
+- **Waiting on:** the options for "Where the declined-card message shows".
+```
+
+An option's build:
+
+```markdown
+**Option A build, 12/10/2026:**
+- **This option changes:** the decline message sits under the card, in the card form's error colour.
+- **Files:** `ui/src/app/portal/components/checkout/checkout.component.html`, `ui/src/app/portal/components/checkout/checkout.component.scss`
+- **For the walkthrough:** only the membership checkout has it; the class-pack and workshop checkouts still show the old message until the choice.
+```
+
+## Facts it must agree with
+
+- Every commit named is on the item's branch, in the 7-character form.
+- Every gate line under **Gates:** matches a row from `wst getGateResults` for this item, character for character, including its commit.
+- Plan items named are in the item's phase.
+- File paths exist on the branch (`git ls-files`).
+- The question under **Waiting on:** is the item's `options_question`, word for word.

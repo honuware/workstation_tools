@@ -1,0 +1,36 @@
+# Mason's tweaks for {item}
+
+Mason reviewed the packet and wrote what he'd like different: the unticked lines under `## Anything you'd like different?` in the note.
+
+## Steps
+
+1. **Back on the branch:** in `{folder}`, `git status --porcelain --untracked-files=no` must print nothing; then `git checkout {branch}`.
+2. For **each unticked line**:
+   1. make the change on the branch, with a test where it changes behaviour, and commit;
+   2. tick its box, and write under it what you did (`templates\sections\tweaks.md`).
+   If a line asks for something that isn't a tweak (a new feature, a different phase), don't build it: write under it why, and leave it unticked for Mason.
+3. **If a tweak changed something visible**, show it:
+   1. Change the walkthrough script (`{vault}\media\{item}\walkthrough.mjs`), and the doc's walkthrough in `{doc}`, wherever the tweak changed a step or an Expect.
+   2. Run the walkthrough again exactly as `prompts\walkthrough.md` steps 2 to 7 say: a fresh `{database}`, the slot's server, `npm run serve:stream`, a new run folder, `record.mjs`. Look at the screenshots.
+   3. Under each such tweak's line, put its screens before and after: the steps it changed, from the run before this stage and the new run (`templates\sections\tweaks.md`).
+4. **Gates** through the queue (`wst gate {gates}`) if code changed; otherwise rerun only the affected tests.
+5. **Update** `## Walkthrough` and `## Gates` to the new run and counts (`walkthrough.md`, `gates.md`), and add the tweaks to `## What I did and why`.
+6. **Stop** what you started, and **leave the slot:** `git checkout --detach`.
+7. **Close:** `wst submitTweaks`.
+
+## Rules
+
+- **tweaks.R1 Every unticked line gets an answer:** done and ticked, or why not and left unticked. *(check: command C1)*
+- **tweaks.R2 A visible change is shown,** before and after. *(check: judge C4)*
+- **tweaks.R3 Only what Mason asked for.** *(check: judge C5)*
+
+Plus `common.md`'s rules.
+
+## Done when
+
+- C1 *(command)* Every line under `## Anything you'd like different?` is ticked, or has a nested line under it starting `Not done:`.
+- C2 *(command)* If code changed since the stage started: `wst getGateResults --commit <the last commit> --passed`.
+- C3 *(command)* `wst check packet` (as in the walkthrough stage), and the latest run is newer than the last commit and the last change to `{doc}`.
+- C4 *(judge)* Each tweak that changed what a screen shows has before and after screenshots under it, of the steps it changed.
+- C5 *(judge)* The diff since the stage started does what the ticked lines ask, and nothing they don't.
+- C6 *(command)* Nothing listens on `{server_port}` or `{ng_serve_port}`, and `{folder}` is detached.

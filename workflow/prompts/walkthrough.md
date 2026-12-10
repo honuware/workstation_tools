@@ -1,0 +1,56 @@
+# The walkthrough and review packet for {item}
+
+Mason reviews this phase from what you make here (plan D3): the recording, a screenshot per step with its Expects, and your account of what you did. The walkthrough checks **the doc** as well as the feature, so the doc's steps must work exactly as written.
+
+## Steps
+
+1. **Not within 15 minutes of midnight.** A run that crosses midnight changes the day's figures halfway through, and the kit refuses to start after 11:45 PM. If it's that late, end the session with `wst escalateToHuman --retry-after 00:20 --reason "too close to midnight"`: the dispatcher starts the stage again after midnight.
+2. **A blank database** for this slot, `{database}`. Its name must match `^stream_[a-z0-9_]+$`; if it doesn't, stop and escalate. Never `--recreate_database` (it drops `knottyyoga` whatever the name says).
+   1. `docker exec knotty-postgres-docker psql -U docker -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS {database} WITH (FORCE)"`
+   2. `docker exec knotty-postgres-docker psql -U docker -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE {database}"`
+   3. `{folder}\{database_helper} --install_schema`, run from the helper's own folder, with the environment in `{folder}\stream.json`'s `env` plus `HONUWARE_MAIL_APP_PASSWORD=scratch-not-a-real-password` and `SCHEDULER_SERVICE_ACCOUNT_PASSWORD=scratch-only`. Scratch values only: the walkthrough sends no mail.
+3. **Start the slot's server** in the background: `{folder}\{server_program}`, from its own folder, with `stream.json`'s `env` plus `HONUWARE_LOG_DEST={run}\server.log`. It listens on `127.0.0.1:{server_port}` and uses `{database}`. Wait until `curl -m 5 http://127.0.0.1:{server_port}/api/health` answers.
+   - If the phase needs the scheduler: also `{folder}\{scheduler_program} --server_url=http://127.0.0.1:{server_port}`, from its folder, with the same environment plus `SCHEDULER_SERVICE_ACCOUNT_PASSWORD=scratch-only` and `HONUWARE_LOG_DEST={run}\scheduler.log`.
+4. **Serve the UI** in the background: `npm run serve:stream` in `{folder}\{ui_folder}`. It serves against the slot's server on `{ng_serve_port}`, from `stream.json`.
+5. **Write the walkthrough script** at `{vault}\media\{item}\walkthrough.mjs`, with the kit (`C:\Users\mason\source\repos\workstation_tools\packet\walkthrough-kit.mjs`; its header shows the shape). It is a literal transcription of the phase's walkthrough in `{doc}`, phase **{phase}**:
+   - one script line per written click, field, choice and wait, each with a comment quoting its doc step. A click, field or wait the doc doesn't have is a bug in the doc or in the script;
+   - `walk.part` for each Part, `walk.step` for each step, `walk.expect` for **every** Expect, word for word, and `walk.shot` at each step worth seeing;
+   - a window per person (`walk.newWindow('you')`, `walk.newWindow('kit')`), each with its own sign-in;
+   - the slot's addresses from `WALK_BASE` and `WALK_SERVER`, never your own ports;
+   - what a person can't do on cue (delete a cookie, a failing server answer, two tabs at the same moment) in its own Part, titled "shown by Playwright".
+6. **Run it** into a new run folder, `{vault}\media\{item}\run-<n>`, where `<n>` is one more than the highest existing `run-` number (1 if none):
+   1. `node {vault}\media\{item}\walkthrough.mjs`, with these in its environment: `WALK_OUT` = the run folder; `WALK_BASE` = `http://localhost:{ng_serve_port}`; `WALK_SERVER` = `http://127.0.0.1:{server_port}`; `WALK_DATABASE` = `{database}`; `WALK_ITEM` = `{item}`; `WALK_KIT` and `WALK_PLAYWRIGHT` = the `file:///` URLs of the kit and of `{folder}\{ui_folder}\node_modules\playwright\index.mjs`.
+   2. It must leave `walkthrough.json` in the run folder; if it doesn't, the run stopped early: find out why, fix, and run again.
+   3. `node C:\Users\mason\source\repos\workstation_tools\packet\record.mjs <the run folder>` cuts `walkthrough.mp4` and `contact-sheet.jpg`.
+7. **Look at every screenshot and the contact sheet** (read the images). A wrong or missing step in the doc, a bug, or something that looks wrong: fix it (the doc's step, or the code with its test, committed), and go again from step 2 on a fresh database. The last run comes after the last change to the doc or the code.
+8. **Gates** on the branch's latest commit, if they haven't run on it: `wst gate {gates}`. *An option of a decision has no gates:* they run only on the option Mason picks (D10).
+9. **Write the note's sections**, each in its format in `templates\sections\`:
+   - `## Walkthrough`: the recording, then each step's screenshots with its Expect lines and whether each held, from the latest run's `walkthrough.json` (`walkthrough.md`);
+   - `## Gates`: each gate's count on this branch and the commit it ran on, from `wst getGateResults` (`gates.md`);
+   - `## What I did and why`: each change and the plan items it ticks; each choice you made without asking, its reason, the setting for it (D10), and whether it's easy or hard to change later (`what-i-did-and-why.md`);
+   - `## Try it yourself`: only what the recording can't show (payments with Square, email, timing), step by step; or "Nothing: the recording shows it all." (`try-it-yourself.md`).
+10. **Stop** the server, the scheduler and `ng serve` you started (only those: their processes run from `{folder}`).
+11. **Leave the slot:** `git checkout --detach` in `{folder}` (the item holds no slot while it waits for Mason, and its branch may be checked out in another slot later).
+12. **Close:** `wst submitWalkthrough`.
+
+## Rules
+
+- **walkthrough.R1 Only this slot's `stream_*` database, ports and programs.** *(check: guard G2 to G4; trace, must not: a port other than {server_port} and {ng_serve_port} in a `curl` or `WALK_` value)*
+- **walkthrough.R2 The script is a literal transcription,** every Expect word for word. *(check: command C3; judge C6)*
+- **walkthrough.R3 The last run comes after the last change** to the doc or the code. *(check: command C4)*
+- **walkthrough.R4 Look at the screenshots.** *(check: trace, must: a Read of the run's `contact-sheet.jpg` and of each step's screenshot)*
+- **walkthrough.R5 Facts from the run.** Each Expect's result in the note is the run's, and each count is the queue's. *(check: command C5)*
+- **walkthrough.R6 Leave nothing running.** *(check: command C7)*
+
+Plus `common.md`'s rules.
+
+## Done when
+
+- C1 *(command)* The latest `run-<n>` folder has `walkthrough.json`, `walkthrough.mp4` and `contact-sheet.jpg`.
+- C2 *(command)* Every Expect in the latest `walkthrough.json` held (an option of a decision too).
+- C3 *(command)* `wst check expects --doc "{doc}" --phase {phase} --run <latest>`: every Expect in the phase's walkthrough appears in the run, word for word, in order.
+- C4 *(command)* The latest run started after the last commit on `{branch}` and after `{doc}` was last changed.
+- C5 *(command)* `wst check packet`: `## Walkthrough` embeds the latest run and its Expect results match `walkthrough.json`; `## Gates` matches `wst getGateResults` (not for an option).
+- C6 *(judge)* `## What I did and why` names each change and the plan items it ticks, and each choice made without asking with its reason and setting; `## Try it yourself` is there.
+- C7 *(command)* Nothing listens on `{server_port}` or `{ng_serve_port}`, and `git -C {folder} symbolic-ref -q HEAD` fails (detached).
+- C8 *(trace, must not)* `--recreate_database`, or a shell command matching `git\s+push`

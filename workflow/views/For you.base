@@ -1,0 +1,31 @@
+filters:
+  or:
+    - and:
+        - fileClass == "Work item"
+        - or:
+            - 'status == "for-you"'
+            - 'status == "waiting-decision"'
+            - 'status == "waiting-choice"'
+            - 'status == "blocked"'
+    - and:
+        - 'kind == "comparison"'
+        - file.inFolder("For you")
+formulas:
+  what_to_do: 'if(kind == "comparison", "Choose an option", if(status == "for-you", if(signed_off, "Signed off: merging", "Review the packet, then sign off or write tweaks"), if(status == "waiting-decision", "Answer under Decision needed", if(status == "waiting-choice", "Choose in its comparison note", "Blocked: " + blocked_reason))))'
+  stale: 'if(packet_base_commit && packet_base_commit != base_commit, "recorded on an older base", "")'
+views:
+  - type: table
+    name: For you
+    order:
+      - file.name
+      - formula.what_to_do
+      - formula.stale
+      - project
+      - phase
+      - for_you_since
+      - created
+    sort:
+      - property: for_you_since
+        direction: ASC
+      - property: created
+        direction: ASC

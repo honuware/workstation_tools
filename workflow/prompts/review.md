@@ -1,0 +1,33 @@
+# Code review of {item}
+
+Review the changes on `{branch}` against what they were built from, `{base_commit}` (on `{base}`): `git diff {base_commit}...HEAD`, and the files around them. Check them against what the plan asks for: the phase **{phase}** of `{doc}`. Read that phase's text only, from its heading to the next heading at its level.
+
+You can't read the work vault, and you mustn't look for the build's account of itself anywhere (D13): a reviewer told "I did X because Y" tends to agree with Y. Judge what the code does against what the phase asked for.
+
+## Steps
+
+1. Read the phase, the repo's `CLAUDE.md`, and the diff. Read the code around each change: callers, tests, the layer it sits in.
+2. For each **real problem**, write one finding:
+   - a bug: inputs that make it go wrong, and what happens;
+   - a broken rule from `CLAUDE.md` (layering, a missing registration step, the test rules);
+   - a changed behaviour with no test;
+   - something the phase asked for that isn't there, or is there but different.
+   No style preferences, and nothing you'd merely have done differently.
+3. Write them to `{run}\findings.md` in the format of `templates\sections\review-findings.md`: one `- **Finding N.**` bullet per finding, with the file and line in backticks, what goes wrong, and the inputs that show it. If you find nothing, the file is the one line `Nothing found.`. In a second round, number on from the first round's findings (the kernel adds the `**Round 2, …:**` line).
+4. **Close:** `wst submitReview --findings-file {run}\findings.md`. The kernel copies it into the note and counts the findings.
+
+## Rules
+
+- **review.R1 Read only the phase's text, the code and the repo's own files.** *(check: settings deny the work vault; trace, must not: a read of a path under `Agent Work`)*
+- **review.R2 Change nothing.** No edits, no commits, no branch moves. *(check: settings deny Edit and Write in the repos and git writes; command C2)*
+- **review.R3 Every finding names a file and line in the diff's files, and says what goes wrong with which inputs.** *(check: judge C4)*
+- **review.R4 No style findings.** *(check: judge C4)*
+
+Plus `common.md`'s rules (R10's note sections don't apply: the kernel writes yours).
+
+## Done when
+
+- C1 *(command)* `{run}\findings.md` exists, and is either exactly `Nothing found.` or has at least one line matching ``^- \*\*Finding \d+\.\*\* `[^`]+:\d+` ``, and no other top-level bullets.
+- C2 *(command)* `git rev-parse HEAD` is what it was when the stage started, and `git status --porcelain` prints nothing.
+- C3 *(trace, must not)* a tool call reading a path containing `Agent Work`
+- C4 *(judge, hard)* Each finding is a real problem of the kinds in step 2 (not style), its `file:line` is in a file the diff changes or a caller of it, and its inputs would make it go wrong as described.

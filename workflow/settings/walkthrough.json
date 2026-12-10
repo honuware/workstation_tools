@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(git push:*)",
+      "Bash(git -C * push:*)",
+      "PowerShell(git push:*)",
+      "PowerShell(git -C * push:*)",
+      "Bash(git remote set-url:*)",
+      "Bash(git remote add:*)",
+      "Bash(git reflog expire:*)",
+      "Bash(git merge:*)",
+      "Bash(git rebase:*)",
+      "Bash(npm publish:*)",
+      "Bash(docker push:*)",
+      "Bash(aws:*)",
+      "Bash(ssh:*)",
+      "Bash(scp:*)",
+      "Read(//c/Users/mason/source/repos/knottyyoga/server/knottyyoga_server/launch_defaults.local.json)"
+    ]
+  }
+}

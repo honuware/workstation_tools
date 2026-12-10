@@ -22,3 +22,13 @@ server_program:
 database_helper:
 claude_md:
 ---
+## Gates
+
+No gates: `GateJobs.psm1` defines none for this repo, so neither `gate.ps1` nor the build queue builds or tests it.
+
+## Git
+
+| Rule | video_library |
+|---|---|
+| **What Claude may do in git** | In a slot's worktree: commit on `claude/...` branches as each step lands, rebase them onto `master`; merge into `master` only after you tick `signed_off`; delete a merged `claude/...` branch. **Push `master` after sign-off** (OQ-27): done by the kernel's `submitMerge` only, never by a session, never forced. No tags and no other branch pushed. |
+| **What a push to `master` starts** | Nothing (no CI configured). Checked 12/9/2026: no `.github\workflows\` folder and no `.gitlab-ci.yml` in `C:\Users\mason\source\repos\video_library`. |

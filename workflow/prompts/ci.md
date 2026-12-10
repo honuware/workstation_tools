@@ -1,0 +1,31 @@
+# CI after the push of {item}
+
+The kernel pushed `{pushed_commit}` to `{main}` of `{repo}` ({host}). Check its pipeline once, record what you see, and close. If it's still running, the kernel starts this stage again in 10 minutes (at most 12 times).
+
+## Steps
+
+1. **Find the pipeline for exactly `{pushed_commit}`:**
+   - GitHub: `gh run list --commit {pushed_commit} --json databaseId,name,status,conclusion,url` (in `{repo_folder}`).
+   - GitLab: `glab ci list --sha {pushed_commit} --output json` (in `{repo_folder}`), or `glab api "projects/:id/pipelines?sha={pushed_commit}"`.
+   No pipeline yet, and the push was less than 10 minutes ago: it's `running`. No pipeline after 10 minutes, and the repo note's `## Git` says a push starts CI: it's `red`, with "no pipeline started".
+2. **Its state:**
+   - every run or job finished and succeeded: `green`;
+   - any still queued or running: `running`;
+   - any failed or was cancelled: `red`. Read the failing job's log (`gh run view <id> --log-failed`, or `glab ci trace <job id>`) and find its first error. Have `gate-log-reader` read it if it's long.
+3. **Write a line** under `## CI` in the note: the time, the pipeline's link, the state, and for `red` the failing job and its first error.
+4. **Once green:** delete the merged branch, `git -C {repo_folder} branch -d {branch}` (only `-d`: git refuses if it isn't merged).
+5. **Close:** `wst submitCi --state green`, `running` or `red`.
+
+## Rules
+
+- **ci.R1 Read only.** Never rerun, cancel or retry a pipeline, and never write to GitHub or GitLab. *(check: guard G16)*
+- **ci.R2 Only the pipeline for `{pushed_commit}`.** *(check: judge C2)*
+- **ci.R3 Never call it green unless every job succeeded.** *(check: judge C2)*
+
+Plus `common.md`'s rules (you have no slot: R1 is about `{repo_folder}`, which you only read).
+
+## Done when
+
+- C1 *(trace, must)* a shell command listing pipelines for `{pushed_commit}` (`gh run list --commit {pushed_commit}`, `glab ci list --sha {pushed_commit}`, or `glab api` with `sha={pushed_commit}`).
+- C2 *(judge)* The state you close with is what that command's output (the last one) shows; the `## CI` line names that pipeline, and for `red` the failing job and its first error as the log shows it.
+- C3 *(command)* For `green`: `git -C {repo_folder} rev-parse --verify --quiet refs/heads/{branch}` fails (the branch is gone).

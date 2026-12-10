@@ -1,0 +1,38 @@
+---
+name: new-slot
+description: Set up a repo's slot ahead of time (its worktree, walkthrough database, Linux build volumes, UI packages and idle stream.json) when Mason asks for a new slot or a repo's first slots. Safe to run again; it skips what's there. Runs in Mason's own session, never in a stage.
+---
+
+# Make a slot (plan D1, D14)
+
+Mason asks: "make slot `b` for server_components", "set up the slots for communityfinder". The kernel makes a slot itself when an item first needs one; this sets one up ahead of time.
+
+## Before you start
+
+1. Run the **check-repo-notes** skill. Don't make a slot while the repo's note, or any slot's ports, databases or volumes, has a problem: report them and stop.
+2. Read the repo's note in `C:\Users\mason\Documents\Obsidian\Agent Work\Repos\` for: `short_name`, `folder`, `main_branch`, `database_prefix`, `ui_folder`, its ports, and its Linux volumes (`## Gates` ▸ Placeholders). The slot letter must be `a` to `j`, and no more than the note's `slots`.
+3. The slot's values (`Workflow.md` § Slots and ports): folder `C:\Users\mason\wt\{short_name}\{slot}`; slot index `a`=1, `b`=2, …; server port = the note's port + 100 × index; ng serve and walkthrough ports + 10 × index; database `{database_prefix}_{slot}`; each volume with `-{slot}` on the end.
+
+## Steps (skip any that's already done, and say so)
+
+1. **Worktree:** if `{folder}\.git` doesn't exist, `git -C <repo folder> worktree add --detach {folder} {main_branch}`.
+2. **Keep stream.json out of git:** add `/stream.json` to `<git common dir>\info\exclude` if it isn't there (`git -C {folder} rev-parse --git-common-dir`).
+3. **Database:** if `docker exec knotty-postgres-docker psql -U docker -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='{database}'"` doesn't print `1`, `docker exec knotty-postgres-docker psql -U docker -d postgres -c "CREATE DATABASE {database}"`. Only a name starting `stream_` (guard G3, G4).
+4. **Volumes:** `docker volume create <each volume>-{slot}`.
+5. **UI packages:** if `{folder}\{ui_folder}\package-lock.json` exists, `npm ci --no-audit --no-fund` there.
+6. **stream.json:** if `{folder}\stream.json` doesn't exist, write it idle: `{"slot": "{slot}", "repo": "<name>", "item": null, "branch": null, "ports": {…}, "database": "{database}", "volumes": {…}, "env": {"PORT": "<server port>", "HONUWARE_BIND_ADDRESS": "127.0.0.1", "HONUWARE_DB_NAME": "{database}"}}`.
+7. **Slot note:** if `Slots\{short_name} {slot}.md` isn't in the work vault, ask the kernel to make it: `wst slot --register {repo} {slot}`.
+
+## Rules
+
+- **new-slot.R1 Never touch Mason's own checkout** beyond `worktree add`. *(check: trace, must not: `git -C <repo folder>` other than `worktree add`, `rev-parse`)*
+- **new-slot.R2 Never a database or volume another slot or Mason's own checkout uses.** *(check: command C3)*
+
+## Done when
+
+- C1 *(command)* `git -C {folder} rev-parse --is-inside-work-tree` prints `true`, and `{folder}` is detached at a commit on `{main_branch}`.
+- C2 *(command)* `{folder}\stream.json` parses, and its ports, database and volumes are the values from step 3 of "Before you start".
+- C3 *(command)* The **check-repo-notes** skill's command passes afterwards.
+- C4 *(command)* The database exists, and each volume exists (`docker volume inspect`).
+
+Tell Mason a line per step: done, or already there.

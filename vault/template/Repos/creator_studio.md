@@ -24,3 +24,98 @@ database_helper:
 claude_md: CLAUDE.md
 ---
 Not under git yet: until 2.4, `new_slot.ps1 -Check` reports that it has no remote.
+
+## Gates
+
+The build queue (`wst gate`, Phase 8) reads this section: it fills in the placeholders, runs each gate's script, and reads the counts from the log with the patterns below. Until then `gate.ps1` is what runs (`workstation_tools\queue\GateJobs.psm1` writes the scripts, `GateResults.psm1` reads the logs), and this section must match it line for line.
+
+The gates cover `tools\obs_probe` only, the one part of the repo with a build.
+
+### Placeholders
+
+| Placeholder | Filled with | Comes from |
+|---|---|---|
+| `{repo_folder}` | The creator_studio checkout being built | stream.json `repos.creator_studio` in a slot; without a stream.json, this note's `folder` |
+| `{repo_folder_docker}` | `{repo_folder}` with each `\` turned into `/` and no trailing slash | Derived |
+| `{build_folder}` | `{repo_folder}\tools\obs_probe\out\build\x64-Debug` | Derived |
+| `{volume}` | The Linux build volume: the `obs_probe` entry (this note's `linux_volumes`) | stream.json `linuxVolumes`; default `creator-studio-obs-probe-linux-build` |
+| `{cpus}` | How many CPUs a build may use | stream.json `cpus`; default `12` (machine setting, measured in the plan's 0.2) |
+| `{cpuset}` | `0-` followed by `{cpus}` minus one (`0-11`) | Derived |
+| `{stream}` | The stream's name | stream.json `name`; without a stream.json, `master` |
+| `{container}` | `wq-{gate}-{stream}`, lower-cased, each run of characters other than `a-z`, `0-9`, `_`, `.` and `-` turned into one `-` (`wq-obs-linux-master`) | Derived |
+| `{vsdevcmd}` | `C:\Program Files\Microsoft Visual Studio\18\Community\Common7\Tools\VsDevCmd.bat` | Machine setting |
+| `{filter_arg}` | With a test filter: a space, then `--gtest_filter=` and the filter. Otherwise nothing | The caller (`gate.ps1 -Filter`); `obs-win` only |
+
+### Gates
+
+| Gate | Platform | Steps (in order, each a command) | Count pattern | Floor | Notes |
+|---|---|---|---|---|---|
+| `obs-win` | Windows: `cmd.exe`, MSVC through VsDevCmd | The script in `#### obs-win`: 1. `configure` (only when `{build_folder}` has no `CMakeCache.txt`) 2. `build`: everything (no target) 3. `tests`: run `bin\obs_probe_tests.exe` | gtest | None. A log without a gtest summary fails (`no test count in the log`); a run that finds 0 tests passes | Result label `obs_probe Windows`. A failed configure stops the gate; a failed build skips the tests. No programs, no `HONUWARE` line |
+| `obs-linux` | Linux: Docker, image `creator_studio_qt_build:latest` | The `docker run` in `#### obs-linux`: `tools/obs_probe/docker/build_and_test.sh` (CMake with Ninja, build, run `/build/bin/obs_probe_tests`) | gtest | None: the script has no floor. A log without a gtest summary fails; a run that finds 0 tests passes | Result label `obs_probe Linux`. No network, no Conan volume, prints no `STEP` lines. **A test filter is not passed on** |
+
+#### obs-win
+
+```bat
+@echo off
+call "{vsdevcmd}" -arch=x64 -host_arch=x64 >nul 2>&1
+set FAILED=0
+cd /d "{repo_folder}\tools\obs_probe"
+if exist "{build_folder}\CMakeCache.txt" goto configured
+cmake --preset x64-Debug
+set CODE=%ERRORLEVEL%
+echo STEP configure exit=%CODE%
+if not "%CODE%"=="0" exit /b 1
+:configured
+cd /d "{build_folder}"
+cmake --build . -j {cpus}
+set CODE=%ERRORLEVEL%
+echo STEP build exit=%CODE%
+if not "%CODE%"=="0" set FAILED=1
+if not "%CODE%"=="0" goto programs
+cd /d "{build_folder}\bin"
+.\obs_probe_tests.exe --gtest_brief=1{filter_arg}
+set CODE=%ERRORLEVEL%
+echo STEP tests exit=%CODE%
+if not "%CODE%"=="0" set FAILED=1
+:programs
+cd /d "{build_folder}"
+exit /b %FAILED%
+```
+
+#### obs-linux
+
+```bat
+@echo off
+docker run --rm --name {container} --cpuset-cpus={cpuset} -v "{repo_folder_docker}/tools/obs_probe:/src" -v {volume}:/build creator_studio_qt_build:latest bash /src/docker/build_and_test.sh
+```
+
+### Count patterns
+
+From `GateResults.psm1` (`Read-GateLog`); `tests\fixtures\*.log` are real logs they're tested on. Colour codes are removed from the log first. Each count is the **last** match in the log; failed-test names are every match, without repeats.
+
+```yaml
+ansi: '\x1b\[[0-9;?]*[A-Za-z]'                                    # removed before anything is read
+gtest_total: '(?m)^\[==========\] (\d+) tests? from \d+ test (?:suites?|cases?) ran'   # 1 = total
+gtest_passed: '(?m)^\[  PASSED  \] (\d+) tests?\.'                 # 1 = passed (0 when absent)
+gtest_failed: '(?m)^\[  FAILED  \] (\d+) tests?, listed below'     # 1 = failed (0 when absent)
+gtest_skipped: '(?m)^\[  SKIPPED \] (\d+) tests?,'                 # 1 = skipped (0 when absent)
+gtest_failed_names: '(?m)^\[  FAILED  \] ([A-Za-z_][\w/.]*)(?:, where .*)?\r?$'   # 1 = test name
+step: '(?m)^STEP (\S+) (exit=(-?\d+)|skipped (.*?))\r?$'          # every match: 1 = step, 3 = exit code, 4 = why it was skipped
+```
+
+The result line is `gate.ps1`'s (`Format-GateResult`): the label, then the counts and any failed step other than `tests`; `FAILED: ` goes before the counts when anything failed, including a non-zero exit code that nothing else explains.
+
+### Groups
+
+| Group | Gates, in order |
+|---|---|
+| `obs` | `obs-win`, `obs-linux` |
+
+A group's gates run one at a time, in this order.
+
+## Git
+
+| Rule | creator_studio |
+|---|---|
+| **What Claude may do in git** | In a slot's worktree: commit on `claude/...` branches as each step lands, rebase them onto `master` and rerun the gates; merge into `master` only after you tick `signed_off`, with the gates rerun on the merged tree; delete a merged `claude/...` branch. **Push `master` after sign-off** (OQ-27): done by the kernel's `submitMerge` only, never by a session, never forced. No tags and no other branch pushed. |
+| **What a push to `master` starts** | Nothing (no CI configured). Checked 12/9/2026: no `.github\workflows\` folder and no `.gitlab-ci.yml` in `C:\Users\mason\source\repos\creator_studio`. |

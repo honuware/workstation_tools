@@ -1,0 +1,6 @@
+{
+  "name": "wst-workflow",
+  "version": "0.1.0",
+  "description": "Mason's agentic streams (plan D17): the four helper agents, the runbook skills, and the hooks every stage session runs with (the guard, the Done when validator, the usage-limit catch). Stage prompts, settings and definitions sit beside it in workstation_tools\\workflow and are read by the kernel, not loaded by Claude Code.",
+  "author": { "name": "Mason" }
+}
