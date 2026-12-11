@@ -18,14 +18,23 @@ function Read-GateLog {
     param([Parameter(Mandatory = $true)][AllowEmptyString()][string]$Text)
     $t = Remove-Ansi $Text
     $r = [ordered]@{ Kind = $null; Total = $null; Passed = $null; Failed = 0; Skipped = 0
-        FailedTests = @(); Steps = @(); Honuware = $null; Stopped = $null }
+        FailedTests = @(); Steps = @(); Honuware = $null; Stopped = $null; Night = $null }
 
     $gtest = Get-LastMatch $t '(?m)^\[==========\] (\d+) tests? from \d+ test (?:suites?|cases?) ran'
     $karmaTotal = Get-LastMatch $t 'TOTAL: (?:(\d+) FAILED, )?(\d+) SUCCESS'
     $karmaRun = Get-LastMatch $t 'Executed (\d+) of (\d+)(?: \((\d+) FAILED\))?(?: \(skipped (\d+)\))?'
     $vitest = Get-LastMatch $t '(?m)^\s*Tests\s+(?:(\d+) failed \| )?(\d+) passed(?: \| (\d+) skipped)? \((\d+)\)'
 
-    if ($gtest) {
+    # A night check written in TypeScript ends with "NIGHT passed: <summary>" or "NIGHT failed: <summary>".
+    $night = Get-LastMatch $t '(?m)^NIGHT (passed|failed): (.+?)\r?$'
+    if ($night) {
+        $r.Kind = 'night'
+        $r.Night = $night.Groups[2].Value
+        $r.Total = 1
+        $r.Passed = $(if ($night.Groups[1].Value -eq 'passed') { 1 } else { 0 })
+        $r.Failed = $(if ($night.Groups[1].Value -eq 'failed') { 1 } else { 0 })
+    }
+    elseif ($gtest) {
         $r.Kind = 'gtest'
         $r.Total = [int]$gtest.Groups[1].Value
         $passed = Get-LastMatch $t '(?m)^\[  PASSED  \] (\d+) tests?\.'
@@ -92,6 +101,12 @@ function Format-GateResult {
     }
     $parts = @()
     $failed = $false
+    if ($Summary.Kind -eq 'night') {
+        # The check's own summary is the whole line; a non-zero exit with a "passed" summary still fails.
+        $failed = ($Summary.Failed -gt 0) -or ($ExitCode -ne 0)
+        $text = $Summary.Night + $(if ($ExitCode -ne 0 -and $Summary.Failed -eq 0) { "; exit code $ExitCode" } else { '' })
+        return "${name}: " + $(if ($failed) { 'FAILED: ' } else { '' }) + $text
+    }
     if ($null -eq $Summary.Total) {
         $parts += 'no test count in the log'
         $failed = $true

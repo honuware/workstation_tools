@@ -24,6 +24,10 @@ export interface StepChecks {
   slowPhone: Finding[];
   /** Findings from the live window (what happened while the script clicked), by the step they happened in. */
   live: Finding[];
+  /** 6d.3 and 6d.4: inline styles, the theme, studio phrases, keyboard, text at 200%, time zone and language. */
+  platform?: Finding[];
+  /** Where the step's ARIA snapshot was written, and how it stands against its baseline. */
+  aria?: { file: string; baseline: 'new' | 'same' | 'changed' }[];
   /** Expected findings the step listed that never happened. */
   unused: string[];
   contactSheet?: string;
@@ -35,6 +39,7 @@ export interface StepChecks {
 const SOURCE_ORDER: [string, string][] = [
   ['layout', 'layout'], ['axe', 'axe'], ['layoutlens', 'LayoutLens'], ['errors', 'errors'], ['phone', 'phone'],
   ['slow-phone', 'slow phone'], ['spelling', 'spelling'],
+  ['platform', 'platform'], ['keyboard', 'keyboard'], ['text200', 'text at 200%'], ['locale', 'time zone and language'],
 ];
 
 function distinctKey(f: Finding): string {
@@ -44,7 +49,7 @@ function distinctKey(f: Finding): string {
 
 /** Every finding a step has, from every capture, the live window and the slow phone, each distinct one once. */
 export function distinctFindings(checks: StepChecks): Finding[] {
-  const all = [...checks.captures.flatMap((c) => c.findings), ...checks.live, ...checks.slowPhone, ...checks.emails.flatMap((e) => e.findings)];
+  const all = [...checks.captures.flatMap((c) => c.findings), ...checks.live, ...checks.slowPhone, ...(checks.platform ?? []), ...checks.emails.flatMap((e) => e.findings)];
   const seen = new Map<string, Finding>();
   for (const f of all) if (!seen.has(distinctKey(f))) seen.set(distinctKey(f), f);
   return [...seen.values()];

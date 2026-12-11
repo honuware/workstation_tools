@@ -1,6 +1,9 @@
 // What every check reports, and how a step says which findings it expects (plan 6b.4).
 
-export type Source = 'layout' | 'axe' | 'layoutlens' | 'errors' | 'speed' | 'phone' | 'slow-phone' | 'email' | 'spelling';
+export type Source = 'layout' | 'axe' | 'layoutlens' | 'errors' | 'speed' | 'phone' | 'slow-phone' | 'email' | 'spelling'
+  // 6d.3 and 6d.4: the site-wide checks (inline styles, the theme, studio phrases), the keyboard and
+  // screen reader pass, text at 200%, and time zone and language.
+  | 'platform' | 'keyboard' | 'text200' | 'locale';
 export type Severity = 'error' | 'warning' | 'info';
 
 export interface Finding {
@@ -31,6 +34,10 @@ export interface Expected {
   layoutlens?: Pattern[];
   phone?: Pattern[];
   email?: Pattern[];
+  platform?: Pattern[];
+  keyboard?: Pattern[];
+  text200?: Pattern[];
+  locale?: Pattern[];
 }
 
 const EXPECTED_KEY: Record<string, keyof Expected | undefined> = {
@@ -50,6 +57,10 @@ function expectedList(finding: Finding, expected: Expected): Pattern[] {
   if (finding.source === 'layoutlens') return expected.layoutlens ?? [];
   if (finding.source === 'phone' || finding.source === 'slow-phone') return expected.phone ?? [];
   if (finding.source === 'email') return expected.email ?? [];
+  if (finding.source === 'platform') return expected.platform ?? [];
+  if (finding.source === 'keyboard') return expected.keyboard ?? [];
+  if (finding.source === 'text200') return expected.text200 ?? [];
+  if (finding.source === 'locale') return expected.locale ?? [];
   return [];
 }
 

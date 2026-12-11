@@ -8,7 +8,7 @@ host: GitHub
 main_branch: master
 git_access: commit-and-push
 ci: GitHub Actions
-gates: hw
+gates: hw-item
 slots: 2
 server_port:
 ng_serve_port:
@@ -50,8 +50,17 @@ These gates build honuware on its own. An app's gates build it too, at the app's
 
 | Gate | Platform | Steps (in order, each a command) | Count pattern | Floor | Notes |
 |---|---|---|---|---|---|
-| `hw-win` | Windows: `cmd.exe`, MSVC through VsDevCmd | The script in `#### hw-win`: 1. `configure` (only when `{build_folder}` has no `CMakeCache.txt`) 2. `build`: everything (no target) 3. `tests`: run `honuware_test_runner.exe` | gtest | None. A log without a gtest summary fails (`no test count in the log`); a run that finds 0 tests passes | Result label `honuware Windows`. A failed configure stops the gate; a failed build skips the tests. No programs, no `HONUWARE` line. Never reconfigured, in a stream or not |
 | `hw-linux` | Linux: Docker, image `honuware_build:latest` | The `docker run` in `#### hw-linux`: this repo's own `docker/build_and_test.sh` (build, then `honuware_test_runner`) | gtest | 1700: `MIN_EXPECTED_TESTS` in `docker/build_and_test.sh`, checked inside the container against gtest's `[==========] Running N tests` line, skipped with a filter. Below it the script exits 1 and the result line ends `exit code 1` | Result label `honuware Linux`. Network `knotty-net` (the Postgres container). Prints no `STEP` lines; the Conan volume `honuware-conan2` is shared with the app gates |
+
+An item's gate is the one above (`gates: hw-item`, OQ-40, plan 6e.2): Linux only. Windows runs once a night instead, below.
+
+### Nightly on Windows
+
+Once a night, on `master`, `workstation_tools\nightly\windows.mts` runs this first, at priority 5 (Someday), in the night worktree `C:\Users\mason\wt\hw\night` (group `nightly-win`). A night when `master` hasn't moved doesn't run and says so in the Night report; a failure becomes a `2 High` work item with the compiler's errors or the failing tests and the commits since the last green night, and is in the 9 AM summary. `gate.ps1 hw` still runs both by hand.
+
+| Gate | Platform | Steps (in order, each a command) | Count pattern | Floor | Notes |
+|---|---|---|---|---|---|
+| `hw-win` | Windows: `cmd.exe`, MSVC through VsDevCmd | The script in `#### hw-win`: 1. `configure` (only when `{build_folder}` has no `CMakeCache.txt`) 2. `build`: everything (no target) 3. `tests`: run `honuware_test_runner.exe` | gtest | None. A log without a gtest summary fails (`no test count in the log`); a run that finds 0 tests passes | Result label `honuware Windows`. A failed configure stops the gate; a failed build skips the tests. No programs, no `HONUWARE` line. Never reconfigured, in a stream or not |
 
 #### hw-win
 
@@ -110,6 +119,8 @@ The result line is `gate.ps1`'s (`Format-GateResult`): the label, then the count
 | Group | Gates, in order |
 |---|---|
 | `hw` | `hw-win`, `hw-linux` |
+| `hw-item` | `hw-linux`: an item's gate (this note's `gates`) |
+| `nightly-win` | `hw-win`, `ky-win`, `ky-ui-win`, `cf-win`, `cf-ui-win`, `hwui-win`: the nightly Windows run |
 
 A group's gates run one at a time, in this order. A honuware change an app needs is usually checked with `hw,ky-cpp` (or `hw,cf-win,cf-linux`) from the app's stream.
 

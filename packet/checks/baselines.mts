@@ -155,6 +155,12 @@ export function promoteBaselines(runFolder: string, target: BaselineTarget, only
       copied++;
       steps.add(capture.stepKey);
     }
+    // The step's ARIA snapshot (6d.3) goes with its captures.
+    for (const stepKey of new Set<string>((step.checks?.captures ?? []).map((c: any) => c.stepKey).filter(Boolean))) {
+      if (onlySteps && !onlySteps.includes(step.id) && !onlySteps.includes(stepKey)) continue;
+      const aria = join(runFolder, 'captures', stepKey, 'aria.yml');
+      if (existsSync(aria)) copyFileSync(aria, join(target.root, target.repo, target.walkthrough, stepKey, 'aria.yml'));
+    }
   }
   return { copied, steps: [...steps] };
 }

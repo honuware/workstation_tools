@@ -2,9 +2,12 @@
 // walkthrough server sends, so the kit can read them from its API instead of anything leaving
 // the machine.
 //
-// The slot's ports follow D1's table: SMTP 1025 + 100 per slot (a: 1125, b: 1225) and the web
-// page and API 8025 + 100 per slot (a: 8125, b: 8225). Your own checkout (slot 0) has none:
+// The slot's ports follow D1's table: SMTP 21025 + 100 per slot (a: 21125, b: 21225) and the web
+// page and API 28025 + 100 per slot (a: 28125, b: 28225). Your own checkout (slot 0) has none:
 // your mail goes out as today. Both ports listen on 127.0.0.1 only.
+// They were 1125 and 8125 until 12/11: this machine's dynamic port range is 1024 to 15000, and
+// Hyper-V reserves blocks of 100 from it at boot, which took both. Ports from 15001 to 49151
+// are outside both that range and Windows' default one (49152 up).
 //
 // The mail helper (honuware util/mail, mailio) is set to `login` and Mailpit is started to accept
 // any login without TLS (MP_SMTP_AUTH_ACCEPT_ANY, MP_SMTP_AUTH_ALLOW_INSECURE), so the
@@ -24,8 +27,8 @@ import { fileURLToPath } from 'node:url';
 export const MAILPIT_IMAGE = 'axllent/mailpit:v1.34.1';
 export const SLOT_LETTERS = 'abcdefghij';
 export const MAIL_HOST = '127.0.0.1';
-export const SMTP_BASE = 1025;
-export const WEB_BASE = 8025;
+export const SMTP_BASE = 21025;
+export const WEB_BASE = 28025;
 export const PLACEHOLDER_MAIL_PASSWORD = 'scratch-not-a-real-password';
 
 export interface MailPorts { smtp: number; web: number }
@@ -41,11 +44,15 @@ export function containerName(slot: string): string {
   return `mailpit-${slot}`;
 }
 
+/** The Docker network the slot's server container is on (6e.3): Mailpit joins it, so the server reaches it as `mailpit-<slot>:1025`. */
+export const MAIL_NETWORK = 'knotty-net';
+export const MAIL_CONTAINER_SMTP = 1025;
+
 /** docker's arguments to start a slot's Mailpit: ports on 127.0.0.1 only, any login accepted without TLS; no volume, so its mail goes with it. */
 export function runArguments(slot: string): string[] {
   const { smtp, web } = mailPorts(slot);
   return [
-    'run', '-d', '--name', containerName(slot),
+    'run', '-d', '--name', containerName(slot), '--network', MAIL_NETWORK,
     '-p', `${MAIL_HOST}:${smtp}:1025`, '-p', `${MAIL_HOST}:${web}:8025`,
     '-e', 'MP_SMTP_AUTH_ACCEPT_ANY=1', '-e', 'MP_SMTP_AUTH_ALLOW_INSECURE=1', '-e', 'MP_MAX_MESSAGES=500',
     MAILPIT_IMAGE,
@@ -62,6 +69,11 @@ export function mailSecrets(slot: string): Record<string, string> {
     mail_smtp_username: '',
     mail_app_password: PLACEHOLDER_MAIL_PASSWORD,
   };
+}
+
+/** The same, for a server running in a container on MAIL_NETWORK (6e.3): Mailpit by its container name and its own port. */
+export function containerMailSecrets(slot: string): Record<string, string> {
+  return { ...mailSecrets(slot), mail_server_name: containerName(slot), mail_server_port: String(MAIL_CONTAINER_SMTP) };
 }
 
 export interface StreamFile { slot: string; env?: Record<string, string>; repo?: string }

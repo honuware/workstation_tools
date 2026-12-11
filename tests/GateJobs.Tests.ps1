@@ -18,6 +18,21 @@ Describe 'Gate names' {
     It 'takes a comma list' {
         (Resolve-GateNames @('hw,ky-cpp')) -join ',' | Should Be 'hw-win,hw-linux,ky-win,ky-linux'
     }
+    It 'runs an item''s gates on Linux only, and every Windows gate in the nightly group (6e.2)' {
+        (Resolve-GateNames @('ky-item,cf-item,hw-item,hwui-item')) -join ',' | Should Be 'ky-linux,ky-ui-linux,cf-linux,cf-ui-linux,hw-linux,hwui-linux'
+        (Resolve-GateNames @('nightly-win')) -join ',' | Should Be 'hw-win,ky-win,ky-ui-win,cf-win,cf-ui-win,hwui-win'
+    }
+    It 'runs every night check in the night group, each with a name for the report and a folder under checks (6b.5, 6d.2)' {
+        $names = Resolve-GateNames @('night')
+        $names.Count | Should Be 13
+        foreach ($name in $names) {
+            $info = Get-NightInfo $name
+            $info | Should Not BeNullOrEmpty
+            $info.Check | Should Not BeNullOrEmpty
+        }
+        (Get-NightInfo 'ky-linux') | Should BeNullOrEmpty
+        (Get-NightInfo 'night-races').Check | Should Be 'races'
+    }
     It 'refuses an unknown gate and lists the real ones' {
         { Resolve-GateNames @('ky-mac') } | Should Throw "Unknown gate 'ky-mac'"
     }
@@ -106,6 +121,28 @@ Describe 'Linux gates' {
         $job = Get-GateJob -Gate 'cf-linux' -Settings (Get-StreamSettings) -Filter 'ListingTargetTest.*' -ToolsDir $tools
         $job.Script | Should Match 'bash /tools/app_gate.sh --gtest_filter=ListingTargetTest\.\*$'
         $job.Script | Should Match 'GATE_BUILD_FUNCTION=cf_build'
+    }
+    It 'runs honuware''s sanitizer gate in the sanitizer image on its own volume, building the image first (6b.5)' {
+        $job = Get-GateJob -Gate 'hw-asan' -Settings (Get-StreamSettings) -ToolsDir $tools
+        $job.Label | Should Be 'honuware sanitizers'
+        $job.Container | Should Be 'wq-hw-asan-master'
+        $job.Script | Should Match 'docker build -q -t honuware_sanitizer_build:latest -f ".*\\queue\\linux\\sanitizer\.Dockerfile"'
+        $job.Script | Should Match '-v "C:/Users/mason/source/repos/server_components:/src"'
+        $job.Script | Should Match '-v honuware-linux-build-asan:/build'
+        $job.Script | Should Match '-e GATE_PROJECT=honuware'
+        $job.Script | Should Match 'honuware_sanitizer_build:latest bash /tools/sanitizer_gate.sh$'
+    }
+    It 'runs knottyyoga''s sanitizer gate against the pin, or a co-dev stream''s honuware' {
+        $job = Get-GateJob -Gate 'ky-asan' -Settings (Get-StreamSettings) -Filter 'ProrateTest.*' -ToolsDir $tools
+        $job.Script | Should Match '-v "C:/Users/mason/source/repos/knottyyoga/server:/src"'
+        $job.Script | Should Match '-v knottyyoga-linux-build-asan:/build'
+        $job.Script | Should Match '-e GATE_PROJECT=knottyyoga'
+        $job.Script | Should Not Match 'HONUWARE_SRC_DIR'
+        $job.Script | Should Match 'sanitizer_gate.sh --gtest_filter=ProrateTest\.\*$'
+        $dir = New-StreamFile @{ name = 'x'; repos = @{ server_components = 'C:\Users\mason\wt\hw\a' }; honuwareCoDev = $true }
+        $codev = Get-GateJob -Gate 'ky-asan' -Settings (Get-StreamSettings -StreamFile (Join-Path $dir 'stream.json')) -ToolsDir $tools
+        $codev.Script | Should Match '-v "C:/Users/mason/wt/hw/a:/honuware" -e HONUWARE_SRC_DIR=/honuware'
+        Remove-Item $dir -Recurse -Force
     }
     It 'runs Karma on Linux with Chromium and the npm cache volume' {
         $job = Get-GateJob -Gate 'ky-ui-linux' -Settings (Get-StreamSettings) -ToolsDir $tools

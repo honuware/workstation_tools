@@ -62,6 +62,21 @@ knottyyoga Windows (pinned a3fd7ef): 6356 passed; knottyyoga_the_server not buil
 
 Groups: `ky`, `ky-cpp`, `ky-ui`, `hw`, `cf`, `hwui`, `obs`.
 
+An item's gates are Linux only (OQ-40, plan 6e.2): `ky-item` (`ky-linux`, `ky-ui-linux`),
+`cf-item`, `hw-item`, `hwui-item`; the repo notes' `gates` name them. Windows runs once a night
+on `master` instead, at priority 5, one gate after another:
+
+```powershell
+node --experimental-strip-types nightly\windows.mts             # every repo, in its wt\<short>\night worktree
+node --experimental-strip-types nightly\windows.mts --dry-run   # what it would run tonight
+```
+
+A night when `master` hasn't moved says so in the Night report. A failure becomes a `2 High`
+work item with the compiler's errors or the failing tests and the commits since the last green
+night, and a held notification for the 9 AM summary. It keeps what it last ran and last saw
+green in `%LOCALAPPDATA%\workstation_tools\nightly\windows.json`. `gate.ps1 nightly-win` runs the
+same gates by hand.
+
 ### Streams
 
 Run from inside a stream's worktree (or with `-Stream <folder>`), the gates read the stream's
@@ -75,6 +90,30 @@ gates have always used. The fields are listed at the top of `queue\GateJobs.psm1
 
 `%LOCALAPPDATA%\workstation_tools\queue\`: `logs\` (one per gate, kept 30 days),
 `results.log`, and the queue's own state.
+
+## Your own runs in Linux: `wst dev` (`dev\`)
+
+The parts you run from Visual Studio today, in the app's Linux build container instead (plan
+6e.4). From your own checkouts in `source\repos`, never a slot. Each prints the docker command
+it runs (secrets go by name only, and anything printed has them replaced by `***`); `build`,
+`db`, `test` and `helper` wait their turn in the build queue at priority 1.
+
+```text
+wst dev                                    every command, one line each
+wst dev knottyyoga build                   every program, in the volume knottyyoga-linux-build-dev
+wst dev knottyyoga db                      --recreate_database on your database (communityfinder: then --populate_sample_data)
+wst dev knottyyoga test ClassHelperTest.*  the unit tests, filter optional
+wst dev knottyyoga helper --command=...    the test helper, with what you pass
+wst dev knottyyoga server                  in the background on 18080 (communityfinder: 18081); ng serve works unchanged
+wst dev knottyyoga stop | logs [--follow]
+wst dev honuware test [filter]
+```
+
+`--local-honuware` builds and runs against your `server_components` checkout, in a separate
+volume (`<app>-linux-build-dev-local`). Secrets come from the app's
+`launch_defaults.local.json`, as Visual Studio's do. `wst` is `wst.cmd` here, with a one-line
+forwarder in `%APPDATA%\npm` (on your PATH); without it:
+`node --experimental-strip-types C:\Users\mason\source\repos\workstation_tools\dev\dev.mts <app> <part>`.
 
 ## The work vault: `vault\`
 
@@ -105,7 +144,8 @@ walkthrough database (`stream_<short>_<slot>`), all from the repo's note.
 .\checkout_item.ps1 'Beta 13.2'      # the item's branch (claude/ky/beta-13.2) in a free slot
 .\checkout_item.ps1 -Status
 .\release_item.ps1 'Beta 13.2'       # out of the slot, branch kept (-DeleteBranch once merged)
-.\walkthrough.ps1 -Slot C:\Users\mason\wt\ky\a -Database -Server   # blank stream_ky_a, server on 18180
+.\walkthrough.ps1 -Slot C:\Users\mason\wt\ky\a -Database -Server   # blank stream_ky_a, server on 18180 (in a container)
+.\walkthrough.ps1 -Slot C:\Users\mason\wt\ky\a -Stop               # its server, scheduler and Mailpit
 .\merge_item.ps1 -Item 'Beta 13.2' -Prepare | -Summary <json> | -Finish
 ```
 
@@ -114,6 +154,10 @@ walkthrough database (`stream_<short>_<slot>`), all from the repo's note.
   branch in the same slot's `wt\hw\<slot>` (co-dev).
 - `needs_migration: true` reserves the next free number for the item (under a lock, in
   `reservations.json`), freed if the item is dropped, permanent once it merges.
+- A slot's programs never run on Windows (plan 6e.3): its server, scheduler and test helper
+  run in the repo's build image from the slot's Linux volume (built by its Linux gate), on
+  `knotty-net`, published on `127.0.0.1` at the slot's port (`streams\slot-server.mts`). Its
+  Mailpit is on the same network, so the server sends to `mailpit-<slot>:1025`.
 - The walkthrough database is made with `CREATE DATABASE` and `--install_schema`, never
   `--recreate_database` (which drops `knottyyoga`). Only `stream_*` databases are dropped.
 - The test databases (`test_knottyyoga_windows`, `_linux`) keep their compiled-in names, so

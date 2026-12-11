@@ -15,8 +15,10 @@ Set-StrictMode -Version 2.0
 $script:DefaultLockName = 'Global\WorkstationToolsBuildQueue'
 $script:DefaultStateDir = Join-Path $env:LOCALAPPDATA 'workstation_tools\queue'
 
-# Containers that always run and aren't jobs.
-$script:ServiceContainers = @('gitlab-runner', 'knotty-postgres-docker')
+# Containers that always run and aren't jobs (wildcards allowed): the servers and Mailpit that
+# a slot or `wst dev` keeps up for as long as it's wanted (plan 6e.3, 6e.4), and a throwaway
+# database a test starts in place of yours (`wst-scratch-*`).
+$script:ServiceContainers = @('gitlab-runner', 'knotty-postgres-docker', 'mailpit-*', 'wst-server-*', 'wst-scheduler-*', 'wst-scratch-*')
 # Programs that only run during a build or a test suite.
 $script:HeavyProcessNames = @('cl', 'link', 'ninja', 'knottyyoga_tests', 'honuware_test_runner',
     'communityfinder_tests', 'obs_probe_tests')
@@ -90,7 +92,7 @@ function Get-HeavyWork {
     $found = @()
     foreach ($k in $counts.Keys) { $found += $(if ($counts[$k] -gt 1) { "$k x$($counts[$k])" } else { $k }) }
     foreach ($c in @($Containers)) {
-        if ($c -and $script:ServiceContainers -notcontains $c -and $IgnoreContainers -notcontains $c) { $found += "container $c" }
+        if ($c -and -not @($script:ServiceContainers | Where-Object { $c -like $_ }).Count -and $IgnoreContainers -notcontains $c) { $found += "container $c" }
     }
     $found
 }

@@ -15,6 +15,8 @@ $forbidden = @(
     # git, then any global options (-C dir, -c key=value, --flag), then the push subcommand.
     @{ pattern = '\bgit(\.exe)?(\s+(-C\s+\S+|-c\s+\S+|--?[\w-]+(=\S+)?))*\s+push\b'; reason = 'git push is never done by a stream (D6)' }
     @{ pattern = '--recreate_database'; reason = '--recreate_database drops your knottyyoga database whatever its name says' }
+    # wst dev is yours (6e.4): it runs on your checkouts and your database (its db part recreates it).
+    @{ pattern = '(?i)\bwst(\.cmd)?\s+dev\b|\bdev[\\/]+dev\.mts\b'; reason = 'wst dev is for your own checkouts and database, never a stream (6e.4, D8)' }
     @{ pattern = '(?i)\bdrop\s+database\s+(if\s+exists\s+)?"?(knottyyoga|communityfinder|postgres)\b'; reason = 'only stream_* databases may be dropped (D8)' }
     # Mason's own databases, by name: psql -d / --dbname / dbname= / \c, postgres_shell, or a
     # server pointed at one. Streams use their slot's stream_* database (and the test ones).

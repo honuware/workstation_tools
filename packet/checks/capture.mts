@@ -32,6 +32,32 @@ import type { MailpitEndpoints } from './email.mts';
 import { makeContactSheet, markedCopy, visibleText } from './review.mts';
 import { stepLine } from './summary.mts';
 import type { CaptureResult, StepChecks } from './summary.mts';
+import { runInlineStyleCheck } from './inline-style.mts';
+import type { InlineStyleAllow } from './inline-style.mts';
+import { runThemeCheck } from './theme.mts';
+import type { Theme } from './theme.mts';
+import { phraseFindings, runPhraseCheck } from './phrases.mts';
+import { ariaBaselinePath, runAriaCheck, runKeyboardCheck } from './keyboard.mts';
+import { TEXT_ZOOM_HEIGHT, TEXT_ZOOM_WIDTH, runTextZoomCheck } from './text-size.mts';
+import { runLocaleScan } from './locale.mts';
+
+/** The site-wide checks (plan 6d.3, 6d.4). Each is off unless it is named here. */
+export interface PlatformOptions {
+  /** Elements with an inline style; Material's and the CDK's are allowed by name, `allow` adds the rest (each with its reason). */
+  inlineStyle?: boolean | { allow?: InlineStyleAllow[] };
+  /** The second studio's theme: every visible text element's font, weight, size and colour must be one it defines. */
+  theme?: Theme;
+  /** Colours the theme doesn't list but the text may have (the browser's black, white on a button). */
+  themeAlsoColours?: string[];
+  /** The studio phrases (checks/house-rules/studio-phrases.txt): none may be on a page or in an email. */
+  phrases?: string[];
+  /** A Tab-through and an ARIA snapshot compared with the baseline. */
+  keyboard?: boolean;
+  /** The page at 390 px with its text at 200%. */
+  text200?: boolean;
+  /** The run's locale (en-GB): the page's dates are scanned for what that locale can't have. */
+  locale?: string;
+}
 
 export interface ChecksOptions {
   /** The run's folder (WALK_OUT). */
@@ -54,6 +80,10 @@ export interface ChecksOptions {
   axe?: boolean;
   /** Called with each capture's id as it finishes (progress). */
   onCapture?: (id: string) => void;
+  /** The site-wide checks (6d.3, 6d.4). */
+  platform?: PlatformOptions;
+  /** Playwright context options for every copy of a page: `{ timezoneId, locale }` for the time zone and language run. */
+  contextOptions?: Record<string, unknown>;
 }
 
 export interface ShotRequest {
@@ -99,12 +129,38 @@ export async function createChecks(options: ChecksOptions) {
 
   if (options.mailpit) await clearMessages(options.mailpit);
 
-  async function runCapture(capture: Capture, request: ShotRequest, storageState: any, url: string, desktopLabels: { value: string[] | null }): Promise<{ result: CaptureResult; labels: string[]; page?: any; text?: string }> {
+  /** The page-level site-wide checks, on the desktop capture's page. */
+  async function platformOnPage(page: any): Promise<Finding[]> {
+    const p = options.platform;
+    if (!p) return [];
+    const found: Finding[] = [];
+    if (p.inlineStyle) found.push(...await runInlineStyleCheck(page, typeof p.inlineStyle === 'object' ? p.inlineStyle.allow : []));
+    if (p.theme) found.push(...await runThemeCheck(page, p.theme, { alsoColours: p.themeAlsoColours }));
+    if (p.phrases?.length) found.push(...await runPhraseCheck(page, p.phrases));
+    if (p.locale) found.push(...await runLocaleScan(page, p.locale));
+    return found;
+  }
+
+  /** A copy of the page in its own context (same sign-in), for the checks that need their own size or keys. */
+  async function withCopy<T>(request: ShotRequest, storageState: any, url: string, view: Record<string, unknown>, use: (page: any) => Promise<T>): Promise<T> {
+    const browser = await browserFor('chromium');
+    const context = await browser.newContext({ ...view, storageState, ...options.contextOptions });
+    try {
+      const page = await context.newPage();
+      await page.goto(url, { waitUntil: 'load' });
+      await settle(page);
+      return await use(page);
+    } finally {
+      await context.close();
+    }
+  }
+
+  async function runCapture(capture: Capture, request: ShotRequest, storageState: any, url: string, desktopLabels: { value: string[] | null }): Promise<{ result: CaptureResult; labels: string[]; page?: any; text?: string; platform?: Finding[] }> {
     const { size, engine } = capture;
     const browser = await browserFor(engine);
     const context = await browser.newContext({
       viewport: { width: size.width, height: size.height }, deviceScaleFactor: size.deviceScaleFactor,
-      isMobile: size.isMobile, hasTouch: size.hasTouch, userAgent: size.userAgent, storageState,
+      isMobile: size.isMobile, hasTouch: size.hasTouch, userAgent: size.userAgent, storageState, ...options.contextOptions,
     });
     try {
       await context.addInitScript(LAYOUT_SHIFT_SCRIPT);
@@ -132,7 +188,11 @@ export async function createChecks(options: ChecksOptions) {
         }
       }
       let text: string | undefined;
-      if (size.name === 'desktop' && engine === 'chromium') text = await visibleText(page);
+      let platform: Finding[] | undefined;
+      if (size.name === 'desktop' && engine === 'chromium') {
+        text = await visibleText(page);
+        platform = await platformOnPage(page);
+      }
 
       const folder = join(options.out, 'captures', request.stepKey);
       mkdirSync(folder, { recursive: true });
@@ -160,7 +220,7 @@ export async function createChecks(options: ChecksOptions) {
           id: capture.id, stepKey: request.stepKey, size: size.name, engine, file, hash, baseline, seen,
           findings: marked.findings, marked: `captures/${request.stepKey}/${capture.id}.marked.png`, marks: marks.length,
         },
-        labels, text,
+        labels, text, platform,
       };
     } finally {
       await context.close();
@@ -191,9 +251,10 @@ export async function createChecks(options: ChecksOptions) {
       const ordered = [...matrix].sort((a, b) => Number(b.size.name === 'desktop' && b.engine === 'chromium') - Number(a.size.name === 'desktop' && a.engine === 'chromium'));
       const results = new Map<string, CaptureResult>();
       for (const capture of ordered) {
-        const { result, labels, text } = await runCapture(capture, request, storageState, url, desktopLabels);
+        const { result, labels, text, platform } = await runCapture(capture, request, storageState, url, desktopLabels);
         if (capture.size.name === 'desktop' && capture.engine === 'chromium') {
           desktopLabels.value = labels;
+          if (platform) (into.platform ??= []).push(...applyExpected(platform, request.expected).findings);
           if (text !== undefined) {
             const textFile = `captures/${request.stepKey}/text.txt`;
             writeFileSync(join(options.out, textFile), text);
@@ -203,6 +264,24 @@ export async function createChecks(options: ChecksOptions) {
         results.set(capture.id, result);
       }
       for (const capture of matrix) into.captures.push(results.get(capture.id)!);
+
+      const p = options.platform;
+      if (p?.keyboard) {
+        // A desktop-sized copy: the Tab-through and the ARIA snapshot (what a screen reader is told).
+        const desktop = sizes.find((s) => s.name === 'desktop') ?? { width: 1280, height: 800 };
+        await withCopy(request, storageState, url, { viewport: { width: desktop.width, height: desktop.height } }, async (page) => {
+          const folder = join(options.out, 'captures', request.stepKey);
+          const baselinePath = baselines ? ariaBaselinePath(baselines.root, baselines.repo, baselines.walkthrough, request.stepKey) : undefined;
+          const aria = await runAriaCheck(page, join(folder, 'aria.yml'), baselinePath);
+          (into.aria ??= []).push({ file: `captures/${request.stepKey}/aria.yml`, baseline: aria.baseline });
+          const found = [...(aria.finding ? [aria.finding] : []), ...await runKeyboardCheck(page)];
+          (into.platform ??= []).push(...applyExpected(found, request.expected).findings);
+        });
+      }
+      if (p?.text200) {
+        const found = await withCopy(request, storageState, url, { viewport: { width: TEXT_ZOOM_WIDTH, height: TEXT_ZOOM_HEIGHT }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, (page) => runTextZoomCheck(page, { layoutSource }));
+        (into.platform ??= []).push(...applyExpected(found, request.expected).findings);
+      }
 
       const sheetItems = matrix.map((c) => ({ label: c.id, file: join(options.out, results.get(c.id)!.file), size: c.size }));
       const browser = await browserFor('chromium');
@@ -214,6 +293,7 @@ export async function createChecks(options: ChecksOptions) {
       if (options.mailpit) {
         const emails = await checkNewEmails(options.mailpit, mailSeen, {
           folder: join(options.out, 'emails'), prefix: `email-${request.stepKey.toLowerCase()}`, screenshotPage: screenshotEmail,
+          phrases: options.platform?.phrases,
         });
         for (const e of emails) {
           const marked = applyExpected(e.findings, request.expected);
@@ -232,7 +312,7 @@ export async function createChecks(options: ChecksOptions) {
     finishStep(checks: StepChecks, expected: Expected | undefined): void {
       const live = applyExpected(checks.live, expected);
       checks.live = live.findings;
-      const all = [...checks.captures.flatMap((c) => c.findings), ...live.findings, ...checks.slowPhone, ...checks.emails.flatMap((e) => e.findings)];
+      const all = [...checks.captures.flatMap((c) => c.findings), ...live.findings, ...checks.slowPhone, ...(checks.platform ?? []), ...checks.emails.flatMap((e) => e.findings)];
       const stillUnused = applyExpected(all, expected).unused;
       checks.unused = stillUnused;
       checks.line = stepLine(checks);

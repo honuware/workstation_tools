@@ -8,7 +8,7 @@ host: GitHub
 main_branch: master
 git_access: commit
 ci: GitHub Actions
-gates: cf
+gates: cf-item
 slots: 2
 server_port: 18081
 ng_serve_port: 4201
@@ -53,10 +53,19 @@ The build queue (`wst gate`, Phase 8) reads this section: it fills in the placeh
 
 | Gate | Platform | Steps (in order, each a command) | Count pattern | Floor | Notes |
 |---|---|---|---|---|---|
-| `cf-win` | Windows: `cmd.exe`, MSVC through VsDevCmd | The script in `#### cf-win`: 1. `configure` (only when needed, see below) 2. build `communityfinder_tests` 3. `tests`: run `communityfinder_tests.exe` 4. to 7. build `communityfinder_database_helper`, `communityfinder_helper`, `communityfinder_test_helper`, `communityfinder_server` 8. print the `HONUWARE` line | gtest | None. A log without a gtest summary fails (`no test count in the log`); a run that finds 0 tests passes | Result label `CommunityFinder Windows`. A failed configure stops the gate; a failed test build skips step 3 but still builds the programs |
 | `cf-linux` | Linux: Docker, image `communityfinder_build:latest` | The `docker run` in `#### cf-linux`. Inside it `app_gate.sh` runs: `tests` (`server/docker/build_and_test.sh`: build and run `communityfinder_tests`), then each of the four programs built with `cf_build`, then the `HONUWARE` line | gtest | 2845: `MIN_EXPECTED_TESTS` in `server/docker/build_and_test.sh`, checked inside the container against gtest's `[==========] Running N tests` line, skipped with a filter. Below it the script exits 1 and the result line ends `exit code 1` | Result label `CommunityFinder Linux`. Network `knotty-net` (the Postgres container). The Conan volume `honuware-conan2` is shared by every app and honuware gate |
-| `cf-ui-win` | Windows: `cmd.exe` | The script in `#### cf-ui-win`: 1. `test`: `npx ng test --watch=false` (Vitest) 2. `build`: `npx ng build` | Vitest | None. A log without a Vitest `Tests` line fails | Result label `CommunityFinder ui Windows`. Runs in `{repo_folder}\ui` (this note's `ui_folder`). No lint step |
 | `cf-ui-linux` | Linux: Docker, image `node:22-bookworm` | The `docker run` in `#### cf-ui-linux`. Inside it `angular_gate.sh` runs: `setup` (apt: `rsync` only, no Chromium), a copy of `/src` to `/work` without `node_modules` and build output, `npm-ci`, then `test`: `npx ng test --watch=false` | Vitest | None, as `cf-ui-win`. A failed `setup` or `npm-ci` ends the container before any test, so the log has no count and the gate fails | Result label `CommunityFinder ui Linux`. The ui folder is mounted read-only. No build step on Linux |
+
+An item's gates are the two above (`gates: cf-item`, OQ-40, plan 6e.2): Linux only. Windows runs once a night instead, below.
+
+### Nightly on Windows
+
+Once a night, on `master`, `workstation_tools\nightly\windows.mts` runs these at priority 5 (Someday), one after another, in the night worktree `C:\Users\mason\wt\cf\night` (group `nightly-win`). A night when `master` hasn't moved since the last one doesn't run and says so in the Night report. A failure becomes a `2 High` work item with the compiler's errors or the failing tests and the commits since the last green night, and is in the 9 AM summary. `gate.ps1 cf` still runs all four by hand.
+
+| Gate | Platform | Steps (in order, each a command) | Count pattern | Floor | Notes |
+|---|---|---|---|---|---|
+| `cf-win` | Windows: `cmd.exe`, MSVC through VsDevCmd | The script in `#### cf-win`: 1. `configure` (only when needed, see below) 2. build `communityfinder_tests` 3. `tests`: run `communityfinder_tests.exe` 4. to 7. build `communityfinder_database_helper`, `communityfinder_helper`, `communityfinder_test_helper`, `communityfinder_server` 8. print the `HONUWARE` line | gtest | None. A log without a gtest summary fails (`no test count in the log`); a run that finds 0 tests passes | Result label `CommunityFinder Windows`. A failed configure stops the gate; a failed test build skips step 3 but still builds the programs |
+| `cf-ui-win` | Windows: `cmd.exe` | The script in `#### cf-ui-win`: 1. `test`: `npx ng test --watch=false` (Vitest) 2. `build`: `npx ng build` | Vitest | None. A log without a Vitest `Tests` line fails | Result label `CommunityFinder ui Windows`. Runs in `{repo_folder}\ui` (this note's `ui_folder`). No lint step |
 
 Every step prints `STEP {name} exit={code}`, and every step runs even when one before it failed, except where noted.
 
@@ -172,6 +181,8 @@ The result line is `gate.ps1`'s (`Format-GateResult`): the label, the honuware i
 | Group | Gates, in order |
 |---|---|
 | `cf` | `cf-win`, `cf-linux`, `cf-ui-win`, `cf-ui-linux` |
+| `cf-item` | `cf-linux`, `cf-ui-linux`: an item's gates (this note's `gates`) |
+| `nightly-win` | `hw-win`, `ky-win`, `ky-ui-win`, `cf-win`, `cf-ui-win`, `hwui-win`: the nightly Windows run |
 
 A group's gates run one at a time, in this order. There is no C++-only or ui-only group for this repo; name the gates instead (`cf-win,cf-linux`).
 

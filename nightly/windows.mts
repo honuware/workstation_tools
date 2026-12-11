@@ -1,0 +1,258 @@
+// The nightly Windows run (plan OQ-40, Phase 6e.2). An item's gates run on Linux only; once a
+// night, honuware, knottyyoga and CommunityFinder are built and tested on Windows from `master`,
+// with the UIs' Windows tests, at the lowest priority in the build queue, one after another, so
+// Windows stays an option for you.
+//
+//   node --experimental-strip-types nightly/windows.mts [--repos hw,ky,cf,hwui] [--dry-run]
+//
+// Each repo builds in its own long-lived worktree, `C:\Users\mason\wt\<short>\night` (made the first
+// night, detached at `master`, so its build stays incremental and your checkout is never touched).
+// For each repo it writes one line in the work vault's Night report: passed, failed, or didn't run
+// because nothing merged since the last night. A failure becomes a work item at `2 High`, with the
+// failing tests or the compiler's errors and the commits since the last green night, and a held
+// notification, so it's in the 9 AM summary.
+//
+// For testing (C2) every location can be moved: --vault, --state, --held, --worktree ky=<folder>,
+// --ref <branch>, --gates <gate,...>, --force (run even when nothing merged).
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { TOOLS, WORKTREE_ROOT } from '../dev/apps.mts';
+import { appendNightResult, DEFAULT_VAULT } from '../checks/shared/night.mts';
+import type { NightResult } from '../checks/shared/night.mts';
+import { createWorkItem, openItem, writeNote } from './work-item.mts';
+
+export const CHECK = 'Windows build and tests';
+export const PRIORITY = 5; // Someday: the lowest in the queue
+export const ITEM_PRIORITY = '2 High';
+
+export interface NightRepo { repo: string; short: string; gates: string[]; ui?: string }
+
+/** In order: honuware first, as the apps build on it; each repo's C++ gate, then its UI's. */
+export const NIGHT_REPOS: NightRepo[] = [
+  { repo: 'server_components', short: 'hw', gates: ['hw-win'] },
+  { repo: 'knottyyoga', short: 'ky', gates: ['ky-win', 'ky-ui-win'], ui: 'ui' },
+  { repo: 'communityfinder', short: 'cf', gates: ['cf-win', 'cf-ui-win'], ui: 'ui' },
+  { repo: 'honuware-web-components', short: 'hwui', gates: ['hwui-win'], ui: '.' },
+];
+
+export interface RepoNote { name: string; short: string; folder: string; project: string; main: string }
+
+/** A repo note's properties (Repos\<name>.md): its short name, folder, project and main branch. */
+export function readRepoNote(vault: string, name: string): RepoNote {
+  const text = readFileSync(join(vault, 'Repos', `${name}.md`), 'utf8');
+  const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? '';
+  const get = (key: string) => (new RegExp(`^${key}:[ \\t]*(.*)$`, 'm').exec(front)?.[1] ?? '').trim().replace(/^"(.*)"$/, '$1');
+  return { name, short: get('short_name'), folder: get('folder'), project: get('project').replace(/^\[\[(.*)\]\]$/, '$1'), main: get('main_branch') || 'master' };
+}
+
+export interface RepoState { lastRun?: string; lastGreen?: string; lastRunAt?: string; uiLock?: string }
+export type State = Record<string, RepoState>;
+
+export function readState(path: string): State {
+  return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) as State : {};
+}
+
+/** What the run does for a repo tonight: skip it (nothing merged since the last run) or run it. */
+export function decide(state: RepoState | undefined, commit: string, force = false): { run: boolean; why: string } {
+  if (!force && state?.lastRun && state.lastRun === commit) return { run: false, why: `nothing merged since the last night run on \`${commit.slice(0, 7)}\`` };
+  return { run: true, why: state?.lastRun ? `master moved from \`${state.lastRun.slice(0, 7)}\`` : 'first night run' };
+}
+
+export interface GateRun { gate: string; result: string; log: string; exitCode: number; failed: boolean }
+
+/** gate.ps1's output: the log path line, then the result line last. */
+export function readGateOutput(gate: string, stdout: string, exitCode: number): GateRun {
+  const lines = stdout.split(/\r?\n/).map((l) => l.trimEnd()).filter(Boolean);
+  const log = /^\s*log: (.+?) \([\d.]+ min\)$/m.exec(stdout)?.[1] ?? '';
+  const result = lines[lines.length - 1] ?? `${gate}: no output`;
+  return { gate, result, log, exitCode, failed: exitCode !== 0 || /: FAILED: /.test(result) };
+}
+
+const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
+
+/** What failed, from a gate's log: the compiler's and linker's errors (MSVC), else the failing tests' names. At most `max` lines, no repeats. */
+export function failureDetails(log: string, max = 12): string[] {
+  const text = log.replace(ANSI, '');
+  const compiler = [...new Set(text.split(/\r?\n/).map((l) => l.trim()).filter((l) => /\berror (C|LNK)\d{4}\b|: fatal error\b|\berror MSB\d+\b/.test(l)))];
+  if (compiler.length) return compiler.slice(0, max);
+  const gtest = [...new Set([...text.matchAll(/^\[  FAILED  \] ([A-Za-z_][\w/.]*)(?:, where .*)?\r?$/gm)].map((m) => `test ${m[1]}`))];
+  const karma = [...new Set([...text.matchAll(/^\S.*?\) (.+?) FAILED\r?$/gm)].map((m) => m[1].trim()).filter((n) => !n.startsWith('Executed ')).map((n) => `spec ${n}`))];
+  const vitest = [...new Set([...text.matchAll(/^\s*(?:FAIL|×)\s+(.+)$/gm)].map((m) => `test ${m[1].trim()}`))];
+  const failed = [...gtest, ...karma, ...vitest];
+  if (failed.length) return failed.slice(0, max);
+  const steps = [...text.matchAll(/^STEP (\S+) exit=(-?\d+)\r?$/gm)].filter((m) => m[2] !== '0').map((m) => `step ${m[1]} exited ${m[2]}`);
+  return steps.slice(0, max);
+}
+
+export function itemName(repo: string, date: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `Windows nightly ${repo} ${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}`;
+}
+
+/** The section a failure's work item starts with: what failed, where its logs are, and the commits that could have caused it. */
+export function failureSection(repo: string, commit: string, runs: GateRun[], details: Record<string, string[]>, commits: string[], lastGreen?: string): string {
+  const lines = ['## What failed on Windows', '',
+    `The nightly Windows run (plan 6e.2) on \`master\` at \`${commit.slice(0, 7)}\` failed. An item's gates run on Linux only, so this is the first time these commits were built and tested on Windows. Fix it on this item's branch; it's done when ${runs.map((r) => `\`gate.ps1 ${r.gate}\``).join(' and ')} pass${runs.length === 1 ? 'es' : ''} again.`, ''];
+  for (const run of runs) {
+    lines.push(`- \`${run.gate}\`: ${run.result}`);
+    if (run.log) lines.push(`  - log: \`${run.log}\``);
+  }
+  for (const run of runs.filter((r) => r.failed)) {
+    const found = details[run.gate] ?? [];
+    lines.push('', `### ${run.gate}: ${found.length ? 'the first errors' : 'no error lines found in the log; read it'}`);
+    if (found.length) lines.push('', '```text', ...found, '```');
+  }
+  lines.push('', lastGreen ? `### Commits since the last green night (\`${lastGreen.slice(0, 7)}\`)` : '### Commits (no green night recorded yet: the last ten)', '');
+  lines.push(...(commits.length ? commits.map((c) => `- \`${c.slice(0, 7)}\`${c.slice(7)}`) : ['- none found']));
+  return lines.join('\n');
+}
+
+/** Adds a held notification (dispatch\Notify.psm1's held_notifications.json), so the 9 AM summary counts it and Queue.md lists it. */
+export function holdNotification(path: string, item: string, text: string, at: Date): void {
+  const raw = existsSync(path) ? readFileSync(path, 'utf8').replace(/^\uFEFF/, '').trim() : '';
+  const parsed: unknown = raw ? JSON.parse(raw) : [];
+  const held = Array.isArray(parsed) ? parsed : [parsed];
+  const p = (n: number) => String(n).padStart(2, '0');
+  const stamp = `${at.getFullYear()}-${p(at.getMonth() + 1)}-${p(at.getDate())}T${p(at.getHours())}:${p(at.getMinutes())}:${p(at.getSeconds())}`;
+  held.push({ At: stamp, Kind: 'other', Item: item, Text: text });
+  mkdirSync(join(path, '..'), { recursive: true });
+  writeNote(path, JSON.stringify(held, null, 2));
+}
+
+function git(folder: string, args: string[]): string {
+  const r = spawnSync('git', ['-C', folder, ...args], { encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')} in ${folder} failed: ${(r.stderr || r.stdout).trim()}`);
+  return r.stdout.trim();
+}
+
+export interface Options {
+  vault: string; state: string; held: string; ref?: string; repos?: string[]; gates?: string[];
+  worktrees: Record<string, string>; force: boolean; dryRun: boolean; now?: () => Date;
+  /** Runs one gate through the queue (tests replace it): gate.ps1's output and exit code. */
+  runGate?: (gate: string, folder: string) => { stdout: string; status: number };
+}
+
+export function runGateThroughQueue(gate: string, folder: string): { stdout: string; status: number } {
+  const g = spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(TOOLS, 'gate.ps1'), gate, '-Stream', folder, '-Priority', String(PRIORITY)],
+    { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  return { stdout: g.stdout ?? '', status: g.status ?? 1 };
+}
+
+export function parseOptions(argv: string[]): Options {
+  const value = (name: string) => { const i = argv.indexOf(`--${name}`); return i >= 0 ? argv[i + 1] : undefined; };
+  const local = process.env.LOCALAPPDATA ?? 'C:\\Users\\mason\\AppData\\Local';
+  const worktrees: Record<string, string> = {};
+  argv.forEach((a, i) => { if (a === '--worktree') { const [short, folder] = (argv[i + 1] ?? '').split('='); if (short && folder) worktrees[short] = folder; } });
+  return {
+    vault: value('vault') ?? DEFAULT_VAULT,
+    state: value('state') ?? join(local, 'workstation_tools', 'nightly'),
+    held: value('held') ?? join(local, 'workstation_tools', 'dispatch', 'held_notifications.json'),
+    ref: value('ref'), repos: value('repos')?.split(','), gates: value('gates')?.split(','),
+    worktrees, force: argv.includes('--force'), dryRun: argv.includes('--dry-run'),
+  };
+}
+
+/** The night worktree: made detached at the ref the first night; a slot's stream.json is never replaced, a night worktree's is written so gate.ps1 runs it at priority 5. */
+function prepareWorktree(note: RepoNote, folder: string, commit: string, log: (l: string) => void): void {
+  if (!existsSync(folder)) {
+    log(`  making the night worktree ${folder}`);
+    git(note.folder, ['worktree', 'add', '--detach', folder, commit]);
+  } else {
+    git(folder, ['checkout', '--detach', '--quiet', commit]);
+  }
+  const streamFile = join(folder, 'stream.json');
+  if (!existsSync(streamFile)) {
+    writeFileSync(streamFile, JSON.stringify({ name: 'night', slot: 'night', repo: note.name, priority: PRIORITY, repos: { [note.name]: folder }, honuwareCoDev: false, cpus: 12 }, null, 2));
+  }
+}
+
+function lockHash(folder: string): string {
+  const lock = join(folder, 'package-lock.json');
+  return existsSync(lock) ? createHash('sha256').update(readFileSync(lock)).digest('hex').slice(0, 16) : '';
+}
+
+export async function runNight(o: Options, log: (l: string) => void = console.log): Promise<number> {
+  const now = o.now ?? (() => new Date());
+  const statePath = join(o.state, 'windows.json');
+  const state = readState(statePath);
+  let failures = 0;
+  const repos = NIGHT_REPOS.filter((r) => !o.repos || o.repos.some((x) => x === r.repo || x === r.short));
+  for (const r of repos) {
+    const note = readRepoNote(o.vault, r.repo);
+    const folder = o.worktrees[note.short] ?? join(WORKTREE_ROOT, note.short, 'night');
+    const ref = o.ref ?? note.main;
+    const commit = git(note.folder, ['rev-parse', `${ref}^{commit}`]);
+    const short = commit.slice(0, 7);
+    const choice = decide(state[r.repo], commit, o.force);
+    log(`${r.repo} at ${ref} (${short}): ${choice.run ? 'run' : "didn't run"}: ${choice.why}`);
+    if (!choice.run) {
+      if (!o.dryRun) appendNightResult(o.vault, { check: CHECK, repo: r.repo, commit, status: "didn't run", summary: `${choice.why}.` }, now());
+      continue;
+    }
+    const gates = r.gates.filter((g) => !o.gates || o.gates.includes(g));
+    if (o.dryRun) { log(`  would run, at priority ${PRIORITY}, in ${folder}: ${gates.map((g) => `gate.ps1 ${g}`).join(', then ')}`); continue; }
+    prepareWorktree(note, folder, commit, log);
+    if (r.ui && gates.some((g) => g.includes('ui-') || g.startsWith('hwui'))) {
+      const ui = resolve(folder, r.ui);
+      const hash = lockHash(ui);
+      if (existsSync(join(ui, 'package.json')) && (!existsSync(join(ui, 'node_modules')) || state[r.repo]?.uiLock !== hash)) {
+        log(`  npm ci in ${ui}`);
+        const ci = spawnSync('cmd', ['/c', 'npm ci'], { cwd: ui, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+        if (ci.status !== 0) log(`  npm ci failed (exit ${ci.status}); the UI gate will say how`);
+        else state[r.repo] = { ...state[r.repo], uiLock: hash };
+      }
+    }
+    const runs: GateRun[] = [];
+    for (const gate of gates) {
+      log(`  gate.ps1 ${gate} -Stream ${folder} -Priority ${PRIORITY}`);
+      const g = (o.runGate ?? runGateThroughQueue)(gate, folder);
+      const run = readGateOutput(gate, g.stdout, g.status);
+      log(`  ${run.result}`);
+      runs.push(run);
+    }
+    const failed = runs.filter((x) => x.failed);
+    const repoState: RepoState = { ...state[r.repo], lastRun: commit, lastRunAt: now().toISOString() };
+    const result: NightResult = { check: CHECK, repo: r.repo, commit, status: failed.length ? 'failed' : 'passed', summary: runs.map((x) => x.result).join('; ') };
+    if (!failed.length) {
+      repoState.lastGreen = commit;
+    } else {
+      failures++;
+      const details: Record<string, string[]> = {};
+      for (const x of failed) details[x.gate] = x.log && existsSync(x.log) ? failureDetails(readFileSync(x.log, 'utf8')) : [];
+      const lastGreen = state[r.repo]?.lastGreen;
+      const range = lastGreen ? [`${lastGreen}..${commit}`, '--max-count=30'] : [commit, '--max-count=10'];
+      let commits: string[] = [];
+      try { commits = git(folder, ['log', '--format=%H %s', ...range]).split(/\r?\n/).filter(Boolean).map((l) => `${l.slice(0, 40)} ${l.slice(41)}`); } catch { /* history unreadable: listed as none */ }
+      const open = openItem(o.vault, `Windows nightly ${r.repo} `);
+      if (open) {
+        result.finding = `[[${open}]] (still open)`;
+        log(`  ${open} is still open: not making another`);
+      } else {
+        const name = itemName(r.repo, now());
+        createWorkItem({
+          vault: o.vault, name, project: note.project, repo: r.repo, priority: ITEM_PRIORITY, queued: now(),
+          plan: `**Plan:** none: the nightly Windows run on \`master\` failed (plan 6e.2, OQ-40). What failed is below.`,
+          touches: `**Touches:** repos: ${r.repo} · hot files: none · migration: none · depends on: nothing`,
+          body: failureSection(r.repo, commit, runs, details, commits.map((c) => `${c.slice(0, 7)} ${c.slice(41)}`), lastGreen),
+        });
+        result.finding = `[[${name}]]`;
+        const first = Object.values(details).flat()[0];
+        holdNotification(o.held, name, `Windows nightly: ${r.repo} failed on ${short}${first ? ` (${first.slice(0, 120)})` : ''}. Work item ${name}, ${ITEM_PRIORITY}.`, now());
+        log(`  made the work item ${name} (${ITEM_PRIORITY})`);
+      }
+    }
+    const written = appendNightResult(o.vault, result, now());
+    log(`  Night report: ${written.entry}`);
+    state[r.repo] = repoState;
+    mkdirSync(o.state, { recursive: true });
+    writeNote(statePath, JSON.stringify(state, null, 2));
+  }
+  return failures ? 1 : 0;
+}
+
+if (process.argv[1] && resolve(fileURLToPath(import.meta.url)) === resolve(process.argv[1])) {
+  runNight(parseOptions(process.argv.slice(2))).then((code) => { process.exitCode = code; }, (error) => { console.error((error as Error).message); process.exitCode = 2; });
+}

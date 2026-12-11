@@ -101,6 +101,14 @@ foreach ($gate in $names) {
     "{0}`t{1}`t{2}`t{3}`t{4}`t{5}`t{6}`t{7}`t{8}`t{9}" -f $run.Started.ToString('yyyy-MM-dd HH:mm'), $settings.Name, $gate, $run.ExitCode, $minutes, $line, $run.Log, $settings.Item, $settings.Branch, $commit |
         Add-Content -Path $resultsFile -Encoding UTF8
     if ($line -match ': FAILED: ') { $failures++ }
+    if ($job.Night) {
+        # A night check also writes its line in the Night report (plan 6b.5), read from this gate's log.
+        $isScript = @($job.Night.PSObject.Properties.Name) -contains 'Script'
+        $nightFolder = $(if ($isScript -and $settings.File) { Split-Path -Parent $settings.File } elseif ($isScript) { 'C:\Users\mason\wt\ky\b' } else { $settings.Repos['knottyyoga'] })
+        $saved = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        & node --no-warnings --experimental-strip-types (Join-Path $PSScriptRoot 'checks\shared\record-night.mts') --check $job.Night.Check --repo knottyyoga --folder $nightFolder --log $run.Log --exit $run.ExitCode --kind $job.Night.Kind
+        $ErrorActionPreference = $saved
+    }
     Write-Host "  log: $($run.Log) ($minutes min)"
     $line
 }

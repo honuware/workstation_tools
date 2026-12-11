@@ -1,0 +1,228 @@
+// node --no-warnings --experimental-strip-types --test dev/tests/dev.test.mts
+// `wst dev` (plan 6e.4): the docker command built for each part and app; CommunityFinder's db runs
+// both steps in order; no secret appears in a printed command or in a program's output;
+// --local-honuware uses its own volume; and it refuses a slot.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync, execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { APPS, devVolume, programs } from '../apps.mts';
+import { formatCommand, gtestFilter } from '../docker.mts';
+import { PRIORITY, USAGE, parseArgs, planSteps, refuseInStream, usageText } from '../dev.mts';
+import type { Step } from '../dev.mts';
+import { holderScript } from '../queue.mts';
+import { programEnvironment, redact, secretValues, targetMatches } from '../secrets.mts';
+
+const DEV = fileURLToPath(new URL('../dev.mts', import.meta.url));
+const SECRET_MAIL = 'abcd efgh ijkl mnop';
+const SECRET_SCHEDULER = 'sched-secret-9f8e7d';
+const DEFAULTS = {
+  _comment: 'notes',
+  all: { env: { HONUWARE_DB_HOST: 'localhost', HONUWARE_DB_PORT: '5432', HONUWARE_DB_USER: 'docker', HONUWARE_DB_PASSWORD: 'docker', HONUWARE_DB_SSLMODE: 'disable', SCHEDULER_SERVICE_ACCOUNT_PASSWORD: SECRET_SCHEDULER } },
+  targets: {
+    '*database_helper.exe*': { args: ['--recreate_database'], env: { HONUWARE_ALLOW_DESTRUCTIVE: '1', HONUWARE_MAIL_APP_PASSWORD: SECRET_MAIL } },
+    _comment_scheduler_url: 'a note',
+    '*tests.exe*': { args: ['--gtest_filter=*'] },
+  },
+};
+const context = { launchDefaults: DEFAULTS };
+
+function dockerSteps(steps: Step[]) {
+  return steps.filter((s): s is Extract<Step, { kind: 'docker' }> => s.kind === 'docker');
+}
+function plan(argv: string[]) { return planSteps(parseArgs(argv), context); }
+function after(args: string[], flag: string): string[] { return args.filter((_, i) => args[i - 1] === flag); }
+
+test('wst dev with no arguments lists every command with one line on what it does', () => {
+  const text = usageText();
+  for (const part of ['build', 'db', 'test [filter]', 'helper [args...]', 'server', 'stop', 'logs [--follow]']) assert.ok(text.includes(`wst dev <app> ${part}`), part);
+  assert.ok(text.includes('wst dev honuware test'));
+  assert.ok(text.includes('--local-honuware'));
+  assert.equal(USAGE.length, 8);
+  const run = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', DEV], { encoding: 'utf8' });
+  assert.equal(run.status, 0);
+  assert.match(run.stdout, /wst dev <app> build/);
+});
+
+test('build: every program in one container, from your checkout, in <app>-linux-build-dev, after stopping a running server', () => {
+  for (const app of Object.values(APPS)) {
+    const steps = dockerSteps(plan([app.name, 'build']));
+    assert.deepEqual(steps[0].command.args, ['rm', '-f', `wst-server-${app.name}`]);
+    assert.equal(steps[0].mayFail, true);
+    const args = steps[1].command.args;
+    assert.equal(steps[1].queue, `dev-${app.name}-build`);
+    assert.ok(args.includes(`C:/Users/mason/source/repos/${app.name}/server:/src`));
+    assert.ok(args.includes(`${app.name}-linux-build-dev:/build`));
+    assert.ok(args.includes('honuware-conan2:/root/.conan2'));
+    assert.ok(!args.some((a) => a.includes(':/honuware')), 'the pinned honuware, like your Windows tree');
+    assert.deepEqual(args.slice(args.indexOf(app.image)), [app.image, 'bash', '/tools/build.sh', app.buildFunction, ...programs(app)]);
+    assert.deepEqual(programs(app).slice().sort(), [app.databaseHelper, app.scheduler, app.server, app.testHelper, app.tests].sort());
+  }
+});
+
+test('db: knottyyoga runs --recreate_database; CommunityFinder runs --recreate_database, then --populate_sample_data', () => {
+  const ky = dockerSteps(plan(['knottyyoga', 'db']));
+  assert.equal(ky.length, 1);
+  assert.deepEqual(ky[0].command.args.slice(-4), ['bash', '/tools/run.sh', 'knottyyoga_database_helper', '--recreate_database']);
+  const cf = dockerSteps(plan(['communityfinder', 'db']));
+  assert.deepEqual(cf.map((s) => s.command.args.slice(-2)), [
+    ['communityfinder_database_helper', '--recreate_database'],
+    ['communityfinder_database_helper', '--populate_sample_data'],
+  ]);
+  for (const step of [...ky, ...cf]) {
+    const args = step.command.args;
+    assert.equal(step.queue?.endsWith('-db'), true);
+    assert.deepEqual(after(args, '--network'), ['knotty-net']);
+    const settings = after(args, '-e');
+    assert.ok(settings.includes('HONUWARE_DB_HOST=postgresql') && settings.includes('HONUWARE_DB_PORT=5432') && settings.includes('HONUWARE_DB_SSLMODE=disable'));
+    assert.ok(!settings.includes('HONUWARE_DB_HOST=localhost'), "launch_defaults' Windows-side host is replaced");
+    assert.ok(settings.includes('HONUWARE_MAIL_APP_PASSWORD') && settings.includes('SCHEDULER_SERVICE_ACCOUNT_PASSWORD') && settings.includes('HONUWARE_ALLOW_DESTRUCTIVE'), 'by name');
+    assert.equal(step.command.env.HONUWARE_MAIL_APP_PASSWORD, SECRET_MAIL);
+  }
+});
+
+test('db against another Postgres: --db-host, --db-port and --db-network (a scratch one, for testing)', () => {
+  const args = dockerSteps(plan(['communityfinder', 'db', '--db-host', 'scratch-pg', '--db-port', '5433', '--db-network', 'scratch-net']))[0].command.args;
+  assert.deepEqual(after(args, '--network'), ['scratch-net']);
+  assert.ok(after(args, '-e').includes('HONUWARE_DB_HOST=scratch-pg') && after(args, '-e').includes('HONUWARE_DB_PORT=5433'));
+});
+
+test('test: the unit tests with a filter passed through as --gtest_filter', () => {
+  for (const app of Object.values(APPS)) {
+    const step = dockerSteps(plan([app.name, 'test', 'ClassHelperTest.*']))[0];
+    assert.equal(step.queue, `dev-${app.name}-test`);
+    assert.deepEqual(step.command.args.slice(-3), ['bash', 'docker/build_and_test.sh', '--gtest_filter=ClassHelperTest.*']);
+    assert.ok(step.command.args.includes(`${app.name}-linux-build-dev:/build`));
+    assert.deepEqual(dockerSteps(plan([app.name, 'test']))[0].command.args.slice(-1), ['docker/build_and_test.sh']);
+  }
+  assert.deepEqual(gtestFilter('--gtest_filter=A.*:B.*'), ['--gtest_filter=A.*:B.*']);
+});
+
+test('helper: the test helper with whatever you pass it; wst dev\'s own options are taken out', () => {
+  const step = dockerSteps(plan(['knottyyoga', 'helper', '--command=set_secret', '--key=site_name', '--value=Studio', '--dry-run']))[0];
+  assert.deepEqual(step.command.args.slice(-5), ['knottyyoga_test_helper', '--command=set_secret', '--key=site_name', '--value=Studio'].reduce<string[]>((a, x) => a.concat(x), ['/tools/run.sh']));
+  assert.ok(!step.command.args.includes('--dry-run'));
+  assert.equal(step.queue, 'dev-knottyyoga-helper');
+});
+
+test('server: in the background on the usual port, both at once; listening on every address inside, published on 127.0.0.1 only', () => {
+  for (const [name, port] of [['knottyyoga', 18080], ['communityfinder', 18081]] as const) {
+    const steps = plan([name, 'server']);
+    const run = dockerSteps(steps)[1].command.args;
+    assert.equal(run[1], '-d');
+    assert.deepEqual(after(run, '-p'), [`127.0.0.1:${port}:${port}`]);
+    assert.ok(after(run, '-e').includes(`PORT=${port}`) && after(run, '-e').includes('HONUWARE_BIND_ADDRESS=0.0.0.0'));
+    assert.equal(run[run.indexOf('--name') + 1], `wst-server-${name}`);
+    assert.ok(steps.some((s) => s.kind === 'health' && s.url === `http://127.0.0.1:${port}/api/health`));
+    assert.equal(dockerSteps(steps).every((s) => s.queue === null), true, "a server isn't a heavy job: it doesn't hold the queue");
+  }
+  assert.deepEqual(after(dockerSteps(plan(['knottyyoga', 'server', '--port', '18099']))[1].command.args, '-p'), ['127.0.0.1:18099:18099']);
+  const withPort = planSteps(parseArgs(['knottyyoga', 'server', '--port', '18099']), { launchDefaults: { all: { env: { PORT: '18080', HONUWARE_BIND_ADDRESS: '127.0.0.1' } } } });
+  const settings = after(dockerSteps(withPort)[1].command.args, '-e');
+  assert.ok(settings.includes('PORT=18099') && !settings.includes('PORT'), 'the port shown in the command wins over launch_defaults\'');
+  assert.ok(settings.includes('HONUWARE_BIND_ADDRESS=0.0.0.0') && !settings.includes('HONUWARE_BIND_ADDRESS'));
+  assert.deepEqual(dockerSteps(plan(['knottyyoga', 'stop']))[0].command.args, ['rm', '-f', 'wst-server-knottyyoga']);
+  assert.deepEqual(dockerSteps(plan(['communityfinder', 'logs', '--follow']))[0].command.args, ['logs', '--tail', '200', '--follow', 'wst-server-communityfinder']);
+});
+
+test('honuware test: the component tests from your server_components, in their own volume', () => {
+  const step = dockerSteps(plan(['honuware', 'test', 'DbCrud*']))[0];
+  assert.equal(step.queue, 'dev-honuware-test');
+  assert.ok(step.command.args.includes('C:/Users/mason/source/repos/server_components:/src'));
+  assert.ok(step.command.args.includes('honuware-linux-build-dev:/build'));
+  assert.deepEqual(step.command.args.slice(-3), ['bash', 'docker/build_and_test.sh', '--gtest_filter=DbCrud*']);
+  assert.throws(() => plan(['honuware', 'server']), /one part/);
+});
+
+test('--local-honuware builds against your server_components in its own volume, and every part then uses that volume', () => {
+  for (const app of Object.values(APPS)) {
+    assert.equal(devVolume(app, true), `${app.name}-linux-build-dev-local`);
+    const build = dockerSteps(plan([app.name, 'build', '--local-honuware']))[1].command.args;
+    assert.ok(build.includes(`${app.name}-linux-build-dev-local:/build`));
+    assert.ok(build.includes('C:/Users/mason/source/repos/server_components:/honuware') && build.includes('HONUWARE_SRC_DIR=/honuware'));
+    for (const part of ['db', 'test', 'server']) {
+      const all = dockerSteps(plan([app.name, part, '--local-honuware'])).map((s) => s.command.args.join(' ')).join('\n');
+      assert.ok(all.includes(`${app.name}-linux-build-dev-local:/build`), part);
+      assert.ok(!all.includes(`${app.name}-linux-build-dev:/build`), part);
+    }
+  }
+});
+
+test('build, db, test and helper wait in the build queue at priority 1; the holder calls the queue\'s own functions', () => {
+  assert.equal(PRIORITY, 1);
+  const script = holderScript('dev-knottyyoga-build', PRIORITY);
+  assert.match(script, /Import-Module '.*\\queue\\BuildQueue\.psm1'/);
+  assert.match(script, /Enter-BuildQueue -Job 'dev-knottyyoga-build' -Stream 'dev' -Priority 1/);
+  assert.match(script, /Wait-QuietMachine/);
+  assert.match(script, /finally \{ Exit-BuildQueue \$h \}/);
+  assert.throws(() => holderScript("x'; Remove-Item", 1), /job name/);
+  assert.throws(() => holderScript('ok', 0), /priority/);
+});
+
+test('no secret appears in a printed command, and every one is replaced by *** in a program\'s output', () => {
+  for (const app of ['knottyyoga', 'communityfinder']) {
+    for (const part of ['build', 'db', 'test', 'helper', 'server', 'stop', 'logs']) {
+      for (const step of dockerSteps(plan([app, part]))) {
+        const printed = formatCommand(step.command.args) + step.command.what;
+        assert.ok(!printed.includes(SECRET_MAIL) && !printed.includes(SECRET_SCHEDULER), `${app} ${part}`);
+      }
+    }
+  }
+  const env = programEnvironment(DEFAULTS, 'knottyyoga_database_helper');
+  assert.deepEqual(secretValues(env).sort(), [SECRET_MAIL, SECRET_SCHEDULER].sort(), "the local database's docker/docker is a plain setting, not a secret");
+  assert.equal(redact(`login with ${SECRET_MAIL} and ${SECRET_SCHEDULER}; user docker`, secretValues(env)), 'login with *** and ***; user docker');
+});
+
+test('launch_defaults.local.json: all.env plus each matching target\'s env, without the Windows-side connection settings', () => {
+  assert.ok(targetMatches('*database_helper.exe*', 'knottyyoga_database_helper'));
+  assert.ok(targetMatches('*tests.exe*', 'communityfinder_tests'));
+  assert.ok(!targetMatches('*knottyyoga_helper.exe*', 'knottyyoga_test_helper'));
+  const helper = programEnvironment(DEFAULTS, 'knottyyoga_database_helper');
+  assert.equal(helper.HONUWARE_ALLOW_DESTRUCTIVE, '1');
+  assert.equal(helper.HONUWARE_DB_HOST, undefined);
+  assert.equal(programEnvironment(DEFAULTS, 'knottyyoga_the_server').HONUWARE_MAIL_APP_PASSWORD, undefined, "the server doesn't get the database helper's");
+});
+
+test('the CLI\'s --dry-run prints every command, and a secret from launch_defaults.local.json appears nowhere in its output', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'wst-dev-'));
+  for (const app of ['knottyyoga', 'communityfinder']) {
+    const server = join(repo, app, 'server', `${app}_server`);
+    mkdirSync(server, { recursive: true });
+    writeFileSync(join(server, 'launch_defaults.local.json'), JSON.stringify(DEFAULTS));
+    for (const part of ['build', 'db', 'test', 'helper', 'server']) {
+      const run = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', DEV, 'dev', app, part, '--dry-run', '--repo', join(repo, app)], { encoding: 'utf8', cwd: repo });
+      assert.equal(run.status, 0, run.stderr);
+      assert.match(run.stdout, /> docker /);
+      const all = run.stdout + run.stderr;
+      assert.ok(!all.includes(SECRET_MAIL) && !all.includes(SECRET_SCHEDULER), `${app} ${part}`);
+    }
+    const db = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', DEV, app, 'db', '--dry-run', '--repo', join(repo, app)], { encoding: 'utf8', cwd: repo });
+    assert.match(db.stdout, /-e HONUWARE_MAIL_APP_PASSWORD /);
+  }
+});
+
+test('refuses a slot or a worktree: those have their own server and database', () => {
+  assert.throws(() => refuseInStream(['C:\\Users\\mason\\wt\\ky\\a']), /not a slot or worktree/);
+  const slot = mkdtempSync(join(tmpdir(), 'slot-'));
+  writeFileSync(join(slot, 'stream.json'), '{"slot":"a"}');
+  mkdirSync(join(slot, 'ui'));
+  assert.throws(() => refuseInStream([join(slot, 'ui')]), /doesn't run in a slot/);
+  assert.doesNotThrow(() => refuseInStream([mkdtempSync(join(tmpdir(), 'mine-'))]));
+});
+
+function imageThere(image: string): boolean {
+  try { execFileSync('docker', ['image', 'inspect', image], { stdio: 'ignore' }); return true; } catch { return false; }
+}
+
+test('a real container\'s output has the secret replaced by ***, and the docker command line never had it',
+  { skip: imageThere('knottyyoga_build:latest') ? false : 'Docker or knottyyoga_build:latest isn\'t there', timeout: 120000 }, () => {
+    const script = `import { runDocker } from ${JSON.stringify(new URL('../dev.mts', import.meta.url).href)};
+      process.exitCode = await runDocker({ what: 'echo', args: ['run', '--rm', '-e', 'WST_TEST_PASSWORD', 'knottyyoga_build:latest', 'bash', '-c', 'echo "the password is $WST_TEST_PASSWORD"'], env: { WST_TEST_PASSWORD: ${JSON.stringify(SECRET_SCHEDULER)} } });`;
+    const run = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', '--input-type=module', '-e', script], { encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, /the password is \*\*\*/);
+    assert.ok(!(run.stdout + run.stderr).includes(SECRET_SCHEDULER));
+  });

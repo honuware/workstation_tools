@@ -1,0 +1,10 @@
+{
+  "name": "night-mutation-tool",
+  "private": true,
+  "description": "Stryker for the night mutation check, pinned here so the check does not depend on npx's cache.",
+  "dependencies": {
+    "@stryker-mutator/core": "9.2.0",
+    "typescript": "5.9.3",
+    "@stryker-mutator/karma-runner": "9.2.0"
+  }
+}

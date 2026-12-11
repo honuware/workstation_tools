@@ -1,0 +1,151 @@
+// node --no-warnings --experimental-strip-types --test nightly/tests/windows.test.mts
+// The nightly Windows run (plan 6e.2): a skipped night says so in the Night report; a failure
+// becomes a `2 High` work item with the failing test or compiler error and the commits since the
+// last green night, and a held notification for the 9 AM summary.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { NIGHT_REPOS, decide, failureDetails, readGateOutput, runNight } from '../windows.mts';
+import { addMasterListLine, setFrontmatter, yamlScalar } from '../work-item.mts';
+
+const MSVC_LOG = [
+  'STEP configure exit=0',
+  '[12/310] Building CXX object src/endpoints/CMakeFiles/x.dir/health.cpp.obj',
+  'FAILED: src/endpoints/CMakeFiles/x.dir/health.cpp.obj',
+  'C:\\Users\\mason\\wt\\ky\\a\\server\\knottyyoga_server\\src\\endpoints\\health.cpp(14): error C2059: syntax error: \'constant\'',
+  'C:\\Users\\mason\\wt\\ky\\a\\server\\knottyyoga_server\\src\\endpoints\\health.cpp(14): error C2059: syntax error: \'constant\'',
+  'ninja: build stopped: subcommand failed.',
+  'STEP knottyyoga_tests exit=1',
+].join('\r\n');
+
+test('the night runs every repo on Windows, honuware first, each C++ gate then its UI\'s, and nothing else', () => {
+  assert.deepEqual(NIGHT_REPOS.flatMap((r) => r.gates), ['hw-win', 'ky-win', 'ky-ui-win', 'cf-win', 'cf-ui-win', 'hwui-win']);
+});
+
+test('a night whose master hasn\'t moved since the last run doesn\'t run, and says why', () => {
+  assert.equal(decide({ lastRun: 'abc1234def' }, 'abc1234def').run, false);
+  assert.match(decide({ lastRun: 'abc1234def' }, 'abc1234def').why, /nothing merged since the last night run on `abc1234`/);
+  assert.equal(decide({ lastRun: 'abc1234def' }, 'fff').run, true);
+  assert.equal(decide(undefined, 'fff').run, true);
+  assert.equal(decide({ lastRun: 'x' }, 'x', true).run, true);
+});
+
+test('what failed: MSVC\'s errors first, once each; else the failing tests; else the failed steps', () => {
+  assert.deepEqual(failureDetails(MSVC_LOG), ['C:\\Users\\mason\\wt\\ky\\a\\server\\knottyyoga_server\\src\\endpoints\\health.cpp(14): error C2059: syntax error: \'constant\'']);
+  assert.deepEqual(failureDetails('[  FAILED  ] ClassHelperTest.Basic\n[  FAILED  ] ClassHelperTest.Basic\n[  FAILED  ] 1 test, listed below:'), ['test ClassHelperTest.Basic']);
+  assert.deepEqual(failureDetails('Chrome Headless 1 (Windows) HeaderComponent shows the name FAILED\n'), ['spec HeaderComponent shows the name']);
+  assert.deepEqual(failureDetails('LINK : fatal error LNK1168: cannot open x.exe for writing'), ['LINK : fatal error LNK1168: cannot open x.exe for writing']);
+  assert.deepEqual(failureDetails('STEP npm-ci exit=1\nSTEP test exit=0'), ['step npm-ci exited 1']);
+});
+
+test('reads gate.ps1\'s output: the log path and the result line', () => {
+  const run = readGateOutput('ky-win', '  ky-win: queued\r\n  log: C:\\logs\\ky-win.log (12.3 min)\r\nky-win: knottyyoga Windows [pinned b4da168]: FAILED: no test count in the log\r\n', 1);
+  assert.equal(run.log, 'C:\\logs\\ky-win.log');
+  assert.match(run.result, /FAILED/);
+  assert.equal(run.failed, true);
+  assert.equal(readGateOutput('hw-win', 'hw-win: honuware Windows: 900 passed\n', 0).failed, false);
+});
+
+test('a work item\'s properties are written as Notes.psm1 writes them, and its line goes under its project', () => {
+  assert.equal(yamlScalar('[[Knotty Yoga]]'), '"[[Knotty Yoga]]"');
+  assert.equal(yamlScalar('2 High'), '2 High');
+  assert.equal(yamlScalar('2026-12-10T03:00:00'), '2026-12-10T03:00:00');
+  const text = setFrontmatter('---\nfileClass: Work item\npriority: 3 Normal\ntags:\n  - a\nstatus:\n---\n# x\n', { priority: '2 High', tags: [], status: 'queued', queued: 'now' });
+  assert.equal(text, '---\nfileClass: Work item\npriority: 2 High\ntags: []\nstatus: queued\nqueued: now\n---\n# x\n');
+  const list = '# Work items\n\n## Knotty Yoga\n- [[Queued/One|One]] · Queued\n\n## CommunityFinder\n- [[Queued/Two|Two]] · Queued\n';
+  assert.equal(addMasterListLine(list, 'New', 'Queued', 'Queued', 'Knotty Yoga'),
+    '# Work items\n\n## Knotty Yoga\n- [[Queued/One|One]] · Queued\n- [[Queued/New|New]] · Queued\n\n## CommunityFinder\n- [[Queued/Two|Two]] · Queued\n');
+});
+
+function git(folder: string, ...args: string[]): string {
+  return execFileSync('git', ['-C', folder, ...args], { encoding: 'utf8' }).trim();
+}
+
+function scratch() {
+  const root = mkdtempSync(join(tmpdir(), 'nightly-'));
+  const repo = join(root, 'repo');
+  mkdirSync(repo);
+  git(repo, 'init', '-q', '-b', 'master');
+  git(repo, 'config', 'user.email', 'night@example.invalid');
+  git(repo, 'config', 'user.name', 'Night');
+  const commit = (message: string) => { writeFileSync(join(repo, 'f.txt'), message); git(repo, 'add', '.'); git(repo, 'commit', '-q', '-m', message); return git(repo, 'rev-parse', 'HEAD'); };
+  const green = commit('Green night');
+  commit('Add the parser');
+  const head = commit('Use far as a name');
+  const vault = join(root, 'vault');
+  mkdirSync(join(vault, 'Repos'), { recursive: true });
+  mkdirSync(join(vault, 'Templates'), { recursive: true });
+  writeFileSync(join(vault, 'Repos', 'knottyyoga.md'), `---\nfileClass: Repo\nproject: "[[Knotty Yoga]]"\nshort_name: ky\nfolder: ${repo}\nmain_branch: master\n---\n`);
+  writeFileSync(join(vault, 'Templates', 'Work item.md'), '---\nfileClass: Work item\nproject:\nrepo:\npriority: 3 Normal\nstatus: queued\nqueued:\n---\n# {{title}}\n\n**Plan:** [[...]]\n\n**Touches:** repos: · hot files: · migration: · depends on:\n\n## What I did and why\n');
+  writeFileSync(join(vault, 'Work items.md'), '# Work items\n\n## Knotty Yoga\n');
+  const log = join(root, 'ky-win.log');
+  writeFileSync(log, MSVC_LOG);
+  const state = join(root, 'state');
+  mkdirSync(state);
+  writeFileSync(join(state, 'windows.json'), JSON.stringify({ knottyyoga: { lastRun: green, lastGreen: green } }));
+  return { root, repo, vault, log, state, green, head, held: join(root, 'held.json') };
+}
+
+test('a failure becomes a 2 High work item with the compiler\'s error and the commits since the last green night, in the Night report and the 9 AM summary', async () => {
+  const s = scratch();
+  const at = new Date(2026, 11, 10, 3, 5);
+  const gates: string[] = [];
+  const code = await runNight({
+    vault: s.vault, state: s.state, held: s.held, repos: ['ky'], worktrees: { ky: s.repo }, force: false, dryRun: false, now: () => at,
+    runGate: (gate) => {
+      gates.push(gate);
+      return gate === 'ky-win'
+        ? { stdout: `  log: ${s.log} (3.1 min)\nky-win: knottyyoga Windows [pinned b4da168]: FAILED: no test count in the log, knottyyoga_tests exit 1\n`, status: 1 }
+        : { stdout: 'ky-ui-win: knottyyoga ui Windows: 1200 passed\n', status: 0 };
+    },
+  }, () => undefined);
+  assert.equal(code, 1);
+  assert.deepEqual(gates, ['ky-win', 'ky-ui-win']);
+  const name = 'Windows nightly knottyyoga 2026-12-10';
+  const item = readFileSync(join(s.vault, 'Queued', `${name}.md`), 'utf8');
+  assert.match(item, /^priority: 2 High$/m);
+  assert.match(item, /^project: "\[\[Knotty Yoga\]\]"$/m);
+  assert.match(item, /^status: queued$/m);
+  assert.match(item, /^queued: 2026-12-10T03:05:00$/m);
+  assert.match(item, /health\.cpp\(14\): error C2059/);
+  assert.equal(item.split('error C2059').length - 1, 1, 'once');
+  assert.match(item, /Commits since the last green night \(`.{7}`\)/);
+  assert.ok(item.includes(`\`${s.head.slice(0, 7)}\` Use far as a name`) && item.includes('Add the parser'));
+  assert.ok(!item.includes('Green night'), 'the green commit itself is not a suspect');
+  assert.ok(item.indexOf('## What failed on Windows') < item.indexOf('## What I did and why'));
+  assert.match(readFileSync(join(s.vault, 'Work items.md'), 'utf8'), /## Knotty Yoga\n- \[\[Queued\/Windows nightly knottyyoga 2026-12-10\|Windows nightly knottyyoga 2026-12-10\]\] · Queued/);
+  const report = readFileSync(join(s.vault, 'Night reports', '2026-12-09.md'), 'utf8');
+  assert.match(report, /\*\*Windows build and tests\*\* \(knottyyoga, `.{7}`\): failed: .*Finding: \[\[Windows nightly knottyyoga 2026-12-10\]\]/);
+  const held = JSON.parse(readFileSync(s.held, 'utf8'));
+  assert.equal(held[0].Item, name);
+  assert.match(held[0].Text, /error C2059/);
+  const state = JSON.parse(readFileSync(join(s.state, 'windows.json'), 'utf8'));
+  assert.equal(state.knottyyoga.lastRun, s.head);
+  assert.equal(state.knottyyoga.lastGreen, s.green, 'still the last green');
+
+  // The next night, master hasn't moved: it says so, and runs nothing.
+  const next = new Date(2026, 11, 11, 3, 5);
+  gates.length = 0;
+  await runNight({ vault: s.vault, state: s.state, held: s.held, repos: ['ky'], worktrees: { ky: s.repo }, force: false, dryRun: false, now: () => next, runGate: (g) => { gates.push(g); return { stdout: '', status: 0 }; } }, () => undefined);
+  assert.deepEqual(gates, []);
+  assert.match(readFileSync(join(s.vault, 'Night reports', '2026-12-10.md'), 'utf8'), /\*\*Windows build and tests\*\* \(knottyyoga, `.{7}`\): didn't run: nothing merged since the last night run on `.{7}`\./);
+
+  // Forced again while the item is still open: no second item.
+  await runNight({ vault: s.vault, state: s.state, held: s.held, repos: ['ky'], worktrees: { ky: s.repo }, force: true, dryRun: false, now: () => next,
+    runGate: () => ({ stdout: `  log: ${s.log} (1.0 min)\nky-win: FAILED: x\n`, status: 1 }) }, () => undefined);
+  assert.equal(existsSync(join(s.vault, 'Queued', 'Windows nightly knottyyoga 2026-12-11.md')), false);
+  assert.match(readFileSync(join(s.vault, 'Night reports', '2026-12-10.md'), 'utf8'), /Finding: \[\[Windows nightly knottyyoga 2026-12-10\]\] \(still open\)/);
+});
+
+test('a green night records the commit as the last green one', async () => {
+  const s = scratch();
+  const code = await runNight({ vault: s.vault, state: s.state, held: s.held, repos: ['knottyyoga'], worktrees: { ky: s.repo }, force: false, dryRun: false,
+    now: () => new Date(2026, 11, 10, 2, 0), runGate: (g) => ({ stdout: `${g}: 10 passed\n`, status: 0 }) }, () => undefined);
+  assert.equal(code, 0);
+  assert.equal(JSON.parse(readFileSync(join(s.state, 'windows.json'), 'utf8')).knottyyoga.lastGreen, s.head);
+  assert.equal(existsSync(join(s.vault, 'Queued')), false);
+  assert.match(readFileSync(join(s.vault, 'Night reports', '2026-12-09.md'), 'utf8'), /\(knottyyoga, `.{7}`\): passed: ky-win: 10 passed; ky-ui-win: 10 passed/);
+});

@@ -208,8 +208,8 @@ What no stream session may ever run (plan D8, D17, OQ-27). The kernel's `guard` 
 ```regex
 \b(Send-MailMessage|sendmail|swaks|mailx|msmtp)\b(?![^;&|]*(-SmtpServer|--server|-s)\s+(localhost|127\.0\.0\.1)\b[^;&|]*(-Port|--port|:)\s*{mailpit_port}\b)|\bsmtps?://(?!(localhost|127\.0\.0\.1):{mailpit_port}\b)|\b(nc|ncat|telnet)(\.exe)?\s+(?!(localhost|127\.0\.0\.1)\s+{mailpit_port}\b)\S+\s+(25|465|587|2525)\b
 ```
-- **Refuses** (with `{mailpit_port}` = 1125): `Send-MailMessage -To someone -SmtpServer smtp.example.org` · `Send-MailMessage -SmtpServer localhost -Port 25` · `swaks --to a --server mail.example.org` · `curl smtp://smtp.gmail.com:587 --mail-from a` · `nc mail.example.org 587`
-- **Allows:** `Send-MailMessage -To person@example.com -SmtpServer localhost -Port 1125` · `curl smtp://localhost:1125 --mail-from a --mail-rcpt b` · `nc localhost 1125` · `curl http://127.0.0.1:8125/api/v1/messages` (Mailpit's own web API: that's HTTP, not mail)
+- **Refuses** (with `{mailpit_port}` = 21125): `Send-MailMessage -To someone -SmtpServer smtp.example.org` · `Send-MailMessage -SmtpServer localhost -Port 25` · `swaks --to a --server mail.example.org` · `curl smtp://smtp.gmail.com:587 --mail-from a` · `nc mail.example.org 587`
+- **Allows:** `Send-MailMessage -To person@example.com -SmtpServer localhost -Port 21125` · `curl smtp://localhost:21125 --mail-from a --mail-rcpt b` · `nc localhost 21125` · `curl http://127.0.0.1:28125/api/v1/messages` (Mailpit's own web API: that's HTTP, not mail)
 - **Also:** the walkthrough's scratch database points `mail_server_name` and its port at Mailpit with a placeholder password (6b.3), so the server's own mail never needs a command. G15 still refuses the real mail hosts and password.
 
 ## G21 any address that isn't `localhost` or `127.0.0.1` on one of the slot's own ports

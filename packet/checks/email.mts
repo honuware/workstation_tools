@@ -9,9 +9,10 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Finding } from './findings.mts';
+import { htmlToText, phraseFindings } from './phrases.mts';
 
 export interface MailpitEndpoints {
-  /** `http://127.0.0.1:8125` (the web page and API port). */
+  /** `http://127.0.0.1:28125` (the web page and API port). */
   web: string;
 }
 
@@ -78,9 +79,13 @@ export interface EmailResult {
   findings: Finding[];
 }
 
-export function judgeEmail(message: MailMessage, links: LinkResult[]): EmailResult {
+export function judgeEmail(message: MailMessage, links: LinkResult[], phrases: string[] = []): EmailResult {
   const placeholders = findPlaceholders(`${message.Subject}\n${message.HTML}\n${message.Text}`);
   const findings: Finding[] = [];
+  // The second studio's run (plan 6d.4): none of the studio phrases may be in an email either.
+  if (phrases.length) {
+    findings.push(...phraseFindings(`email "${message.Subject}"`, `${message.Subject}\n${htmlToText(message.HTML)}\n${message.Text}`, phrases));
+  }
   for (const p of placeholders) {
     findings.push({ source: 'email', kind: 'placeholder-left', severity: 'error', detail: `"${message.Subject}" still has ${p}` });
   }
@@ -98,7 +103,7 @@ export function judgeEmail(message: MailMessage, links: LinkResult[]): EmailResu
 export async function checkNewEmails(
   m: MailpitEndpoints,
   seen: Set<string>,
-  options: { folder: string; screenshotPage?: (url: string, file: string) => Promise<void>; fetchImpl?: typeof fetch; prefix?: string },
+  options: { folder: string; screenshotPage?: (url: string, file: string) => Promise<void>; fetchImpl?: typeof fetch; prefix?: string; phrases?: string[] },
 ): Promise<EmailResult[]> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const fresh = (await listMessages(m, fetchImpl)).filter((s) => !seen.has(s.ID));
@@ -108,7 +113,7 @@ export async function checkNewEmails(
     const message = await getMessage(m, summary.ID, fetchImpl);
     const links = [];
     for (const url of extractLinks(message.HTML, message.Text)) links.push(await checkLink(url, fetchImpl));
-    const result = judgeEmail(message, links);
+    const result = judgeEmail(message, links, options.phrases);
     if (options.screenshotPage) {
       mkdirSync(options.folder, { recursive: true });
       const name = `${options.prefix ?? 'email'}-${String(seen.size).padStart(2, '0')}.png`;

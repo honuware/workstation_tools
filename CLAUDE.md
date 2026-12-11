@@ -48,3 +48,13 @@ plan is `Better using Claude for Agentic development.md` in
   image), `untested-lines\`, `docs-drift\`, `dependency-rehearsal\`, `workflow-rules\` (the
   Markdown workflow's own check). Tests:
   `node --experimental-strip-types --no-warnings --test "checks/**/tests/*.test.mts"`.
+- Linux instead of Windows (OQ-40, plan 6e): `dev\` is `wst dev` (your own runs of the apps in
+  their build containers; `wst.cmd` is the shim, through the queue at priority 1; it refuses a
+  slot, and the guard refuses it in a stream). `streams\slot-server.mts` runs a slot's server,
+  scheduler and helper in containers from the slot's Linux volume (`walkthrough.ps1` calls it);
+  `nightly\windows.mts` is the nightly Windows run on `master` (group `nightly-win`, priority 5;
+  a failure is a `2 High` work item). An item's gates are the `*-item` groups, Linux only. The
+  names, images and volumes live once, in `dev\apps.mts`. Tests:
+  `node --no-warnings --experimental-strip-types --test dev/tests/dev.test.mts streams/tests/slot-server.test.mts nightly/tests/windows.test.mts`.
+  The containers that stay up (`mailpit-*`, `wst-server-*`, `wst-scheduler-*`) aren't heavy
+  work to the queue (`BuildQueue.psm1` `$ServiceContainers`).

@@ -221,6 +221,10 @@ Describe 'Get-HeavyWork' {
         $found = Get-HeavyWork -Processes @() -Containers @('gitlab-runner', 'knotty-postgres-docker', 'wq-ky-linux-master')
         @($found) -join '; ' | Should Be 'container wq-ky-linux-master'
     }
+    It 'does not wait for the servers and Mailpit a slot or wst dev keeps up (6e.3, 6e.4), but does for wst dev builds' {
+        $found = Get-HeavyWork -Processes @() -Containers @('mailpit-a', 'wst-server-ky-a', 'wst-scheduler-ky-a', 'wst-server-knottyyoga', 'wst-scratch-pg', 'wst-dev-knottyyoga-build')
+        @($found) -join '; ' | Should Be 'container wst-dev-knottyyoga-build'
+    }
     It 'finds nothing on a quiet machine' {
         @(Get-HeavyWork -Processes @($processes[5]) -Containers @('gitlab-runner')).Count | Should Be 0
     }

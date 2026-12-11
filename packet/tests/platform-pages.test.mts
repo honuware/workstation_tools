@@ -1,0 +1,175 @@
+// node --no-warnings --experimental-strip-types --test packet/tests/platform-pages.test.mts
+// Plan 6d.3 and 6d.4, Done when C3 on the page: each check against the self-test site's clean page
+// (nothing) and its planted-fault page (the fault, named), in Playwright from knottyyoga's ui.
+// Skipped, saying why, without Playwright.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { startSelfTestSite, SECOND_STUDIO_THEME, SELF_TEST_PHRASES } from '../self-test/site.mts';
+import { DEFAULT_UI } from '../self-test/run.mts';
+import { loadLayoutChecksSource, loadSizes } from '../checks/repo-modules.mts';
+import { runInlineStyleCheck } from '../checks/inline-style.mts';
+import { runThemeCheck, themeFromRoles } from '../checks/theme.mts';
+import { runPhraseCheck } from '../checks/phrases.mts';
+import { runAriaCheck, runKeyboardCheck } from '../checks/keyboard.mts';
+import { runTextZoomCheck } from '../checks/text-size.mts';
+import { compareLocaleText, scanDateText } from '../checks/locale.mts';
+import { startWalkthrough } from '../walkthrough-kit.mjs';
+
+const ui = process.env.WALK_UI ?? DEFAULT_UI;
+const playwrightFile = join(ui, 'node_modules', 'playwright', 'index.mjs');
+const missing = !existsSync(playwrightFile) ? `no Playwright at ${playwrightFile}` : false;
+
+async function withSite<T>(use: (site: Awaited<ReturnType<typeof startSelfTestSite>>, chromium: any, browser: any) => Promise<T>): Promise<T> {
+  const { chromium } = await import(pathToFileURL(playwrightFile).href);
+  const site = await startSelfTestSite();
+  const browser = await chromium.launch();
+  try {
+    return await use(site, chromium, browser);
+  } finally {
+    await browser.close();
+    await site.close();
+  }
+}
+
+const open = async (browser: any, url: string, context: Record<string, unknown> = {}) => {
+  const page = await (await browser.newContext(context)).newPage();
+  await page.goto(url);
+  return page;
+};
+
+const theme = themeFromRoles(SECOND_STUDIO_THEME);
+
+test('inline styles: the planted style="margin-top: 8px" is found; Material\'s and the CDK\'s, and the clean page, are not', { skip: missing, timeout: 60000 }, () => withSite(async (site, _c, browser) => {
+  const faults = await runInlineStyleCheck(await open(browser, `${site.origin}/platform-faults`));
+  assert.equal(faults.length, 1, JSON.stringify(faults));
+  assert.equal(faults[0].kind, 'inline-style');
+  assert.match(faults[0].detail, /div#spaced.*style="margin-top: 8px"/);
+  assert.deepEqual(await runInlineStyleCheck(await open(browser, `${site.origin}/platform-clean`)), []);
+  // An entry on the allow-list, with its reason, silences exactly what it names.
+  assert.deepEqual(await runInlineStyleCheck(await open(browser, `${site.origin}/platform-faults`), [{ selector: '#spaced', reason: 'a computed width' }]), []);
+}));
+
+test('the theme: the literal font-weight 600, another studio\'s font and a colour outside the palette are found, each with its element and rule; the clean page reports nothing', { skip: missing, timeout: 60000 }, () => withSite(async (site, _c, browser) => {
+  const found = await runThemeCheck(await open(browser, `${site.origin}/platform-faults`), theme);
+  const kinds = found.map((f) => f.kind).sort();
+  assert.deepEqual(kinds, ['theme-colour', 'theme-font-family', 'theme-font-weight'], JSON.stringify(found, null, 1));
+  const detail = (kind: string) => found.find((f) => f.kind === kind)!.detail;
+  assert.match(detail('theme-font-weight'), /font-weight 600 isn't in the theme.*p\.legacy-note.*\.legacy-note \{ font-weight: 600 \} in a <style> block/);
+  assert.match(detail('theme-font-family'), /font-family roboto isn't in the theme.*h2\.old-font.*h2\.old-font \{ font-family: Roboto, Arial, sans-serif \}/);
+  assert.match(detail('theme-colour'), /rgb\(237, 28, 38\).*p\.brand-red.*\.brand-red \{ color: rgb\(237, 28, 38\) \}/);
+  assert.deepEqual(await runThemeCheck(await open(browser, `${site.origin}/platform-clean`), theme), []);
+}));
+
+test('studio text: "Knotty Yoga" in the title and the page is found; the second studio\'s own text is not', { skip: missing, timeout: 60000 }, () => withSite(async (site, _c, browser) => {
+  const found = await runPhraseCheck(await open(browser, `${site.origin}/platform-faults`), SELF_TEST_PHRASES);
+  assert.equal(found.length, 1);
+  assert.match(found[0].detail, /has "Knotty Yoga" 2 times/);
+  assert.deepEqual(await runPhraseCheck(await open(browser, `${site.origin}/platform-clean`), SELF_TEST_PHRASES), []);
+}));
+
+test('keyboard: a div button Tab can\'t reach and a button with no visible focus are found; a trap is found; the clean page reports nothing', { skip: missing, timeout: 90000 }, () => withSite(async (site, _c, browser) => {
+  const clean = await runKeyboardCheck(await open(browser, `${site.origin}/keyboard-clean`, { viewport: { width: 1280, height: 800 } }));
+  assert.deepEqual(clean, []);
+
+  const faults = await runKeyboardCheck(await open(browser, `${site.origin}/keyboard-faults`, { viewport: { width: 1280, height: 800 } }));
+  const kinds = faults.map((f) => `${f.kind} ${f.selector}`);
+  assert.ok(kinds.some((k) => /^not-focusable .*div#fake/.test(k)), kinds.join('; '));
+  assert.ok(kinds.some((k) => /^focus-not-visible .*button#nofocus/.test(k)), kinds.join('; '));
+  assert.equal(faults.length, 2, kinds.join('; '));
+
+  const trap = await runKeyboardCheck(await open(browser, `${site.origin}/keyboard-trap`, { viewport: { width: 1280, height: 800 } }));
+  assert.ok(trap.some((f) => f.kind === 'keyboard-trap' && /input#trap/.test(f.detail)), JSON.stringify(trap));
+  assert.ok(trap.some((f) => f.kind === 'not-reached'), 'the control after the trap can\'t be reached');
+}));
+
+test('the ARIA snapshot: the same page matches its baseline; a page whose buttons and images changed is reported', { skip: missing, timeout: 60000 }, () => withSite(async (site, _c, browser) => {
+  const dir = mkdtempSync(join(tmpdir(), 'aria-'));
+  try {
+    const first = await runAriaCheck(await open(browser, `${site.origin}/aria?v=1`), join(dir, 'one.yml'));
+    assert.equal(first.baseline, 'new');
+    assert.match(readFileSync(join(dir, 'one.yml'), 'utf8'), /button "Save"/);
+    const same = await runAriaCheck(await open(browser, `${site.origin}/aria?v=1`), join(dir, 'again.yml'), join(dir, 'one.yml'));
+    assert.deepEqual([same.baseline, same.finding], ['same', null]);
+    const changed = await runAriaCheck(await open(browser, `${site.origin}/aria?v=2`), join(dir, 'two.yml'), join(dir, 'one.yml'));
+    assert.equal(changed.baseline, 'changed');
+    assert.match(changed.finding!.detail, /button "Buy now".*button "Save"/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}));
+
+test('text at 200%: a clipped button, a cut-off card and a sideways scroll are found; the clean page reports nothing', { skip: missing, timeout: 60000 }, () => withSite(async (site, _c, browser) => {
+  const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
+  const layoutSource = loadLayoutChecksSource(ui);
+  const faults = await runTextZoomCheck(await open(browser, `${site.origin}/zoom-faults`, phone), { layoutSource });
+  const kinds = new Set(faults.map((f) => f.kind));
+  assert.ok(kinds.has('text-cut-vertical'), JSON.stringify(faults));
+  assert.ok(kinds.has('page-scrolls-sideways'), JSON.stringify(faults));
+  if (layoutSource) assert.ok(kinds.has('text-clipped'), `the clipped button: ${JSON.stringify(faults)}`);
+  assert.ok(faults.every((f) => f.source === 'text200' && /^at 200% text:/.test(f.detail)));
+  assert.deepEqual(await runTextZoomCheck(await open(browser, `${site.origin}/zoom-clean`, phone), { layoutSource }), []);
+}));
+
+test('time zone and language: a class time that follows the viewer is found; one in the studio\'s zone, in two locales, is not', { skip: missing, timeout: 60000 }, () => withSite(async (site, _c, browser) => {
+  const us = { locale: 'en-US', timezoneId: 'America/Los_Angeles' };
+  const gb = { locale: 'en-GB', timezoneId: 'Pacific/Auckland' };
+  const text = async (path: string, context: Record<string, unknown>) => (await open(browser, `${site.origin}${path}`, context)).evaluate(() => document.body.innerText);
+
+  const cleanUs = await text('/dates-clean', us);
+  const cleanGb = await text('/dates-clean', gb);
+  assert.match(cleanUs, /December 10, 2026/);
+  assert.match(cleanGb, /10 December 2026/);
+  assert.deepEqual(compareLocaleText(cleanUs, cleanGb), []);
+  assert.deepEqual(scanDateText(cleanGb, 'en-GB'), []);
+
+  const faultsUs = await text('/dates-faults', us);
+  const faultsGb = await text('/dates-faults', gb);
+  const found = [...compareLocaleText(faultsUs, faultsGb), ...scanDateText(faultsGb, 'en-GB')];
+  const kinds = found.map((f) => f.kind);
+  assert.ok(kinds.includes('time-moved'), JSON.stringify(found));
+  assert.ok(kinds.includes('date-moved'), JSON.stringify(found));
+  assert.ok(kinds.includes('date-order'), JSON.stringify(found));
+}));
+
+test('in the kit: the site-wide checks run at each step, reach the step\'s line, and the second studio\'s run is clean', { skip: missing, timeout: 240000 }, async () => {
+  const { chromium } = await import(pathToFileURL(playwrightFile).href);
+  const site = await startSelfTestSite();
+  const out = mkdtempSync(join(tmpdir(), 'platform-kit-'));
+  try {
+    const desktop = (await loadSizes(ui)).filter((s) => s.name === 'desktop');
+    const walk = await startWalkthrough({
+      chromium, out, pause: 0, slowMo: 0, title: 'Platform self-test',
+      contextOptions: { locale: 'en-GB', timezoneId: 'Pacific/Auckland' },
+      checks: {
+        uiFolder: ui, sizes: desktop, axe: false, layoutlens: false,
+        baselines: { root: join(out, 'baselines'), repo: 'self-test', walkthrough: 'platform' },
+        platform: { inlineStyle: true, theme, phrases: SELF_TEST_PHRASES, keyboard: true, text200: true, locale: 'en-GB' },
+      },
+    });
+    const page = await walk.newWindow('you');
+    walk.part(page, 'A', 'The second studio');
+    await walk.step(page, 'S1', 'Open the second studio\'s page.');
+    await page.goto(`${site.origin}/platform-clean`);
+    await walk.shot(page, 'clean');
+    await walk.step(page, 'S2', 'Open the page with the platform faults.');
+    await page.goto(`${site.origin}/platform-faults`);
+    await walk.shot(page, 'faults');
+    await walk.finish();
+
+    const record = JSON.parse(readFileSync(join(out, 'walkthrough.json'), 'utf8'));
+    const [clean, faults] = record.steps.map((s: any) => s.checks);
+    assert.match(clean.line, /Findings: none\./, clean.line);
+    assert.match(faults.line, /Findings: platform 5 \(.*inline-style.*\)/, faults.line);
+    assert.deepEqual(faults.platform.map((f: any) => f.kind).sort(), ['inline-style', 'studio-phrase', 'theme-colour', 'theme-font-family', 'theme-font-weight']);
+    assert.equal(faults.aria[0].baseline, 'new');
+    assert.ok(existsSync(join(out, faults.aria[0].file)));
+    assert.ok(existsSync(join(out, faults.text)));
+  } finally {
+    await site.close();
+    rmSync(out, { recursive: true, force: true });
+  }
+});

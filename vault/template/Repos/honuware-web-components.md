@@ -8,7 +8,7 @@ host: GitHub
 main_branch: master
 git_access: commit-and-push
 ci: GitHub Actions
-gates: hwui
+gates: hwui-item
 slots: 2
 server_port:
 ng_serve_port:
@@ -43,8 +43,17 @@ The build queue (`wst gate`, Phase 8) reads this section: it fills in the placeh
 
 | Gate | Platform | Steps (in order, each a command) | Count pattern | Floor | Notes |
 |---|---|---|---|---|---|
-| `hwui-win` | Windows: `cmd.exe` | The script in `#### hwui-win`: 1. `test`: `npm test` 2. `lint`: `npm run lint` 3. `build`: `npm run build` | Karma | None. A log without a Karma count fails; a Karma run that stopped part-way counts the specs it never ran as failed | Result label `@honuware/ui Windows`. `npm test` is `ng test honuware-ui --watch=false --browsers=ChromeHeadlessNoSandbox` (package.json). A test filter is ignored |
 | `hwui-linux` | Linux: Docker, image `node:22-bookworm` | The `docker run` in `#### hwui-linux`. Inside it `angular_gate.sh` runs: `setup` (apt: `rsync`, `chromium`), a copy of `/src` to `/work` without `node_modules` and build output, `npm-ci`, then `test`: `npm test`, `lint`: `npm run lint`, `build`: `npm run build` | Karma | None, as `hwui-win`. A failed `setup` or `npm-ci` ends the container before any test, so the log has no count and the gate fails | Result label `@honuware/ui Linux`. The repo is mounted read-only |
+
+An item's gate is the one above (`gates: hwui-item`, OQ-40, plan 6e.2): Linux only. Windows runs once a night instead, below.
+
+### Nightly on Windows
+
+Once a night, on `master`, `workstation_tools\nightly\windows.mts` runs this last, at priority 5 (Someday), in the night worktree `C:\Users\mason\wt\hwui\night` (group `nightly-win`). A night when `master` hasn't moved doesn't run and says so in the Night report; a failure becomes a `2 High` work item with the failing specs or steps and the commits since the last green night, and is in the 9 AM summary. `gate.ps1 hwui` still runs both by hand.
+
+| Gate | Platform | Steps (in order, each a command) | Count pattern | Floor | Notes |
+|---|---|---|---|---|---|
+| `hwui-win` | Windows: `cmd.exe` | The script in `#### hwui-win`: 1. `test`: `npm test` 2. `lint`: `npm run lint` 3. `build`: `npm run build` | Karma | None. A log without a Karma count fails; a Karma run that stopped part-way counts the specs it never ran as failed | Result label `@honuware/ui Windows`. `npm test` is `ng test honuware-ui --watch=false --browsers=ChromeHeadlessNoSandbox` (package.json). A test filter is ignored |
 
 Every step prints `STEP {name} exit={code}`, and every step runs even when one before it failed, except where noted.
 
@@ -98,6 +107,8 @@ The result line is `gate.ps1`'s (`Format-GateResult`): the label, then the count
 | Group | Gates, in order |
 |---|---|
 | `hwui` | `hwui-win`, `hwui-linux` |
+| `hwui-item` | `hwui-linux`: an item's gate (this note's `gates`) |
+| `nightly-win` | `hw-win`, `ky-win`, `ky-ui-win`, `cf-win`, `cf-ui-win`, `hwui-win`: the nightly Windows run |
 
 A group's gates run one at a time, in this order.
 

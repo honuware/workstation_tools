@@ -1,0 +1,19 @@
+{
+  "cmd-if-errorlevel": 3,
+  "studio-text-in-code": 43,
+  "cmake-source-not-listed": 4,
+  "cpp-bool-compared-to-true-string": 43,
+  "cpp-sql-call-in-business-logic": 199,
+  "cpp-sql-text-in-business-logic": 203,
+  "cpp-abbreviation-kv": 2097,
+  "cpp-crow-httpmethod-case": 766,
+  "cpp-sql-in-endpoints": 256,
+  "cpp-mail-in-endpoint": 32,
+  "cpp-test-fixture": 23,
+  "html-style-binding": 29,
+  "html-tailwind-raw-colour-ramp": 473,
+  "html-inline-style-attribute": 34,
+  "ts-inline-component-styles": 1,
+  "ts-inline-component-template": 1,
+  "scss-deprecated-colour-alias": 1
+}

@@ -220,6 +220,9 @@ export function overlay() {
 export async function startWalkthrough({
   chromium, webkit, out, viewport = DEFAULT_VIEWPORT, slowMo = 60, pause = 1600, title = '',
   clock = () => Date.now(), headless = true, checks = null,
+  // Playwright context options for every window and every check's copy of a page: the time zone and
+  // language run is { timezoneId: 'Pacific/Auckland', locale: 'en-GB' } (plan 6d.3).
+  contextOptions = {},
 } = {}) {
   if (!chromium) throw new Error('Pass Playwright\'s chromium: startWalkthrough({ chromium, out }).');
   if (!out) throw new Error('Pass the run\'s folder: startWalkthrough({ chromium, out }) (packet.ps1 sets WALK_OUT).');
@@ -228,6 +231,7 @@ export async function startWalkthrough({
   rmSync(raw, { recursive: true, force: true });
   mkdirSync(raw, { recursive: true });
 
+  contextOptions = { ...contextOptions, ...(checks?.contextOptions ?? {}) };   // checksFromEnvironment can carry them (WALK_TIMEZONE, WALK_LOCALE)
   const record = new WalkthroughRecord({ clock, title });
   const browser = await chromium.launch({ slowMo, headless });
   const contexts = [];
@@ -244,7 +248,7 @@ export async function startWalkthrough({
   if (checks) {
     ({ PageWatch } = await import('./checks/watch.mts'));
     const { createChecks } = await import('./checks/capture.mts');
-    engine = await createChecks({ out, chromium, webkit, ...checks });
+    engine = await createChecks({ out, chromium, webkit, contextOptions, ...checks });
   }
 
   const windowOf = (page) => {
@@ -289,7 +293,7 @@ export async function startWalkthrough({
 
     /** A new window (its own browser context: its own sign-in), recorded from now. */
     async newWindow(name, options = {}) {
-      const context = await browser.newContext({ viewport, recordVideo: { dir: raw, size: viewport }, ...options });
+      const context = await browser.newContext({ viewport, recordVideo: { dir: raw, size: viewport }, ...contextOptions, ...options });
       await context.addInitScript(overlay);
       const page = await context.newPage();
       if (engine) {

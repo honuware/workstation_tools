@@ -8,7 +8,7 @@ host: GitLab
 main_branch: master
 git_access: commit
 ci: GitLab CI on the self-hosted runner (tag knottyyoga-local)
-gates: ky
+gates: ky-item
 slots: 2
 server_port: 18080
 ng_serve_port: 4200
@@ -53,10 +53,19 @@ The build queue (`wst gate`, Phase 8) reads this section: it fills in the placeh
 
 | Gate | Platform | Steps (in order, each a command) | Count pattern | Floor | Notes |
 |---|---|---|---|---|---|
-| `ky-win` | Windows: `cmd.exe`, MSVC through VsDevCmd | The script in `#### ky-win`: 1. `configure` (only when needed, see below) 2. build `knottyyoga_tests` 3. `tests`: run `knottyyoga_tests.exe` 4. to 7. build `knottyyoga_database_helper`, `knottyyoga_helper`, `knottyyoga_test_helper`, `knottyyoga_the_server` 8. print the `HONUWARE` line | gtest | None. A log without a gtest summary fails (`no test count in the log`); a run that finds 0 tests passes | Result label `knottyyoga Windows`. A failed configure stops the gate; a failed test build skips step 3 but still builds the programs |
 | `ky-linux` | Linux: Docker, image `knottyyoga_build:latest` | The `docker run` in `#### ky-linux`. Inside it `app_gate.sh` runs: `tests` (`server/docker/build_and_test.sh`: build and run `knottyyoga_tests`), then each of the four programs built with `knotty_yoga_build`, then the `HONUWARE` line | gtest | 4800: `MIN_EXPECTED_TESTS` in `server/docker/build_and_test.sh`, checked inside the container against gtest's `[==========] Running N tests` line, skipped with a filter. Below it the script exits 1 and the result line ends `exit code 1` | Result label `knottyyoga Linux`. Network `knotty-net` (the Postgres container). The Conan volume `honuware-conan2` is shared by every app and honuware gate |
-| `ky-ui-win` | Windows: `cmd.exe` | The script in `#### ky-ui-win`: 1. `test`: `npx ng test --watch=false --browsers=ChromeHeadless` 2. `lint`: `npx ng lint` 3. `build`: `npx ng build` 4. `tools`: `npm run test:tools` | Karma | None. A log without a Karma count fails; a Karma run that stopped part-way counts the specs it never ran as failed | Result label `knottyyoga ui Windows`. Runs in `{repo_folder}\ui` (this note's `ui_folder`). `test:tools` is `node --test`; only its exit code counts |
 | `ky-ui-linux` | Linux: Docker, image `node:22-bookworm` | The `docker run` in `#### ky-ui-linux`. Inside it `angular_gate.sh` runs: `setup` (apt: `rsync`, `chromium`), a copy of `/src` to `/work` without `node_modules` and build output, `npm-ci`, then `test`: `npx ng test --watch=false --browsers=ChromeHeadlessNoSandbox` and `tools`: `npm run test:tools` | Karma | None, as `ky-ui-win`. A failed `setup` or `npm-ci` ends the container before any test, so the log has no count and the gate fails | Result label `knottyyoga ui Linux`. The ui folder is mounted read-only |
+
+An item's gates are the two above (`gates: ky-item`, OQ-40, plan 6e.2): Linux only. Windows runs once a night instead, below.
+
+### Nightly on Windows
+
+Once a night, on `master`, `workstation_tools\nightly\windows.mts` runs these at priority 5 (Someday), one after another, in the night worktree `C:\Users\mason\wt\ky\night` (group `nightly-win`, with honuware's, CommunityFinder's and @honuware/ui's). A night when `master` hasn't moved since the last one doesn't run and says so in the Night report. A failure becomes a `2 High` work item with the compiler's errors or the failing tests and the commits since the last green night, and is in the 9 AM summary. `gate.ps1 ky` still runs all four by hand.
+
+| Gate | Platform | Steps (in order, each a command) | Count pattern | Floor | Notes |
+|---|---|---|---|---|---|
+| `ky-win` | Windows: `cmd.exe`, MSVC through VsDevCmd | The script in `#### ky-win`: 1. `configure` (only when needed, see below) 2. build `knottyyoga_tests` 3. `tests`: run `knottyyoga_tests.exe` 4. to 7. build `knottyyoga_database_helper`, `knottyyoga_helper`, `knottyyoga_test_helper`, `knottyyoga_the_server` 8. print the `HONUWARE` line | gtest | None. A log without a gtest summary fails (`no test count in the log`); a run that finds 0 tests passes | Result label `knottyyoga Windows`. A failed configure stops the gate; a failed test build skips step 3 but still builds the programs |
+| `ky-ui-win` | Windows: `cmd.exe` | The script in `#### ky-ui-win`: 1. `test`: `npx ng test --watch=false --browsers=ChromeHeadless` 2. `lint`: `npx ng lint` 3. `build`: `npx ng build` 4. `tools`: `npm run test:tools` | Karma | None. A log without a Karma count fails; a Karma run that stopped part-way counts the specs it never ran as failed | Result label `knottyyoga ui Windows`. Runs in `{repo_folder}\ui` (this note's `ui_folder`). `test:tools` is `node --test`; only its exit code counts |
 
 Every step prints `STEP {name} exit={code}`, and every step runs even when one before it failed, except where noted.
 
@@ -186,6 +195,8 @@ The result line is `gate.ps1`'s (`Format-GateResult`): the label, the honuware i
 | `ky` | `ky-win`, `ky-linux`, `ky-ui-win`, `ky-ui-linux` |
 | `ky-cpp` | `ky-win`, `ky-linux` |
 | `ky-ui` | `ky-ui-win`, `ky-ui-linux` |
+| `ky-item` | `ky-linux`, `ky-ui-linux`: an item's gates (this note's `gates`) |
+| `nightly-win` | `hw-win`, `ky-win`, `ky-ui-win`, `cf-win`, `cf-ui-win`, `hwui-win`: the nightly Windows run |
 
 A group's gates run one at a time, in this order. `gate.ps1` also takes a comma list of gates and groups (`hw,ky-cpp`).
 

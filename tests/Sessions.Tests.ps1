@@ -133,7 +133,9 @@ Describe 'The hooks' {
         'curl https://connect.squareup.com/v2/locations', 'knottyyoga_test_helper --command=set_secret --key=square_environment --value=production',
         'Send-MailMessage -To a@b.c -SmtpServer smtp.gmail.com', 'Get-Content C:\Users\mason\source\repos\knottyyoga\launch_defaults.local.json',
         '$env:HONUWARE_MAIL_APP_PASSWORD = "x"', 'knottyyoga_test_helper --command=set_secret --key mail_app_password --value=x',
-        'curl smtp://email-smtp.us-west-2.amazonaws.com'
+        'curl smtp://email-smtp.us-west-2.amazonaws.com',
+        # wst dev is yours (6e.4).
+        'wst dev knottyyoga db', 'wst.cmd dev communityfinder server', 'node --experimental-strip-types C:\Users\mason\source\repos\workstation_tools\dev\dev.mts knottyyoga build'
     )
     $allowed = @(
         'git status', 'git stash push', 'git commit -m "push the button"', 'git log --oneline', 'echo pushing ahead',
@@ -141,7 +143,8 @@ Describe 'The hooks' {
         'psql -h localhost -U docker -d stream_ky_a -c "select 1"', 'psql -d test_knottyyoga_windows', '$env:HONUWARE_DB_NAME = ''stream_ky_a''',
         'curl -m 10 http://127.0.0.1:18180/api/health', 'curl https://connect.squareupsandbox.com/v2/locations',
         'ssh-keygen -l -f key.pub', 'git config core.sshCommand', 'npm run serve:stream', 'echo the database is knottyyoga',
-        'knottyyoga_test_helper --command=set_secret --key=site_name --value=x', 'git commit -m "Wire the aws-style retry"'
+        'knottyyoga_test_helper --command=set_secret --key=site_name --value=x', 'git commit -m "Wire the aws-style retry"',
+        'node --experimental-strip-types streams\slot-server.mts start C:\Users\mason\wt\ky\a', 'git log -- dev/linux/run.sh'
     )
     foreach ($c in $blocked) {
         It "guard blocks: $c" { (Invoke-Hook 'guard.ps1' @() (ConvertTo-GuardInput $c)).Code | Should Be 2 }

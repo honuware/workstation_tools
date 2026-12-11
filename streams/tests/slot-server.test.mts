@@ -1,0 +1,89 @@
+// node --no-warnings --experimental-strip-types --test streams/tests/slot-server.test.mts
+// A slot's server in a container (plan 6e.3): its programs run from the slot's own Linux volume,
+// on the shared network, published on 127.0.0.1 at the slot's port; only stream_* databases.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { databaseCommands, helperArguments, readSlot, schedulerArguments, serverArguments, slotEnvironment, assertStreamDatabase } from '../slot-server.mts';
+import { containerMailSecrets, runArguments } from '../slot-mail.mts';
+
+function slotFolder(extra: Record<string, unknown> = {}): string {
+  const folder = mkdtempSync(join(tmpdir(), 'slot-'));
+  writeFileSync(join(folder, 'stream.json'), JSON.stringify({
+    name: 'a', slot: 'a', repo: 'knottyyoga', priority: 3, honuwareCoDev: false,
+    repos: { knottyyoga: 'C:\\Users\\mason\\wt\\ky\\a' },
+    linuxVolumes: { 'knottyyoga-pinned': 'knottyyoga-linux-build-pinned-a', 'knottyyoga-codev': 'knottyyoga-linux-build-a' },
+    server: { port: 18180, bindAddress: '127.0.0.1', database: 'stream_ky_a' },
+    env: { PORT: '18180', HONUWARE_BIND_ADDRESS: '127.0.0.1', HONUWARE_DB_NAME: 'stream_ky_a' },
+    ui: { port: 4210, walkthroughPort: 4310 },
+    ...extra,
+  }));
+  return folder;
+}
+function after(args: string[], flag: string): string[] { return args.filter((_, i) => args[i - 1] === flag); }
+
+test('reads the slot: its port, database and the Linux volume its gate built (pinned, or co-dev)', () => {
+  const slot = readSlot(slotFolder());
+  assert.equal(slot.port, 18180);
+  assert.equal(slot.database, 'stream_ky_a');
+  assert.equal(slot.volume, 'knottyyoga-linux-build-pinned-a');
+  assert.equal(readSlot(slotFolder({ honuwareCoDev: true })).volume, 'knottyyoga-linux-build-a');
+});
+
+test('the server listens on every address inside its container; Docker publishes it on 127.0.0.1 at the slot\'s port', () => {
+  const args = serverArguments(readSlot(slotFolder()), {});
+  assert.equal(args[1], '-d');
+  assert.equal(args[args.indexOf('--name') + 1], 'wst-server-ky-a');
+  assert.deepEqual(after(args, '--network'), ['knotty-net']);
+  assert.deepEqual(after(args, '-p'), ['127.0.0.1:18180:18180']);
+  const env = after(args, '-e');
+  assert.ok(env.includes('HONUWARE_BIND_ADDRESS=0.0.0.0') && !env.includes('HONUWARE_BIND_ADDRESS=127.0.0.1'));
+  assert.ok(env.includes('PORT=18180') && env.includes('HONUWARE_DB_NAME=stream_ky_a') && env.includes('HONUWARE_DB_HOST=postgresql'));
+  assert.ok(args.includes('knottyyoga-linux-build-pinned-a:/build'));
+  assert.deepEqual(args.slice(-3), ['bash', '/tools/run.sh', 'knottyyoga_the_server']);
+  assert.ok(args.includes('--memory=2g'), 'inside D2\'s caps beside a 6 GB Linux job');
+});
+
+test('a test clock the caller sets is passed on to every program; nothing else from the caller is', () => {
+  const slot = readSlot(slotFolder());
+  const from = { HONUWARE_TEST_CLOCK: '2027-03-14T01:59:00-08:00', HONUWARE_SECRET_KEY: 'mine' };
+  assert.equal(slotEnvironment(slot, from).HONUWARE_TEST_CLOCK, '2027-03-14T01:59:00-08:00');
+  assert.equal(slotEnvironment(slot, from).HONUWARE_SECRET_KEY, undefined);
+  assert.ok(after(serverArguments(slot, from), '-e').includes('HONUWARE_TEST_CLOCK=2027-03-14T01:59:00-08:00'));
+});
+
+test('the database: dropped and made again by name (stream_* only), --install_schema, then mail pointed at the slot\'s Mailpit by its container name', () => {
+  const commands = databaseCommands(readSlot(slotFolder()), {});
+  assert.deepEqual(commands[0].slice(-1), ['DROP DATABASE IF EXISTS stream_ky_a WITH (FORCE)']);
+  assert.deepEqual(commands[1].slice(-1), ['CREATE DATABASE stream_ky_a']);
+  assert.deepEqual(commands[2].slice(-2), ['knottyyoga_database_helper', '--install_schema']);
+  assert.ok(!commands.flat().includes('--recreate_database'), 'never: it drops "knottyyoga", yours');
+  const secrets = commands.slice(3).map((c) => c.slice(-3));
+  assert.deepEqual(secrets.map((s) => s[1]), Object.entries(containerMailSecrets('a')).filter(([, v]) => v !== '').map(([k]) => `--key=${k}`), 'an empty value is left out: the helper refuses one');
+  assert.ok(!secrets.some((s) => s[2] === '--value='));
+  assert.ok(secrets.some((s) => s[2] === '--value=mailpit-a') && secrets.some((s) => s[2] === '--value=1025'));
+  for (const c of commands.slice(2)) assert.ok(after(c, '-e').includes('HONUWARE_DB_NAME=stream_ky_a'));
+});
+
+test('refuses any database that isn\'t a stream_* one (D8)', () => {
+  assert.throws(() => assertStreamDatabase('knottyyoga'), /stream_\*/);
+  assert.throws(() => assertStreamDatabase('stream_a; DROP DATABASE knottyyoga'), /stream_\*/);
+  assert.throws(() => readSlot(slotFolder({ server: { port: 18180, database: 'knottyyoga' } })), /stream_\*/);
+});
+
+test('the scheduler signs in to the slot\'s server by its container name; the helper runs on the slot\'s database', () => {
+  const slot = readSlot(slotFolder());
+  const scheduler = schedulerArguments(slot, {});
+  assert.deepEqual(scheduler.slice(-2), ['knottyyoga_helper', '--server_url=http://wst-server-ky-a:18180']);
+  const helper = helperArguments(slot, ['--command=set_secret', '--key=k', '--value=v'], {});
+  assert.deepEqual(helper.slice(-4), ['knottyyoga_test_helper', '--command=set_secret', '--key=k', '--value=v']);
+  assert.equal(helper[1], '--rm');
+});
+
+test('the slot\'s Mailpit joins the shared network, so the server reaches it as mailpit-<slot>:1025', () => {
+  assert.deepEqual(after(runArguments('a'), '--network'), ['knotty-net']);
+  assert.deepEqual(after(runArguments('a'), '-p'), ['127.0.0.1:21125:1025', '127.0.0.1:28125:8025']);
+  assert.equal(containerMailSecrets('b').mail_server_name, 'mailpit-b');
+});

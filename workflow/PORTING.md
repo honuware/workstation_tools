@@ -326,6 +326,8 @@ Count patterns, for the same table, are under `Read-GateLog` below.
 
 ## streams\Walkthrough.psm1
 
+*Removed in plan 6e.3:* a slot's programs now run in containers from its Linux build volume, never on Windows. `streams\slot-server.mts` (TypeScript) does what these did (`database`, `start`, `scheduler`, `stop`, `helper`, `logs`), and `walkthrough.ps1` calls it. The table is kept for what the port carries over.
+
 | Function | What it does | Goes to |
 |---|---|---|
 | `Read-StreamFile` | Reads a slot's `stream.json`; throws if there's none. | **Markdown** `prompts\walkthrough.md` steps 2 and 3. |
@@ -340,7 +342,7 @@ Count patterns, for the same table, are under `Read-GateLog` below.
 | Function | What it does | Goes to |
 |---|---|---|
 | `Get-ProgramPath` | A program path from the repo note (`server_program`, `scheduler_program`, `database_helper`), relative to the slot. | **Markdown** `state.md` § Repo note (these three properties) and `prompts\walkthrough.md`. |
-| (script body) | In a slot's worktree: `-Stop` stops the server and scheduler running from this worktree only; `-Database` makes the blank database; `-Server` starts the server hidden, logging to `<state>\streams\server-<slot>-<repo>.log`, and prints its PID and address; `-Scheduler` likewise; then `npm run serve:stream` in the UI folder. | **Markdown** `prompts\walkthrough.md` steps 2 and 3. |
+| (script body) | Since plan 6e.3, one-line calls to `streams\slot-server.mts`: `-Stop` stops the slot's server, scheduler and Mailpit containers; `-Database` makes the blank database; `-Server` starts Mailpit and the server container (published on `127.0.0.1` at the slot's port) and waits for `/api/health`; `-Scheduler` the scheduler container; then `npm run serve:stream` in the UI folder. | **Markdown** `prompts\walkthrough.md` steps 2 and 3; `slot-server.mts` stays as TypeScript. |
 
 ## streams\Stacks.psm1
 

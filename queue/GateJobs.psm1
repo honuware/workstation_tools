@@ -22,6 +22,8 @@ $script:DefaultVolumes = [ordered]@{
     'communityfinder-codev'  = 'communityfinder-linux-build'
     'honuware'               = 'honuware-linux-build'
     'obs_probe'              = 'creator-studio-obs-probe-linux-build'
+    'honuware-asan'          = 'honuware-linux-build-asan'
+    'knottyyoga-asan'        = 'knottyyoga-linux-build-asan'
     'npm-cache'              = 'workstation-tools-npm-cache'
 }
 
@@ -41,6 +43,26 @@ $script:Gates = [ordered]@{
     'hwui-linux'  = '@honuware/ui on Linux (Docker): Karma, lint, build'
     'obs-win'     = 'creator_studio obs_probe on Windows: build and tests'
     'obs-linux'   = 'creator_studio obs_probe on Linux (Docker): build and tests'
+    # The sanitizer gates (plan 6b.5, 6d.1): clang with AddressSanitizer and UBSan, each on its
+    # own volume; honuware's also runs its libFuzzer targets for a minute each.
+    'hw-asan'     = 'honuware on Linux with ASan and UBSan (clang): tests, then each fuzzer for 60 s'
+    'ky-asan'     = 'knottyyoga C++ on Linux with ASan and UBSan (clang): the tests'
+    # The night checks (plan 6b.5, 6d.2): each writes its line to the Night report (gate.ps1 does it,
+    # checks\shared\record-night.mts). Linux ones run on your checkout and its warm volume; the ones
+    # that need a running site use a slot's server and scratch database (default: slot b).
+    'night-random-cpp'      = 'night: knottyyoga C++ tests in random order (Linux): --gtest_shuffle --gtest_repeat=3'
+    'night-random-ui'       = 'night: knottyyoga Karma in random order (Linux): two seeds'
+    'night-clock-edges'     = 'night: knottyyoga clock edges (Linux): ClockEdgeTest.*'
+    'night-static'          = 'night: static checks: semgrep, house rules, gitleaks, npm audit, cppcheck, trivy'
+    'night-passive-scan'    = 'night: OWASP ZAP baseline against the slot''s server'
+    'night-slow-queries'    = 'night: the ten slowest queries (pg_stat_statements)'
+    'night-public-pages'    = 'night: Lighthouse on the public pages, against the budget'
+    'night-mutation'        = 'night: Stryker on the UI files an item changed'
+    'night-monkey-crawl'    = 'night: Playwright monkey crawl of the slot''s site'
+    'night-data-health'     = 'night: the data health queries on the slot''s database'
+    'night-races'           = 'night: races (last spot, Pay twice, two admins), then data health'
+    'night-api-fuzz'        = 'night: the API fuzzer, every route as every role'
+    'night-network-faults'  = 'night: Toxiproxy faults during a purchase and a booking'
 }
 $script:Groups = [ordered]@{
     'ky'    = @('ky-win', 'ky-linux', 'ky-ui-win', 'ky-ui-linux')
@@ -50,6 +72,49 @@ $script:Groups = [ordered]@{
     'cf'    = @('cf-win', 'cf-linux', 'cf-ui-win', 'cf-ui-linux')
     'hwui'  = @('hwui-win', 'hwui-linux')
     'obs'   = @('obs-win', 'obs-linux')
+    # An item's gates (OQ-40, 6e.2): Linux only; the repo notes' `gates` name these. Windows runs
+    # once a night on master instead (nightly\windows.mts, or this group by hand).
+    'ky-item'     = @('ky-linux', 'ky-ui-linux')
+    'cf-item'     = @('cf-linux', 'cf-ui-linux')
+    'hw-item'     = @('hw-linux')
+    'hwui-item'   = @('hwui-linux')
+    'nightly-win' = @('hw-win', 'ky-win', 'ky-ui-win', 'cf-win', 'cf-ui-win', 'hwui-win')
+    'night' = @('night-random-cpp', 'night-random-ui', 'night-clock-edges', 'night-static', 'night-passive-scan', 'night-slow-queries',
+        'night-public-pages', 'night-mutation', 'night-monkey-crawl', 'night-data-health', 'night-races', 'night-api-fuzz', 'night-network-faults')
+}
+
+# Each night gate: the Night report's name for it, what reads its log, and (for the ones that are
+# a node script) the folder under checks\ whose run.mts it runs.
+$script:NightGates = @{
+    'night-random-cpp'     = @{ Check = 'tests in random order'; Kind = 'gtest' }
+    'night-random-ui'      = @{ Check = 'tests in random order (Karma)'; Kind = 'karma' }
+    'night-clock-edges'    = @{ Check = 'clock edges'; Kind = 'gtest' }
+    'night-static'         = @{ Check = 'static checks'; Kind = 'night'; Script = 'static-checks' }
+    'night-passive-scan'   = @{ Check = 'passive security scan'; Kind = 'night'; Script = 'passive-scan' }
+    'night-slow-queries'   = @{ Check = 'slow queries'; Kind = 'night'; Script = 'slow-queries' }
+    'night-public-pages'   = @{ Check = 'public pages'; Kind = 'night'; Script = 'public-pages' }
+    'night-mutation'       = @{ Check = 'mutation'; Kind = 'night'; Script = 'mutation' }
+    'night-monkey-crawl'   = @{ Check = 'monkey crawl'; Kind = 'night'; Script = 'monkey-crawl' }
+    'night-data-health'    = @{ Check = 'data health'; Kind = 'night'; Script = 'data-health' }
+    'night-races'          = @{ Check = 'races'; Kind = 'night'; Script = 'races' }
+    'night-api-fuzz'       = @{ Check = 'api fuzzer'; Kind = 'night'; Script = 'api-fuzzer' }
+    'night-network-faults' = @{ Check = 'network faults'; Kind = 'night'; Script = 'network-faults' }
+}
+$script:DefaultNightSlot = 'C:\Users\mason\wt\ky\b'
+
+function Get-NightInfo([string]$Gate) {
+    # $null for a gate that isn't a night check.
+    if ($script:NightGates.ContainsKey($Gate)) { [pscustomobject]$script:NightGates[$Gate] } else { $null }
+}
+
+function New-NightScript {
+    <# A .cmd that runs a night check's run.mts in the slot's folder and prints STEP and its exit code. #>
+    param([string]$ToolsDir, [string]$Folder, [string]$SlotFolder, [string[]]$ExtraArgs = @())
+    $run = Join-Path $ToolsDir "checks\$Folder\run.mts"
+    $extra = $(if ($ExtraArgs.Count) { ' ' + ($ExtraArgs -join ' ') } else { '' })
+    @('@echo off', "cd /d `"$ToolsDir`"",
+        "node --no-warnings --experimental-strip-types `"$run`" --slot `"$SlotFolder`"$extra",
+        'set CODE=%ERRORLEVEL%', "echo STEP $Folder exit=%CODE%", 'exit /b %CODE%') -join "`r`n"
 }
 
 function Get-GateList { [pscustomobject]@{ Gates = $script:Gates; Groups = $script:Groups } }
@@ -278,7 +343,7 @@ function Get-GateJob {
     $filterArg = $(if ($Filter) { " --gtest_filter=$Filter" } else { '' })
 
     $app = {
-        param([string]$Repo, [string]$ServerFolder, [string]$Name, [string]$TestsName, [string[]]$Programs, [string]$Image, [string]$BuildFunction, [string]$VolumeKey, [string]$Platform)
+        param([string]$Repo, [string]$ServerFolder, [string]$Name, [string]$TestsName, [string[]]$Programs, [string]$Image, [string]$BuildFunction, [string]$VolumeKey, [string]$Platform, [string]$Extra = '')
         $server = Join-Path $repos[$Repo] 'server'
         if ($Platform -eq 'win') {
             $source = Join-Path $server $ServerFolder
@@ -302,7 +367,7 @@ function Get-GateJob {
         $dockerArgs += @('-v honuware-conan2:/root/.conan2', "-v ${volume}:/build", "-v `"$linuxTools`"",
             '-e HONUWARE_DB_SSLMODE=disable', "-e GATE_BUILD_FUNCTION=$BuildFunction",
             "-e GATE_TESTS=$TestsName", "-e `"GATE_PROGRAMS=$($Programs -join ' ')`"", '-w /src',
-            $Image, "bash /tools/app_gate.sh$filterArg")
+            $Image, "bash /tools/app_gate.sh$filterArg$Extra")
         @{ Label = "$Name Linux"; Script = New-DockerScript $dockerArgs; Container = $container }
     }
 
@@ -315,6 +380,27 @@ function Get-GateJob {
         foreach ($s in $Steps) { $dockerArgs += "-e `"GATE_STEP_$i=$s`""; $i++ }
         $dockerArgs += @('node:22-bookworm', 'bash /tools/angular_gate.sh')
         @{ Label = "$Name Linux"; Script = New-DockerScript $dockerArgs; Container = $container }
+    }
+
+    $sanitizer = {
+        # A sanitizer gate: builds the sanitizer image (cached after the first time), then runs
+        # sanitizer_gate.sh in it with the repo at /src and the gate's own volume at /build.
+        param([string]$Project, [string]$SourceDir, [string]$VolumeKey, [string]$Name)
+        $linuxDir = Join-Path $ToolsDir 'queue\linux'
+        $dockerArgs = @("--name $container", '--network knotty-net', "--cpuset-cpus=$cpuset",
+            "-v `"$(ConvertTo-DockerPath $SourceDir):/src`"")
+        if ($Project -eq 'knottyyoga' -and $Settings.HonuwareCoDev) {
+            $dockerArgs += "-v `"$(ConvertTo-DockerPath $repos['server_components']):/honuware`""
+            $dockerArgs += '-e HONUWARE_SRC_DIR=/honuware'
+        }
+        $dockerArgs += @('-v honuware-conan2:/root/.conan2', "-v $($Settings.Volumes[$VolumeKey]):/build",
+            "-v `"$linuxTools`"", '-e HONUWARE_DB_SSLMODE=disable', "-e GATE_PROJECT=$Project", '-w /src',
+            'honuware_sanitizer_build:latest', "bash /tools/sanitizer_gate.sh$filterArg")
+        $script = @('@echo off',
+            "docker build -q -t honuware_sanitizer_build:latest -f `"$linuxDir\sanitizer.Dockerfile`" `"$linuxDir`" >nul",
+            'if errorlevel 1 (echo STEP image exit=1& exit /b 1)',
+            ('docker run --rm ' + ($dockerArgs -join ' '))) -join "`r`n"
+        @{ Label = "$Name sanitizers"; Script = $script; Container = $container }
     }
 
     $kyPrograms = @('knottyyoga_database_helper', 'knottyyoga_helper', 'knottyyoga_test_helper', 'knottyyoga_the_server')
@@ -340,6 +426,8 @@ function Get-GateJob {
                 'honuware_build:latest', "bash docker/build_and_test.sh$filterArg")
             @{ Label = 'honuware Linux'; Script = New-DockerScript $dockerArgs; Container = $container }
         }
+        'hw-asan' { & $sanitizer 'honuware' $hw 'honuware-asan' 'honuware' }
+        'ky-asan' { & $sanitizer 'knottyyoga' (Join-Path $repos['knottyyoga'] 'server') 'knottyyoga-asan' 'knottyyoga' }
         'obs-win' {
             @{ Label = 'obs_probe Windows'; Container = $null
                 Script = New-WindowsCppScript -SourceDir $obs -TestsDir (Join-Path $obs 'out\build\x64-Debug\bin') -TestsExe 'obs_probe_tests.exe' -Cpus $cpus -Filter $Filter }
@@ -364,10 +452,29 @@ function Get-GateJob {
                 Script = New-AngularWindowsScript $hwui @('test=npm test', 'lint=npm run lint', 'build=npm run build') }
         }
         'hwui-linux' { & $angularLinux $hwui '@honuware/ui' $true @('test=npm test', 'lint=npm run lint', 'build=npm run build') }
-        default { throw "Unknown gate '$Gate'." }
+        'night-random-cpp' {
+            $j = & $app 'knottyyoga' 'knottyyoga_server' 'knottyyoga' 'knottyyoga_tests' @() 'knottyyoga_build:latest' 'knotty_yoga_build' 'knottyyoga' 'linux' ' --gtest_shuffle --gtest_repeat=3'
+            $j.Label = 'night: tests in random order (C++)'; $j
+        }
+        'night-clock-edges' {
+            $j = & $app 'knottyyoga' 'knottyyoga_server' 'knottyyoga' 'knottyyoga_tests' @() 'knottyyoga_build:latest' 'knotty_yoga_build' 'knottyyoga' 'linux' ' --gtest_filter=ClockEdgeTest.*'
+            $j.Label = 'night: clock edges'; $j
+        }
+        'night-random-ui' {
+            $j = & $angularLinux $kyUi 'night: tests in random order (Karma)' $true @(
+                'seed1=npx ng test --watch=false --browsers=ChromeHeadlessNoSandbox --karma-config=/tools/karma-random.conf.js',
+                'seed2=npx ng test --watch=false --browsers=ChromeHeadlessNoSandbox --karma-config=/tools/karma-random.conf.js')
+            $j.Label = 'night: tests in random order (Karma)'; $j
+        }
+        default {
+            $night = Get-NightInfo $Gate
+            if (-not $night -or -not $night.Script) { throw "Unknown gate '$Gate'." }
+            $slotFolder = $(if ($Settings.File) { Split-Path -Parent $Settings.File } else { $script:DefaultNightSlot })
+            @{ Label = "night: $($night.Check)"; Container = $null; Script = New-NightScript -ToolsDir $ToolsDir -Folder $night.Script -SlotFolder $slotFolder }
+        }
     }
-    [pscustomobject]@{ Gate = $Gate; Label = $job.Label; Script = $job.Script; Container = $job.Container }
+    [pscustomobject]@{ Gate = $Gate; Label = $job.Label; Script = $job.Script; Container = $job.Container; Night = (Get-NightInfo $Gate) }
 }
 
-Export-ModuleMember -Function Get-GateList, Get-DefaultVolume,Resolve-GateNames, Find-StreamFile, Get-StreamSettings, Get-GateJob, Get-ContainerName,
+Export-ModuleMember -Function Get-NightInfo, New-NightScript, Get-GateList, Get-DefaultVolume,Resolve-GateNames, Find-StreamFile, Get-StreamSettings, Get-GateJob, Get-ContainerName,
     New-WindowsCppScript, New-AngularWindowsScript

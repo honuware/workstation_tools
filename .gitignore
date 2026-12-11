@@ -6,3 +6,6 @@
 
 # LayoutLens's virtual environment (checks/python/requirements.txt rebuilds it).
 checks/python/.venv/
+
+# Per-check npm dependencies (checks/api-fuzzer: fast-check).
+node_modules/

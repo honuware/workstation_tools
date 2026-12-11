@@ -1,0 +1,9 @@
+{
+  "name": "api-fuzzer",
+  "private": true,
+  "type": "module",
+  "description": "The API fuzzer's one dependency (plan 6d.2). `npm install` here; node_modules is not committed.",
+  "dependencies": {
+    "fast-check": "4.7.0"
+  }
+}

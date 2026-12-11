@@ -16,9 +16,9 @@ import {
 import { checkNewEmails, clearMessages } from '../checks/email.mts';
 import { checksFromEnvironment } from '../checks/env.mts';
 
-test('each slot gets its own mail ports, as D1 lists them: a is 1125 and 8125, b is 1225 and 8225', () => {
-  assert.deepEqual(mailPorts('a'), { smtp: 1125, web: 8125 });
-  assert.deepEqual(mailPorts('b'), { smtp: 1225, web: 8225 });
+test('each slot gets its own mail ports, as D1 lists them: a is 21125 and 28125, b is 21225 and 28225', () => {
+  assert.deepEqual(mailPorts('a'), { smtp: 21125, web: 28125 });
+  assert.deepEqual(mailPorts('b'), { smtp: 21225, web: 28225 });
   assert.throws(() => mailPorts(''), /a letter a to j/);
   assert.throws(() => mailPorts('ab'), /a letter a to j/);
   const all = 'abcdefghij'.split('').flatMap((s) => [mailPorts(s).smtp, mailPorts(s).web]);
@@ -27,20 +27,28 @@ test('each slot gets its own mail ports, as D1 lists them: a is 1125 and 8125, b
   for (const port of all) assert.ok(![18080, 18180, 18280, 18081, 4200, 4300, 4210, 4310, 5400].includes(port));
 });
 
+test('no mail port is in a range Windows can reserve: this machine\'s dynamic range (1024 to 15000) or Windows\' default (49152 up)', () => {
+  // Hyper-V reserves blocks of 100 from the dynamic range at boot; on 12/11 that took 1031-1530 and 7904-8503,
+  // which held the old ports (1125, 8125, ...).
+  for (const s of 'abcdefghij') {
+    for (const port of [mailPorts(s).smtp, mailPorts(s).web]) assert.ok(port > 15000 && port < 49152, `${s}: ${port}`);
+  }
+});
+
 test('Mailpit starts on 127.0.0.1 only, accepts any login without TLS, and the secrets point the server at it', () => {
   const args = runArguments('a');
   assert.equal(args[args.indexOf('--name') + 1], 'mailpit-a');
-  assert.ok(args.includes('127.0.0.1:1125:1025') && args.includes('127.0.0.1:8125:8025'));
+  assert.ok(args.includes('127.0.0.1:21125:1025') && args.includes('127.0.0.1:28125:8025'));
   assert.ok(args.includes('MP_SMTP_AUTH_ACCEPT_ANY=1') && args.includes('MP_SMTP_AUTH_ALLOW_INSECURE=1'));
   assert.equal(args[args.length - 1], MAILPIT_IMAGE);
   const published = args.filter((_, i) => args[i - 1] === '-p');
   assert.equal(published.length, 2);
   assert.ok(published.every((p) => p.startsWith('127.0.0.1:')), 'every port is bound to 127.0.0.1');
   assert.deepEqual(mailSecrets('b'), {
-    mail_server_name: '127.0.0.1', mail_server_port: '1225', mail_server_method: 'login', mail_smtp_username: '', mail_app_password: 'scratch-not-a-real-password',
+    mail_server_name: '127.0.0.1', mail_server_port: '21225', mail_server_method: 'login', mail_smtp_username: '', mail_app_password: 'scratch-not-a-real-password',
   });
   assert.equal(containerName('b'), 'mailpit-b');
-  assert.deepEqual(setSecretArguments('mail_server_port', '1125'), ['--command=set_secret', '--key=mail_server_port', '--value=1125']);
+  assert.deepEqual(setSecretArguments('mail_server_port', '21125'), ['--command=set_secret', '--key=mail_server_port', '--value=21125']);
 });
 
 test('finds a slot\'s stream.json and the app\'s test helper beside its server', () => {
@@ -62,14 +70,14 @@ test('a walkthrough script gets its checks from packet.ps1\'s environment: the u
   const checks: any = await checksFromEnvironment({ env, walkthrough: 'site-tour' });
   assert.equal(checks.uiFolder.replace(/\\/g, '/'), 'C:/wt/ky/b/ui');
   assert.deepEqual(checks.baselines, { repo: 'knottyyoga', walkthrough: 'site-tour' });
-  assert.deepEqual(checks.mailpit, { web: 'http://127.0.0.1:8225' });
+  assert.deepEqual(checks.mailpit, { web: 'http://127.0.0.1:28225' });
   assert.deepEqual(checks.spelling, { repoFolder: slot, base: 'master', repo: 'knottyyoga' });
   assert.equal(((await checksFromEnvironment({ env, spellingBase: false })) as any).spelling, undefined);
   assert.equal(((await checksFromEnvironment({ env: { ...env, WALK_ITEM: 'Beta 13.2' } })) as any).baselines.walkthrough, 'Beta 13.2');
   await assert.rejects(() => checksFromEnvironment({ env: {} }), /WALK_PLAYWRIGHT/);
 });
 
-// ---- a real Mailpit, when Docker is there. Uses slot j's ports (1925, 8925) so a running slot is left alone.
+// ---- a real Mailpit, when Docker is there. Uses slot j's ports (22025, 29025) so a running slot is left alone.
 function dockerUp(): boolean {
   try { execFileSync('docker', ['image', 'inspect', MAILPIT_IMAGE], { stdio: 'ignore' }); return true; } catch { return false; }
 }

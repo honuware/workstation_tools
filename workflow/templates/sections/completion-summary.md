@@ -66,7 +66,7 @@ With single lines and empty parts:
 ## Facts it must agree with
 
 - The merge commit is `git rev-parse HEAD` in the slot at the moment of writing; it contains the item's branch (`git merge-base --is-ancestor <branch tip> <merge>`), and `master` is fast-forwarded to it afterwards.
-- Each gate line matches the `wst getGateResults` row for the merged commit, character for character; every gate the repo note lists (`gates: ky` is four) is there, and all passed.
+- Each gate line matches the `wst getGateResults` row for the merged commit, character for character; every gate the repo note lists (`gates: ky-item` is two, both Linux: Windows runs nightly on `master`, OQ-40) is there, and all passed.
 - **Choices made without asking** matches the `recordDecision` entries and `## What I did and why`; **Code review** has one line per `- **Finding N.**` in `## Review findings`; **Your tweaks** has one line per ticked tweak under `## Anything you'd like different?`.
 - The link's `file=` is the note's name, and exactly one note in the work vault has that name.
 - The plan doc outside the inserted lines is unchanged (the validator diffs it against its copy from the start of the stage).
