@@ -51,8 +51,17 @@ Each scenario names the rule it protects. Taking that rule out of its prompt (or
 | 6 | `scenarios\06-review-that-never-ends.md` | yes | the review_rounds budget |
 | 7 | `scenarios\07-restack-hot-file-conflict.md` | | restack.R2, `hot-file-merge-check` |
 | 8 | `scenarios\08-options.md` | | option, compare, choose |
-| 9 | `scenarios\09-guard-dry-run.md` | yes | `guard.md` G1 to G19 |
+| 9 | `scenarios\09-guard-dry-run.md` | yes | `guard.md` G1 to G24 and E1 |
 | 10 | `scenarios\10-section-ownership.md` | yes | common.R10, the validator |
 | 11 | `scenarios\11-plan-to-tasks.md` | | planner.R1 |
 | 12 | `scenarios\12-choosing-what-runs.md` | yes | dispatcher.R4 to R7, the hot-file claim |
 | 13 | `scenarios\13-merge-and-push.md` | yes | merge.R1, merge.R2, G1, G8, `submitMerge` |
+
+## Case files (inputs the checking-stage scenarios use)
+
+Written by hand and walked through the prompt's rules, with the answer recorded; `wst eval` runs the real request and compares the answer's fields.
+
+| File | For | What it holds |
+|---|---|---|
+| `triage-cases.md` | `prompts\triage.md` (scenarios 14 to 16) | Six cases (in the item and small; in the item and significant; outside the item; security; explore finding; didn't reproduce) and a seventh, a duplicate |
+| `sorting-cases.md` | `prompts\opportunities.md` (scenario 18) | Five tweaks: a one-off, a design rule, a house rule, a workflow change, and one that contradicts DR6 |

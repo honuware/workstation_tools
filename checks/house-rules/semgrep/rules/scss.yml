@@ -1,0 +1,40 @@
+rules:
+  - id: scss-raw-media-query
+    languages: [generic]
+    severity: ERROR
+    message: "No raw @media: use the breakpoints mixin (@include bp.at-least(md) / bp.below(md)) or a container query"
+    metadata:
+      source: "knottyyoga/ui/CLAUDE.md \"Sass Mixins\" > Breakpoints (never write a raw @media (max-width: ...))"
+    paths:
+      include: ["*.scss"]
+    pattern-regex: '^\s*@media\b'
+
+  - id: scss-deprecated-colour-alias
+    languages: [generic]
+    severity: ERROR
+    message: "--red/--orange/--gray/--black/--white are deprecated aliases: use a --theme-* token"
+    metadata:
+      source: "knottyyoga/ui/CLAUDE.md \"Design Tokens\" (deprecated aliases: do not use them in new code)"
+    paths:
+      include: ["*.scss"]
+    pattern-regex: 'var\(\s*--(?:red|orange|gray|black|white)\s*[,)]'
+
+  - id: scss-font-face
+    languages: [generic]
+    severity: ERROR
+    message: "No @font-face in a stylesheet: fonts load from the studio's Site Fonts"
+    metadata:
+      source: "memory:feedback_site_theme_fonts (never a new @font-face); plan D19.5.2"
+    paths:
+      include: ["*.scss"]
+    pattern-regex: '^\s*@font-face\b'
+
+  - id: scss-literal-font-family-keyword
+    languages: [generic]
+    severity: ERROR
+    message: "No bare sans-serif/monospace/serif or typeface name as font-family: use var(--font-body|heading|display|mono)"
+    metadata:
+      source: "memory:feedback_site_theme_fonts (never write a family name, or a bare sans-serif/monospace, in a component .scss); plan D19.5.2"
+    paths:
+      include: ["*.scss"]
+    pattern-regex: '^[ \t]*font-family[ \t]*:[ \t]*+(?!var\(|inherit\b|initial\b|unset\b|\$)[^;]+;'

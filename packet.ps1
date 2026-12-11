@@ -16,7 +16,9 @@
 
   The script gets, in its environment: WALK_OUT (the run folder), WALK_BASE (the slot's
   ng serve), WALK_SERVER (the slot's server), WALK_DATABASE, WALK_ITEM, WALK_KIT and
-  WALK_PLAYWRIGHT (file URLs to import). See packet\walkthrough-kit.mjs.
+  WALK_PLAYWRIGHT, WALK_CHECKS (file URLs to import), WALK_SLOT (the slot's folder) and
+  WALK_REPO. node runs with --experimental-strip-types, since the kit's checks are
+  TypeScript (packet\checks\*.mts). See packet\walkthrough-kit.mjs.
 
 .EXAMPLE
   .\packet.ps1 -Item 'Beta 13.2' -Run -Write
@@ -73,16 +75,19 @@ if ($Run) {
         WALK_ITEM       = $work.Name
         WALK_KIT        = ([Uri](Join-Path $PSScriptRoot 'packet\walkthrough-kit.mjs')).AbsoluteUri
         WALK_PLAYWRIGHT = ([Uri]$playwright).AbsoluteUri
+        WALK_CHECKS     = ([Uri](Join-Path $PSScriptRoot 'packet\checks\env.mts')).AbsoluteUri
+        WALK_SLOT       = $slot.Folder
+        WALK_REPO       = [string]$work.Repo
     }
     $saved = @{}
     foreach ($k in $walkEnv.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $walkEnv[$k]) }
     $ErrorActionPreference = 'Continue'
     try {
         "Run $(Split-Path $out -Leaf) of $($work.Name): $walk against $($walkEnv.WALK_BASE)"
-        & node $walk 2>&1 | ForEach-Object { "$_" }
+        & node --no-warnings --experimental-strip-types $walk 2>&1 | ForEach-Object { "$_" }
         $walkCode = $LASTEXITCODE
         if (-not (Test-Path (Join-Path $out 'walkthrough.json'))) { throw "The walkthrough stopped before it finished (exit $walkCode); nothing to record." }
-        & node (Join-Path $PSScriptRoot 'packet\record.mjs') $out 2>&1 | ForEach-Object { "$_" }
+        & node --no-warnings --experimental-strip-types (Join-Path $PSScriptRoot 'packet\record.mjs') $out 2>&1 | ForEach-Object { "$_" }
         if ($LASTEXITCODE -ne 0) { throw 'Making the recording failed (above).' }
     } finally {
         foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }

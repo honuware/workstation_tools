@@ -1,0 +1,22 @@
+<!-- Planted examples for the template semgrep rules (see widget.component.ts for the marker convention). -->
+<div class="good surface-card">Right form: a class, no inline style.</div>
+<!-- ruleid: html-inline-style-attribute -->
+<div style="margin-top: 8px">bad</div>
+<!-- ruleid: html-style-binding -->
+<div [style.width.%]="progress">bad</div>
+<!-- ruleid: html-style-binding -->
+<div [ngStyle]="{ color: 'red' }">bad</div>
+<!-- ruleid: html-style-block -->
+<style>p { color: red }</style>
+<!-- ruleid: html-raw-date-time-input -->
+<input type="time" />
+<!-- ruleid: html-raw-date-time-input -->
+<input matInput type="date" />
+<input matInput type="text" />
+<input matInput [matTimepicker]="picker" />
+<!-- ruleid: html-tailwind-raw-colour-ramp -->
+<p class="text-gray-500">bad</p>
+<p class="text-muted border-line bg-surface">Right form: semantic utilities.</p>
+<!-- ruleid: html-font-link -->
+<link href="https://fonts.googleapis.com/css2?family=Roboto" rel="stylesheet" />
+<span>The word style in text is fine, and so is a data-style-guide attribute.</span>

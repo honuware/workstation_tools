@@ -1,0 +1,6 @@
+# Studio and product names cspell should accept in knottyyoga's UI strings and emails.
+# One word a line. Add a name here rather than turning the check off.
+Knotty
+acro
+acrobatics
+Honuware

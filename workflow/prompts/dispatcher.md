@@ -39,6 +39,8 @@ A restack goes before the item's next stage, and only at a stage boundary (never
 - `waiting-options`: when every option item is `option-ready` (two or more) and there's no comparison yet → **compare** (no slot). Otherwise "its options are being built (A ready, B building)".
 - `waiting-choice`: when `comparison` is a letter → **choose** (no slot), with `--chosen <letter>`. Otherwise "waits for you to choose".
 - stage `ci` with `not_before` passed → **ci** (no slot).
+- `waiting-batch`: nothing; the tick collects batches and sets the next stage `pending` when every answer is in. Record `waits for batch <batch id> (<what it asks>)` as the reason.
+- an `explore` item (kind `explore`, made by the tick at `5 Someday`): **explore**, in a free slot nothing else can use; it needs no dependencies. Never start one while a higher-priority item is waiting for a slot (the priority order already says so).
 - `option-ready`, `waiting-decision`, `blocked`: nothing; record its status as the reason.
 *(check: command C1; judge C3)*
 

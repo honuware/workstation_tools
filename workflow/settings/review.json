@@ -20,7 +20,8 @@
       "Bash(git branch:*)",
       "Bash(git stash:*)",
       "Bash(aws:*)",
-      "Bash(ssh:*)"
+      "Bash(ssh:*)",
+      "Read(//c/Users/mason/.wst/**)"
     ]
   }
 }

@@ -35,3 +35,16 @@ plan is `Better using Claude for Agentic development.md` in
   `tests\Packet.Tests.ps1` runs. `streams\Packet.psm1` writes the note's sections; a run's
   folder is `media\<item>\run-<n>`, and every embed is vault-relative
   (`![[media/<item>/run-<n>/<file>]]`).
+- New tooling is TypeScript, `.mts` with erasable types only, run by node 22.14 with
+  `--experimental-strip-types` (no build step, no PowerShell). The kit's per-step checks are
+  `packet\checks\*.mts` (imported by the kit only when asked for), Mailpit per slot is
+  `streams\slot-mail.mts`, the self-test site is `packet\self-test\`. Their tests are
+  `packet\tests\*.test.mts`: `node --no-warnings --experimental-strip-types --test <files>`
+  (name the files; node 22.14 doesn't take a folder). Imports use the `.mts` extension and
+  `import type` for types. npm packages (axe, cspell) come from the repo under test; LayoutLens
+  is pinned in `checks\python\` (third-party Python, its keyless scan only).
+- `checks\` holds the checks that need no model (plan 6b, 6d): `house-rules\` (each rule names
+  its CLAUDE.md line or memory note, and has a planted-example test; semgrep runs from its Docker
+  image), `untested-lines\`, `docs-drift\`, `dependency-rehearsal\`, `workflow-rules\` (the
+  Markdown workflow's own check). Tests:
+  `node --experimental-strip-types --no-warnings --test "checks/**/tests/*.test.mts"`.

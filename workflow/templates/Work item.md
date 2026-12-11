@@ -37,6 +37,21 @@ ci_checks: 0
 findings:
 code_changed:
 packet_base_commit:
+kind:
+persona:
+start_data:
+finding:
+user_surface:
+changed_steps:
+batches:
+batch_resends: 0
+breakit_fix_rounds: 0
+breakit_review_rounds: 0
+design_fix_rounds: 0
+breakit_open: 0
+design_defects: 0
+design_suggestions: 0
+skipped_checks:
 merge_conflicts:
 merge_commit:
 pushed_commit:
@@ -75,6 +90,15 @@ completed_on:
 
 ## Try it yourself
 *Only what a recording can't show (payments with Square, email, timing), step by step.*
+
+## Break it
+*Written by the break-it stage (the kernel copies it in): each persona's hostile test plan, what was tried and what held, then each finding with triage's decision under it. The break-it fix and its review write under each finding. Format: `templates\sections\break-it.md`.*
+
+## Design
+*Written by the design stage (the kernel writes it from the batch's answer): defects, each naming its rule, and suggestions as checkboxes for Mason to tick. The design fix writes under each defect. Format: `templates\sections\design.md`.*
+
+## Opportunities for improvement
+*What Mason asked for, and what went back to him because of the workflow, as the item went: the walkthrough, tweaks and merge stages add entries; at the merge, one batched request sorts them (`prompts\opportunities.md`). Format: `templates\sections\opportunities-for-improvement.md`.*
 
 ## Sign-off
 Tick `signed_off` in the properties above when you approve the merge (D6). The merge stage then merges it into the main branch, tests the merged tree, and the kernel pushes it.

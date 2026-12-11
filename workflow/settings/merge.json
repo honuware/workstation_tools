@@ -14,7 +14,8 @@
       "Bash(docker push:*)",
       "Bash(aws:*)",
       "Bash(ssh:*)",
-      "Bash(scp:*)"
+      "Bash(scp:*)",
+      "Read(//c/Users/mason/.wst/**)"
     ]
   }
 }

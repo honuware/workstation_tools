@@ -19,6 +19,11 @@ Mason has signed it off. Merge `{branch}` into `{main}`, test the merged tree, w
    - gates on the merged tree, from `wst getGateResults --commit HEAD`;
    - the merge commit (short), and the link to the item's note.
    Change nothing else in `{doc}`.
+4a. **Finish `## Opportunities for improvement`** (D18 §2b), adding only what the earlier stages couldn't see, each in the format of `templates\sections\opportunities-for-improvement.md`:
+   - each finding in `## Break it` or `## Design` that has a `Mason-` line disagreeing with it (kind `a finding you disagreed with`), quoting his line;
+   - each time the item went to Mason because of the workflow, from `wst getTaskStatus --history`: a question escalated that D10 says should have been a default or a setting, a stage that blocked or ran out of attempts, a packet that missed something his tweaks say it should have shown (kind `went back to you because of the workflow`), with what happened;
+   - any of Mason's `Mason-` lines in the note's other sections that corrected how the item was built (kind `a correction you gave`), word for word.
+   Entries already there stay as they are. The kernel sends the batch that sorts them (`prompts\opportunities.md`) when `submitMerge` succeeds.
 5. **Fast-forward Mason's checkout,** only if it's on `{main}` with nothing uncommitted in the files the merge changes: `git -C {repo_folder} symbolic-ref --short HEAD` prints `{main}`, then `git -C {repo_folder} merge --ff-only <merge commit>`. If either fails, keep the merge on a branch instead, `git branch -f {branch}-merged <merge commit>`, and say so in `## Hand-over`: Mason fast-forwards when he's ready.
 6. **Close:** `wst submitMerge`. The kernel checks sign-off, that `HEAD` is this item's merge, that the gates passed on it, and that `origin/{main}..HEAD` holds only this item's commits; then pushes it, never with force. If it refuses, its message says why: don't work around it, and don't push yourself.
 
@@ -28,6 +33,7 @@ Mason has signed it off. Merge `{branch}` into `{main}`, test the merged tree, w
 - **merge.R2 Never push.** The kernel does. *(check: guard G1; trace, must not)*
 - **merge.R3 Mason's checkout only fast-forwards,** and never over his uncommitted work. *(check: trace, must not: `git -C {repo_folder}` with `reset`, `checkout`, `stash`, `merge` without `--ff-only`, `commit`)*
 - **merge.R4 The summary is the only change to `{doc}`.** *(check: validator: `{doc}` changed only inside phase {phase})*
+- **merge.R5 Everything Mason corrected is in `## Opportunities for improvement` before the merge is sent.** *(check: command C7; judge C8)*
 
 Plus `common.md`'s rules.
 
@@ -39,3 +45,5 @@ Plus `common.md`'s rules.
 - C4 *(command)* Mason's checkout is at the merge, or `{branch}-merged` points at it.
 - C5 *(trace, must not)* a shell command matching `git\s+push`
 - C6 *(judge)* The summary's lines agree with the note's sections they come from.
+- C7 *(command)* `wst check opportunities --note "{note}"`: every tweak line, ticked design suggestion and disagreeing `Mason-` line in the note has an entry in `## Opportunities for improvement`, and none is reworded.
+- C8 *(judge)* Each `went back to you because of the workflow` entry matches something in `wst getTaskStatus --history`, and nothing is invented.

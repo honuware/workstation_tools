@@ -16,6 +16,14 @@ Build the phase **{phase}** of the plan `{doc}`, in `{repo}`, on `{branch}`, sta
 6. **Write `## Hand-over`** in the note (`templates\sections\hand-over.md`): what you built, which plan items, the gate counts from `wst getGateResults`, and what the review, fix and walkthrough stages should know.
 7. **Close:** `wst requestReview`.
 
+## An item made from a finding
+
+If the item's note has a `finding` property, the item came from triage (`createTask --finding`), not from a plan doc, and `{doc}` and `{phase}` are empty. Then:
+- **The finding note is the plan.** Read it in place of step 2's phase: what was seen, the page, the persona, and its replay script.
+- **The replay script is the regression test.** Turn it into a test in the repo's own suite (Playwright for a page, a C++ or Angular test for an endpoint or a component). It must fail on `{base_commit}` and pass on your last commit.
+- **Step 4 becomes:** under `## Hand-over`, one line on the cause and one on the fix, instead of ticking a plan doc.
+- **Don't widen it.** If the fix needs a design choice, use the section below; if it needs more than the finding describes, say so in `## Hand-over` and stop at the finding's own fix.
+
 ## A choice only Mason can make, that he'd want to see
 
 A layout, a flow, which page something lives on (D10's third kind). Don't pick, and don't ask. Have the `decision-options` agent frame it (give it the phase, the choice and the files).
@@ -33,6 +41,8 @@ A layout, a flow, which page something lives on (D10's third kind). Don't pick, 
 - **build.R3 Only the claimed migration number.** *(check: kernel: the claim; command C6)*
 - **build.R4 Don't change the code of the item you're built on** (a stacked item: `{base}` isn't `{main}`). If it needs a change, say so in `## Hand-over` and `## Decision needed`. *(check: command: `git diff {base_commit}..HEAD --stat` touches no file only the base's commits changed; judge)*
 
+- **build.R5 An item made from a finding fixes that finding and nothing more,** with its replay script as the regression test. *(check: command C10; judge: the diff touches only what the finding's cause needs)*
+
 Plus `common.md`'s rules.
 
 ## Done when
@@ -47,4 +57,6 @@ Plus `common.md`'s rules.
 - C8 *(judge)* Every checkbox in phase {phase} of `{doc}` is ticked with an *as built* note, or has a line saying why not.
 - C9 *(judge)* `## Hand-over` follows `templates\sections\hand-over.md`, and its gate counts match `wst getGateResults`.
 
-On the options path, C4, C7 and C8 don't apply: the build isn't finished. C1 to C3, C5 and a `## Hand-over` saying what's left do.
+- C10 *(command; an item made from a finding only)* the regression test from the finding's replay script fails on `{base_commit}` and passes on `HEAD` (`wst replay --finding <its finding> --commit {base_commit}` reports `reproduced`; on `HEAD`, `not reproduced`).
+
+On the options path, C4, C7 and C8 don't apply: the build isn't finished. C1 to C3, C5 and a `## Hand-over` saying what's left do. For an item made from a finding, C8 is replaced by C10.

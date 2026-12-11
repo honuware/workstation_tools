@@ -34,6 +34,16 @@ Describe 'The walkthrough kit' {
         $code | Should Be 0
         ($out | Where-Object { $_ -match '^# fail (\d+)' } | ForEach-Object { [int]$Matches[1] }) | Should Be 0
     }
+    It 'passes the per-step checks'' tests (TypeScript, node --experimental-strip-types): sizes, errors, baselines, email, spelling, Mailpit per slot, and the self-test site in both engines' {
+        $saved = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        $tests = 'checks', 'slot-mail', 'self-test' | ForEach-Object { Join-Path $root "packet\tests\$_.test.mts" }
+        $out = & node --no-warnings --experimental-strip-types --test @tests 2>&1 | ForEach-Object { "$_" }
+        $code = $LASTEXITCODE
+        $ErrorActionPreference = $saved
+        if ($code -ne 0) { $out | Where-Object { $_ -match '^not ok|error' } | Write-Host }
+        $code | Should Be 0
+        ($out | Where-Object { $_ -match '^# fail (\d+)' } | ForEach-Object { [int]$Matches[1] }) | Should Be 0
+    }
 }
 
 Describe 'Walkthrough runs' {

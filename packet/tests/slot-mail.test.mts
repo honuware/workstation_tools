@@ -1,0 +1,128 @@
+// node --experimental-strip-types --test packet/tests/slot-mail.test.mts
+// Mailpit for each slot (plan 6b.3): D1's ports, the docker arguments, the secrets, and, when
+// Docker is there, a real Mailpit that takes a plain AUTH LOGIN (the way the server's mail helper
+// logs in) and whose API the kit's email check reads.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createConnection } from 'node:net';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  MAILPIT_IMAGE, containerName, findTestHelper, mailPorts, mailSecrets, readStreamFile, runArguments, setSecretArguments,
+  startMailpit, stopMailpit,
+} from '../../streams/slot-mail.mts';
+import { checkNewEmails, clearMessages } from '../checks/email.mts';
+import { checksFromEnvironment } from '../checks/env.mts';
+
+test('each slot gets its own mail ports, as D1 lists them: a is 1125 and 8125, b is 1225 and 8225', () => {
+  assert.deepEqual(mailPorts('a'), { smtp: 1125, web: 8125 });
+  assert.deepEqual(mailPorts('b'), { smtp: 1225, web: 8225 });
+  assert.throws(() => mailPorts(''), /a letter a to j/);
+  assert.throws(() => mailPorts('ab'), /a letter a to j/);
+  const all = 'abcdefghij'.split('').flatMap((s) => [mailPorts(s).smtp, mailPorts(s).web]);
+  assert.equal(new Set(all).size, 20);
+  // Nothing collides with a server (18080 + 100 a slot), ng serve (4200 + 10) or your own checkout.
+  for (const port of all) assert.ok(![18080, 18180, 18280, 18081, 4200, 4300, 4210, 4310, 5400].includes(port));
+});
+
+test('Mailpit starts on 127.0.0.1 only, accepts any login without TLS, and the secrets point the server at it', () => {
+  const args = runArguments('a');
+  assert.equal(args[args.indexOf('--name') + 1], 'mailpit-a');
+  assert.ok(args.includes('127.0.0.1:1125:1025') && args.includes('127.0.0.1:8125:8025'));
+  assert.ok(args.includes('MP_SMTP_AUTH_ACCEPT_ANY=1') && args.includes('MP_SMTP_AUTH_ALLOW_INSECURE=1'));
+  assert.equal(args[args.length - 1], MAILPIT_IMAGE);
+  const published = args.filter((_, i) => args[i - 1] === '-p');
+  assert.equal(published.length, 2);
+  assert.ok(published.every((p) => p.startsWith('127.0.0.1:')), 'every port is bound to 127.0.0.1');
+  assert.deepEqual(mailSecrets('b'), {
+    mail_server_name: '127.0.0.1', mail_server_port: '1225', mail_server_method: 'login', mail_smtp_username: '', mail_app_password: 'scratch-not-a-real-password',
+  });
+  assert.equal(containerName('b'), 'mailpit-b');
+  assert.deepEqual(setSecretArguments('mail_server_port', '1125'), ['--command=set_secret', '--key=mail_server_port', '--value=1125']);
+});
+
+test('finds a slot\'s stream.json and the app\'s test helper beside its server', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'slot-'));
+  assert.throws(() => readStreamFile(folder), /No stream.json/);
+  writeFileSync(join(folder, 'stream.json'), '\uFEFF' + JSON.stringify({ slot: 'a', repo: 'knottyyoga', env: { HONUWARE_DB_NAME: 'stream_ky_a' } }));
+  assert.equal(readStreamFile(folder).slot, 'a');
+  const build = join(folder, 'build');
+  assert.throws(() => findTestHelper(join(build, 'server.exe')), /No \*_test_helper/);
+  mkdirSync(join(build, 'src', 'test_helper'), { recursive: true });
+  writeFileSync(join(build, 'src', 'test_helper', 'knottyyoga_test_helper.exe'), '');
+  assert.equal(findTestHelper(join(build, 'server.exe')), join(build, 'src', 'test_helper', 'knottyyoga_test_helper.exe'));
+});
+
+test('a walkthrough script gets its checks from packet.ps1\'s environment: the ui folder, the baselines, Mailpit\'s page and API, spelling', async () => {
+  const slot = mkdtempSync(join(tmpdir(), 'slot-'));
+  writeFileSync(join(slot, 'stream.json'), JSON.stringify({ slot: 'b' }));
+  const env = { WALK_PLAYWRIGHT: 'file:///C:/wt/ky/b/ui/node_modules/playwright/index.mjs', WALK_SLOT: slot, WALK_REPO: 'knottyyoga', WALK_ITEM: 'Beta 13.2' };
+  const checks: any = await checksFromEnvironment({ env, walkthrough: 'site-tour' });
+  assert.equal(checks.uiFolder.replace(/\\/g, '/'), 'C:/wt/ky/b/ui');
+  assert.deepEqual(checks.baselines, { repo: 'knottyyoga', walkthrough: 'site-tour' });
+  assert.deepEqual(checks.mailpit, { web: 'http://127.0.0.1:8225' });
+  assert.deepEqual(checks.spelling, { repoFolder: slot, base: 'master', repo: 'knottyyoga' });
+  assert.equal(((await checksFromEnvironment({ env, spellingBase: false })) as any).spelling, undefined);
+  assert.equal(((await checksFromEnvironment({ env: { ...env, WALK_ITEM: 'Beta 13.2' } })) as any).baselines.walkthrough, 'Beta 13.2');
+  await assert.rejects(() => checksFromEnvironment({ env: {} }), /WALK_PLAYWRIGHT/);
+});
+
+// ---- a real Mailpit, when Docker is there. Uses slot j's ports (1925, 8925) so a running slot is left alone.
+function dockerUp(): boolean {
+  try { execFileSync('docker', ['image', 'inspect', MAILPIT_IMAGE], { stdio: 'ignore' }); return true; } catch { return false; }
+}
+
+/** What mailio does for `login`: connect in plain text, EHLO, AUTH LOGIN with the user and password, then submit. */
+function sendLikeMailio(port: number, user: string, password: string, subject: string, html: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const socket = createConnection({ host: '127.0.0.1', port });
+    const lines: string[] = [];
+    const script = [
+      ['EHLO localhost', /^250 /m], ['AUTH LOGIN', /^334 /m], [Buffer.from(user).toString('base64'), /^334 /m], [Buffer.from(password).toString('base64'), /^235 /m],
+      [`MAIL FROM:<studio@example.test>`, /^250 /m], [`RCPT TO:<kit@example.test>`, /^250 /m], ['DATA', /^354 /m],
+      [`From: Studio <studio@example.test>\r\nTo: Kit <kit@example.test>\r\nSubject: ${subject}\r\nContent-Type: text/html; charset=utf-8\r\n\r\n${html}\r\n.`, /^250 /m], ['QUIT', /^221 /m],
+    ] as [string, RegExp][];
+    let step = -1;
+    let buffer = '';
+    const next = () => { step++; if (step < script.length) socket.write(script[step][0] + '\r\n'); };
+    socket.setTimeout(15000, () => { socket.destroy(); reject(new Error(`SMTP timed out at step ${step}: ${lines.join(' | ')}`)); });
+    socket.on('error', reject);
+    socket.on('data', (d) => {
+      buffer += d.toString();
+      const parts = buffer.split('\r\n');
+      if (parts.length < 2 || !/^\d{3} /.test(parts[parts.length - 2])) return;   // a reply ends on a line like "250 OK"
+      lines.push(buffer.trim());
+      const ok = step < 0 ? /^220 /m.test(buffer) : script[step][1].test(buffer);
+      buffer = '';
+      if (!ok) { socket.destroy(); reject(new Error(`SMTP step ${step} (${step >= 0 ? script[step][0].slice(0, 20) : 'greeting'}) got: ${lines[lines.length - 1]}`)); return; }
+      if (step === script.length - 1) { socket.end(); resolve(lines.join('\n')); return; }
+      next();
+    });
+  });
+}
+
+test('a real Mailpit takes the plain AUTH LOGIN the mail helper uses, and the kit\'s email check reads, checks and screenshots what arrived',
+  { skip: dockerUp() ? false : `Docker or ${MAILPIT_IMAGE} isn't there`, timeout: 120000 }, async () => {
+    const slot = 'j';
+    const { smtp, web } = await startMailpit(slot, () => undefined);
+    try {
+      const m = { web: `http://127.0.0.1:${web}` };
+      await clearMessages(m);
+      const transcript = await sendLikeMailio(smtp, 'studio@example.test', 'scratch-not-a-real-password', 'Your booking', '<html><body><p>Hello {first_name}</p><a href="http://127.0.0.1:1/dead">Receipt</a></body></html>');
+      assert.match(transcript, /235 /);
+      const shots: string[] = [];
+      const results = await checkNewEmails(m, new Set(), { folder: mkdtempSync(join(tmpdir(), 'mail-')), screenshotPage: async (url) => { shots.push(url); } });
+      assert.equal(results.length, 1);
+      assert.equal(results[0].subject, 'Your booking');
+      assert.deepEqual(results[0].placeholders, ['{first_name}']);
+      assert.equal(results[0].links.filter((l) => !l.ok).length, 1);
+      assert.match(shots[0], new RegExp(`^http://127\\.0\\.0\\.1:${web}/view/.+\\.html$`));
+      const page = await fetch(shots[0]);
+      assert.equal(page.status, 200);
+      assert.match(await page.text(), /Hello \{first_name\}/);
+    } finally {
+      stopMailpit(slot, () => undefined);
+    }
+  });

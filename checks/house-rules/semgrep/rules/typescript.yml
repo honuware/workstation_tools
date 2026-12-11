@@ -1,0 +1,70 @@
+rules:
+  - id: ts-inline-component-template
+    languages: [typescript]
+    severity: ERROR
+    message: "Inline @Component template: use templateUrl with its own .html file"
+    metadata:
+      source: "knottyyoga/ui/CLAUDE.md \"Component Guidelines\" (always separate files for templates and styles); memory:MEMORY.md Architecture (Angular components: separate templateUrl/styleUrls); plan D19.5.1"
+    paths:
+      include: ["*.ts"]
+      exclude: ["*.spec.ts"]
+    pattern: |
+      @Component({..., template: $TEMPLATE, ...})
+      class $CLASS { ... }
+
+  - id: ts-inline-component-styles
+    languages: [typescript]
+    severity: ERROR
+    message: "Inline @Component styles: use styleUrls with its own .scss file (and no styling in the component's TypeScript)"
+    metadata:
+      source: "knottyyoga/ui/CLAUDE.md \"Component Guidelines\"; memory:MEMORY.md Architecture (separate templateUrl/styleUrls); plan D19.5.1 (no inline styles: in a component)"
+    paths:
+      include: ["*.ts"]
+      exclude: ["*.spec.ts"]
+    pattern: |
+      @Component({..., styles: $STYLES, ...})
+      class $CLASS { ... }
+
+  - id: ts-spy-on-testbed-matdialog
+    languages: [typescript]
+    severity: ERROR
+    message: "spyOn(TestBed.inject(MatDialog), ...) misses the component's own MatDialog; spy on the component's instance after createComponent"
+    metadata:
+      source: "memory:gotcha_matdialog_spy_own_injector"
+    paths:
+      include: ["*.spec.ts"]
+    pattern: spyOn(TestBed.inject(MatDialog), ...)
+
+  - id: ts-app-component-selector-prefix
+    languages: [typescript]
+    severity: ERROR
+    message: "App component selectors use the app- prefix (hw- is for @honuware/ui library components)"
+    metadata:
+      source: "knottyyoga/ui/CLAUDE.md \"@honuware/ui component library\" (library selectors use hw-; the app uses app-)"
+    paths:
+      include: ["ui/src/app/"]
+      exclude: ["*.spec.ts"]
+    patterns:
+      - pattern: |
+          @Component({..., selector: $SELECTOR, ...})
+          class $CLASS { ... }
+      - metavariable-regex:
+          metavariable: $SELECTOR
+          regex: "^['\"`](?!app-|\\[)"
+
+  - id: ts-library-component-selector-prefix
+    languages: [typescript]
+    severity: ERROR
+    message: "Library component selectors use the hw- prefix"
+    metadata:
+      source: "knottyyoga/ui/CLAUDE.md \"@honuware/ui component library\" (library component selectors use the hw- prefix)"
+    paths:
+      include: ["projects/"]
+      exclude: ["*.spec.ts"]
+    patterns:
+      - pattern: |
+          @Component({..., selector: $SELECTOR, ...})
+          class $CLASS { ... }
+      - metavariable-regex:
+          metavariable: $SELECTOR
+          regex: "^['\"`](?!hw-|\\[)"

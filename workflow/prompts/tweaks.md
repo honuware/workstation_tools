@@ -9,6 +9,8 @@ Mason reviewed the packet and wrote what he'd like different: the unticked lines
    1. make the change on the branch, with a test where it changes behaviour, and commit;
    2. tick its box, and write under it what you did (`templates\sections\tweaks.md`).
    If a line asks for something that isn't a tweak (a new feature, a different phase), don't build it: write under it why, and leave it unticked for Mason.
+   **A design suggestion Mason ticked is one of his tweaks too:** each `- [x]` line under `## Design` that has no nested `Done in` or `Not done:` line yet. Make it the same way, and write the answer under it in the same words.
+   **Record each in `## Opportunities for improvement`** (D18 §2b): one entry for each tweak line you worked on (kind `your tweak`) and each design suggestion (kind `a design suggestion you ticked`), quoting Mason's line word for word, with the commit and, for a tweak that changed what a screen shows, its step ids (`templates\sections\opportunities-for-improvement.md`). A tweak you didn't do (`Not done:`) is recorded too: the idea may still be a rule. Add the lines; never reword Mason's.
 3. **If a tweak changed something visible**, show it:
    1. Change the walkthrough script (`{vault}\media\{item}\walkthrough.mjs`), and the doc's walkthrough in `{doc}`, wherever the tweak changed a step or an Expect.
    2. Run the walkthrough again exactly as `prompts\walkthrough.md` steps 2 to 7 say: a fresh `{database}`, the slot's server, `npm run serve:stream`, a new run folder, `record.mjs`. Look at the screenshots.
@@ -23,14 +25,16 @@ Mason reviewed the packet and wrote what he'd like different: the unticked lines
 - **tweaks.R1 Every unticked line gets an answer:** done and ticked, or why not and left unticked. *(check: command C1)*
 - **tweaks.R2 A visible change is shown,** before and after. *(check: judge C4)*
 - **tweaks.R3 Only what Mason asked for.** *(check: judge C5)*
+- **tweaks.R4 Every tweak is recorded for learning,** word for word, in `## Opportunities for improvement`. *(check: command C7)*
 
 Plus `common.md`'s rules.
 
 ## Done when
 
-- C1 *(command)* Every line under `## Anything you'd like different?` is ticked, or has a nested line under it starting `Not done:`.
+- C1 *(command)* Every line under `## Anything you'd like different?` is ticked, or has a nested line under it starting `Not done:`; and every ticked `- [x]` suggestion under `## Design` has a nested line starting ``Done in `` or `Not done:`.
 - C2 *(command)* If code changed since the stage started: `wst getGateResults --commit <the last commit> --passed`.
 - C3 *(command)* `wst check packet` (as in the walkthrough stage), and the latest run is newer than the last commit and the last change to `{doc}`.
 - C4 *(judge)* Each tweak that changed what a screen shows has before and after screenshots under it, of the steps it changed.
 - C5 *(judge)* The diff since the stage started does what the ticked lines ask, and nothing they don't.
 - C6 *(command)* Nothing listens on `{server_port}` or `{ng_serve_port}`, and `{folder}` is detached.
+- C7 *(command)* `wst check opportunities --note "{note}"`: each tweak line and each ticked design suggestion that this stage worked on has an entry in `## Opportunities for improvement` quoting it word for word, with its kind.

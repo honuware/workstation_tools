@@ -1,0 +1,60 @@
+rules:
+  - id: html-inline-style-attribute
+    languages: [generic]
+    severity: ERROR
+    message: "No style=\"...\" attribute in a template: put the rule in the component's .scss with theme tokens (a value that must be computed goes in the allow-list with its reason)"
+    metadata:
+      source: "plan D19.5.1 (no styling in the HTML); plan 6d.4"
+    paths:
+      include: ["*.html"]
+    pattern-regex: '<[a-zA-Z][^<>]*\sstyle\s*=\s*["'']'
+
+  - id: html-style-binding
+    languages: [generic]
+    severity: ERROR
+    message: "No [style.x], [ngStyle] or [attr.style] binding in a template: use a class, or a CSS custom property set once (allow-list the computed ones with a reason)"
+    metadata:
+      source: "plan D19.5.1 (no [style.x] binding); memory:feedback_site_theme_fonts (never [style.fontFamily])"
+    paths:
+      include: ["*.html"]
+    pattern-regex: '\[(?:style\.[A-Za-z0-9_.%-]+|ngStyle|attr\.style)\]'
+
+  - id: html-style-block
+    languages: [generic]
+    severity: ERROR
+    message: "No <style> block in a template"
+    metadata:
+      source: "plan D19.5.1 (no <style> block)"
+    paths:
+      include: ["*.html"]
+    pattern-regex: '<style[\s>]'
+
+  - id: html-raw-date-time-input
+    languages: [generic]
+    severity: ERROR
+    message: "Dates use mat-datepicker and times use mat-timepicker, never a raw type=date/time input"
+    metadata:
+      source: "memory:feedback_date_time_pickers"
+    paths:
+      include: ["*.html"]
+    pattern-regex: '<input\b[^<>]*\btype\s*=\s*["''](?:time|date|datetime-local)["'']'
+
+  - id: html-tailwind-raw-colour-ramp
+    languages: [generic]
+    severity: WARNING
+    message: "Prefer the semantic Tailwind utilities (text-body, text-muted, border-line, bg-surface...) over the raw colour ramp so a studio's palette reaches them"
+    metadata:
+      source: "knottyyoga/ui/CLAUDE.md \"Design Tokens\" (prefer these over Tailwind's raw ramp: text-gray-500, border-gray-300)"
+    paths:
+      include: ["*.html"]
+    pattern-regex: '\b(?:text|bg|border|ring|fill|stroke|divide|outline)-(?:gray|slate|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b'
+
+  - id: html-font-link
+    languages: [generic]
+    severity: ERROR
+    message: "No font <link> in a page: fonts load from the studio's Site Fonts"
+    metadata:
+      source: "memory:feedback_site_theme_fonts (a static Google Fonts <link> in index.html was removed); plan D19.5.2"
+    paths:
+      include: ["*.html"]
+    pattern-regex: 'fonts\.(?:googleapis|gstatic)\.com'

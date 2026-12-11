@@ -3,3 +3,6 @@
 
 # Visual Studio's per-machine state.
 .vs/
+
+# LayoutLens's virtual environment (checks/python/requirements.txt rebuilds it).
+checks/python/.venv/

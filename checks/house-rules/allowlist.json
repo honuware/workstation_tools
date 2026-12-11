@@ -1,0 +1,44 @@
+{
+  "entries": [
+    {
+      "rule": "studio-text-in-code",
+      "paths": ["**/database_helper/**", "**/seed_*.cpp", "**/seed_*.h"],
+      "reason": "Seed data: the studio's own rows are created here, which plan D19.5.3 allows."
+    },
+    {
+      "rule": "studio-text-in-code",
+      "paths": ["**/app_secret_values.*", "**/app_secret_keys.h"],
+      "reason": "The app's default site settings, seeded into config_secrets for the first studio (seed data)."
+    },
+    {
+      "rule": "studio-text-in-code",
+      "paths": ["**/test_helper/**"],
+      "reason": "Test tooling (knottyyoga_test_helper commands for scratch databases): plan D19.5.3 allows studio text in tests."
+    },
+    {
+      "rule": "studio-text-in-code",
+      "paths": ["**/*.mock.ts"],
+      "reason": "The in-memory mock server for ng serve -c local holds the first studio's sample data (seed data for the mock)."
+    },
+    {
+      "rule": "scss-raw-media-query",
+      "paths": ["**/mixins/_breakpoints.scss"],
+      "reason": "The breakpoints mixin itself is where the one allowed @media lives."
+    },
+    {
+      "rule": "scss-deprecated-colour-alias",
+      "paths": ["**/_variables.scss"],
+      "reason": "_variables.scss defines the deprecated aliases (kept so existing theme-* Tailwind classes work), so it must name them."
+    },
+    {
+      "rule": "html-font-link",
+      "paths": ["ui/src/index.html"],
+      "reason": "The page shell's site-head block: the server replaces it per site (Beta feedback 9.4); what is in the file is only the seed's starting fonts for ng serve."
+    },
+    {
+      "rule": "html-style-binding",
+      "paths": ["**/pages/admin/style-guide/**", "**/pages/manage/site-theme/**", "**/pages/manage/site-fonts/**"],
+      "reason": "The Site Theme and Site Fonts editors and the style guide preview the studio's own families and colours from data (memory:feedback_site_theme_fonts lists them as the exceptions)."
+    }
+  ]
+}

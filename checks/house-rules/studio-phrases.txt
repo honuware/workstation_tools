@@ -1,0 +1,8 @@
+# Studio phrases refused in code (plan D19.5.3): templates, TypeScript, C++ (strings), SCSS.
+# One phrase per line; '#' starts a comment. Matching ignores case, and a space in a phrase
+# also matches nothing, '_' or '-' ("Knotty Yoga" finds knottyyoga, knotty_yoga, Knotty-Yoga).
+# They are allowed only in seed data and tests: see allowlist.json, each entry with its reason.
+# Mason: add the studio's own phrases here (the plan says the list belongs in the repo note;
+# until that note exists, this file is the list).
+Knotty Yoga
+2545 152nd Ave

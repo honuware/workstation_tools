@@ -8,33 +8,64 @@ The kernel reads the tables in this file by their headings, so keep the headings
 
 Each stage of a work item is a new `claude -p` session (D13), started by `wst dispatchAgent` in the item's slot, with these settings. Models are pinned by full ID; to try a new one, `wst eval --model <id>` first (`evals\README.md`).
 
-| Stage | Model | Effort | Settings | Prompt | Closer | Max turns | Max spend (USD) | Needs a slot |
-|---|---|---|---|---|---|---|---|---|
-| build | claude-sonnet-5-5 | high | build | build | requestReview | 300 | 15 | yes |
-| option | claude-sonnet-5-5 | high | build | option | submitOption | 150 | 5 | yes |
-| review | claude-opus-5-5 | high | review | review | submitReview | 80 | 5 | yes |
-| fix | claude-sonnet-5-5 | high | build | fix | submitFixes | 150 | 5 | yes |
-| walkthrough | claude-sonnet-5-5 | medium | walkthrough | walkthrough | submitWalkthrough | 150 | 5 | yes |
-| tweaks | claude-sonnet-5-5 | medium | walkthrough | tweaks | submitTweaks | 100 | 5 | yes |
-| restack | claude-sonnet-5-5 | high | build | restack | submitRestack | 150 | 5 | yes |
-| merge | claude-sonnet-5-5 | medium | merge | merge | submitMerge | 60 | 5 | yes |
-| ci | claude-haiku-5-5 | low | observer | ci | submitCi | 30 | 1 | no |
-| compare | claude-opus-5-5 | high | observer | compare | submitComparison | 60 | 5 | no |
-| choose | claude-sonnet-5-5 | low | merge | choose | submitChoice | 30 | 1 | no |
+| Stage | Model | Effort | Settings | Prompt | Closer | Max turns | Max spend (USD) | Needs a slot | Pays with |
+|---|---|---|---|---|---|---|---|---|---|
+| build | claude-sonnet-5-5 | high | build | build | requestReview | 300 | 15 | yes | plan |
+| option | claude-sonnet-5-5 | high | build | option | submitOption | 150 | 5 | yes | plan |
+| review | claude-opus-5-5 | high | review | review | submitReview | 80 | 5 | yes | plan |
+| fix | claude-sonnet-5-5 | high | build | fix | submitFixes | 150 | 5 | yes | plan |
+| walkthrough | claude-sonnet-5-5 | medium | walkthrough | walkthrough | submitWalkthrough | 150 | 5 | yes | plan |
+| breakit | claude-sonnet-5-5 | high | hostile | breakit | submitBreakit | 150 | 5 | yes | plan |
+| breakit-fix | claude-sonnet-5-5 | high | walkthrough | breakit-fix | submitBreakitFixes | 150 | 5 | yes | plan |
+| breakit-review | claude-opus-5-5 | high | review | breakit-review | submitBreakitReview | 60 | 3 | yes | plan |
+| design | claude-opus-5-5 | medium | (none: a batch request) | design | submitDesign | 1 | 1 | no | credit |
+| design-fix | claude-sonnet-5-5 | high | walkthrough | design-fix | submitDesignFixes | 150 | 5 | yes | plan |
+| tweaks | claude-sonnet-5-5 | medium | walkthrough | tweaks | submitTweaks | 100 | 5 | yes | plan |
+| restack | claude-sonnet-5-5 | high | build | restack | submitRestack | 150 | 5 | yes | plan |
+| merge | claude-sonnet-5-5 | medium | merge | merge | submitMerge | 60 | 5 | yes | plan |
+| ci | claude-haiku-5-5 | low | observer | ci | submitCi | 30 | 1 | no | plan |
+| compare | claude-opus-5-5 | high | observer | compare | submitComparison | 60 | 5 | no | plan |
+| choose | claude-sonnet-5-5 | low | merge | choose | submitChoice | 30 | 1 | no | plan |
+| explore | claude-sonnet-5-5 | high | hostile | explore | submitExplore | 40 | 1.50 | yes | credit |
+| triage | claude-sonnet-5-5 | high | (none: a batch request) | triage | submitTriage | 1 | 0.25 | no | credit |
 
 Sessions that aren't stages of an item:
 
-| Session | Model | Effort | Settings | Prompt | Closer | Max turns | Max spend (USD) |
-|---|---|---|---|---|---|---|---|
-| dispatcher | claude-sonnet-5-5 | medium | observer | dispatcher | endDispatch | 30 | 1 |
-| planner | claude-opus-5-5 | high | observer | plan-to-tasks | endPlanning | 60 | 5 |
-| judge | claude-haiku-5-5 | low | observer | judge | (its answer) | 20 | 0.5 |
-| judge, hard | claude-sonnet-5-5 | medium | observer | judge | (its answer) | 20 | 1 |
-| summary | claude-haiku-5-5 | low | observer | summary | sendSummary | 10 | 0.25 |
+| Session | Model | Effort | Settings | Prompt | Closer | Max turns | Max spend (USD) | Pays with |
+|---|---|---|---|---|---|---|---|---|
+| dispatcher | claude-sonnet-5-5 | medium | observer | dispatcher | endDispatch | 30 | 1 | plan |
+| planner | claude-opus-5-5 | high | observer | plan-to-tasks | endPlanning | 60 | 5 | plan |
+| judge | claude-haiku-5-5 | low | observer | judge | (its answer) | 20 | 0.5 | credit |
+| judge, hard | claude-sonnet-5-5 | medium | observer | judge | (its answer) | 20 | 1 | credit |
+| summary | claude-haiku-5-5 | low | observer | summary | sendSummary | 10 | 0.25 | credit |
 
+- **Pays with** (D18, *Paying for it*; OQ-31): `plan` sessions run with `ANTHROPIC_API_KEY` removed and use Mason's plan; `credit` sessions and batch requests use the key and are counted against the month's credit (**The credit**, below). Building, reviewing, fixing, the walkthrough and **break it** (it needs tools, every turn depends on the last, so it can't be batched) pay with the plan; the checking that is one question, or a paced run of its own, pays with the credit.
+- **The order of an item's stages** (D13): build, review, fix, walkthrough, then **break it**, then **design**, then `For you`. Break it, its fix and the fix's review (`breakit`, `breakit-fix`, `breakit-review`) happen only when the walkthrough reported something a user can reach (`user_surface` above 0); an item that changes nothing a user can reach (a refactor) skips them. Design happens only when a script marked a step changed (`changed_steps` above 0) and the credit is there; its fix (`design-fix`) happens once. Neither break it nor design reads `## Hand-over` (D13).
+- **A batch stage** (`design`, `triage`, and the screenshot reviews of **Batch requests** below) isn't a `claude -p` session: the kernel sends one request through the Message Batches API with the stage's prompt, the tick collects the answer, and the kernel's closer writes it where it goes. Its **Max turns** is 1 and its **Max spend** caps one request.
 - **Overrides.** A project note's `model` and `effort` replace these for its code stages (build, option, fix, tweaks, restack), as today (D16). A merge with conflicts (`merge_conflicts` above 0, set by the merge stage's first `wst` call) runs at effort `high` (D12).
 - **Which judge.** Each criterion marked *(judge)* says `hard` if it needs the stronger one; otherwise the plain judge answers.
-- **Settings files** are `settings\<name>.json`. `review` can't read the work vault (D13: the review never sees the hand-over).
+- **Settings files** are `settings\<name>.json`. `review` can't read the work vault (D13: the review never sees the hand-over). `hostile` is for the two sessions that play a hostile persona (`breakit`, `explore`): the same vault and code denials as `review`, no web tools, and no reading the credit key. The `breakit-review` session uses `review` (it reads the fix's commits and the finding file the kernel writes, nothing else), and `breakit-fix` and `design-fix` use `walkthrough` (they change code, and run the walkthrough's steps again).
+- **A hostile session writes files, not notes.** Like the review, `breakit` and `explore` can't read or write the work vault: they write `{run}\breakit.md` (or `explore.md`) and each replay script under `{run}\replays\`, and the closer copies them into the note and `media\{item}\breakit\`.
+
+## Batch requests
+
+One question in, one answer out, no tools, and nothing waits on it this minute (D18, *Batches*): sent through the Message Batches API at half price, by `wst sendBatch`. All of them pay with the credit. Each request's text is the prompt file in two parts: the **fixed instructions** first (nothing filled in, so the start of every request is identical and is cached at a tenth of the price), then `## This request` with the placeholders filled in (`wst check cache-order --prompt <file>` checks that no placeholder comes before it, except the **stable** ones: `{design_rules}`, `{house_rules}` and `{proposed_decided}` change only when Mason edits a file, so they may sit before it). The rules sit inside the fixed instructions; a prompt's `## Done when` is for the kernel and is **not** sent.
+
+| Request | Model | Effort | Prompt | Sent by | The answer goes to | Max output tokens |
+|---|---|---|---|---|---|---|
+| screenshot review | claude-haiku-5-5 | low | screenshot-haiku | `submitWalkthrough`, `submitTweaks`, `submitBreakitFixes`, `submitDesignFixes`: every capture of a step the run covers, unless seen before (`Baselines\seen.md`) | the step's result line in `## Walkthrough`, and `Baselines\seen.md` | 600 |
+| screenshot review, closer look | claude-sonnet-5-5 | medium | screenshot-sonnet | the same closers: the phone captures of a changed step, and any capture a script or Haiku flagged | the same | 1000 |
+| recording frames | claude-haiku-5-5 | low | frames | the same closers: the frames after each click of a step | the step's result line | 600 |
+| the words | claude-haiku-5-5 | low | words | the same closers: the visible text of each page the item changed, and its emails | the `## Walkthrough` section's text line | 800 |
+| design | claude-opus-5-5 | medium | design | the kernel, when `breakit` is done (or skipped) and every screenshot batch is in | `## Design` (through `submitDesign`) | 4000 |
+| triage | claude-sonnet-5-5 | high | triage | `submitBreakit`, `submitExplore`: one request per finding | the finding's decision and, for a work item, `createTask` (through `submitTriage`) | 800 |
+| sorting your tweaks | claude-sonnet-5-5 | medium | opportunities | `submitMerge`: the item's *Opportunities for improvement* | `Proposed rules.md` | 3000 |
+| platform text | claude-haiku-5-5 | low | platform-text | the 6d.4 run, after the walkthrough has run as both studios | a finding for each flagged text | 1500 |
+
+- **An item waiting on a batch** is `waiting-batch` (**Transitions**): the batch's id goes in the item's `batches` and in `Status.md`'s `open_batches`, and the item's `waiting` says what for. The tick checks every open batch every ten minutes, writes each answer where the table says, and moves a stage on only when **every** batch it waits on is in. A batch not back in 24 hours is sent once more (`batch_resends`, limit 1); if that fails too, the stage goes on without it and the note says so.
+- **Which model sees a capture** (D18 §1b) comes from the step-down (**The credit**): Haiku looks at every capture that isn't seen before; Sonnet only at what the table says, and not at all from step 1 on except what Haiku or a script flagged.
+- **Never seen again.** A capture whose hash `Baselines\seen.md` has with no open finding isn't sent; its earlier findings are copied to the step's line instead (D18 §1c).
+- **Duplicates.** A finding's fingerprint is checked first by `wst recordFinding`; whether a finding is the same as an open one on the same page, beyond the fingerprint, is the triage request's first question, so there is no request of its own for it.
 
 ## Closers
 
@@ -47,7 +78,14 @@ A stage ends by calling its closer. The closers are one command underneath (`wst
 | submitOption | option | | |
 | submitReview | review | `--findings-file {run}\findings.md` | Counts a review round. The review can't read or write the work vault (D13), so the kernel copies the file into the note's `## Review findings` and sets `findings` to the number of findings in it |
 | submitFixes | fix | `--beyond-findings` if the fixes changed more than the findings asked for | |
-| submitWalkthrough | walkthrough | | Records `packet_base_commit` |
+| submitWalkthrough | walkthrough | | Records `packet_base_commit`. Needs `wst report --user-surface <n>` first (the pages, endpoints and emails the diff changes) and `wst report --changed-steps <n>` (the kit's pixel comparison). Sends the screenshot batches |
+| submitBreakit | breakit | `--file {run}\breakit.md` | The kernel copies the file into `## Break it`, keeps each replay script, and sends one triage request per finding recorded with `wst recordFinding` (**Findings**) |
+| submitBreakitFixes | breakit-fix | | Counts the fix round. Sends the screenshot batches again if a step was run again |
+| submitBreakitReview | breakit-review | `--findings-file {run}\findings.md` | Counts a break-it review round, as `submitReview` does; the findings are copied under `## Break it` |
+| submitDesign | design | (the kernel's, from the batch's answer) | Writes `## Design`: each defect and each suggestion as a checkbox; sets `design_defects` and `design_suggestions` |
+| submitDesignFixes | design-fix | | Counts the design fix round. Sends the changed steps' screenshots and the design request once more |
+| submitExplore | explore | `--file {run}\explore.md` | The kernel records the findings, keeps the replay scripts, and sends one triage request each; the item completes |
+| submitTriage | triage | (the kernel's, from the batch's answer) | Runs the answer's `wst recordDecision` and `wst createTask`, after checking them against `prompts\triage.md`'s rules |
 | submitTweaks | tweaks | | |
 | submitRestack | restack | `--code-changed true` or `false` | Counts a restack for the day |
 | submitMerge | merge | | Checks sign-off, the merge and its gates, then **pushes** the merge commit (below) |
@@ -76,7 +114,24 @@ The kernel allows only these. Anything else is refused, with this table's line f
 | active / fix | submitFixes | active / walkthrough | |
 | active / fix | submitFixes `--beyond-findings` | active / review | |
 | active / walkthrough | submitWalkthrough, an option | option-ready / walkthrough | |
-| active / walkthrough | submitWalkthrough | for-you / walkthrough | "{item} is ready for you." |
+| active / walkthrough | submitWalkthrough, `user_surface` above 0 | active / breakit (the screenshot batches are open beside it) | |
+| active / walkthrough | submitWalkthrough, `user_surface` 0 | the next check (below) | |
+| active / breakit | submitBreakit, findings recorded | waiting-batch / breakit (one triage request per finding) | |
+| active / breakit | submitBreakit, nothing found | the next check | |
+| waiting-batch / breakit | every triage answer is in, and one decided "in the item" | active / breakit-fix | |
+| waiting-batch / breakit | every triage answer is in, none "in the item" | the next check | |
+| active / breakit-fix | submitBreakitFixes | active / breakit-review | |
+| active / breakit-review | submitBreakitReview, findings above 0, `breakit_review_rounds` within its budget | active / breakit-fix (the same round) | |
+| active / breakit-review | submitBreakitReview, no findings, or its budget is spent | the next check | |
+| **the next check** | `changed_steps` above 0, and the credit isn't spent | waiting-batch / design when a screenshot batch is still open, otherwise the design request is sent and it is waiting-batch / design | |
+| **the next check** | `changed_steps` 0, or the credit is spent | for-you / (the stage that was last) | "{item} is ready for you." (when the credit was spent: "{item} is ready for you; its design check was skipped because the month's credit is spent." and `skipped_checks` says which) |
+| waiting-batch / design | the design answer is in, defects above 0, `design_fix_rounds` 0 | active / design-fix | |
+| active / design-fix | submitDesignFixes | waiting-batch / design (the recheck) | |
+| waiting-batch / design | the answer is in, and there are no defects, or a fix round has been made | for-you / design | "{item} is ready for you." (a defect still open is listed in `## Design`) |
+| waiting-batch / any | a batch not back after its resend | the stage it was waiting to start, without that answer | |
+| queued / (none), an explore item | `dispatchAgent` | active / explore | |
+| active / explore | submitExplore | completed / explore | |
+| any / any | a finding of kind `security` is recorded | unchanged | "Security finding on {page}: {title}. It's in Findings." (at once, outside quiet hours) |
 | for-you / any | Mason adds unticked tweaks | for-you, then active / tweaks when dispatched | |
 | active / tweaks | submitTweaks | for-you / tweaks | "{item}: your tweaks are made; ready for you again." |
 | for-you / any | Mason ticks `signed_off` | for-you, then active / merge when dispatched | |
@@ -99,7 +154,10 @@ The kernel allows only these. Anything else is refused, with this table's line f
 | any unfinished / any | an item it's built on was rejected | queued / (none), branch kept | "{item} went back to Queued: {base} was rejected. Its branch is kept as {kept}." |
 
 - **`stage_state`** is `pending` (dispatched next), `running` (a session is on it) or `done` (its closer ran). A stage's closer sets `done`; `dispatchAgent` sets `running`.
-- **An item that's for-you, waiting-decision, waiting-options, waiting-choice, option-ready or blocked holds no slot** (D14). Its closer released it.
+- **An item that's for-you, waiting-decision, waiting-options, waiting-choice, waiting-batch, option-ready or blocked holds no slot** (D14). Its closer released it; the next stage takes a slot again when it's dispatched. (The slot's server and `ng serve` from the walkthrough are stopped, so a later stage starts them again.)
+- **`stage_state` while a batch is out:** the stage that sent it is `done`; the item's `waiting` says `waits for batch <batch id> (<what it asks>)`, and the tick sets the next stage `pending` when the answers are in.
+- **The explore item** is a work item of kind `explore` (`state.md`), made by the tick at priority `5 Someday`, not by a person; it ends `completed` when its closer has run.
+- **A break-it or design budget running out doesn't block the item** (**Budgets**): the finding or defect stays open, listed in its section, and the item goes to Mason with it.
 - **Signed off with open tweaks:** the tweaks go first, then the merge.
 - **Merges go in order** (D15): `dispatchAgent` refuses a merge while anything the item depends on hasn't completed.
 - **A repo whose note has a problem** (`wst check repos`, `skills\check-repo-notes`) gets nothing started: `dispatchAgent` refuses with the problem, and the `Queue` view's Machine table lists it (`Status.md`'s `repo_problems`).
@@ -136,8 +194,96 @@ Then: `git push origin <commit>:refs/heads/{main}`, never with `--force`, never 
 | Judge send-backs per stage | `judge_sendbacks` | 1 | blocked, with the judge's reason |
 | `ci` checks after a push | `ci_checks` | 12 (two hours) | blocked: "CI hasn't finished after two hours" |
 | Spend per day, all streams | | none (OQ-25) | |
+| Break-it fix rounds per item *(OQ-29)* | `breakit_fix_rounds` | 1 | the finding stays open in `## Break it`; the item carries on to the next check and goes to Mason with it listed |
+| Reviews of that fix, per item *(OQ-29)* | `breakit_review_rounds` | 2 | the same: whatever the review last found stays open and listed |
+| Design fix rounds per item *(OQ-30)* | `design_fix_rounds` | 1 | each defect still open stays listed in `## Design`; the item goes to Mason |
+| New work items from findings, per night *(OQ-29)* | `Status.md`'s `findings_items_tonight`, `findings_night` | 10 | the rest wait with status `waiting-night-cap` in the *Findings* view, and are made the next night. A security finding is never held back |
+| A finding's replays | `replays` (on the finding) | 1 | not reproduced: dropped. It is replayed once, on a fresh database; there's no second try |
+| Batch resends | `batch_resends` | 1 | the stage goes on without that answer, and says so in its note |
+| An explore run | **Stages** | 1.50 USD, 40 turns | counts as the run's one attempt; the findings it recorded stand |
 
 `attempts`, `gate_runs`, `resumes` and `judge_sendbacks` start again at 0 with each new stage.
+
+## Findings
+
+What the break-it and explore sessions, and the design stage, produce (D18 §3). A finding is a note in `Findings\` (`state.md`, `templates\sections\finding-note.md`).
+
+- **Kinds:** `security`, `bug`, `friction`, `dead end`, `design`. A *gap* (a missing feature, persona 8) is not a kind: it goes in `Gaps.md` and never becomes a work item by itself (`templates\sections\gap-note.md`).
+- **Fingerprint:** `{kind}|{page}|{element}`, lower case: the route as the person sees it (`/my/membership`), and the element by its role and name (`button:Confirm`, `field:email`), or `page` when the finding is about the page. `wst recordFinding` refuses a second **open** finding with the same fingerprint, whoever finds it, so the same dead end isn't reported every night.
+- **Recording:** `wst recordFinding --kind <kind> --persona <n> --page <route> --element <e> --source breakit|explore --replay <script> --title "…" --body-file <path>`. A bug or security finding needs a replay script; friction, a dead end and a design finding need the steps in words.
+- **Replaying:** `wst replay <finding>` (kernel) runs the replay script, through the build queue, on a fresh `stream_*` database, sets `reproduced` to `reproduced` or `not reproduced`, and a finding that didn't reproduce is `dropped`. A bug counts only with `reproduced` (the validator checks). `wst replay --finding <finding> --commit <commit>` replays it against a given commit's build without changing the finding: the build stage of an item made from a finding uses it to show its regression test fails before the fix and passes after (`build.md` C10).
+- **Triage** (`prompts\triage.md`) is run on every recorded finding, as a batch request, once it has been replayed. Its priority for a work item comes from the kind:
+
+| Kind | Priority of the work item it becomes | Tells Mason |
+|---|---|---|
+| security | `2 High` | at once, outside quiet hours |
+| bug | `3 Normal` | in the 9 AM summary |
+| friction | `4 Low` | no |
+| dead end | `4 Low` | no |
+| design | `4 Low` | no |
+
+- **A finding in the item that is small** isn't a work item: it's fixed on the item's branch (`breakit-fix`), reviewed (`breakit-review`) and recorded in `## Break it` (OQ-29). A security finding in the item is fixed there too, and Mason is told at once, as for any security finding.
+- **A friction fix that is really a design choice** goes through D10 when its work item is built (its note says so), so Mason sees the options first.
+- **The night cap** applies to work items made from findings: 10 a night (**Budgets**).
+
+## Explore
+
+Settings for the explore runs (D18 §3, OQ-33 as changed in 0.27 and OQ-39):
+
+| Setting | Value |
+|---|---|
+| Runs a night | about one: one `explore` item is made per night, only if a slot is idle and today's explore allowance has room (**The credit**, P5) |
+| Spend per run | 1.50 USD |
+| Turns per run | 40 |
+| Model, effort | `claude-sonnet-5-5`, high |
+| Priority | `5 Someday`: it runs only in a slot nothing else can use |
+| Persona rotation | `Personas.md`, 1 to 8 in order; the next one is `Status.md`'s `explore_persona` plus one, back to 1 after 8 |
+| Database | the persona's *Starts from* in `Personas.md`; for *both*, `Status.md`'s `explore_start_data` flips each time |
+| What it tests | `master`, not an item: every confirmed finding becomes a work item (the night cap applies) |
+| Driven with | the Playwright CLI, with page snapshots written to files under `{run}\snapshots\`, rather than the Playwright MCP server |
+
+The number of personas in `Personas.md` is the rotation's length; adding a persona there lengthens it.
+
+## The credit
+
+The plan's API credit (D18, *Paying for it*; OQ-31, OQ-38, OQ-39). Settings, then the rules the tick follows. Every number is an estimate until the pilot measures it (Phase 11).
+
+| Setting | Value |
+|---|---|
+| Monthly amount (USD) | 100 |
+| Renewal day | *(empty until Mason has linked the Console organization, Phase 10.3; empty means no credit session or batch starts, and every session uses the plan)* |
+| Key file | `%USERPROFILE%\.wst\credit_key` (`prompts` and notes never name its contents; `guard.md` G25) |
+| Last days | 7 |
+
+**The shares** (USD of the month's 100):
+
+| Share | USD | Pays for |
+|---|---|---|
+| per-item checks | 60 | the screenshot reviews, frames and words, design (and its recheck), triage, *Opportunities for improvement*: about 1 USD an item, about 60 items |
+| explore | 30 | the explore runs: about one a night at up to 1.50 USD |
+| daily | 5 | the 9 AM summary, the night report, and the judge |
+| kept back | 5 | a batch resend, and a month with more items than expected |
+
+**Rules** the tick follows (8.2), each in the order it applies:
+
+1. **P1 Counting.** Each credit session's and batch's cost is added to its share when its result comes in: a session's from its `stream-json` result, a batch's from its usage at the batch prices. `Status.md` holds each share's spend and the month's total.
+2. **P2 The day's allowance.** At the first tick of each day, each share's allowance is what is left of the share divided by the days left in the month, counting today (the month runs to `renewal day`). Money not spent today therefore raises every later day's allowance evenly, with no other bookkeeping. The *kept back* share has no allowance; it is spent only by a resend, or by a per-item check when the per-item share itself is used up.
+3. **P3 Stepping down** (per-item checks only), each day and each time a check is about to start. The expected cost of a check depends on the step:
+
+| Step | What changes | Expected cost of an item's checks |
+|---|---|---|
+| 0 | full: Haiku on every capture not seen before, Sonnet on the phone captures of changed steps and on anything flagged, design on Opus | about 1.00 USD |
+| 1 | Sonnet only on what Haiku or a script flagged | about 0.65 USD |
+| 2 | Haiku on phones and desktop only, in-between sizes left to the scripts | about 0.55 USD |
+| 3 | and design on Sonnet instead of Opus | about 0.30 USD |
+
+   The step is the **lowest-numbered step whose expected cost times the day's expected items fits today's per-item allowance** (the items already at or past their walkthrough today, or the last seven days' mean of items a day, whichever is more; 2 before the pilot has data). If even step 3 doesn't fit, it stays on step 3: per-item checks never stop outright until the whole credit is spent. The step is worked out again each time, so a good day steps back up. Each change of step is written to `Status.md`'s `credit_step` and named in the 9 AM summary.
+4. **P4 The last seven days.** When seven or fewer days are left, pacing stops: the kept-back 5 USD is released to the per-item and explore shares, per-item checks stay on step 0, and explore starts whenever an idle slot allows. Explore may spend everything except **the per-item reserve**: the per-item checks' mean daily spend over the last seven days times the days left. The aim is a month that ends with the credit at about zero.
+5. **P5 Explore** starts a run only if explore's spend so far today is below today's explore allowance (P2) and the per-item reserve (P4) isn't touched. One run may overshoot the allowance by its cap, and tomorrow's allowance takes that into account.
+6. **P6 Spent.** When the whole month's spend reaches the amount, `Status.md`'s `credit_state` is `spent`: no credit session or batch starts until the renewal day, the checking an item reaches (design, the screenshot reviews) is skipped with `skipped_checks` and its note says so, and the 9 AM summary says the credit is spent and when it renews. Building, reviewing, fixing, the walkthrough and break it go on, on the plan.
+7. **P7 Starting.** A credit session or batch starts only if its share has money left, the month isn't spent, and its cap fits in what the month has left. `credit_state` is `ok`, `stepped-down` or `spent`.
+
+**The key** is set only for a `credit` session, in that session's environment (`sessions`, 8.1); it is never set globally, and never appears in a prompt, a note or a run record. As a second guard the Console organization has no card and no automatic top-up (10.3).
 
 ## Priority
 
@@ -169,7 +315,7 @@ One heavy job at a time on this machine, for every session and every repo (D2). 
 
 ## Quiet hours
 
-Midnight to 9 AM local time: nothing is sent. 11:59 PM isn't quiet; 12:00 AM is; 9:00 AM isn't. What would have been sent is held in `Status.md`'s `held`, and the `Queue` view lists it. The first tick from 9 AM starts the summary session (`prompts\summary.md`), which sends one message for the night.
+Midnight to 9 AM local time: nothing is sent, except a **security finding** (**Findings**), which is sent at once, as is a failed live-site check (6d.3). 11:59 PM isn't quiet; 12:00 AM is; 9:00 AM isn't. What would have been sent is held in `Status.md`'s `held`, and the `Queue` view lists it. The first tick from 9 AM starts the summary session (`prompts\summary.md`), which sends one message for the night.
 
 Notifications go to the desktop always, and to the phone when `notify.json` in the state folder names an ntfy topic. Each is sent once per item and reason (`notified` on the item). Stage sessions never notify; the kernel does.
 
@@ -190,6 +336,8 @@ Two slots, `a` and `b` (OQ-7). A slot has a long-lived worktree per repo, `C:\Us
 | Server port | `server_port` + 100 | `server_port` + 200 |
 | `ng serve` port | `ng_serve_port` + 10 | `ng_serve_port` + 20 |
 | Walkthrough port | `walkthrough_port` + 10 | `walkthrough_port` + 20 |
+| Mailpit SMTP port | `mailpit_port` + 10 | `mailpit_port` + 20 |
+| Mailpit web port | `mailpit_web_port` + 10 | `mailpit_web_port` + 20 |
 | Walkthrough database | `{database_prefix}_a` | `{database_prefix}_b` |
 | Linux volumes | each of `linux_volumes` + `-a` | + `-b` |
 | Listening address | `127.0.0.1` | `127.0.0.1` |
@@ -205,12 +353,20 @@ The tick keeps each item note in the folder its properties say, and its line in 
 | Status | Folder |
 |---|---|
 | queued | `Queued\` |
-| active, waiting-options, option-ready; blocked with a branch | `Active\` |
+| active, waiting-options, waiting-batch, option-ready; blocked with a branch | `Active\` |
 | blocked without a branch | `Queued\` |
 | for-you, waiting-decision, waiting-choice | `For you\` |
 | completed, rejected, dropped, chosen, not-chosen | `Completed\{yyyy}\{MM}\`, by `completed_on` |
 
 Comparison notes go in `For you\` while open, and to `Completed\{yyyy}\{MM}\` once chosen. Media never moves: `media\{item}\run-{n}\`, embedded by its path from the vault's top.
+
+Checking notes (D18), which the tick doesn't move:
+- `Findings\`: one note per finding, kept for good (`templates\sections\finding-note.md`); its status says where it is, and the `Findings` view lists them.
+- `Gaps.md` at the vault's top: the one note of missing features (`templates\sections\gap-note.md`).
+- `Night reports\{yyyy-MM-dd}.md`: one note a night, a line for each night check (`templates\sections\night-report.md`).
+- `Proposed rules.md` at the vault's top (`Proposed rules.md` in this folder is its starting copy).
+- `Baselines\`: the screenshot baselines and `seen.md`, in the media folder (D18 §1c).
+- Replay scripts: `media\{item}\breakit\` for an item's, `media\explore\{date}\` for an explore run's.
 
 ## The tick
 
@@ -218,6 +374,7 @@ Every minute from Task Scheduler, at log-on and after (`skills\register-tick`). 
 
 1. **Is there anything to do?** In code, at no token cost. Yes when any of these changed since the last tick (a fingerprint in `Status.md`): a slot is free and an item is `queued` or has `stage_state: pending`; a session's process ended; a property Mason writes (`signed_off`, `priority`, `status`, `depends_on`), a tweak line or a comparison note's tick changed; an item's `not_before` passed; a base branch moved. If none, it does only steps 3 to 5 and exits.
 2. **Start the dispatcher session** (`prompts\dispatcher.md`), unless one is running or the usage limit is in force.
+2a. **Batches and the credit** (D18; no session): collects every open batch that is due (every ten minutes), writes each answer where **Batch requests** says, and moves each waiting stage on when all its batches are in; resends a batch not back in 24 hours; adds each result's cost to its share; at the day's first tick, works out each share's allowance and the step (**The credit**, P2 and P3); and makes the night's explore item when its conditions hold (**Explore**).
 3. **Folders and the master list** follow the notes (**Folders**).
 4. **Notifications:** sends what's due, holds in quiet hours; at the first tick from 9 AM, starts the summary session; after a restart or a gap of 30 minutes with work waiting, one "Back after a restart: resumed {n} stage(s)."
 5. **Once a day:** the media clean-up (below), and run records older than 90 days removed (failures kept).
@@ -278,3 +435,24 @@ What `sessions` fills into a prompt. A placeholder with no value is an error, so
 | `{chosen}` | the choose stage: the letter Mason ticked |
 | `{merge_commit}`, `{pushed_commit}` | the ci stage's |
 | `{now}` | the time, `M/d/yyyy h:mm tt` |
+| `{persona}`, `{persona_text}` | `breakit`, `explore`: the persona's number, and its section of `Personas.md` |
+| `{start_data}` | `explore`: `blank` or `lived-in`, from the persona's *Starts from* (`Status.md`'s `explore_start_data` for *both*) |
+| `{lived_in_data}` | the repo note's `lived_in_data` command, or empty |
+| `{mailpit_port}`, `{mailpit_web_port}`, `{slot_ports}` | the slot's Mailpit ports, and every port of the slot's (`server_port`, `ng_serve_port`, `walkthrough_port`, the Mailpit two) joined with a vertical bar (for a pattern): what the hostile guard rules fill in (`guard.md`) |
+| `{surface}` | `breakit`, `triage`: the text of `{run}\surface.md`, the pages, endpoints and emails the diff changes (the walkthrough's `user_surface` list) |
+| `{touches}` | `triage`: the item's Touches line |
+| `{findings_items_tonight}` | `triage`: the work items made from findings tonight (`Status.md`'s `findings_items_tonight`), out of the night cap |
+| `{studio_name}` | `words`, `platform-text`: the studio's name from its Studio Settings, as the run's database holds it |
+| `{haiku_findings}` | `screenshot-sonnet`: what Haiku found on the capture, in its answer's form |
+| `{plan_text}` | `breakit`, `design`, `triage`: phase `{phase}`'s text in `{doc}`, from its heading to the next at its level |
+| `{finding}`, `{finding_text}`, `{finding_file}` | a finding's note name, its text, and the file the kernel wrote it to (`{run}\finding.md`) |
+| `{open_findings}` | `triage`: the open findings on the same page, with their fingerprints |
+| `{fix_base}`, `{fix_commits}` | `breakit-review`: the commit before the break-it fix started, and the range `{fix_base}..HEAD` |
+| `{defects}` | `design-fix`: the defects in `## Design`, each with its rule and step |
+| `{step}`, `{step_text}`, `{expect}`, `{script_findings}` | the screenshot prompts: a step's id, its text, its Expect line, and what the scripts found on it |
+| `{capture}`, `{marks}`, `{size}`, `{engine}` | the screenshot prompts: the image, the numbered boxes drawn on it (element number, role, name), its width and its engine |
+| `{frames}`, `{page_texts}` | the `frames` and `words` prompts: the frames after a click, and the visible text of each changed page and email |
+| `{contact_sheets}`, `{review_findings}` | `design`: the contact sheet of each changed step (phones, then wider screens), and §1b's findings for those steps |
+| `{design_rules}`, `{house_rules}`, `{proposed_decided}` | `design`, `opportunities`: the text of `Design rules.md`, the house rules list, and the accepted and declined parts of `Proposed rules.md` |
+| `{entries}` | `opportunities`: the item note's *Opportunities for improvement* entries |
+| `{texts_both}` | `platform-text`: the text that was identical on both studios' pages, listed per page |

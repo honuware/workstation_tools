@@ -19,7 +19,8 @@
       "Bash(npm:*)",
       "Bash(docker:*)",
       "Bash(aws:*)",
-      "Bash(ssh:*)"
+      "Bash(ssh:*)",
+      "Read(//c/Users/mason/.wst/**)"
     ]
   }
 }

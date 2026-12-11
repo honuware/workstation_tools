@@ -1,0 +1,29 @@
+// Planted examples for the SCSS semgrep rules (see widget.component.ts for the marker convention).
+@use "mixins/breakpoints" as bp;
+
+.right-form {
+  font-family: var(--font-body);
+  color: var(--theme-text);
+  @include bp.at-least(md) { flex-direction: row; }
+}
+
+// ruleid: scss-raw-media-query
+@media (max-width: 600px) {
+  .bad { display: none; }
+}
+
+.alias {
+  // ruleid: scss-deprecated-colour-alias
+  color: var(--gray);
+}
+
+// ruleid: scss-font-face
+@font-face {
+  font-family: var(--font-body);
+}
+
+.fonts {
+  // ruleid: scss-literal-font-family-keyword
+  font-family: monospace;
+  font-family: inherit;
+}

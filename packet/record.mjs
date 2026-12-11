@@ -95,11 +95,38 @@ export function makeRecording(runFolder, { ffmpeg = findFfmpeg(), keepRaw = fals
   return { recording, seconds, parts: clips.length };
 }
 
+/**
+ * The frames for the model review (plan 6b.4): a couple of frames from each window's raw video
+ * just after every click, into <run>/frames/, listed in each step's checks.frames. Needs the
+ * raw videos, so it runs before they are deleted. Only for a run that had checks (its steps
+ * have a `checks` record); the review code is TypeScript, so this needs
+ * node --experimental-strip-types.
+ */
+export async function addFrames(runFolder, { ffmpeg = findFfmpeg() } = {}) {
+  const file = join(runFolder, 'walkthrough.json');
+  const walkthrough = JSON.parse(readFileSync(file, 'utf8'));
+  if (!ffmpeg || !walkthrough.clicks?.length || !walkthrough.steps.some((s) => s.checks)) return 0;
+  const { extractFrames } = await import('./checks/review.mts');
+  const byStep = extractFrames(ffmpeg, runFolder, walkthrough.windows, walkthrough.clicks);
+  let count = 0;
+  for (const step of walkthrough.steps) {
+    if (step.checks && byStep[step.id]) { step.checks.frames = byStep[step.id]; count += byStep[step.id].length; }
+  }
+  writeFileSync(file, JSON.stringify(walkthrough, null, 2));
+  return count;
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const folder = process.argv[2];
   if (!folder) { console.error('Usage: node record.mjs <run folder>'); process.exit(2); }
   try {
-    const r = makeRecording(folder);
+    const hadChecks = JSON.parse(readFileSync(join(folder, 'walkthrough.json'), 'utf8')).steps.some((s) => s.checks);
+    const r = makeRecording(folder, { keepRaw: hadChecks });
+    if (hadChecks) {
+      const frames = await addFrames(folder);
+      rmSync(join(folder, 'raw'), { recursive: true, force: true });
+      console.log(`frames/: ${frames} frames after clicks, for the model review.`);
+    }
     console.log(`${RECORDING}: ${r.parts} parts, about ${Math.floor(r.seconds / 60)} min ${r.seconds % 60} s; ${CONTACT_SHEET} beside it.`);
   } catch (error) {
     console.error(error.message);

@@ -14,6 +14,17 @@
 //
 // It imports nothing: the script passes in Playwright's chromium, from its own repo.
 //
+// Per-step checks (plan 6b.4), when startWalkthrough gets `checks` (and Playwright's `webkit`):
+// at each walk.shot the page is opened again at 15 sizes in two engines and checked (the repo's
+// layout checks, axe, phone-only checks, errors, speed, LayoutLens), compared with its
+// baseline, drawn with numbered boxes for the model review, and its emails read from Mailpit.
+// A step names what it expects: walk.step(page, 'A3', 'Click Pay.', { expected: { requests:
+// ['/api/pay 402'] }, slowPhone: true }). The code is TypeScript in packet/checks/*.mts, imported
+// only when `checks` is given, so run node with --experimental-strip-types (packet.ps1 does):
+//   const { checksFromEnvironment } = await import(process.env.WALK_CHECKS);
+//   const walk = await startWalkthrough({ chromium, webkit, out: process.env.WALK_OUT,
+//     checks: await checksFromEnvironment({ walkthrough: 'site-tour' }) });
+//
 //   import { startWalkthrough } from 'file:///C:/Users/mason/source/repos/workstation_tools/packet/walkthrough-kit.mjs';
 //   const { chromium } = await import(process.env.WALK_PLAYWRIGHT);
 //   const walk = await startWalkthrough({ chromium, out: process.env.WALK_OUT });
@@ -68,6 +79,7 @@ export class WalkthroughRecord {
     this.parts = [];         // { label, title, window, start, end } in seconds of that window's video
     this.steps = [];         // { id, text, part, expects: [{ text, ok, detail }], shots: [] }
     this.notes = [];
+    this.clicks = [];         // { window, step, seconds }: where each click is in its window's video
     this.openPart = null;
     this.shotCount = 0;
   }
@@ -123,6 +135,12 @@ export class WalkthroughRecord {
 
   note(text) { this.notes.push(String(text)); }
 
+  /** A click in `windowName`'s page, during the current step (for the frames the model review looks at). */
+  click(windowName) {
+    const step = this.steps.length ? this.steps[this.steps.length - 1].id : '';
+    this.clicks.push({ window: windowName, step, seconds: Math.round(this.at(windowName) * 100) / 100 });
+  }
+
   get expectCount() { return this.steps.reduce((n, s) => n + s.expects.length, 0); }
   get failures() { return this.steps.flatMap((s) => s.expects.filter((e) => !e.ok).map((e) => ({ step: s.id, ...e }))); }
 
@@ -143,6 +161,9 @@ export class WalkthroughRecord {
       parts: this.parts.map((p) => ({ ...p, start: round(p.start), end: round(p.end) })),
       steps: this.steps,
       notes: this.notes,
+      clicks: this.clicks,
+      checks: this.checkSummary ?? null,
+      spelling: this.spelling ?? null,
       expectCount: this.expectCount,
       failed: this.failures.length,
       failures: this.failures,
@@ -197,8 +218,8 @@ export function overlay() {
  * long enough to read the screen in the recording), title, clock, now (tests).
  */
 export async function startWalkthrough({
-  chromium, out, viewport = DEFAULT_VIEWPORT, slowMo = 60, pause = 1600, title = '',
-  clock = () => Date.now(), headless = true,
+  chromium, webkit, out, viewport = DEFAULT_VIEWPORT, slowMo = 60, pause = 1600, title = '',
+  clock = () => Date.now(), headless = true, checks = null,
 } = {}) {
   if (!chromium) throw new Error('Pass Playwright\'s chromium: startWalkthrough({ chromium, out }).');
   if (!out) throw new Error('Pass the run\'s folder: startWalkthrough({ chromium, out }) (packet.ps1 sets WALK_OUT).');
@@ -212,10 +233,54 @@ export async function startWalkthrough({
   const contexts = [];
   const pageWindow = new Map();
 
+  // The checks (plan 6b.4) are TypeScript (packet/checks/*.mts): imported only when asked for,
+  // so a walkthrough without them runs on plain node. With them, run node with
+  // --experimental-strip-types (packet.ps1 does).
+  //   checks: { uiFolder, baselines: { root, repo, walkthrough }, mailpit: { web }, spelling: { repoFolder, base, repo }, ... }
+  let engine = null;
+  let PageWatch = null;
+  const watches = [];
+  const stepOptions = new Map();   // step id -> { expected, slowPhone }
+  if (checks) {
+    ({ PageWatch } = await import('./checks/watch.mts'));
+    const { createChecks } = await import('./checks/capture.mts');
+    engine = await createChecks({ out, chromium, webkit, ...checks });
+  }
+
   const windowOf = (page) => {
     const name = pageWindow.get(page);
     if (!name) throw new Error('That page isn\'t one of this walkthrough\'s windows (walk.newWindow).');
     return name;
+  };
+
+  /** Each step's live findings (what happened in its window while the script ran), its one line, the item's spelling, and the totals. */
+  const finishChecks = async () => {
+    const live = watches.flatMap((w) => w.findings());
+    for (const step of record.steps) {
+      step.checks.live = live.filter((f) => f.step === step.id).map(({ step: s, at, ...finding }) => finding);
+      engine.finishStep(step.checks, stepOptions.get(step.id)?.expected);
+    }
+    const { distinctFindings } = await import('./checks/summary.mts');
+    let counted = 0;
+    let errors = 0;
+    for (const step of record.steps) {
+      const bad = distinctFindings(step.checks).filter((f) => !f.expected && f.severity !== 'info');
+      counted += bad.length;
+      errors += bad.filter((f) => f.severity === 'error').length;
+    }
+    record.checkSummary = { steps: record.steps.length, findings: counted, errors };
+    if (checks.spelling) {
+      const { checkSpelling, changedFiles } = await import('./checks/spelling.mts');
+      const s = checks.spelling;
+      const result = await checkSpelling({
+        repoFolder: s.repoFolder, uiFolder: checks.uiFolder, repo: s.repo, scratch: join(out, 'spelling'),
+        files: s.files ?? changedFiles(s.repoFolder, s.base),
+      });
+      record.spelling = { files: result.files, words: result.words };
+    }
+    await engine.close();
+    for (const step of record.steps) console.log(`${step.id}: ${step.checks.line}`);
+    console.log(`Checks: ${counted} finding${counted === 1 ? '' : 's'} that count (${errors} error${errors === 1 ? '' : 's'}).`);
   };
 
   const walk = {
@@ -227,6 +292,12 @@ export async function startWalkthrough({
       const context = await browser.newContext({ viewport, recordVideo: { dir: raw, size: viewport }, ...options });
       await context.addInitScript(overlay);
       const page = await context.newPage();
+      if (engine) {
+        // Errors and slow requests while the script clicks, and where each click is in the video.
+        watches.push(new PageWatch(page, { currentStep: () => (record.steps.length ? record.currentStep().id : undefined), clock }));
+        await context.addInitScript('addEventListener("click", () => console.debug("__walkclick"), true);');
+        page.on('console', (m) => { if (m.text() === '__walkclick') record.click(name); });
+      }
       record.addWindow(name);
       contexts.push({ name, context, page });
       pageWindow.set(page, name);
@@ -237,8 +308,14 @@ export async function startWalkthrough({
     part(page, label, partTitle = '') { record.part(windowOf(page), label, partTitle); },
 
     /** Names the step and shows it in the caption: "Part A, step 1" over the step's words. */
-    async step(page, id, text) {
+    async step(page, id, text, options = {}) {
       const s = record.step(id, text);
+      // options.expected: the console errors, failed requests and so on this step is meant to
+      // produce (see checks/findings.mts); options.slowPhone: also load it on a slow phone.
+      if (engine) {
+        stepOptions.set(s.id, options);
+        s.checks = { captures: [], emails: [], slowPhone: [], live: [], unused: [] };
+      }
       const heading = s.part ? `Part ${s.part}, step ${String(id).replace(new RegExp(`^${s.part}\\.?`), '')}` : `Step ${id}`;
       await walk.caption(page, `${heading}\n${text}`);
       return s;
@@ -258,10 +335,17 @@ export async function startWalkthrough({
     },
 
     /** A screenshot of this window for the current step, then a pause to read it in the recording. */
-    async shot(page, name = '') {
+    async shot(page, name = '', options = {}) {
       await page.waitForTimeout(300);
       const file = record.nextShot(name);
       await page.screenshot({ path: join(out, file) });
+      if (engine && options.checks !== false) {
+        const step = record.currentStep();
+        const options2 = stepOptions.get(step.id) ?? {};
+        // A step's first screenshot is the step's key in the baselines; a later one adds its name.
+        const stepKey = step.shots.length === 1 ? step.id : `${step.id}-${slug(name || String(step.shots.length))}`;
+        await engine.checkShot({ page, stepId: step.id, stepKey, expected: options2.expected, slowPhone: Boolean(options2.slowPhone) }, step.checks);
+      }
       await page.waitForTimeout(pause);
       return file;
     },
@@ -271,6 +355,7 @@ export async function startWalkthrough({
     /** Closes everything, writes walkthrough.json, and returns the exit code (0 only if every Expect held). */
     async finish() {
       record.close();
+      if (engine) await finishChecks();
       for (const { name, context, page } of contexts) {
         const video = page.video();
         await context.close();

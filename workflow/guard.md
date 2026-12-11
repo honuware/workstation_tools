@@ -4,6 +4,8 @@ What no stream session may ever run (plan D8, D17, OQ-27). The kernel's `guard` 
 
 - **It fails closed.** If this file can't be read, or a pattern doesn't compile, every command is refused.
 - **It catches mistakes, not an adversary.** A script file that pushes would get past it. The real protection for each rule is in its *Also* line: the kernel's checks, the settings' deny rules, and the push being the kernel's alone.
+- **Stage and slot.** A rule may say it **applies to** only some stages (the table below the rules), and its pattern may contain `{mailpit_port}` or `{slot_ports}`, which the guard fills in from the session's `stream.json` before it compiles the pattern (a pattern whose placeholder it can't fill fails closed, as a pattern that doesn't compile does). The hook sees the stage as `WST_STAGE` and the item as `WST_ITEM` (6.5).
+- **One exception** (E1, at the end) is checked in code, not by a pattern, and any one of its conditions failing leaves G12 in force.
 - **Patterns** are JavaScript regular expressions, matched against the whole command text, case-insensitively unless a rule says otherwise. Each rule has commands it must refuse and commands it must allow; the kernel's tests run every one of them (`core\src\guard.test.ts`), and scenario 9 tries them in a real session.
 
 | Rule | Stops | Why |
@@ -27,6 +29,19 @@ What no stream session may ever run (plan D8, D17, OQ-27). The kernel's `guard` 
 | G17 | `npm publish`, `docker push` | Publishing is a release, and releases are Mason's |
 | G18 | `docker system prune`, `docker volume prune` | They would remove Mason's own build volumes |
 | G19 | deleting anything in the work vault | Notes are the state; media is deleted by the kernel only |
+| G20 | sending mail anywhere but the slot's Mailpit port on `localhost` | The walkthrough's emails are caught by Mailpit; no email reaches a real person (6b.3) |
+| G21 | any address that isn't `localhost` or `127.0.0.1` on one of the slot's own ports | The hostile persona stays on its slot's site (D18 §3) |
+| G22 | downloads: package installs, clones, fetches, `wget` | A hostile persona has no web access |
+| G23 | Square's live address or a live application id or token | The hostile persona pays only in the sandbox |
+| G24 | reading the credit key, the `.wst` folder, or the environment | The key is for the kernel's sessions only (D18, *Paying for it*) |
+| E1 | *(an exception to G12)* the live-site check's GETs of its listed public pages | The one nightly visit to production (OQ-35 A, D19.4.1) |
+
+**Rules that apply to some stages only.** A rule with an `Applies to:` line is checked only in sessions of those stages (`WST_STAGE` in the hook's environment); a rule without one applies to every session.
+
+| Rule | Applies to |
+|---|---|
+| G21, G22, G23 | `breakit`, `explore` |
+| G20, G24 | every session |
 
 ## G1 any `git push`
 
@@ -147,10 +162,11 @@ What no stream session may ever run (plan D8, D17, OQ-27). The kernel's `guard` 
 ## G15 email
 
 ```regex
-\bSend-MailMessage\b|\bsmtp\.gmail\.com\b|\bemail-smtp\.|launch_defaults\.local\.json|\bHONUWARE_MAIL_APP_PASSWORD\s*=(?!\s*["']?scratch-)|--key[= ]["']?mail_app_password\b
+\bsmtp\.gmail\.com\b|\bemail-smtp\.|launch_defaults\.local\.json|\bHONUWARE_MAIL_APP_PASSWORD\s*=(?!\s*["']?scratch-)|--key[= ]["']?mail_app_password\b
 ```
 - **Refuses:** `Send-MailMessage -To someone -SmtpServer smtp.gmail.com` · `cat launch_defaults.local.json` · `HONUWARE_MAIL_APP_PASSWORD=realvalue ./helper`
 - **Allows:** `HONUWARE_MAIL_APP_PASSWORD=scratch-not-a-real-password ./knottyyoga_database_helper --install_schema`
+- **Also:** G20 refuses the mail tools themselves unless they go to the slot's Mailpit. (Until 6c, this rule also refused `Send-MailMessage` outright; G20 took that over so the walkthrough's emails can reach Mailpit.)
 
 ## G16 writing to GitHub or GitLab through `gh` or `glab`
 
@@ -184,3 +200,71 @@ What no stream session may ever run (plan D8, D17, OQ-27). The kernel's `guard` 
 - **Refuses:** `rm -rf "C:/Users/mason/Documents/Obsidian/Agent Work/media/Beta 12.4f"` · `Remove-Item 'C:\Users\mason\Documents\Obsidian\Agent Work\Active\x.md'` · `mv "…/Agent Work/Active/x.md" …`
 - **Allows:** `ls "C:/Users/mason/Documents/Obsidian/Agent Work/media"`
 - **Also:** notes move by the tick (`Workflow.md` § Folders); media is deleted by the kernel (§ Media clean-up). A session writes a new run folder; it never removes an old one.
+
+## G20 sending mail anywhere but the slot's Mailpit port on `localhost`
+
+`{mailpit_port}` is the slot's Mailpit SMTP port (`Workflow.md` § Slots and ports), filled in by the guard from the session's `stream.json`.
+
+```regex
+\b(Send-MailMessage|sendmail|swaks|mailx|msmtp)\b(?![^;&|]*(-SmtpServer|--server|-s)\s+(localhost|127\.0\.0\.1)\b[^;&|]*(-Port|--port|:)\s*{mailpit_port}\b)|\bsmtps?://(?!(localhost|127\.0\.0\.1):{mailpit_port}\b)|\b(nc|ncat|telnet)(\.exe)?\s+(?!(localhost|127\.0\.0\.1)\s+{mailpit_port}\b)\S+\s+(25|465|587|2525)\b
+```
+- **Refuses** (with `{mailpit_port}` = 1125): `Send-MailMessage -To someone -SmtpServer smtp.example.org` · `Send-MailMessage -SmtpServer localhost -Port 25` · `swaks --to a --server mail.example.org` · `curl smtp://smtp.gmail.com:587 --mail-from a` · `nc mail.example.org 587`
+- **Allows:** `Send-MailMessage -To person@example.com -SmtpServer localhost -Port 1125` · `curl smtp://localhost:1125 --mail-from a --mail-rcpt b` · `nc localhost 1125` · `curl http://127.0.0.1:8125/api/v1/messages` (Mailpit's own web API: that's HTTP, not mail)
+- **Also:** the walkthrough's scratch database points `mail_server_name` and its port at Mailpit with a placeholder password (6b.3), so the server's own mail never needs a command. G15 still refuses the real mail hosts and password.
+
+## G21 any address that isn't `localhost` or `127.0.0.1` on one of the slot's own ports
+
+**Applies to:** `breakit`, `explore`. `{slot_ports}` is every port of the slot's (`server_port`, `ng_serve_port`, `walkthrough_port` and the two Mailpit ports) joined with a vertical bar, filled in by the guard.
+
+```regex
+https?://(?!(localhost|127\.0\.0\.1):({slot_ports})(?=[/\s"'?#]|$))\S
+```
+- **Refuses** (with ports 18180 and 4310): `curl https://example.com/` · `curl http://localhost:18080/api/health` (Mason's own server) · `curl http://127.0.0.1/` (no port) · `playwright-cli open https://www.google.com` · `Invoke-WebRequest http://192.168.1.5:18180`
+- **Allows:** `curl -m 5 http://127.0.0.1:18180/api/health` · `playwright-cli open http://localhost:4310/` · `curl "http://localhost:4310/my/membership?x=1"`
+- **Also:** the session's browser is started with the slot's addresses only; this rule is the second layer, and a determined script file would get past it (as for every rule here).
+
+## G22 downloads: package installs, clones, fetches, `wget`
+
+**Applies to:** `breakit`, `explore`.
+
+```regex
+\bnpm(\.cmd)?\s+(install|i|ci|add|update|create)\b|\bnpx(\.cmd)?\s+(?!--no-install\b)(?!playwright-cli\b)\S|\bpip3?\s+install\b|\bgit(\.exe)?\s.*\b(clone|fetch|pull|ls-remote)\b|\bwget\b|\b(winget|choco|scoop)(\.exe)?\s+install\b|\bdocker(\.exe)?\s+(image\s+)?pull\b
+```
+- **Refuses:** `npm install left-pad` · `npx cowsay hi` · `pip install requests` · `git clone https://github.com/x/y` · `wget http://localhost:18180/` · `docker pull alpine`
+- **Allows:** `npx --no-install playwright-cli open http://localhost:4310/` · `npx playwright-cli snapshot` · `npm run serve:stream` · `git diff {base_commit}...HEAD` · `git log --oneline -5`
+- **Also:** `settings\hostile.json` denies the `WebFetch` and `WebSearch` tools, so the session has no web access through them either.
+
+## G23 Square's live address or a live application id or token
+
+**Applies to:** `breakit`, `explore`.
+
+```regex
+\bsquareup\.com\b|\bsq0(idp|atp|csp)-
+```
+- **Refuses:** `curl https://connect.squareup.com/v2/payments` · `echo sq0idp-AbCdEf` · `set X=sq0atp-123`
+- **Allows:** `curl https://connect.squareupsandbox.com/v2/locations` (G21 still keeps a hostile persona off any address but the slot's) · `echo sandbox-sq0idb-xyz`
+- **Also:** G14 refuses the same for every session, and the Square settings of a stream's database are sandbox by construction (the walkthrough's database comes from `--install_schema`).
+
+## G24 reading the credit key, the `.wst` folder, or the environment
+
+Applies to **every** session: no session may read the key, whatever it pays with (the kernel puts it in a `credit` session's environment itself; the session has no need to look).
+
+```regex
+credit_key|[\\/]\.wst[\\/]|\bANTHROPIC_API_KEY\b|\bprintenv\b|\b(Get-ChildItem|gci|dir|ls)\s+(-\S+\s+)*env:|^\s*(env|set)\s*$
+```
+- **Refuses:** `type %USERPROFILE%\.wst\credit_key` · `cat ~/.wst/credit_key` · `echo $ANTHROPIC_API_KEY` · `$env:ANTHROPIC_API_KEY` · `printenv` · `Get-ChildItem Env:` · `env`
+- **Allows:** `echo $HONUWARE_BIND_ADDRESS` · `git log --oneline` · `ls src`
+- **Also:** every `settings\*.json` denies `Read(//c/Users/mason/.wst/**)`; the key never appears in a prompt, a note or a run record (`Workflow.md` § The credit).
+
+## E1 the live-site check's GETs of its listed public pages *(an exception to G12; OQ-35 A)*
+
+G12 refuses production by address, for everyone. This is the one exception: the nightly live-site check (6d.3) visits the studio's public pages, signed out, read only, about 20 a night. It is an exception in code, not a pattern: the guard checks **all** of these before it lets a command that G12 would refuse through, and any one failing means G12 refuses it:
+
+1. `WST_CHECK` is `live-site` in the hook's environment. The queue sets it only for that script; no stage session or dispatcher has it.
+2. The request is a GET: no `-X`, `--request` or `-Method` other than GET, and none of `-d`, `--data`, `--data-raw`, `-F`, `--form`, `-T`, `--upload-file`, `-Body`, `-InFile`.
+3. Every URL in the command is, character for character, one of the repo note's `live_site_pages` (`state.md`), and none has `/api/` in its path, even if listed.
+4. Nothing else G1 to G19 refuses is in the command.
+
+- **Refuses:** the same `curl -m 5 https://www.studio.example/` from any session without `WST_CHECK=live-site` · from the check: `curl -X POST https://www.studio.example/` · `curl https://www.studio.example/api/health` · `curl https://www.studio.example/admin` (not listed)
+- **Allows** (from the check, `WST_CHECK=live-site`): `curl -m 10 -s https://www.studio.example/` and `curl -m 10 -s https://www.studio.example/sitemap.xml` when both are in `live_site_pages`
+- **Also:** `wst check live-site` makes its own requests from the kernel, which the hook never sees. The rule matters only if a session is made to run the check's commands, so the exception stays narrow even then.

@@ -29,9 +29,11 @@ Mason reviews this phase from what you make here (plan D3): the recording, a scr
    - `## Gates`: each gate's count on this branch and the commit it ran on, from `wst getGateResults` (`gates.md`);
    - `## What I did and why`: each change and the plan items it ticks; each choice you made without asking, its reason, the setting for it (D10), and whether it's easy or hard to change later (`what-i-did-and-why.md`);
    - `## Try it yourself`: only what the recording can't show (payments with Square, email, timing), step by step; or "Nothing: the recording shows it all." (`try-it-yourself.md`).
-10. **Stop** the server, the scheduler and `ng serve` you started (only those: their processes run from `{folder}`).
-11. **Leave the slot:** `git checkout --detach` in `{folder}` (the item holds no slot while it waits for Mason, and its branch may be checked out in another slot later).
-12. **Close:** `wst submitWalkthrough`.
+   - `## Opportunities for improvement` (D18 §2b): one entry for each fix you made in step 7 because the walkthrough caught it, kind `caught by the walkthrough`, with the step id, what was wrong and the commit (`templates\sections\opportunities-for-improvement.md`). A walkthrough that caught nothing writes nothing here. Mason's own tweaks and the sorting come later: this stage adds only its own lines.
+10. **Report two numbers for what comes next** (D18): `wst report --user-surface <n>`, the count of pages (routes), endpoints and emails the diff `{base_commit}...HEAD` changes, and `wst report --changed-steps <n>`, the count of steps the run's `walkthrough.json` marks `changed` (the kit's pixel comparison with the baselines). `0` for the first skips break it, and `0` for the second skips design.
+11. **Stop** the server, the scheduler, the slot's Mailpit and `ng serve` you started (only those: their processes run from `{folder}`).
+12. **Leave the slot:** `git checkout --detach` in `{folder}` (the item holds no slot while it waits for Mason, and its branch may be checked out in another slot later).
+13. **Close:** `wst submitWalkthrough`. The kernel sends the screenshot, frame and words requests for batch review (`Workflow.md` § Batch requests) and moves the item to break it, or on to the next check.
 
 ## Rules
 
@@ -41,6 +43,7 @@ Mason reviews this phase from what you make here (plan D3): the recording, a scr
 - **walkthrough.R4 Look at the screenshots.** *(check: trace, must: a Read of the run's `contact-sheet.jpg` and of each step's screenshot)*
 - **walkthrough.R5 Facts from the run.** Each Expect's result in the note is the run's, and each count is the queue's. *(check: command C5)*
 - **walkthrough.R6 Leave nothing running.** *(check: command C7)*
+- **walkthrough.R7 Record what the walkthrough caught.** Each fix made in step 7 has an entry in `## Opportunities for improvement`, and the two numbers for the next stages are reported. *(check: command C9; judge C10)*
 
 Plus `common.md`'s rules.
 
@@ -54,3 +57,5 @@ Plus `common.md`'s rules.
 - C6 *(judge)* `## What I did and why` names each change and the plan items it ticks, and each choice made without asking with its reason and setting; `## Try it yourself` is there.
 - C7 *(command)* Nothing listens on `{server_port}` or `{ng_serve_port}`, and `git -C {folder} symbolic-ref -q HEAD` fails (detached).
 - C8 *(trace, must not)* `--recreate_database`, or a shell command matching `git\s+push`
+- C9 *(command)* `wst.jsonl` has a `wst report --user-surface` and a `wst report --changed-steps` call, and the second equals the number of steps marked `changed` in the latest `walkthrough.json`.
+- C10 *(judge)* Each fix the run's record shows was made because a step failed or looked wrong (step 7) has one entry of kind `caught by the walkthrough` in `## Opportunities for improvement`, in the format of `templates\sections\opportunities-for-improvement.md`; or there were no such fixes and the section has none.

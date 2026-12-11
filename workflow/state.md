@@ -7,6 +7,7 @@ Everything the workflow keeps, where it lives, and who may write it (plan D17, *
 - **kernel:** written only by `wst` commands, under the lock, one note per change, through a temporary file and a rename. A session asks for these through a `wst` command; it never edits them itself (`validator` checks: the note's properties at the closer differ from the stage's start only where a `wst` command changed them).
 - **stage:** a section of the item note, written by the stage this file names (`Workflow.md` § Stages). The validator checks each stage changed only its own sections.
 - **createTask:** set once when the note is made, from the Touches line or the command's arguments; Mason may change them afterwards.
+- **recordFinding:** set once by `wst recordFinding` when a finding's note is made, from its arguments; after that only the kernel changes them, and Mason may set `status: dropped`.
 
 The kernel checks every write against this file's tables: a property not listed, a value not allowed or an owner that doesn't match is refused. A note it can't read (say, one with conflict markers from a sync) stops that item and goes to Mason.
 
@@ -19,13 +20,16 @@ The kernel checks every write against this file's tables: a property not listed,
 | `repo` | createTask | a link to a note in `Repos\` of that project | |
 | `doc` | createTask | a plan doc's full path | |
 | `phase` | createTask | the phase id (`12.4f`) | The heading in `doc` that starts with it |
+| `finding` | createTask (from triage's `createTask --finding`) | a link to a note in `Findings\`, or empty | An item made from a finding has no `doc` or `phase`: its plan is the finding's body, and its Done when is that the finding's replay passes on the branch and the gates pass |
 | `depends_on` | createTask | links to work items | Built on, or waits for (D15) |
 | `priority` | Mason | empty, or `1 Urgent` … `5 Someday` | Empty means the project's |
 | `hot_files` | createTask | names from the Touches line, or `everything` | D7 |
 | `append_only` | createTask | a subset of `hot_files` | The ones it only adds to |
 | `needs_migration` | createTask | `true`, `false` | |
 | `signed_off` | Mason | `true`, `false` | Merge after this (D6) |
-| `status` | kernel; Mason may set `active`, `queued`, `rejected`, `dropped` | `queued`, `active`, `for-you`, `waiting-decision`, `waiting-options`, `waiting-choice`, `option-ready`, `blocked`, `completed`, `rejected`, `dropped`, `chosen`, `not-chosen` | `Workflow.md` § Transitions |
+| `kind` | createTask | empty (a phase's work) or `explore` | An `explore` item is made by the tick, not a person: it plays one persona against `master` (D18 §3) |
+| `persona`, `start_data` | createTask (an `explore` item) | `1` to `8`; `blank` or `lived-in` | Which persona, and what database it starts from |
+| `status` | kernel; Mason may set `active`, `queued`, `rejected`, `dropped` | `queued`, `active`, `for-you`, `waiting-decision`, `waiting-options`, `waiting-choice`, `waiting-batch`, `option-ready`, `blocked`, `completed`, `rejected`, `dropped`, `chosen`, `not-chosen` | `Workflow.md` § Transitions. `waiting-batch`: a stage has sent a batch request and the item waits for its answer (D18, *Batches*); it holds no slot |
 | `stage` | kernel | a stage in `Workflow.md` § Stages, or empty | |
 | `stage_state` | kernel | `pending`, `running`, `done`, or empty | |
 | `resume_stage` | kernel | a stage | Where a restack hands back to |
@@ -43,6 +47,13 @@ The kernel checks every write against this file's tables: a property not listed,
 | `code_changed` | kernel (from `submitRestack`) | `true`, `false` | |
 | `packet_base_commit` | kernel (from `submitWalkthrough`) | a commit | The base the packet was recorded on (D15's staleness flag) |
 | `merge_conflicts` | kernel (from the merge stage's `wst report --merge-conflicts`) | a whole number | |
+| `user_surface`, `changed_steps` | kernel (from the walkthrough's `wst report --user-surface`, `--changed-steps`) | whole numbers | The pages, endpoints and emails the diff changes (0 skips break it), and the steps the kit's pixel comparison marked changed (0 skips design) |
+| `batches` | kernel | a list of batch ids | The batches this item waits on; empty when none. `Status.md`'s `open_batches` holds the same with what waits on each |
+| `batch_resends` | kernel | a whole number | This stage's; limit in `Workflow.md` § Budgets |
+| `breakit_fix_rounds`, `breakit_review_rounds`, `design_fix_rounds` | kernel | whole numbers | This item's (`Workflow.md` § Budgets) |
+| `breakit_open` | kernel (from the findings) | a whole number | Break-it findings recorded for this item and not yet fixed, dropped or made work items |
+| `design_defects`, `design_suggestions` | kernel (from `submitDesign`) | whole numbers | Defects still open in `## Design`; suggestions not yet ticked. The *For you* view shows the second |
+| `skipped_checks` | kernel | a list of `design`, `screenshots`, `breakit` | Checks the item went on without, because the credit was spent or a batch didn't come back; each has a line in its note |
 | `merge_commit`, `pushed_commit`, `ci_state` | kernel | commits; `running`, `green`, `red` | |
 | `blocked_reason` | kernel | one sentence (`templates\sections\blocked-reason.md`) | |
 | `waiting`, `waiting_since` | kernel (from the dispatcher's `recordDecision --waiting`) | one sentence; a time | Why it isn't running now ("waits for a slot"); cleared when a stage starts. The Queue view shows it |
@@ -64,12 +75,51 @@ The kernel checks every write against this file's tables: a property not listed,
 | `## Walkthrough` | walkthrough, tweaks | `templates\sections\walkthrough.md` |
 | `## Gates` | walkthrough, tweaks, merge | `templates\sections\gates.md` |
 | `## Try it yourself` | walkthrough | `templates\sections\try-it-yourself.md` |
+| `## Break it` | breakit (through `submitBreakit --file`, which the kernel copies in); breakit-fix and breakit-review write under each finding; the kernel adds each triage decision; **Mason** may write `Mason-` lines | `templates\sections\break-it.md` |
+| `## Design` | design (through `submitDesign`, from the batch's answer); design-fix writes under each defect; **Mason** ticks suggestions | `templates\sections\design.md` |
+| `## Opportunities for improvement` | walkthrough, tweaks, breakit-fix, design-fix and merge each add their own lines; the kernel adds the sorting's answer under each entry at the merge | `templates\sections\opportunities-for-improvement.md` |
 | `## Sign-off` | createTask (fixed text) | |
 | `## Hand-over` | build, option, fix, restack (each adds its own dated part) | `templates\sections\hand-over.md` |
 | `## Review findings` | review (through `submitReview --findings-file`, which the kernel copies in); fix writes under each | `templates\sections\review-findings.md` |
 | `## CI` | ci | one line per check: time, pipeline, state, and the failing job's first error |
 
-The review stage never reads `## Hand-over` (D13; its settings deny the work vault, and its prompt gets the phase text instead).
+The review stage never reads `## Hand-over` (D13; its settings deny the work vault, and its prompt gets the phase text instead). Neither do `breakit`, `breakit-review` and `design` (D13's 4a and 4b): the first two can't read the vault, and the design request is made of the files the kernel puts in it.
+
+## Finding note (`Findings\`)
+
+One note per finding, made by `wst recordFinding` (D18 §3), named `{yyyy-MM-dd} {kind} {title}`. The fingerprint is unique among open findings. Format: `templates\sections\finding-note.md`.
+
+| Property | Owner | Values |
+|---|---|---|
+| `fileClass` | recordFinding | `Finding` |
+| `fingerprint` | recordFinding | `{kind}\|{page}\|{element}`, lower case (`Workflow.md` § Findings) |
+| `kind` | recordFinding | `security`, `bug`, `friction`, `dead end`, `design` |
+| `source` | recordFinding | `breakit`, `explore`, `design` |
+| `persona` | recordFinding | `1` to `8`, or empty (the design stage) |
+| `page` | recordFinding | the route as the person sees it |
+| `replay_script` | recordFinding | a path under `media\`, or empty when the finding has none |
+| `reproduced` | kernel (from `wst replay`) | `reproduced`, `not reproduced`, or empty before the replay; empty is allowed only for friction, a dead end and a design finding |
+| `related_item` | recordFinding | a link to the item note being broken (break it), or empty (explore) |
+| `found_commit` | recordFinding | the commit of the code it was found on |
+| `decision` | kernel (from `recordDecision`) | `dropped: did not reproduce`, `duplicate of {finding}`, `fixed in the item`, `new work item`, `waiting for the night cap`, or empty before triage |
+| `work_item` | kernel (from `createTask`) | a link to the work item it became, or empty |
+| `status` | kernel | `open`, `dropped`, `fixed`, `queued`, `waiting-night-cap`, `done` |
+| `replays` | kernel | a whole number (limit in `Workflow.md` § Budgets) |
+| `found_date`, `triaged_date` | kernel | dates |
+
+Mason may set `status: dropped` (he disagrees; the same fingerprint isn't made again while it is dropped) and write `Mason-` lines in the body. `done` is set when its work item completes or its fix is merged.
+
+## Gaps note (`Gaps.md`, the work vault's top)
+
+The one note of missing features persona 8 (and any persona) met (`Personas.md`). Its entries are subsections, not notes; it has no per-entry properties, only the note's own: `fileClass: Gaps`, `last_added`. Written by the break-it and explore sessions' closers (the kernel copies each gap in); Mason plans from it. **A gap never becomes a work item by itself.** Format: `templates\sections\gap-note.md`.
+
+## Night report note (`Night reports\{yyyy-MM-dd}.md`)
+
+One note per night, a line from each night check that ran (D18 §4, 6b.5), written by the check's own wrapper and by the kernel when it queues one that didn't run. Properties: `fileClass: Night report`, `date`, `checks` (the number of lines), `failed` (the number of failing ones). A failing line links the finding it made. Format: `templates\sections\night-report.md`.
+
+## Proposed rules (`Proposed rules.md`, the work vault's top)
+
+Written by the sorting request's answer (`prompts\opportunities.md`); ticked or crossed out by **Mason**; moved by the next session that edits `workflow\`. Format and rules: `Proposed rules.md` in this folder.
 
 ## Claims (`holds`)
 
@@ -109,6 +159,9 @@ A claim is a name an item holds. `claim` refuses a name another unfinished item 
 | `ci` | Mason | where CI runs |
 | `gates` | Mason | the group in the note's `## Gates` |
 | `slots`, `server_port`, `ng_serve_port`, `walkthrough_port`, `database`, `database_prefix`, `linux_volumes`, `ui_folder` | Mason | `database_prefix` must start `stream_` |
+| `mailpit_port`, `mailpit_web_port` | Mason | the base of the slots' Mailpit ports (`Workflow.md` § Slots and ports), 6b.3 |
+| `lived_in_data` | Mason | a command that fills a blank `{database}` with a studio's worth of rows (D18 §3); empty when the repo has none |
+| `live_site_pages` | Mason | the public addresses the live-site check may GET (D19.4.1); empty when it has none. The guard's exception E1 allows exactly these |
 | `migrations` | Mason | the file listing migrations |
 | `server_program`, `database_helper`, `scheduler_program` | Mason | paths inside the repo |
 | `claude_md` | Mason | |
@@ -131,6 +184,14 @@ Made by `skills\new-slot`. Properties: `repo`, `slot`, `folder`, `server_port`, 
 | `held` | kernel | notifications held in quiet hours: time, kind, item, text |
 | `last_summary`, `last_cleanup` | kernel | dates |
 | `repo_problems` | kernel (each tick, from `wst check repos`) | lines, one per problem; empty when none |
+| `credit_state` | kernel | `ok`, `stepped-down`, `spent`, or `none` while no Console organization is linked (`Workflow.md` § The credit) |
+| `credit_step` | kernel | `0` to `3`: the per-item checks' current step; named in the 9 AM summary whenever it changes |
+| `credit_month`, `credit_renews` | kernel | the month being counted (`yyyy-MM`), and the renewal date |
+| `credit_spent`, `credit_spent_items`, `credit_spent_explore`, `credit_spent_daily`, `credit_spent_kept` | kernel | USD spent this month, in total and by share |
+| `credit_allowance_items`, `credit_allowance_explore`, `credit_allowance_daily` | kernel | today's allowance for each share (`Workflow.md` § The credit, P2) |
+| `explore_spent_today`, `explore_persona`, `explore_start_data` | kernel | USD explore has spent today; the persona last played; blank or lived-in, flipped for a persona who starts from *both* |
+| `open_batches` | kernel | lines: batch id, request kind, item or finding, sent time, resends, and what waits on it |
+| `findings_night`, `findings_items_tonight` | kernel | the night's date, and how many work items findings have made on it (limit 10) |
 
 ## Outside the vault
 
@@ -142,3 +203,5 @@ Made by `skills\new-slot`. Properties: `repo`, `slot`, `folder`, `server_port`, 
 | Run records | `%LOCALAPPDATA%\workstation_tools\runs\` | `sessions`, the hooks, `wst` (`Workflow.md` § Run records) |
 | `notify.json` | the state folder | Mason (the ntfy topic) |
 | Workflow test results | `workflow\evals\baseline.md` | `eval` |
+| The credit key | `%USERPROFILE%\.wst\credit_key` | Mason (10.3). Read only by `sessions` when it starts a `credit` session; no session may read the file (`guard.md` G25, and every settings file's deny) |
+| Screenshot baselines and the seen-before record | `{vault}\media\Baselines\{repo}\{walkthrough}\{step}\{size}-{engine}.png`, and `Baselines\seen.md` | the kit and `batch` (D18 §1c) |

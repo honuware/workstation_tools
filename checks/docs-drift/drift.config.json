@@ -1,0 +1,25 @@
+{
+  "envDocs": [
+    { "doc": "knottyyoga/CLAUDE.md", "code": ["knottyyoga", "server_components"] },
+    { "doc": "communityfinder/CLAUDE.md", "code": ["communityfinder", "server_components"] }
+  ],
+  "routeDocs": [
+    { "doc": "knottyyoga/ui/CLAUDE.md", "uiDir": "knottyyoga/ui", "routes": "src/app/app.routes.ts" }
+  ],
+  "notesDir": "C:\\Users\\mason\\.claude\\projects\\C--Users-mason-source-repos-knottyyoga\\memory",
+  "noteRepos": ["knottyyoga", "server_components", "communityfinder", "honuware-web-components", "workstation_tools"],
+  "noteIgnoreNames": [
+    "^(?:winnt|windef|common)\\.h$",
+    "^/?robots\\.txt$",
+    "^stream\\.json$",
+    "^notify\\.json$",
+    "^CMakeUserPresets\\.json$",
+    "^shell/index\\.html$",
+    "^p\\d+\\w*\\.mjs$",
+    "_pin_\\w+\\.(?:sh|cmd)$",
+    "^(?:karma_linux|linux_gate|knotty|hwui_linux)_p\\d+\\.sh$",
+    "^win_\\w+\\.cmd$",
+    "(?:^|/)\\w\\.h$",
+    "^served_bundle_check\\.mjs$"
+  ]
+}

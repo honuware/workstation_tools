@@ -16,11 +16,14 @@ Until Phase 10 switches over, the PowerShell in this repo still runs everything,
 | `prompts\common.md` | every stage session | The rules every stage follows |
 | `prompts\<stage>.md` | the stage's session | One per stage in `Workflow.md` |
 | `prompts\dispatcher.md` | the dispatcher session | Choosing what runs |
+| `prompts\breakit.md`, `explore.md`, `breakit-fix.md`, `breakit-review.md`, `design-fix.md` | their sessions | The checking stages: hostile test plan then attempt; explore as one persona; the fixes and the fix's review |
+| `prompts\triage.md`, `screenshot-haiku.md`, `screenshot-sonnet.md`, `frames.md`, `words.md`, `design.md`, `opportunities.md`, `platform-text.md` | Message Batches requests | One question in, one answer out, no tools; fixed instructions first (`Workflow.md` § Batch requests) |
+| `Design rules.md`, `Personas.md`, `Proposed rules.md` | the design, break-it, explore and sorting requests | Mason edits these; a change reruns scenarios 14 and 18 |
 | `prompts\plan-to-tasks.md`, `judge.md`, `summary.md` | their sessions | Touches line to work items; the judge; the 9 AM summary |
 | `agents\*.md` | stages, as subagents | `gate-log-reader`, `hot-file-merge-check`, `decision-options`, `touches-line` |
 | `skills\*\SKILL.md` | you or a session | Runbooks: `new-slot`, `register-tick`, `check-repo-notes`, `explain` |
 | `templates\Work item.md`, `templates\sections\*.md` | `wst createTask`; stages | The note template, and the exact format of each section a stage writes |
-| `views\*.base` | Obsidian | `Queue`, `For you`, `Completed`: Bases views in place of code that writes lists |
+| `views\*.base` | Obsidian | `Queue`, `For you`, `Completed`, `Findings`: Bases views in place of code that writes lists |
 | `evals\` | `wst eval` | The workflow scenarios |
 | `PORTING.md` | Phases 7 to 10 | Every PowerShell function and test, and what replaces it |
 | `.claude-plugin\plugin.json` | Claude Code | Makes this folder the plugin `wst-workflow`: the agents, skills and hooks (6.5) |
