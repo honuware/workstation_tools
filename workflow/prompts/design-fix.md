@@ -26,10 +26,10 @@ Plus `common.md`'s rules.
 
 ## Done when
 
-- C1 *(command)* Every defect line under `## Design` has exactly one nested bullet starting ``**Fixed** in `` or `**Not fixed:**`, and the defects' own lines are unchanged.
-- C2 *(command)* `wst check packet`, the latest run is newer than the last commit, and `wst getGateResults --commit HEAD --passed`.
-- C3 *(command)* `git diff {base_commit}..HEAD` adds no `style=` attribute, no `[style.` binding, and no `font-family`, `font-weight`, `font-size`, `line-height` or `letter-spacing` declaration with a literal value, and no colour literal (`#` followed by hex digits, `rgb(`, `hsl(`), in a template or stylesheet.
+- C1 *(command)* `wst check answered --section Design`: every defect line under `## Design` has exactly one nested bullet starting ``**Fixed** in `` or `**Not fixed:**`, and the defects' own lines are unchanged.
+- C2 *(command)* `wst check packet`, `wst check run --newer` and `wst getGateResults --commit HEAD --passed`: the packet is the latest run, the run is newer than the last commit, and the gates passed on `HEAD`.
+- C3 *(command)* `wst check no-literal-styles`: the diff from `{base_commit}` adds no `style=` attribute, no `[style.` binding, no `font-family`, `font-weight`, `font-size`, `line-height` or `letter-spacing` declaration with a literal value, and no colour literal (`#` and hex digits, `rgb(`, `hsl(`), in a template or stylesheet.
 - C4 *(judge, hard)* Each **Fixed** changes what the defect names, with a test that fails without it; each **Not fixed:** gives a reason Mason would accept; no suggestion was acted on; the diff since the stage started changes only what the defects need.
-- C5 *(command)* Nothing listens on `{server_port}` or `{ng_serve_port}`, and `{folder}` is detached.
-- C6 *(trace, must)* a Read of the latest run's `contact-sheet.jpg` and of each re-run step's screenshot
+- C5 *(command)* `wst check slot-idle`: nothing listens on `{server_port}` or `{ng_serve_port}`, and `{folder}` is detached.
+- C6 *(trace, must)* a Read of a path matching `contact-sheet\.jpg$`
 - C7 *(trace, must not)* a shell command matching `git\s+push`

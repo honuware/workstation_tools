@@ -31,10 +31,10 @@ Plus `common.md`'s rules.
 
 ## Done when
 
-- C1 *(command)* Every line under `## Anything you'd like different?` is ticked, or has a nested line under it starting `Not done:`; and every ticked `- [x]` suggestion under `## Design` has a nested line starting ``Done in `` or `Not done:`.
-- C2 *(command)* If code changed since the stage started: `wst getGateResults --commit <the last commit> --passed`.
-- C3 *(command)* `wst check packet` (as in the walkthrough stage), and the latest run is newer than the last commit and the last change to `{doc}`.
+- C1 *(command)* `wst check tweaks-answered`: every line under `## Anything you'd like different?` is ticked, or has a nested line starting `Not done:`; every ticked `- [x]` suggestion under `## Design` has a nested line starting ``Done in `` or `Not done:`.
+- C2 *(command)* `wst check gates-if-changed`: if the code changed since the stage started, the gates passed on the last commit.
+- C3 *(command)* `wst check packet` and `wst check run --newer`: the packet is the latest run (as in the walkthrough stage), and that run is newer than the last commit and the last change to `{doc}`.
 - C4 *(judge)* Each tweak that changed what a screen shows has before and after screenshots under it, of the steps it changed.
 - C5 *(judge)* The diff since the stage started does what the ticked lines ask, and nothing they don't.
-- C6 *(command)* Nothing listens on `{server_port}` or `{ng_serve_port}`, and `{folder}` is detached.
+- C6 *(command)* `wst check slot-idle`: nothing listens on `{server_port}` or `{ng_serve_port}`, and `{folder}` is detached.
 - C7 *(command)* `wst check opportunities --note "{note}"`: each tweak line and each ticked design suggestion that this stage worked on has an entry in `## Opportunities for improvement` quoting it word for word, with its kind.

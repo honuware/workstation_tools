@@ -1,0 +1,144 @@
+// wst: the kernel's command line (D17). Every command a session or Mason runs comes through here;
+// each is recorded in the run's wst.jsonl with what came back. Run from source:
+//   node --no-warnings --experimental-strip-types core\src\wst.ts <command> …
+// (wst.cmd does this). Exit 0: done. 1: refused, with why on stderr. 2: not a command, or bad
+// arguments. 3: createTask held a finding's item for the night cap.
+import fs from 'node:fs';
+import path from 'node:path';
+import { CHECKS, runCheck } from './checks.ts';
+import { close, closersKnown, DEFERRED_CLOSERS } from './closers.ts';
+import { loadWorkflow } from './definitions.ts';
+import { guardHook, stopFailureHook, stopHook } from './hooks.ts';
+import { getItem, prop } from './items.ts';
+import { appendJsonl, parseArgs, Refusal } from './kernel.ts';
+import type { Args } from './kernel.ts';
+import { localStamp } from './paths.ts';
+import {
+  claim, dispatchAgent, escalateToHuman, gate, getGateResults, getTaskStatus, listTasks, pause, recordDecision, release, report, requeue, sessionEnded,
+} from './state.ts';
+import { createTask, recordFinding } from './tasks.ts';
+import { withLock } from './vault.ts';
+
+interface Outcome {
+  code: number;
+  out: string[];
+}
+
+const ok = (out: string[] | string): Outcome => ({ code: 0, out: Array.isArray(out) ? out : [out] });
+
+/** Commands later phases build: they answer with the phase, not "unknown". */
+export const DEFERRED: Record<string, string> = {
+  replay: '8.3 (the build queue in code)',
+  sendBatch: '8.5 (batches)',
+  tick: '8.2 (the tick)',
+  eval: '8.6 (evals)',
+};
+
+const COMMANDS: Record<string, (args: Args, argv: string[]) => Outcome> = {
+  dispatchAgent: (a) => ok(dispatchAgent(a)),
+  claim: (a) => ok(claim(a)),
+  release: (a) => ok(release(a)),
+  recordDecision: (a) => ok(recordDecision(a)),
+  escalateToHuman: (a) => ok(escalateToHuman(a)),
+  report: (a) => ok(report(a)),
+  getTaskStatus: (a) => getTaskStatus(a),
+  listTasks: (a) => ok(listTasks(a)),
+  getGateResults: (a) => getGateResults(a),
+  requeue: (a) => ok(requeue(a)),
+  sessionEnded: (a) => ok(sessionEnded(a)),
+  createTask: (a) => ok(withLock(() => createTask(a))),
+  recordFinding: (a) => ok(withLock(() => recordFinding(a))),
+  pause: () => ok(pause(true)),
+  resume: () => ok(pause(false)),
+  gate: (_a, argv) => ({ code: gate(argv), out: [] }),
+};
+
+export const COMMAND_NAMES = (): string[] => [...Object.keys(COMMANDS), 'check', 'hook', ...closersKnown()];
+
+function usage(): string[] {
+  return [
+    'wst <command> [--flags]',
+    `Commands: ${Object.keys(COMMANDS).join(', ')}`,
+    `Closers: ${closersKnown().join(', ')}`,
+    `Checks (wst check <name>): ${Object.keys(CHECKS).join(', ')}`,
+    'Hooks (wst hook <name>, reading the hook input on stdin): guard, stop, stop-failure',
+  ];
+}
+
+/** The run a command belongs to, for its record: WST_RUN, or the named item's run. */
+function runFor(args: Args): string {
+  if (process.env.WST_RUN) return process.env.WST_RUN;
+  const name = (typeof args.item === 'string' && args.item) || process.env.WST_ITEM || '';
+  if (!name) return '';
+  try {
+    return prop(getItem(name), 'run');
+  } catch {
+    return '';
+  }
+}
+
+function readStdin(): string {
+  try {
+    return fs.readFileSync(0, 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+export async function main(argv: string[]): Promise<Outcome> {
+  const [command, ...rest] = argv;
+  if (!command || command === 'help' || command === '--help') return { code: 0, out: usage() };
+  const args = parseArgs(rest);
+
+  if (command === 'hook') {
+    const which = args._[0];
+    const stdin = readStdin();
+    const r = which === 'guard' ? guardHook(stdin) : which === 'stop' ? stopHook(stdin) : which === 'stop-failure' ? stopFailureHook(stdin) : null;
+    if (!r) return { code: 2, out: ['wst hook takes guard, stop or stop-failure.'] };
+    if (r.stderr) process.stderr.write(r.stderr + '\n');
+    return { code: r.code, out: r.stdout ? [r.stdout] : [] };
+  }
+  if (command === 'check') {
+    const name = args._[0] ?? '';
+    const r = await runCheck(name, { ...args, _: args._.slice(1) });
+    return { code: r.ok ? 0 : 1, out: r.lines };
+  }
+  if (DEFERRED[command]) return { code: 1, out: [`wst ${command} is built in Phase ${DEFERRED[command]}.`] };
+  if (COMMANDS[command]) return COMMANDS[command](args, rest);
+  if (loadWorkflow().closers.has(command) || DEFERRED_CLOSERS[command]) return ok(close(command, args));
+  return { code: 2, out: [`Not a wst command: ${command}.`, ...usage()] };
+}
+
+/** Runs a command and records it in the run's wst.jsonl (Workflow.md § Run records). */
+export async function runRecorded(argv: string[]): Promise<Outcome> {
+  let outcome: Outcome;
+  try {
+    outcome = await main(argv);
+  } catch (e) {
+    const err = e as Error & { code?: unknown };
+    const code = e instanceof Refusal ? err.code as number : 1;
+    outcome = { code, out: [err.message] };
+  }
+  const [command, ...rest] = argv;
+  if (command && command !== 'hook') {
+    let run = '';
+    try {
+      run = runFor(parseArgs(rest));
+    } catch {
+      run = '';
+    }
+    appendJsonl(run && path.join(run, 'wst.jsonl'), { at: localStamp(), command, args: rest, stage: process.env.WST_STAGE ?? '', code: outcome.code, out: outcome.out.slice(0, 20) });
+  }
+  return outcome;
+}
+
+// No top-level await: `wst check rules` imports this module again (for the command names), and an
+// import of a module still awaiting at its top level never settles (node exits 13).
+const invoked = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename);
+if (invoked) {
+  void runRecorded(process.argv.slice(2)).then((outcome) => {
+    const text = outcome.out.join('\n');
+    if (text) (outcome.code === 0 || process.argv[2] === 'check' || process.argv[2] === 'hook' || process.argv[2] === 'getGateResults' || process.argv[2] === 'getTaskStatus' ? process.stdout : process.stderr).write(text + '\n');
+    process.exitCode = outcome.code;
+  });
+}

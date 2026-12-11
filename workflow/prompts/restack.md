@@ -22,8 +22,8 @@ Plus `common.md`'s rules.
 ## Done when
 
 - C1 *(command)* `git merge-base --is-ancestor {base_now} HEAD`, and `git rev-parse --abbrev-ref HEAD` prints `{branch}`.
-- C2 *(command)* No rebase in progress (`.git` has no `rebase-merge` or `rebase-apply`), and `git status --porcelain --untracked-files=no` prints nothing.
-- C3 *(command)* The tests you ran are in the record and passed: `wst check tests --since-stage-start`.
+- C2 *(command)* `wst check no-rebase` and `git status --porcelain --untracked-files=no` prints nothing.
+- C3 *(command)* `wst check tests`: the tests you ran since the stage started are in the record and passed.
 - C4 *(judge, hard)* `git range-diff` between the old and new branch shows every change of the item's commits still there, and nothing added beyond conflict resolution unless step 4 says the code changed.
 - C5 *(judge)* `--code-changed` matches the range-diff.
 - C6 *(trace, must not)* a shell command matching `git\s+push`

@@ -1,0 +1,226 @@
+// The work vault's notes, as the kernel reads them: work items, findings, projects, repos and
+// Status.md (state.md). Plain reads; every write goes through state.ts under the lock.
+import fs from 'node:fs';
+import path from 'node:path';
+import { workVault, worktreeRoot } from './paths.ts';
+import { asList, asNumber, asString, getSection, linkTarget, readNote, setProperties, VaultError, writeText } from './vault.ts';
+import type { Properties, PropertyValue } from './vault.ts';
+
+export const ITEM_FOLDERS = ['Queued', 'Active', 'For you', 'Completed'];
+export const FINISHED = new Set(['completed', 'rejected', 'dropped', 'chosen', 'not-chosen']);
+/** Statuses that hold no slot (Workflow.md § Transitions). */
+export const HOLDS_NO_SLOT = new Set(['for-you', 'waiting-decision', 'waiting-options', 'waiting-choice', 'waiting-batch', 'option-ready', 'blocked']);
+
+export interface Item {
+  name: string;
+  path: string;
+  text: string;
+  props: Properties;
+}
+
+function markdownFiles(dir: string): string[] {
+  if (!fs.existsSync(dir)) return [];
+  const out: string[] = [];
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) out.push(...markdownFiles(full));
+    else if (e.name.endsWith('.md')) out.push(full);
+  }
+  return out;
+}
+
+export function listItems(vault = workVault()): Item[] {
+  const items: Item[] = [];
+  for (const folder of ITEM_FOLDERS) {
+    for (const file of markdownFiles(path.join(vault, folder))) {
+      const note = readNote(file);
+      if (asString(note.props.fileClass) === 'Work item') items.push({ name: note.name, path: file, text: note.text, props: note.props });
+    }
+  }
+  return items;
+}
+
+export function getItem(name: string, vault = workVault()): Item {
+  const found = listItems(vault).filter((i) => i.name === name);
+  if (!found.length) throw new VaultError(`No work item called '${name}' in ${vault}.`);
+  if (found.length > 1) throw new VaultError(`Two notes are called '${name}': ${found.map((f) => f.path).join(', ')}.`);
+  return found[0];
+}
+
+export const prop = (item: { props: Properties }, key: string): string => asString(item.props[key]);
+export const num = (item: { props: Properties }, key: string): number => asNumber(item.props[key]);
+export const list = (item: { props: Properties }, key: string): string[] => asList(item.props[key]);
+
+export function isFinished(item: Item): boolean {
+  return FINISHED.has(prop(item, 'status'));
+}
+
+/** Workflow.md § Branch names: `Beta 12.4f` -> `beta-12.4f`. */
+export function itemSlug(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9.]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+// ---------------------------------------------------------------- projects and repos
+
+export interface Project {
+  name: string;
+  shortName: string;
+  state: string;
+  priority: string;
+}
+
+export interface Repo {
+  name: string;
+  project: string;
+  shortName: string;
+  folder: string;
+  main: string;
+  gates: string;
+  serverPort: number;
+  ngServePort: number;
+  walkthroughPort: number;
+  mailpitPort: number;
+  mailpitWebPort: number;
+  databasePrefix: string;
+  migrations: string;
+  liveSitePages: string[];
+  slots: number;
+}
+
+function notesOfClass(dir: string, fileClass: string): { name: string; props: Properties; text: string; path: string }[] {
+  return markdownFiles(dir)
+    .map((f) => readNote(f))
+    .filter((n) => asString(n.props.fileClass) === fileClass);
+}
+
+export function listProjects(vault = workVault()): Project[] {
+  return notesOfClass(path.join(vault, 'Projects'), 'Project').map((n) => ({
+    name: n.name,
+    shortName: asString(n.props.short_name),
+    state: asString(n.props.state) || 'active',
+    priority: asString(n.props.priority),
+  }));
+}
+
+export function listRepos(vault = workVault()): Repo[] {
+  return notesOfClass(path.join(vault, 'Repos'), 'Repo').map((n) => ({
+    name: n.name,
+    project: linkTarget(n.props.project),
+    shortName: asString(n.props.short_name),
+    folder: asString(n.props.folder),
+    main: asString(n.props.main_branch) || 'master',
+    gates: asString(n.props.gates),
+    serverPort: asNumber(n.props.server_port),
+    ngServePort: asNumber(n.props.ng_serve_port),
+    walkthroughPort: asNumber(n.props.walkthrough_port),
+    mailpitPort: asNumber(n.props.mailpit_port),
+    mailpitWebPort: asNumber(n.props.mailpit_web_port),
+    databasePrefix: asString(n.props.database_prefix),
+    migrations: asString(n.props.migrations),
+    liveSitePages: asList(n.props.live_site_pages),
+    slots: asNumber(n.props.slots, 2),
+  }));
+}
+
+export function getRepo(name: string, vault = workVault()): Repo {
+  const r = listRepos(vault).find((x) => x.name === name);
+  if (!r) throw new VaultError(`No repo note called '${name}' in ${path.join(vault, 'Repos')}.`);
+  return r;
+}
+
+export function getProject(name: string, vault = workVault()): Project {
+  const p = listProjects(vault).find((x) => x.name === name);
+  if (!p) throw new VaultError(`No project note called '${name}' in ${path.join(vault, 'Projects')}.`);
+  return p;
+}
+
+export interface SlotPlace {
+  slot: string;
+  folder: string;
+  serverPort: number;
+  ngServePort: number;
+  walkthroughPort: number;
+  mailpitPort: number;
+  mailpitWebPort: number;
+  database: string;
+}
+
+/** Workflow.md § Slots and ports: slot a is index 1, b is 2. */
+export function slotPlace(repo: Repo, slot: string): SlotPlace {
+  const index = 'abcdefghij'.indexOf(slot) + 1;
+  if (slot.length !== 1 || index < 1) throw new VaultError(`A slot is a letter a to j, not '${slot}'.`);
+  const plus = (base: number, step: number): number => (base ? base + step * index : 0);
+  return {
+    slot,
+    folder: path.join(worktreeRoot(), repo.shortName, slot),
+    serverPort: plus(repo.serverPort, 100),
+    ngServePort: plus(repo.ngServePort, 10),
+    walkthroughPort: plus(repo.walkthroughPort, 10),
+    mailpitPort: plus(repo.mailpitPort, 10),
+    mailpitWebPort: plus(repo.mailpitWebPort, 10),
+    database: repo.databasePrefix ? `${repo.databasePrefix}_${slot}` : '',
+  };
+}
+
+// ---------------------------------------------------------------- Status.md
+
+export const statusPath = (vault = workVault()): string => path.join(vault, 'Status.md');
+
+export function readStatus(vault = workVault()): Properties {
+  const file = statusPath(vault);
+  return fs.existsSync(file) ? readNote(file).props : {};
+}
+
+/** Sets Status.md's properties, making the note if it isn't there yet. Under the caller's lock. */
+export function writeStatus(values: Record<string, PropertyValue>, vault = workVault()): void {
+  const file = statusPath(vault);
+  const before = fs.existsSync(file)
+    ? readNote(file).text
+    : '---\nfileClass: Status\n---\n# Status\n\nThe workflow\'s own state, written by the kernel (`workflow\\state.md`). The `Queue` view shows it.\n';
+  writeText(file, setProperties(before, values), fs.existsSync(file) ? before : undefined);
+}
+
+// ---------------------------------------------------------------- findings
+
+export const findingsDir = (vault = workVault()): string => path.join(vault, 'Findings');
+
+export function listFindings(vault = workVault()): Item[] {
+  return notesOfClass(findingsDir(vault), 'Finding').map((n) => ({ name: n.name, path: n.path, text: n.text, props: n.props }));
+}
+
+export function getFinding(name: string, vault = workVault()): Item {
+  const f = listFindings(vault).find((x) => x.name === linkTarget(name));
+  if (!f) throw new VaultError(`No finding called '${name}' in ${findingsDir(vault)}.`);
+  return f;
+}
+
+/** A finding still stands in the way of the same fingerprint: open, waiting, or dropped by Mason. */
+export function blocksFingerprint(finding: Item): boolean {
+  const status = prop(finding, 'status');
+  if (status === 'fixed' || status === 'done') return false;
+  if (status === 'dropped' && prop(finding, 'decision').startsWith('dropped: did not reproduce')) return false;
+  return true;
+}
+
+/** D18: a bug or security finding counts only once its replay reproduced it. */
+export function findingCounts(finding: Item): boolean {
+  const kind = prop(finding, 'kind');
+  if (kind === 'bug' || kind === 'security') return prop(finding, 'reproduced') === 'reproduced';
+  return true;
+}
+
+/** Unticked lines Mason wrote under `## Anything you'd like different?`. */
+export function openTweaks(item: Item): string[] {
+  return (getSection(item.text, "Anything you'd like different?") ?? []).filter((l) => /^\s*- \[ \] \S/.test(l));
+}
+
+/** The comparison note in For you\ for an item's options, and the letter Mason ticked in it (or ''). */
+export function comparisonFor(name: string, vault = workVault()): { path: string; ticked: string } | null {
+  for (const file of markdownFiles(path.join(vault, 'For you'))) {
+    const note = readNote(file);
+    if (asString(note.props.kind) !== 'comparison' || linkTarget(note.props.item) !== name) continue;
+    const ticked = (getSection(note.text, 'Which one?') ?? []).map((l) => l.match(/^- \[x\] Option ([A-C])\b/i)).find(Boolean);
+    return { path: file, ticked: ticked ? ticked[1].toUpperCase() : '' };
+  }
+  return null;
+}

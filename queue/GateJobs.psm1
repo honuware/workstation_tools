@@ -43,6 +43,9 @@ $script:Gates = [ordered]@{
     'hwui-linux'  = '@honuware/ui on Linux (Docker): Karma, lint, build'
     'obs-win'     = 'creator_studio obs_probe on Windows: build and tests'
     'obs-linux'   = 'creator_studio obs_probe on Linux (Docker): build and tests'
+    # The kernel (plan 7.1): workstation_tools\core's type check and vitest suite.
+    'tools-core-win'   = 'workstation_tools kernel on Windows: tsc, vitest'
+    'tools-core-linux' = 'workstation_tools kernel on Linux (Docker): tsc, vitest'
     # The sanitizer gates (plan 6b.5, 6d.1): clang with AddressSanitizer and UBSan, each on its
     # own volume; honuware's also runs its libFuzzer targets for a minute each.
     'hw-asan'     = 'honuware on Linux with ASan and UBSan (clang): tests, then each fuzzer for 60 s'
@@ -72,12 +75,14 @@ $script:Groups = [ordered]@{
     'cf'    = @('cf-win', 'cf-linux', 'cf-ui-win', 'cf-ui-linux')
     'hwui'  = @('hwui-win', 'hwui-linux')
     'obs'   = @('obs-win', 'obs-linux')
+    'tools-core' = @('tools-core-win', 'tools-core-linux')
     # An item's gates (OQ-40, 6e.2): Linux only; the repo notes' `gates` name these. Windows runs
     # once a night on master instead (nightly\windows.mts, or this group by hand).
     'ky-item'     = @('ky-linux', 'ky-ui-linux')
     'cf-item'     = @('cf-linux', 'cf-ui-linux')
     'hw-item'     = @('hw-linux')
     'hwui-item'   = @('hwui-linux')
+    'tools-item'  = @('tools-core-linux')
     'nightly-win' = @('hw-win', 'ky-win', 'ky-ui-win', 'cf-win', 'cf-ui-win', 'hwui-win')
     'night' = @('night-random-cpp', 'night-random-ui', 'night-clock-edges', 'night-static', 'night-passive-scan', 'night-slow-queries',
         'night-public-pages', 'night-mutation', 'night-monkey-crawl', 'night-data-health', 'night-races', 'night-api-fuzz', 'night-network-faults')
@@ -167,6 +172,7 @@ function Get-StreamSettings {
             'communityfinder'         = Join-Path $ReposRoot 'communityfinder'
             'honuware-web-components' = Join-Path $ReposRoot 'honuware-web-components'
             'creator_studio'          = Join-Path $ReposRoot 'creator_studio'
+            'workstation_tools'       = Join-Path $ReposRoot 'workstation_tools'
         }
         HonuwareCoDev = $false
         Volumes       = [ordered]@{}
@@ -452,6 +458,15 @@ function Get-GateJob {
                 Script = New-AngularWindowsScript $hwui @('test=npm test', 'lint=npm run lint', 'build=npm run build') }
         }
         'hwui-linux' { & $angularLinux $hwui '@honuware/ui' $true @('test=npm test', 'lint=npm run lint', 'build=npm run build') }
+        'tools-core-win' {
+            @{ Label = 'workstation_tools kernel Windows'; Container = $null
+                Script = New-AngularWindowsScript (Join-Path $repos['workstation_tools'] 'core') @('npm-ci=npm ci --no-audit --no-fund', 'tsc=npx tsc -p tsconfig.json', 'vitest=npx vitest run') }
+        }
+        'tools-core-linux' {
+            $dockerArgs = @("--name $container", "--cpuset-cpus=$cpuset", "-v `"$(ConvertTo-DockerPath $repos['workstation_tools']):/src:ro`"",
+                "-v `"$linuxTools`"", "-v $($Settings.Volumes['npm-cache']):/root/.npm", 'node:22-bookworm', 'bash /tools/tools_core_gate.sh')
+            @{ Label = 'workstation_tools kernel Linux'; Script = New-DockerScript $dockerArgs; Container = $container }
+        }
         'night-random-cpp' {
             $j = & $app 'knottyyoga' 'knottyyoga_server' 'knottyyoga' 'knottyyoga_tests' @() 'knottyyoga_build:latest' 'knotty_yoga_build' 'knottyyoga' 'linux' ' --gtest_shuffle --gtest_repeat=3'
             $j.Label = 'night: tests in random order (C++)'; $j

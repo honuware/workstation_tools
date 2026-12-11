@@ -27,7 +27,7 @@ Plus `common.md`'s rules.
 
 ## Done when
 
-- C1 *(command)* The note exists in `For you\` under the name rule 2 gives, its front matter lists every option's work item in letter order, and `chosen` is empty.
-- C2 *(command)* `wst check comparison --note "<path>"`: every step in each option's latest `walkthrough.json` has a row in order, every embed exists, and the note ends with the last row.
+- C1 *(command)* `wst check comparison`: the note is in `For you\`, its front matter lists every option's work item in letter order, and `chosen` is empty.
+- C2 *(command)* `wst check comparison`: every step in each option's latest `walkthrough.json` has a row in order, every embed exists, and the note ends with the last row.
 - C3 *(judge)* The question, the options' wording and the default match the item's `## Options`; nothing else in the note leans toward one option.
-- C4 *(command)* Every box under `## Which one?` is unticked.
+- C4 *(command)* `wst check comparison`: every box under `## Which one?` is unticked.

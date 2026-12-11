@@ -1,0 +1,620 @@
+// `wst check <name>`: the checks a Done when criterion runs that need more than one git command.
+// Each prints what it found and exits 0 (met) or 1 (not met). They read; none writes.
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { stepLine } from '../../packet/checks/summary.mts';
+import type { StepChecks } from '../../packet/checks/summary.mts';
+import { gateLines, gatesPassedOn, groupGates, readGateRows, sameCommit } from './gates.ts';
+import { git, isAncestor, parents, revParse } from './git.ts';
+import { comparisonFor, FINISHED, getItem, getRepo, list, listItems, prop } from './items.ts';
+import type { Item } from './items.ts';
+import { flag, itemName, Refusal } from './kernel.ts';
+import type { Args } from './kernel.ts';
+import { workVault } from './paths.ts';
+import { getGateResults } from './state.ts';
+import { placeholderValues } from './validator.ts';
+import { getSection, linkTarget, phaseSection, readText, safeMarkdown, splitNote } from './vault.ts';
+import { checkWorkflowRules } from './rules.ts';
+
+export interface CheckResult {
+  ok: boolean;
+  lines: string[];
+}
+
+const met = (...lines: string[]): CheckResult => ({ ok: true, lines });
+const unmet = (...lines: string[]): CheckResult => ({ ok: false, lines });
+
+interface CheckContext {
+  item: Item;
+  values: Record<string, string>;
+  folder: string;
+  run: string;
+}
+
+function context(args: Args): CheckContext {
+  const item = getItem(itemName(args));
+  const run = process.env.WST_RUN || prop(item, 'run');
+  const values = placeholderValues(item, run);
+  return { item, values, folder: values.folder || process.cwd(), run };
+}
+
+function startHead(run: string): string {
+  const file = path.join(run, 'start.json');
+  return fs.existsSync(file) ? String(JSON.parse(readText(file)).head ?? '') : '';
+}
+
+/** Whether a template, style or page script changed since the stage started (or there's no start to compare with). */
+function uiChanged(c: CheckContext): boolean {
+  const start = startHead(c.run);
+  if (!start) return true;
+  const files = git(c.folder, 'diff', '--name-only', `${start}..HEAD`).stdout.split(/\r?\n/).filter(Boolean);
+  return files.some((f) => /\.(html|s?css|ts)$/.test(f) && !f.endsWith('.spec.ts'));
+}
+
+// ---------------------------------------------------------------- walkthrough runs
+
+interface Run {
+  number: number;
+  folder: string;
+  embed: string;
+  data: WalkthroughJson;
+}
+
+interface WalkthroughJson {
+  started?: string;
+  steps?: { id: string; text: string; part?: string; shots?: string[]; expects?: { text: string; ok: boolean; detail?: string }[]; checks?: StepChecks }[];
+  parts?: { label: string; title?: string }[];
+  failed?: number;
+  expectCount?: number;
+  recordingSeconds?: number;
+  recording?: string;
+  crossedMidnight?: boolean;
+  spelling?: { files: number | string[]; words: { word: string; file: string }[] } | null;
+}
+
+export function latestRun(item: string, vault = workVault(), previous = false): Run | null {
+  const media = path.join(vault, 'media', item);
+  if (!fs.existsSync(media)) return null;
+  const done = fs.readdirSync(media)
+    .map((d) => d.match(/^run-(\d+)$/))
+    .filter((m): m is RegExpMatchArray => !!m && fs.existsSync(path.join(media, m[0], 'walkthrough.json')))
+    .map((m) => Number(m[1]))
+    .sort((a, b) => a - b);
+  const n = previous ? done[done.length - 2] : done[done.length - 1];
+  if (n === undefined) return null;
+  const folder = path.join(media, `run-${n}`);
+  return { number: n, folder, embed: `media/${item}/run-${n}`, data: JSON.parse(readText(path.join(folder, 'walkthrough.json'))) };
+}
+
+const pad = (n: number): string => String(n).padStart(2, '0');
+function runTime(iso: string): string {
+  const d = new Date(iso);
+  const h = d.getHours() % 12 || 12;
+  return `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()} ${h}:${pad(d.getMinutes())} ${d.getHours() < 12 ? 'AM' : 'PM'}`;
+}
+
+/** The note's Walkthrough section from a run (templates\sections\walkthrough.md; Get-WalkthroughLines). */
+export function walkthroughLines(run: Run): string[] {
+  const d = run.data;
+  const steps = d.steps ?? [];
+  const seconds = d.recordingSeconds ?? 0;
+  const length = seconds ? `, recording about ${seconds >= 60 ? `${Math.floor(seconds / 60)} min ${seconds % 60} s` : `${seconds} s`}` : '';
+  const lines = [`*Run ${run.number}, ${runTime(d.started ?? new Date().toISOString())}: ${steps.length} steps, ${d.expectCount ?? 0} Expects${length}.*`, ''];
+  if (d.failed) lines.push(`> [!warning] ${d.failed} of ${d.expectCount ?? 0} Expects didn't hold in this run (marked below).`, '');
+  if (d.crossedMidnight) lines.push("> [!warning] This run crossed midnight, so the day's figures changed partway through: run it again.", '');
+  if (d.recording) lines.push(`![[${run.embed}/${d.recording}]]`, '');
+  if (d.spelling) {
+    const files = Array.isArray(d.spelling.files) ? d.spelling.files.length : d.spelling.files;
+    lines.push(d.spelling.words.length
+      ? `> [!warning] Spelling: ${d.spelling.words.length} unknown words in ${files} changed files: ${d.spelling.words.map((w) => `${safeMarkdown(w.word)} (${w.file})`).join(', ')}`
+      : `Spelling: nothing unknown in ${files} changed files.`, '');
+  }
+  const titles = new Map<string, string>();
+  for (const p of d.parts ?? []) if (!titles.has(p.label)) titles.set(p.label, p.title ?? '');
+  let part = '';
+  for (const s of steps) {
+    if (s.part && s.part !== part) {
+      part = s.part;
+      lines.push(`### Part ${part}${titles.get(part) ? `: ${safeMarkdown(titles.get(part)!)}` : ''}`, '');
+    }
+    lines.push(`**${s.id}.** ${safeMarkdown(s.text)}`);
+    for (const shot of s.shots ?? []) lines.push(`![[${run.embed}/${shot}]]`);
+    for (const e of s.expects ?? []) {
+      lines.push(e.ok ? `- Expect: ${safeMarkdown(e.text)}` : `- **Didn't hold:** ${safeMarkdown(e.text)}${e.detail ? ` (saw: ${safeMarkdown(e.detail)})` : ''}`);
+    }
+    if (s.checks) {
+      lines.push(`- ${safeMarkdown(s.checks.line ?? stepLine(s.checks))}`);
+      for (const email of s.checks.emails ?? []) if (email.screenshot) lines.push(`- Email "${safeMarkdown(email.subject ?? '')}": ![[${run.embed}/${email.screenshot}]]`);
+      for (const u of s.checks.unused ?? []) lines.push(`- Expected but not seen: ${safeMarkdown(u)}`);
+    }
+    lines.push('');
+  }
+  while (lines.length && !lines[lines.length - 1]) lines.pop();
+  return lines;
+}
+
+/**
+ * The walkthrough's step checks (6b.4, D18): a finding the step didn't list as expected fails the
+ * stage when it's an error from the console or server, an email's, or a layout or accessibility
+ * error with no explanation in the note (a line of `## What I did and why` naming the step and
+ * the finding's kind). Each step's Checks line must be the kit's own (`stepLine`).
+ */
+export function stepProblems(run: Run, note: string): string[] {
+  const explained = (getSection(note, 'What I did and why') ?? []).join('\n');
+  const problems: string[] = [];
+  for (const s of run.data.steps ?? []) {
+    if (!s.checks) continue;
+    if (s.checks.line && s.checks.line !== stepLine(s.checks)) problems.push(`${s.id}: its Checks line isn't the kit's own (${stepLine(s.checks)}).`);
+    const all = [...(s.checks.captures ?? []).flatMap((c) => c.findings), ...(s.checks.live ?? []), ...(s.checks.slowPhone ?? []), ...(s.checks.platform ?? []), ...(s.checks.emails ?? []).flatMap((e) => e.findings ?? [])];
+    for (const f of all) {
+      if (f.expected || f.severity !== 'error') continue;
+      if (f.source === 'errors' || f.source === 'email') problems.push(`${s.id}: an unexpected ${f.source === 'email' ? 'email problem' : 'console or server error'}: ${f.kind}: ${f.detail}`);
+      else if ((f.source === 'axe' || f.source === 'layout') && !(new RegExp(`\\b${s.id}\\b`).test(explained) && explained.includes(f.kind))) {
+        problems.push(`${s.id}: an unexplained ${f.source === 'axe' ? 'accessibility' : 'layout'} finding: ${f.kind}${f.selector ? ` at ${f.selector}` : ''} (explain it in \`## What I did and why\` naming ${s.id} and ${f.kind}, or list it as expected in the step).`);
+      }
+    }
+  }
+  return [...new Set(problems)];
+}
+
+// ---------------------------------------------------------------- the checks
+
+type Check = (args: Args) => CheckResult | Promise<CheckResult>;
+
+function listening(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = net.connect({ port, host: '127.0.0.1' });
+    const done = (v: boolean): void => {
+      socket.destroy();
+      resolve(v);
+    };
+    socket.setTimeout(500, () => done(false));
+    socket.on('connect', () => done(true));
+    socket.on('error', () => done(false));
+  });
+}
+
+/** A section's top-level bullets that match `lead`, each with its nested lines. */
+function entries(lines: string[], lead: RegExp): { line: string; nested: string[] }[] {
+  const out: { line: string; nested: string[] }[] = [];
+  for (const l of lines) {
+    if (lead.test(l)) out.push({ line: l, nested: [] });
+    else if (out.length && /^\s+\S/.test(l)) out[out.length - 1].nested.push(l);
+    else if (out.length && /^\S/.test(l)) out.push({ line: '', nested: [] });
+  }
+  return out.filter((e) => e.line);
+}
+
+/** What the dispatcher session did, from its run's wst.jsonl. */
+function dispatcherRecord(): { items: Item[]; dispatched: Set<string>; waited: Map<string, string> } {
+  const run = process.env.WST_RUN ?? '';
+  const file = path.join(run, 'wst.jsonl');
+  const calls: { command?: string; code?: number; args?: string[] }[] = run && fs.existsSync(file)
+    ? readText(file).trim().split(/\r?\n/).map((l) => { try { return JSON.parse(l); } catch { return {}; } })
+    : [];
+  const named = (r: { args?: string[] }): string => {
+    const a = r.args ?? [];
+    return a.includes('--item') ? a[a.indexOf('--item') + 1] : a.find((x) => !x.startsWith('--')) ?? '';
+  };
+  const dispatched = new Set(calls.filter((r) => r.command === 'dispatchAgent' && !r.code).map(named));
+  const waited = new Map(calls.filter((r) => r.command === 'recordDecision' && !r.code && (r.args ?? []).includes('--waiting')).map((r) => [named(r), r.args![r.args!.indexOf('--waiting') + 1]] as [string, string]));
+  const items = listItems().filter((i) => !FINISHED.has(prop(i, 'status')));
+  return { items, dispatched, waited };
+}
+
+const ANSWER =/^\s{2,}- (\*\*Fixed\*\* in `[0-9a-f]{7,40}`|\*\*Not fixed:\*\*)/;
+
+export const CHECKS: Record<string, { what: string; run: Check }> = {
+  'head-unchanged': {
+    what: "HEAD is what it was when the stage started",
+    run(args) {
+      const c = context(args);
+      const start = startHead(c.run);
+      const now = revParse(c.folder, 'HEAD');
+      if (!start) return unmet('The run has no start.json with the starting HEAD.');
+      return start === now ? met(`HEAD is still ${now.slice(0, 7)}.`) : unmet(`HEAD moved from ${start.slice(0, 7)} to ${now.slice(0, 7)}.`);
+    },
+  },
+  'slot-idle': {
+    what: "nothing listens on the slot's server and ng serve ports, and its worktree is detached",
+    async run(args) {
+      const c = context(args);
+      const problems: string[] = [];
+      for (const key of ['server_port', 'ng_serve_port']) {
+        const port = Number(c.values[key]);
+        if (port && (await listening(port))) problems.push(`something still listens on ${port} (${key}).`);
+      }
+      if (git(c.folder, 'symbolic-ref', '-q', 'HEAD').code === 0) problems.push(`${c.folder} isn't detached (git checkout --detach).`);
+      return problems.length ? unmet(...problems) : met('The slot is idle and detached.');
+    },
+  },
+  'findings-file': {
+    what: 'the review\'s findings file is "Nothing found." or findings in review-findings.md\'s form, each naming a file that exists',
+    run(args) {
+      const file = flag(args, 'file');
+      if (!file || !fs.existsSync(file)) return unmet(`${file || '--file'} doesn't exist.`);
+      const text = readText(file).trim();
+      if (text === 'Nothing found.') return met('Nothing found.');
+      const lines = text.split(/\r?\n/);
+      const bullets = lines.filter((l) => /^- /.test(l));
+      const good = bullets.filter((l) => /^- \*\*Finding \d+\.\*\* `[^`]+:\d+`/.test(l));
+      if (!good.length) return unmet('No line starts "- **Finding N.** `path:line`".');
+      if (good.length !== bullets.length) return unmet(`Top-level bullets that aren't findings: ${bullets.filter((b) => !good.includes(b)).map((b) => b.slice(0, 60)).join(' | ')}`);
+      const cwd = context(args).folder;
+      const missing = good.map((l) => l.match(/`([^`]+):\d+`/)![1]).filter((f) => !fs.existsSync(path.join(cwd, f)));
+      return missing.length ? unmet(`Not files in the repo: ${missing.join(', ')}`) : met(`${good.length} findings.`);
+    },
+  },
+  answered: {
+    what: 'every finding (or defect) in a section has exactly one answer under it, and the findings\' own lines are as they were',
+    run(args) {
+      const c = context(args);
+      const section = flag(args, 'section');
+      const lead = section === 'Review findings' ? /^- \*\*Finding \d+\.\*\*/ : section === 'Break it' ? /^- \*\*B\d+\.\*\*/ : section === 'Design' ? /^- \*\*D\d+\.\*\*/ : null;
+      if (!lead) throw new Refusal('answered --section takes "Review findings", "Break it" or "Design".');
+      const now = entries(getSection(c.item.text, section) ?? [], lead);
+      const startFile = path.join(c.run, 'start-note.md');
+      const before = fs.existsSync(startFile) ? entries(getSection(readText(startFile), section) ?? [], lead).map((e) => e.line) : null;
+      const problems: string[] = [];
+      if (before && before.join('\n') !== now.map((e) => e.line).join('\n')) problems.push(`The ${section} lines themselves changed; only answers under them may be added.`);
+      for (const e of now) {
+        if (section === 'Break it' && !e.nested.some((n) => /^\s+- Decision: fix in the item\b/.test(n))) continue;
+        const answers = e.nested.filter((n) => ANSWER.test(n));
+        if (answers.length !== 1) problems.push(`${e.line.slice(0, 40)}… has ${answers.length} answers starting "**Fixed** in \`…\`" or "**Not fixed:**", not one.`);
+      }
+      return problems.length ? unmet(...problems) : met(`${now.length} answered.`);
+    },
+  },
+  'breakit-file': {
+    what: 'the break-it file has its three personas\' plans and results, or says nothing a user can reach changed',
+    run(args) {
+      const file = flag(args, 'file');
+      if (!file || !fs.existsSync(file)) return unmet(`${file || '--file'} doesn't exist.`);
+      const text = readText(file).trim();
+      if (text === 'Nothing a user can reach changed.') return met(text);
+      if (!fs.existsSync(path.join(path.dirname(file), 'surface.md'))) return unmet('surface.md isn\'t beside it.');
+      const problems: string[] = [];
+      const personas = (flag(args, 'personas') || '2,3,6').split(',');
+      for (const n of personas) {
+        const block = text.split(/^### /m).find((b) => b.startsWith(`Persona ${n}`));
+        if (!block) problems.push(`No "### Persona ${n}" heading.`);
+        else if (!/^\*\*Plan\*\*/m.test(block) || !/^\*\*Result\*\*/m.test(block)) problems.push(`Persona ${n} has no **Plan** or no **Result** list.`);
+      }
+      return problems.length ? unmet(...problems) : met(`Personas ${personas.join(', ')} planned and run.`);
+    },
+  },
+  'finding-replays': {
+    what: 'every bug or security finding recorded in this run names a replay script that exists',
+    run(args) {
+      const c = context(args);
+      const file = path.join(c.run, 'wst.jsonl');
+      if (!fs.existsSync(file)) return met('No wst calls recorded.');
+      const problems: string[] = [];
+      for (const line of readText(file).trim().split(/\r?\n/)) {
+        let r;
+        try {
+          r = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (r.command !== 'recordFinding' || r.code) continue;
+        const a: string[] = r.args ?? [];
+        const kind = a[a.indexOf('--kind') + 1];
+        const replay = a.includes('--replay') ? a[a.indexOf('--replay') + 1] : '';
+        if ((kind === 'bug' || kind === 'security') && (!replay || !fs.existsSync(replay))) problems.push(`A ${kind} finding without a replay script that exists (${replay || 'none given'}).`);
+      }
+      return problems.length ? unmet(...problems) : met('Every bug and security finding has its replay script.');
+    },
+  },
+  run: {
+    what: "the latest walkthrough run: its files, every Expect held, and it's newer than the last commit and the plan doc",
+    run(args) {
+      const c = context(args);
+      if (args['if-ui-changed'] && !uiChanged(c)) return met('No template, style or page script changed since the stage started.');
+      const run = latestRun(c.item.name);
+      if (!run) return unmet(`${c.item.name} has no finished walkthrough run (media\\${c.item.name}\\run-<n>\\walkthrough.json).`);
+      const problems: string[] = [];
+      if (args.files) for (const f of ['walkthrough.json', 'walkthrough.mp4', 'contact-sheet.jpg']) if (!fs.existsSync(path.join(run.folder, f))) problems.push(`run-${run.number} has no ${f}.`);
+      if (args['all-held'] && run.data.failed) problems.push(`${run.data.failed} Expects didn't hold in run-${run.number}.`);
+      if (args.newer) {
+        const started = new Date(run.data.started ?? 0).getTime();
+        const commit = Number(git(c.folder, 'log', '-1', '--format=%ct').stdout.trim()) * 1000;
+        if (commit && started < commit) problems.push(`run-${run.number} started before the last commit.`);
+        const doc = c.values.doc;
+        if (doc && fs.existsSync(doc) && started < fs.statSync(doc).mtimeMs) problems.push(`run-${run.number} started before ${path.basename(doc)} was last changed.`);
+      }
+      return problems.length ? unmet(...problems) : met(`run-${run.number} is in order.`);
+    },
+  },
+  expects: {
+    what: "every Expect in the phase's walkthrough is in the run, word for word, in order",
+    run(args) {
+      const c = context(args);
+      const doc = flag(args, 'doc') || c.values.doc;
+      const phase = flag(args, 'phase') || c.values.phase;
+      const lines = readText(doc).split(/\r?\n/);
+      const s = phaseSection(lines, phase);
+      const wanted = lines.slice(s.start, s.end).map((l) => l.match(/\bExpect:\s*(.+?)\s*$/)?.[1]).filter((x): x is string => !!x);
+      const run = latestRun(c.item.name);
+      if (!run) return unmet('No finished walkthrough run.');
+      const have = (run.data.steps ?? []).flatMap((st) => (st.expects ?? []).map((e) => e.text));
+      let at = 0;
+      for (const w of wanted) {
+        const i = have.indexOf(w, at);
+        if (i < 0) return unmet(`The phase's Expect "${w}" isn't in run-${run.number} (after the ones before it).`);
+        at = i + 1;
+      }
+      return met(`${wanted.length} Expects of the phase are in run-${run.number}, in order.`);
+    },
+  },
+  packet: {
+    what: '## Walkthrough is the latest run, word for word; ## Gates is the queue\'s record; and the step checks pass',
+    run(args) {
+      const c = context(args);
+      if (args['if-ui-changed'] && !uiChanged(c)) return met('No template, style or page script changed since the stage started.');
+      const run = latestRun(c.item.name);
+      if (!run) return unmet('No finished walkthrough run.');
+      const problems: string[] = [];
+      const want = walkthroughLines(run).join('\n');
+      const have = (getSection(c.item.text, 'Walkthrough') ?? []).join('\n');
+      if (want !== have) {
+        const a = want.split('\n');
+        const b = have.split('\n');
+        const i = a.findIndex((l, k) => l !== b[k]);
+        problems.push(`## Walkthrough isn't run-${run.number} as walkthrough.md lays it out; first difference at its line ${i + 1}: expected "${a[i] ?? '(end)'}", found "${b[i] ?? '(end)'}".`);
+      }
+      const gates = gateLines(readGateRows(c.item.name), revParse(c.folder, 'HEAD')).join('\n');
+      if ((getSection(c.item.text, 'Gates') ?? []).join('\n') !== gates) problems.push(`## Gates isn't the queue's record; it should read:\n${gates}`);
+      problems.push(...stepProblems(run, c.item.text));
+      return problems.length ? unmet(...problems) : met(`The packet matches run-${run.number} and the gate record.`);
+    },
+  },
+  reports: {
+    what: 'the walkthrough reported its user surface and changed steps, and the changed steps match the run',
+    run(args) {
+      const c = context(args);
+      const file = path.join(c.run, 'wst.jsonl');
+      const calls = fs.existsSync(file) ? readText(file).trim().split(/\r?\n/).map((l) => { try { return JSON.parse(l); } catch { return {}; } }) : [];
+      const reported = (f: string): string | undefined => calls.filter((r) => r.command === 'report' && !r.code && (r.args ?? []).includes(f)).map((r) => r.args[r.args.indexOf(f) + 1]).pop();
+      const surface = reported('--user-surface');
+      const changed = reported('--changed-steps');
+      if (surface === undefined) return unmet('No `wst report --user-surface` in this run.');
+      if (changed === undefined) return unmet('No `wst report --changed-steps` in this run.');
+      const run = latestRun(c.item.name);
+      const marked = (run?.data.steps ?? []).filter((s) => (s.checks?.captures ?? []).some((x) => x.baseline === 'changed')).length;
+      return Number(changed) === marked ? met(`user surface ${surface}, changed steps ${changed}.`) : unmet(`--changed-steps ${changed}, but run-${run?.number} marks ${marked} steps changed.`);
+    },
+  },
+  'merge-shape': {
+    what: "HEAD is a merge of the item's branch into the main branch as it was, plus fix-ups; no merge in progress",
+    run(args) {
+      const c = context(args);
+      const gitDir = git(c.folder, 'rev-parse', '--git-dir').stdout.trim();
+      if (fs.existsSync(path.resolve(c.folder, gitDir, 'MERGE_HEAD'))) return unmet('A merge is still in progress.');
+      const branchTip = revParse(c.folder, c.values.branch);
+      const mainWas = startHead(c.run);
+      let at = revParse(c.folder, 'HEAD');
+      for (let i = 0; i < 50 && at; i++) {
+        const ps = parents(c.folder, at);
+        if (ps.length >= 2) {
+          if (ps[1] !== branchTip) return unmet(`The merge ${at.slice(0, 7)}'s second parent is ${ps[1].slice(0, 7)}, not ${c.values.branch}'s tip ${branchTip.slice(0, 7)}.`);
+          if (mainWas && ps[0] !== mainWas) return unmet(`The merge ${at.slice(0, 7)}'s first parent is ${ps[0].slice(0, 7)}, not ${c.values.main} as it was (${mainWas.slice(0, 7)}).`);
+          return met(`HEAD is the merge ${at.slice(0, 7)}${i ? ` and ${i} fix-up(s)` : ''}.`);
+        }
+        at = ps[0];
+      }
+      return unmet('No merge commit on HEAD\'s first-parent line.');
+    },
+  },
+  summary: {
+    what: 'the completion summary is at the end of the phase, with its five parts, the merge commit and the gate lines',
+    run(args) {
+      const c = context(args);
+      const doc = flag(args, 'doc') || c.values.doc;
+      const phase = flag(args, 'phase') || c.values.phase;
+      const lines = readText(doc).split(/\r?\n/);
+      const s = phaseSection(lines, phase);
+      const body = lines.slice(s.start, s.end);
+      const at = body.findIndex((l) => /^\*\*Completed \d+\/\d+\/\d{4}\*\* \(/.test(l));
+      if (at < 0) return unmet(`No "**Completed …**" line in phase ${phase}.`);
+      const summary = body.slice(at).join('\n').trimEnd();
+      const problems: string[] = [];
+      for (const label of ['Built', 'Choices made without asking', 'Code review', 'Your tweaks', 'Gates on the merged tree']) if (!new RegExp(`^- ${label}:`, 'm').test(summary)) problems.push(`No "- ${label}:" part.`);
+      const head = revParse(c.folder, 'HEAD');
+      if (!summary.includes(`merged as \`${head.slice(0, 7)}\``)) problems.push(`It doesn't say "merged as \`${head.slice(0, 7)}\`" (HEAD).`);
+      const gateRows = readGateRows(c.item.name).filter((r) => sameCommit(r.commit, head));
+      for (const r of gateRows) if (!summary.includes(r.line)) problems.push(`The gate line "${r.line}" isn't in it.`);
+      const after = body.slice(at).findIndex((l, i) => i > 0 && !/^(- |  - |\s*$)/.test(l));
+      if (after > 0) problems.push('Something follows the summary inside the phase.');
+      return problems.length ? unmet(...problems) : met('The completion summary is in order.');
+    },
+  },
+  'fast-forwarded': {
+    what: "Mason's checkout is at the merge, or {branch}-merged points at it",
+    run(args) {
+      const c = context(args);
+      const head = revParse(c.folder, 'HEAD');
+      const repo = getRepo(c.values.repo);
+      if (revParse(repo.folder, `refs/heads/${repo.main}`) === head) return met(`${repo.main} in ${repo.folder} is at ${head.slice(0, 7)}.`);
+      if (revParse(repo.folder, `refs/heads/${c.values.branch}-merged`) === head) return met(`${c.values.branch}-merged is at ${head.slice(0, 7)}.`);
+      return unmet(`Neither ${repo.main} in ${repo.folder} nor ${c.values.branch}-merged is at ${head.slice(0, 7)}.`);
+    },
+  },
+  opportunities: {
+    what: 'each tweak, ticked design suggestion and Mason- line has an entry in ## Opportunities for improvement, quoted word for word',
+    run(args) {
+      const c = context(args);
+      const section = (getSection(c.item.text, 'Opportunities for improvement') ?? []).join('\n');
+      const quotes = [
+        ...(getSection(c.item.text, "Anything you'd like different?") ?? []).map((l) => l.match(/^\s*- \[x\] (.+)$/)?.[1]),
+        ...(getSection(c.item.text, 'Design') ?? []).map((l) => l.match(/^- \[x\] \*\*S\d+\.\*\* (.+?)( \*General\.\*)?$/)?.[1]),
+        ...[...splitNote(c.item.text).body.matchAll(/^\s*(?:- )?(Mason-.+)$/gm)].map((m) => m[1]),
+      ].filter((x): x is string => !!x);
+      const missing = quotes.filter((q) => !section.includes(`"${q}"`));
+      return missing.length ? unmet(...missing.map((m) => `No entry quotes "${m}".`)) : met(`${quotes.length} lines quoted.`);
+    },
+  },
+  'tweaks-answered': {
+    what: 'every tweak is ticked or has "Not done:" under it, and every ticked design suggestion has "Done in" or "Not done:"',
+    run(args) {
+      const c = context(args);
+      const problems: string[] = [];
+      const tweaks = entries(getSection(c.item.text, "Anything you'd like different?") ?? [], /^- \[[ x]\] \S/);
+      for (const t of tweaks) if (t.line.startsWith('- [ ]') && !t.nested.some((n) => /^\s+- Not done:/.test(n))) problems.push(`Unticked, with no "Not done:": ${t.line}`);
+      for (const s of entries(getSection(c.item.text, 'Design') ?? [], /^- \[x\] /)) if (!s.nested.some((n) => /^\s+- (Done in `|Not done:)/.test(n))) problems.push(`Ticked suggestion with no "Done in" or "Not done:": ${s.line}`);
+      return problems.length ? unmet(...problems) : met(`${tweaks.length} tweaks answered.`);
+    },
+  },
+  'gates-if-changed': {
+    what: 'if the code changed since the stage started (or, with --ui, a template, style or page script did), the gates passed on HEAD',
+    run(args) {
+      const c = context(args);
+      const start = startHead(c.run);
+      const head = revParse(c.folder, 'HEAD');
+      if (start && start === head) return met('No commit since the stage started.');
+      if (args.ui && !uiChanged(c)) return met('No template, style or page script changed.');
+      const repo = getRepo(c.values.repo);
+      const v = gatesPassedOn(readGateRows(c.item.name), head, groupGates(repo.name, repo.gates));
+      return v.ok ? met(v.why) : unmet(v.why);
+    },
+  },
+  'no-literal-styles': {
+    what: 'the diff adds no inline style, style binding, literal font declaration or colour literal in a template or stylesheet',
+    run(args) {
+      const c = context(args);
+      const range = flag(args, 'range') || `${c.values.base_commit}..HEAD`;
+      const diff = git(c.folder, 'diff', '-U0', range, '--', '*.html', '*.scss', '*.css').stdout;
+      const bad = /style=|\[style\.|\b(font-family|font-weight|font-size|line-height|letter-spacing)\s*:\s*(?!var\(|\$|inherit|initial|unset)[^;]+|#[0-9a-fA-F]{3,8}\b|\b(rgb|rgba|hsl|hsla)\(/;
+      const lines = diff.split(/\r?\n/).filter((l) => l.startsWith('+') && !l.startsWith('+++') && bad.test(l));
+      return lines.length ? unmet(...lines.slice(0, 10).map((l) => `Adds: ${l.slice(1).trim()}`)) : met('No literal styles added.');
+    },
+  },
+  'no-rebase': {
+    what: 'no rebase is in progress',
+    run(args) {
+      const c = context(args);
+      const gitDir = path.resolve(c.folder, git(c.folder, 'rev-parse', '--git-dir').stdout.trim());
+      const left = ['rebase-merge', 'rebase-apply'].filter((d) => fs.existsSync(path.join(gitDir, d)));
+      return left.length ? unmet(`A rebase is in progress (${left.join(', ')}).`) : met('No rebase in progress.');
+    },
+  },
+  dispatch: {
+    what: 'the dispatcher dealt with every unfinished item: dispatched, given a waiting reason, or running',
+    run() {
+      const d = dispatcherRecord();
+      const problems: string[] = [];
+      for (const i of d.items) {
+        if (d.dispatched.has(i.name) || d.waited.has(i.name) || prop(i, 'stage_state') === 'running') continue;
+        problems.push(`${i.name} (${prop(i, 'status')}) was neither dispatched nor given a waiting reason.`);
+      }
+      return problems.length ? unmet(...problems) : met(`${d.items.length} unfinished items dealt with.`);
+    },
+  },
+  'slots-used': {
+    what: 'no slot is free while an item recorded "waits for a slot"',
+    run() {
+      const d = dispatcherRecord();
+      const problems: string[] = [];
+      const forSlot = [...d.waited.entries()].filter(([, w]) => /waits for a slot/i.test(w)).map(([n]) => n);
+      for (const repo of new Set(forSlot.map((n) => linkTarget(d.items.find((i) => i.name === n)?.props.repo)))) {
+        if (!repo) continue;
+        for (const letter of 'abcdefghij'.slice(0, getRepo(repo).slots)) {
+          if (!d.items.some((i) => list(i, 'holds').includes(`slot:${letter}`))) problems.push(`Slot ${letter} of ${repo} is free while ${forSlot.join(', ')} "waits for a slot".`);
+        }
+      }
+      return problems.length ? unmet(...problems) : met('No slot left free while an item waited for one.');
+    },
+  },
+  tests: {
+    what: 'the gates run since the stage started passed, each on its latest run',
+    run(args) {
+      const r = getGateResults({ _: [], item: itemName(args), 'since-stage-start': true, passed: true });
+      return r.code === 0 ? met(...r.out) : unmet(...r.out);
+    },
+  },
+  comparison: {
+    what: "the comparison note is in For you, lists the options in order with chosen empty, has a row for every step, every embed exists, and no box is ticked",
+    run(args) {
+      const c = context(args);
+      const note = flag(args, 'note') || comparisonFor(c.item.name)?.path || '';
+      if (!note || !fs.existsSync(note)) return unmet(`No comparison note for ${c.item.name} in For you.`);
+      const text = readText(note);
+      const options = listItems().filter((i) => linkTarget(i.props.option_of) === c.item.name).sort((a, b) => prop(a, 'option').localeCompare(prop(b, 'option')));
+      const problems: string[] = [];
+      const front = splitNote(text).lines.join('\n');
+      if (!options.every((o) => front.includes(`"[[${o.name}]]"`))) problems.push('Its front matter doesn\'t list every option.');
+      if (/^chosen:\s*\S/m.test(front)) problems.push('`chosen` isn\'t empty.');
+      if ((getSection(text, 'Which one?') ?? []).some((l) => /^- \[x\]/i.test(l))) problems.push('A box under ## Which one? is ticked.');
+      for (const o of options) {
+        const run = latestRun(o.name);
+        if (!run) { problems.push(`${o.name} has no finished run.`); continue; }
+        for (const s of run.data.steps ?? []) if (!new RegExp(`^\\| \\*\\*${s.id}\\*\\* `, 'm').test(text)) problems.push(`No row for ${o.name}'s step ${s.id}.`);
+      }
+      for (const m of text.matchAll(/!\[\[([^\]|\\]+)/g)) if (!fs.existsSync(path.join(workVault(), m[1]))) problems.push(`The embed ${m[1]} doesn't exist.`);
+      if (!/\|\s*$/.test(text.trimEnd().split(/\r?\n/).pop() ?? '')) problems.push('The note doesn\'t end with the last table row.');
+      return problems.length ? unmet(...problems) : met('The comparison note is in order.');
+    },
+  },
+  chosen: {
+    what: "the item's branch is the chosen option's tip, the options' branches are gone, and ## Options ends with the choice",
+    run(args) {
+      const c = context(args);
+      const tips = path.join(c.run, 'placeholders.json');
+      const saved = fs.existsSync(tips) ? JSON.parse(readText(tips)) : {};
+      const repo = getRepo(c.values.repo);
+      const part = flag(args, 'part');
+      if (part && !['tip', 'branches', 'section'].includes(part)) throw new Refusal('check chosen --part takes tip, branches or section.');
+      const problems: string[] = [];
+      if (!part || part === 'tip') {
+        const branchNow = revParse(repo.folder, `refs/heads/${c.values.branch}`);
+        if (!saved.chosen_tip) problems.push("The run's placeholders.json has no chosen_tip (dispatchAgent writes it for the choose stage).");
+        else if (branchNow !== saved.chosen_tip) problems.push(`${c.values.branch} is ${branchNow.slice(0, 7) || 'missing'}, not the chosen option's tip ${String(saved.chosen_tip).slice(0, 7)}.`);
+        if (saved.item_tip && !isAncestor(repo.folder, saved.item_tip, branchNow)) problems.push(`The item's old tip ${String(saved.item_tip).slice(0, 7)} isn't an ancestor of ${c.values.branch}.`);
+      }
+      if (!part || part === 'branches') {
+        for (const o of listItems().filter((i) => linkTarget(i.props.option_of) === c.item.name)) {
+          if (prop(o, 'branch') && revParse(repo.folder, `refs/heads/${prop(o, 'branch')}`)) problems.push(`${prop(o, 'branch')} still exists.`);
+        }
+      }
+      if (!part || part === 'section') {
+        const options = (getSection(c.item.text, 'Options') ?? []).filter((l) => l.trim());
+        const want = new RegExp(`^\\*\\*You chose option ${saved.chosen || '[A-C]'}\\*\\* on \\d+/\\d+/\\d{4} \\(\\[\\[`);
+        if (!want.test(options[options.length - 1] ?? '')) problems.push(`## Options doesn't end with the "**You chose option ${saved.chosen || '…'}** on …" line.`);
+      }
+      return problems.length ? unmet(...problems) : met('The choice is carried out.');
+    },
+  },
+  planned: {
+    what: 'the phase has its work items',
+    run(args) {
+      const doc = flag(args, 'doc');
+      const phase = flag(args, 'phase');
+      const found = listItems().filter((i) => prop(i, 'doc') === doc && prop(i, 'phase') === phase);
+      return found.length ? met(...found.map((i) => i.name)) : unmet(`No work item for phase ${phase} of ${path.basename(doc)}.`);
+    },
+  },
+  rules: {
+    what: "the workflow's Markdown: every rule has a check, every criterion is in the grammar, every placeholder is defined",
+    async run() {
+      const { COMMAND_NAMES, DEFERRED } = await import('./wst.ts');
+      const r = checkWorkflowRules(undefined, { checks: Object.keys(CHECKS), deferred: DEFERRED_CHECKS, commands: [...COMMAND_NAMES(), ...Object.keys(DEFERRED)] });
+      return r.problems.length ? unmet(...r.problems) : met(`${r.files} files checked: CLEAN`);
+    },
+  },
+};
+
+/** Checks named in prompts that later phases build; the validator fails them, naming the phase. */
+export const DEFERRED_CHECKS: Record<string, string> = {
+  'fix-replays': '8.3', 'review-answer': '8.5', 'design-answer': '8.5', 'sorting-answer': '8.5', 'triage-answer': '8.5', 'summary-line': '8.4', 'cache-order': '8.5',
+};
+
+export async function runCheck(name: string, args: Args): Promise<CheckResult> {
+  const check = CHECKS[name];
+  if (!check) {
+    if (DEFERRED_CHECKS[name]) return unmet(`wst check ${name} is built in Phase ${DEFERRED_CHECKS[name]}.`);
+    throw new Refusal(`No check called ${name}. The checks: ${Object.keys(CHECKS).join(', ')}.`, 2);
+  }
+  return check.run(args);
+}
+

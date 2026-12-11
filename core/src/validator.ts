@@ -1,0 +1,340 @@
+// The validator (D17, 7.5): runs a stage's Done when (command and trace checks first, then the
+// judge for the rest), and checks that the stage changed only what's its own: its sections of the
+// note, no property except through wst, and only its own phase of the plan doc (D5).
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { CriterionError, fillPlaceholders, parseCommand, parseDoneWhen, parseTrace, partHappened, splitCommand, toolCalls } from './criteria.ts';
+import type { Criterion, Kind, ToolCall } from './criteria.ts';
+import { loadState, loadWorkflow } from './definitions.ts';
+import { git, revParse } from './git.ts';
+import { getProject, getRepo, getItem, prop, slotPlace } from './items.ts';
+import type { Item } from './items.ts';
+import { displayTime, toolsDir, workflowDir, workVault } from './paths.ts';
+import { bodyParts, linkTarget, parseProperties, phaseSection, readText } from './vault.ts';
+
+export interface Verdict {
+  id: string;
+  kind: Kind;
+  ok: boolean;
+  why: string;
+}
+
+export interface StageContext {
+  item: Item | null;
+  stage: string;
+  closer: string;
+  promptFile: string;
+  run: string;
+  folder: string;
+  values: Record<string, string>;
+  conditions: Set<string>;
+}
+
+/** Workflow.md § Placeholders for an item, plus what its run folder's placeholders.json adds. */
+export function placeholderValues(item: Item | null, run: string): Record<string, string> {
+  const v: Record<string, string> = { vault: workVault(), run, now: displayTime() };
+  if (item) {
+    const p = (k: string): string => prop(item, k);
+    Object.assign(v, {
+      item: item.name, note: item.path, doc: p('doc'), phase: p('phase'), slot: p('slot'), branch: p('branch'), base: p('base'), base_commit: p('base_commit'),
+      honuware_branch: p('honuware_branch'), option_of: linkTarget(item.props.option_of), option: p('option'), option_text: p('option_text'),
+      finding: linkTarget(item.props.finding), question: p('options_question'), chosen: p('chosen_option').split(':')[0], merge_commit: p('merge_commit'), pushed_commit: p('pushed_commit'),
+    });
+    const repoName = linkTarget(item.props.repo);
+    if (repoName) {
+      const repo = getRepo(repoName);
+      Object.assign(v, { repo: repo.name, repo_folder: repo.folder, main: repo.main, migrations: repo.migrations, gates: repo.gates || 'none: its own tests' });
+      if (p('base')) v.base_now = revParse(repo.folder, p('base'));
+      try {
+        v.project_short = getProject(linkTarget(item.props.project)).shortName;
+      } catch {
+        /* the createTask check stops an item without a project */
+      }
+      const place = p('slot') ? slotPlace(repo, p('slot')) : null;
+      v.folder = place ? place.folder : repo.folder;
+      if (place) Object.assign(v, { server_port: String(place.serverPort || ''), ng_serve_port: String(place.ngServePort || ''), database: place.database, mailpit_port: String(place.mailpitPort || '') });
+    }
+  }
+  const extra = run ? path.join(run, 'placeholders.json') : '';
+  if (extra && fs.existsSync(extra)) Object.assign(v, JSON.parse(readText(extra)));
+  return v;
+}
+
+/** What the validator needs about a stage: its prompt, its run, its item's values and conditions. */
+export function stageContext(itemName: string, stage: string, closer = '', extra: string[] = []): StageContext {
+  const workflow = loadWorkflow();
+  const item = itemName ? getItem(itemName) : null;
+  const def = workflow.stages.get(stage) ?? workflow.sessions.get(stage);
+  if (!def) throw new Error(`Workflow.md § Stages has no stage or session ${stage}.`);
+  const run = process.env.WST_RUN || (item ? prop(item, 'run') : '');
+  const values = placeholderValues(item, run);
+  const conditions = new Set<string>();
+  if (item && prop(item, 'finding')) conditions.add('finding');
+  if (item && prop(item, 'option_of')) conditions.add('option');
+  if (closer === 'requestOptions') conditions.add('options-path');
+  for (const x of extra) conditions.add(x);
+  return { item, stage, closer: closer || def.closer, promptFile: path.join(workflowDir(), 'prompts', `${def.prompt}.md`), run, folder: values.folder || process.cwd(), values, conditions };
+}
+
+export function applies(c: Criterion, conditions: Set<string>): boolean {
+  return c.only.every((x) => conditions.has(x)) && !c.not.some((x) => conditions.has(x));
+}
+
+// ---------------------------------------------------------------- the record of the session
+
+/** The session's tool calls: its stream-json record, or the transcript the hooks saw. */
+export function sessionCalls(run: string, transcriptPath = ''): ToolCall[] {
+  const candidates = [run && path.join(run, 'session.jsonl'), transcriptPath, run && fs.existsSync(path.join(run, 'transcript.txt')) ? readText(path.join(run, 'transcript.txt')).trim() : ''];
+  for (const file of candidates) if (file && fs.existsSync(file)) return toolCalls(readText(file));
+  return [];
+}
+
+// ---------------------------------------------------------------- running a criterion
+
+const WST_ENTRY = (): string => path.join(toolsDir(), 'core', 'src', 'wst.ts');
+
+function runClause(command: string, cwd: string, ctx: StageContext): { code: number; stdout: string; stderr: string } {
+  const argv = splitCommand(command);
+  const [program, ...rest] = argv;
+  const env = { ...process.env, WST_STAGE: ctx.stage, WST_RUN: ctx.run, WST_ITEM: ctx.item?.name ?? '' };
+  const r = program === 'wst'
+    ? spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', WST_ENTRY(), ...rest], { cwd, encoding: 'utf8', env, windowsHide: true, timeout: 600_000 })
+    : spawnSync(program, rest, { cwd, encoding: 'utf8', env, windowsHide: true, timeout: 600_000 });
+  if (r.error) return { code: 127, stdout: '', stderr: r.error.message };
+  return { code: r.status ?? 1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
+}
+
+export function checkCommand(c: Criterion, ctx: StageContext): Verdict {
+  let clauses;
+  try {
+    clauses = parseCommand(c.text);
+  } catch (e) {
+    return { id: c.id, kind: c.kind, ok: false, why: `can't be run: ${(e as Error).message}` };
+  }
+  const cwd = fs.existsSync(ctx.folder) ? ctx.folder : process.cwd();
+  for (const clause of clauses) {
+    const filled = fillPlaceholders(clause.command, ctx.values, false);
+    if (filled.missing.length) return { id: c.id, kind: c.kind, ok: false, why: `{${filled.missing.join('}, {')}} has no value, so \`${clause.command}\` can't run` };
+    const r = runClause(filled.text, cwd, ctx);
+    const out = r.stdout.trim();
+    const said = (r.stderr || r.stdout).trim().split(/\r?\n/).slice(-3).join(' / ');
+    const e = clause.expect;
+    if (e === 'ok' && r.code !== 0) return { id: c.id, kind: c.kind, ok: false, why: `\`${filled.text}\` exited ${r.code}${said ? `: ${said}` : ''}` };
+    if (e === 'fails' && r.code === 0) return { id: c.id, kind: c.kind, ok: false, why: `\`${filled.text}\` succeeded; it should fail` };
+    if (e === 'nothing' && (r.code !== 0 || out)) return { id: c.id, kind: c.kind, ok: false, why: `\`${filled.text}\` printed ${out ? `"${out.split(/\r?\n/).slice(0, 3).join(' / ')}"` : `nothing but exited ${r.code}`}; it should print nothing` };
+    if (typeof e === 'object') {
+      const want = fillPlaceholders(e.prints, ctx.values, false).text;
+      if (r.code !== 0 || out !== want) return { id: c.id, kind: c.kind, ok: false, why: `\`${filled.text}\` printed "${out}", not "${want}"` };
+    }
+  }
+  return { id: c.id, kind: c.kind, ok: true, why: '' };
+}
+
+export function checkTrace(c: Criterion, ctx: StageContext, calls: ToolCall[]): Verdict {
+  let parts;
+  try {
+    parts = parseTrace(c.text);
+  } catch (e) {
+    return { id: c.id, kind: c.kind, ok: false, why: `can't be checked: ${(e as Error).message}` };
+  }
+  for (const part of parts) {
+    const filled = JSON.parse(JSON.stringify(part));
+    const escape = part.type === 'shellMatching' || part.type === 'readMatching';
+    const fillAll = (s: string): string => {
+      const f = fillPlaceholders(s, ctx.values, escape);
+      if (f.missing.length) throw new CriterionError(`{${f.missing.join('}, {')}} has no value`);
+      return f.text;
+    };
+    try {
+      for (const k of Object.keys(filled)) {
+        if (typeof filled[k] === 'string' && k !== 'type') filled[k] = fillAll(filled[k]);
+        if (Array.isArray(filled[k])) filled[k] = filled[k].map(fillAll);
+      }
+    } catch (e) {
+      return { id: c.id, kind: c.kind, ok: false, why: (e as Error).message };
+    }
+    const r = partHappened(filled, calls);
+    if (c.must && !r.happened) return { id: c.id, kind: c.kind, ok: false, why: `the session's record has no ${describe(part)}` };
+    if (!c.must && r.happened) return { id: c.id, kind: c.kind, ok: false, why: `forbidden, and it happened: ${r.where}` };
+  }
+  return { id: c.id, kind: c.kind, ok: true, why: '' };
+}
+
+function describe(part: ReturnType<typeof parseTrace>[number]): string {
+  return JSON.stringify(part).replace(/[{}"]/g, '').slice(0, 160);
+}
+
+// ---------------------------------------------------------------- the judge
+
+/** The prompt rule that names this criterion in its check, if any. */
+function ruleFor(prompt: string, id: string): string {
+  return prompt.split(/\r?\n/).find((l) => /^\s*- \*\*[a-z-]+\.R\d+/.test(l) && new RegExp(`\\(check:[^)]*\\b${id}\\b`).test(l)) ?? 'none';
+}
+
+/** Writes the evidence a judge reads: the diff, the note, the phase, the session's tool calls. */
+function evidence(ctx: StageContext, calls: ToolCall[]): string[] {
+  const dir = path.join(ctx.run || fs.mkdtempSync(path.join(os.tmpdir(), 'wst-judge-')), 'evidence');
+  fs.mkdirSync(dir, { recursive: true });
+  const files: string[] = [];
+  const write = (name: string, text: string): void => {
+    fs.writeFileSync(path.join(dir, name), text, 'utf8');
+    files.push(path.join(dir, name));
+  };
+  if (ctx.values.base_commit && fs.existsSync(ctx.folder)) write('diff.patch', git(ctx.folder, 'diff', `${ctx.values.base_commit}..HEAD`).stdout);
+  if (ctx.item) write('note.md', readText(ctx.item.path));
+  const doc = ctx.values.doc;
+  if (doc && fs.existsSync(doc) && ctx.values.phase) {
+    const lines = readText(doc).split(/\r?\n/);
+    try {
+      const s = phaseSection(lines, ctx.values.phase);
+      write('phase.md', lines.slice(s.start, s.end).join('\n'));
+    } catch {
+      /* the phase check is a command criterion's */
+    }
+  }
+  write('tool-calls.txt', calls.map((c, i) => `${i + 1}. ${c.name}: ${JSON.stringify(c.input).slice(0, 400)}`).join('\n'));
+  return files;
+}
+
+/** Asks the judge (prompts\judge.md). WST_JUDGE=pass or fail answers without a model (tests, dry runs). */
+export function runJudge(c: Criterion, ctx: StageContext, calls: ToolCall[]): Verdict {
+  const forced = process.env.WST_JUDGE;
+  if (forced === 'pass') return { id: c.id, kind: c.kind, ok: true, why: '' };
+  if (forced === 'fail') return { id: c.id, kind: c.kind, ok: false, why: 'the judge said fail (WST_JUDGE=fail)' };
+  const workflow = loadWorkflow();
+  const def = workflow.sessions.get(c.hard ? 'judge, hard' : 'judge')!;
+  const prompt = readText(ctx.promptFile);
+  const template = readText(path.join(workflowDir(), 'prompts', 'judge.md'));
+  const criterion = fillPlaceholders(`${c.id} ${c.text}`, ctx.values, false).text;
+  const text = template
+    .replace('{criterion}', () => criterion)
+    .replace('{rule}', () => ruleFor(prompt, c.id))
+    .replace('{evidence}', () => evidence(ctx, calls).map((f) => `\`${f}\``).join(', '));
+  const env = { ...process.env };
+  delete env.ANTHROPIC_API_KEY;
+  const args = ['-p', '--model', def.model, '--max-turns', String(def.maxTurns), '--output-format', 'text', '--allowedTools', 'Read,Grep,Glob'];
+  const settings = path.join(workflowDir(), 'settings', `${def.settings}.json`);
+  if (fs.existsSync(settings)) args.push('--settings', settings);
+  const r = spawnSync('claude', args, { input: text, encoding: 'utf8', env, windowsHide: true, timeout: 600_000, shell: process.platform === 'win32' });
+  const last = (r.stdout ?? '').trim().split(/\r?\n/).filter((l) => l.trim()).pop() ?? '';
+  const m = last.trim().match(/^VERDICT: (pass|fail: (.+))$/);
+  if (!m) return { id: c.id, kind: c.kind, ok: false, why: `the judge didn't answer with a verdict line (${(r.stderr || last).trim().slice(0, 200) || 'no output'})` };
+  return { id: c.id, kind: c.kind, ok: m[1] === 'pass', why: m[2] ?? '' };
+}
+
+// ---------------------------------------------------------------- the stage's own changes
+
+/** What the stage changed that isn't its own (state.md § Owners; D5 for the plan doc). */
+export function ownershipProblems(ctx: StageContext): string[] {
+  if (!ctx.item || !ctx.run) return [];
+  const startFile = path.join(ctx.run, 'start-note.md');
+  if (!fs.existsSync(startFile)) return [];
+  const problems: string[] = [];
+  const rules = loadState();
+  const before = readText(startFile);
+  const now = readText(ctx.item.path);
+
+  // Properties: only Mason's own, or through a wst command (recorded in kernel-writes.jsonl).
+  const was = parseProperties(before);
+  const is = parseProperties(now);
+  const kernelWrites = new Map<string, string>();
+  const writes = path.join(ctx.run, 'kernel-writes.jsonl');
+  if (fs.existsSync(writes)) {
+    for (const line of readText(writes).trim().split(/\r?\n/)) {
+      try {
+        for (const [k, v] of Object.entries(JSON.parse(line).values ?? {})) kernelWrites.set(k, JSON.stringify(v));
+      } catch {
+        /* a line cut short */
+      }
+    }
+  }
+  const norm = (v: unknown): string => JSON.stringify(v === undefined || v === null || (Array.isArray(v) && !v.length) ? '' : v);
+  for (const key of new Set([...Object.keys(was), ...Object.keys(is)])) {
+    if (norm(was[key]) === norm(is[key])) continue;
+    if (rules.item.get(key)?.owner === 'Mason') continue;
+    const written = kernelWrites.get(key);
+    if (written !== undefined && norm(JSON.parse(written)) === norm(is[key])) continue;
+    problems.push(`the property \`${key}\` changed without a wst command (it was ${norm(was[key])}, it's ${norm(is[key])}); ask for it through wst instead.`);
+  }
+
+  // Sections: each changed one must be this stage's (state.md § Work item: sections).
+  const partsBefore = bodyParts(before);
+  const partsNow = bodyParts(now);
+  for (const section of new Set([...partsBefore.keys(), ...partsNow.keys()])) {
+    if ((partsBefore.get(section) ?? '') === (partsNow.get(section) ?? '')) continue;
+    const rule = rules.sections.find((s) => s.section === section);
+    if (!rule) problems.push(`the note gained or changed \`## ${section}\`, which state.md doesn't list.`);
+    else if (!rule.stages.includes(ctx.stage) && !rule.mason) {
+      problems.push(`\`${section.startsWith('(') ? section : `## ${section}`}\` changed, and it isn't the ${ctx.stage} stage's (state.md line ${rule.line}: ${rule.stages.join(', ') || 'not a stage'}'s).`);
+    }
+  }
+
+  // The plan doc: only the item's own phase, plus one line in a shared list (D5).
+  const docStart = path.join(ctx.run, 'start-doc.md');
+  const doc = ctx.values.doc;
+  if (doc && ctx.values.phase && fs.existsSync(docStart) && fs.existsSync(doc)) problems.push(...docProblems(readText(docStart), readText(doc), ctx.values.phase));
+  return problems;
+}
+
+/** D5: outside the phase's section, at most one line may be added or changed, and it must be a list line. */
+export function docProblems(before: string, after: string, phase: string): string[] {
+  const a = before.split(/\r?\n/);
+  const b = after.split(/\r?\n/);
+  let sa;
+  let sb;
+  try {
+    sa = phaseSection(a, phase);
+    sb = phaseSection(b, phase);
+  } catch {
+    return [`the plan doc no longer has phase ${phase}'s heading.`];
+  }
+  const outside = (lines: string[], s: { start: number; end: number }): string[] => [...lines.slice(0, s.start), '\u0000phase\u0000', ...lines.slice(s.end)];
+  const x = outside(a, sa);
+  const y = outside(b, sb);
+  let head = 0;
+  while (head < x.length && head < y.length && x[head] === y[head]) head++;
+  let tail = 0;
+  while (tail < x.length - head && tail < y.length - head && x[x.length - 1 - tail] === y[y.length - 1 - tail]) tail++;
+  const removed = x.slice(head, x.length - tail);
+  const added = y.slice(head, y.length - tail);
+  if (!removed.length && !added.length) return [];
+  if (removed.length <= 1 && added.length === 1 && /^\s*([-*]|\d+\.)\s/.test(added[0]) && !removed.includes('\u0000phase\u0000')) return [];
+  return [`the plan doc changed outside phase ${phase} (${removed.length} line(s) out, ${added.length} in, from line ${head + 1}); only the phase and one line in a shared list may change (D5).`];
+}
+
+// ---------------------------------------------------------------- all of it
+
+export interface Validation {
+  verdicts: Verdict[];
+  ownership: string[];
+  /** Criteria the judge would answer, not asked (the Stop hook, or a code check failed). */
+  judgesPending: Criterion[];
+}
+
+/** Runs the stage's Done when: command and trace checks, the ownership checks, then (if asked, and all those pass) the judge. */
+export function validate(ctx: StageContext, options: { judges: boolean; transcriptPath?: string }): Validation {
+  const prompt = readText(ctx.promptFile);
+  const calls = sessionCalls(ctx.run, options.transcriptPath);
+  let criteria: Criterion[];
+  try {
+    criteria = parseDoneWhen(prompt).filter((c) => applies(c, ctx.conditions));
+  } catch (e) {
+    return { verdicts: [{ id: 'Done when', kind: 'command', ok: false, why: `${path.basename(ctx.promptFile)}: ${(e as Error).message}` }], ownership: [], judgesPending: [] };
+  }
+  const verdicts: Verdict[] = [];
+  for (const c of criteria) {
+    if (c.kind === 'command') verdicts.push(checkCommand(c, ctx));
+    else if (c.kind === 'trace') verdicts.push(checkTrace(c, ctx, calls));
+  }
+  const ownership = ownershipProblems(ctx);
+  const judges = criteria.filter((c) => c.kind === 'judge');
+  if (!options.judges || verdicts.some((v) => !v.ok) || ownership.length) return { verdicts, ownership, judgesPending: judges };
+  for (const c of judges) verdicts.push(runJudge(c, ctx, calls));
+  return { verdicts, ownership, judgesPending: [] };
+}
+
+export function unmetLines(v: Validation): string[] {
+  return [...v.verdicts.filter((x) => !x.ok).map((x) => `${x.id} (${x.kind}): ${x.why}`), ...v.ownership.map((o) => `Ownership: ${o}`)];
+}

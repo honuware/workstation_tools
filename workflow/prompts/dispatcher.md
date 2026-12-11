@@ -75,7 +75,7 @@ Pass the base with `--base <branch>`; the kernel records the commit. *(check: ke
 ## Done when
 
 - C1 *(command)* `wst check dispatch`: every unfinished item either was dispatched, resumed or restarted in this session, or had a waiting reason recorded in this session, or is running.
-- C2 *(command)* No slot is free while an item that needs one had "waits for a slot" recorded.
+- C2 *(command)* `wst check slots-used`: no slot is free while an item that needs one had "waits for a slot" recorded.
 - C3 *(judge)* Against the `wst listTasks` output in this session's record, R1 to R5 were applied: requeues, resumes, restacks (bottom up) and next stages are what the rules give.
 - C4 *(judge)* The items started, and the order they were tried in, follow R6's order; every refusal led to the next candidate.
 - C5 *(trace, must not)* a git command other than `rev-parse`, `merge-base`, `log`, `branch -m <claude/...>`, `branch --list`; an Edit or Write tool call.

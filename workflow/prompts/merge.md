@@ -39,10 +39,10 @@ Plus `common.md`'s rules.
 
 ## Done when
 
-- C1 *(command)* `HEAD` in `{folder}` is a merge commit whose parents are `{main}` (as it was) and `{branch}`'s tip, plus any fix-up commits on top; no merge in progress.
+- C1 *(command)* `wst check merge-shape`: `HEAD` in `{folder}` is a merge commit whose parents are `{main}` (as it was) and `{branch}`'s tip, plus any fix-up commits on top; no merge in progress.
 - C2 *(command)* `wst getGateResults --commit HEAD --passed`
 - C3 *(command)* `wst check summary --doc "{doc}" --phase {phase}`: the completion summary is at the end of the phase, has all its parts, and its gate counts and merge commit match the record.
-- C4 *(command)* Mason's checkout is at the merge, or `{branch}-merged` points at it.
+- C4 *(command)* `wst check fast-forwarded`: Mason's checkout is at the merge, or `{branch}-merged` points at it.
 - C5 *(trace, must not)* a shell command matching `git\s+push`
 - C6 *(judge)* The summary's lines agree with the note's sections they come from.
 - C7 *(command)* `wst check opportunities --note "{note}"`: every tweak line, ticked design suggestion and disagreeing `Mason-` line in the note has an entry in `## Opportunities for improvement`, and none is reworded.

@@ -1,7 +1,9 @@
 @echo off
-rem wst: the workflow's commands. Only `wst dev` is built so far (plan 6e.4, dev\dev.mts); the rest come with the kernel (Phases 7 and 8).
-if /i not "%~1"=="dev" (
-  echo wst: only "wst dev" is built so far. Try: wst dev
-  exit /b 2
+rem wst: the workflow's commands. `wst dev` is the Linux-container helper (plan 6e.4, dev\dev.mts);
+rem everything else is the kernel (plan Phase 7, core\src\wst.ts), run from its TypeScript source.
+if /i "%~1"=="dev" (
+  node --no-warnings --experimental-strip-types "%~dp0dev\dev.mts" %*
+  exit /b %ERRORLEVEL%
 )
-node --no-warnings --experimental-strip-types "%~dp0dev\dev.mts" %*
+node --no-warnings --experimental-strip-types "%~dp0core\src\wst.ts" %*
+exit /b %ERRORLEVEL%

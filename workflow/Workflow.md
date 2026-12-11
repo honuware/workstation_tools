@@ -252,7 +252,7 @@ The plan's API credit (D18, *Paying for it*; OQ-31, OQ-38, OQ-39). Settings, the
 |---|---|
 | Monthly amount (USD) | 100 |
 | Renewal day | *(empty until Mason has linked the Console organization, Phase 10.3; empty means no credit session or batch starts, and every session uses the plan)* |
-| Key file | `%USERPROFILE%\.wst\credit_key` (`prompts` and notes never name its contents; `guard.md` G25) |
+| Key file | `%USERPROFILE%\.wst\credit_key` (`prompts` and notes never name its contents; `guard.md` G24) |
 | Last days | 7 |
 
 **The shares** (USD of the month's 100):

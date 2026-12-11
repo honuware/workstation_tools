@@ -1,0 +1,181 @@
+// A scratch world for the kernel's tests: a work vault, a state folder, a worktree root, a git repo
+// with a bare "origin", and a plan doc, all in a temporary folder. The real workflow folder is used
+// (its tables are what the kernel reads), and nothing outside the temporary folder is touched.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+export interface World {
+  root: string;
+  vault: string;
+  state: string;
+  wt: string;
+  remote: string;
+  repo: string;
+  doc: string;
+  env: Record<string, string>;
+  git: (cwd: string, ...args: string[]) => string;
+  commit: (cwd: string, file: string, text: string, message: string) => string;
+  /** Writes a gate result line for the item on a commit (results.log's columns). */
+  gate: (item: string, commit: string, gateName: string, passed: boolean) => void;
+  /** Adds the slot's worktree (wt\ky\<slot>), detached at master. */
+  slot: (letter: string) => string;
+}
+
+const GIT_ENV = {
+  GIT_AUTHOR_NAME: 'Kernel Test',
+  GIT_AUTHOR_EMAIL: 'kernel-test@example.com',
+  GIT_COMMITTER_NAME: 'Kernel Test',
+  GIT_COMMITTER_EMAIL: 'kernel-test@example.com',
+  GIT_CONFIG_NOSYSTEM: '1',
+};
+
+function runGit(cwd: string, args: string[]): string {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, ...GIT_ENV }, windowsHide: true });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')} in ${cwd}: ${r.stderr}`);
+  return r.stdout.trim();
+}
+
+export const PHASE_DOC = [
+  '# A plan',
+  '',
+  '## Phase 7.9 A small change',
+  '',
+  'Change the greeting.',
+  '',
+  '- [ ] Change it.',
+  '',
+  '**Done when**',
+  '- C1 *(command)* `git status`',
+  '',
+  '## Phase 7.10 Another',
+  '',
+  'Nothing.',
+  '',
+  '**Done when**',
+  '- C1 *(command)* `git status`',
+  '',
+].join('\n');
+
+/** Makes the world and points the kernel at it (process.env). */
+export function makeWorld(options: { gates?: string } = {}): World {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-world-'));
+  const vault = path.join(root, 'vault');
+  const state = path.join(root, 'state');
+  const wt = path.join(root, 'wt');
+  const remote = path.join(root, 'remote.git');
+  const repo = path.join(root, 'repo');
+  const doc = path.join(root, 'docs', 'Plan.md');
+  for (const d of ['Projects', 'Repos', 'Queued', 'Active', 'For you', 'Completed', 'Findings', 'media']) fs.mkdirSync(path.join(vault, d), { recursive: true });
+  fs.mkdirSync(state, { recursive: true });
+  fs.mkdirSync(wt, { recursive: true });
+  fs.mkdirSync(path.dirname(doc), { recursive: true });
+  fs.writeFileSync(doc, PHASE_DOC);
+
+  fs.writeFileSync(path.join(vault, 'Projects', 'Knotty.md'), '---\nfileClass: Project\nshort_name: ky\ndescription: test\npriority: 3 Normal\nrank: 1\nstate: active\n---\n# Knotty\n');
+  const gates = options.gates ?? '';
+  fs.writeFileSync(
+    path.join(vault, 'Repos', 'app.md'),
+    [
+      '---',
+      'fileClass: Repo',
+      'project: "[[Knotty]]"',
+      'short_name: ky',
+      `folder: ${JSON.stringify(repo)}`,
+      'main_branch: master',
+      `gates: ${gates}`,
+      'server_port: 18080',
+      'ng_serve_port: 4200',
+      'walkthrough_port: 4300',
+      'mailpit_port: 21115',
+      'mailpit_web_port: 28115',
+      'database_prefix: stream_ky',
+      'migrations: migrations.txt',
+      'slots: 2',
+      'live_site_pages:',
+      '  - https://www.knottyyoga.com/',
+      '  - https://www.knottyyoga.com/sitemap.xml',
+      '  - https://www.knottyyoga.com/api/health',
+      '---',
+      '# app',
+      '',
+      '## Gates',
+      '',
+      '### Groups',
+      '',
+      '| Group | Gates, in order |',
+      '|---|---|',
+      '| `app-item` | `app-win`, `app-linux` |',
+      '',
+    ].join('\n'),
+  );
+  fs.writeFileSync(path.join(vault, 'Status.md'), '---\npaused: false\nusage_limit_until:\nrepo_problems:\ncredit_state: none\n---\n# Status\n');
+
+  runGit(root, ['init', '--bare', '--initial-branch=master', remote]);
+  runGit(root, ['init', '--initial-branch=master', repo]);
+  fs.writeFileSync(path.join(repo, 'greeting.txt'), 'hello\n');
+  fs.writeFileSync(path.join(repo, 'migrations.txt'), '"0001_start",\n');
+  runGit(repo, ['add', '.']);
+  runGit(repo, ['commit', '-m', 'start']);
+  runGit(repo, ['remote', 'add', 'origin', remote]);
+  runGit(repo, ['push', 'origin', 'master']);
+  runGit(repo, ['fetch', 'origin']);
+
+  const env: Record<string, string> = {
+    WORKSTATION_WORK_VAULT: vault,
+    WORKSTATION_TOOLS_STATE: state,
+    WORKSTATION_WORKTREE_ROOT: wt,
+    WST_JUDGE: 'pass',
+    WST_ITEM: '',
+    WST_STAGE: '',
+    WST_RUN: '',
+    WST_CHECK: '',
+    ...GIT_ENV,
+  };
+  Object.assign(process.env, env);
+
+  const world: World = {
+    root, vault, state, wt, remote, repo, doc, env,
+    git: (cwd, ...args) => runGit(cwd, args),
+    commit: (cwd, file, text, message) => {
+      fs.writeFileSync(path.join(cwd, file), text);
+      runGit(cwd, ['add', file]);
+      runGit(cwd, ['commit', '-m', message]);
+      return runGit(cwd, ['rev-parse', 'HEAD']);
+    },
+    gate: (item, commit, gateName, passed) => {
+      const file = path.join(state, 'queue', 'results.log');
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const started = new Date().toISOString().slice(0, 19);
+      fs.appendFileSync(file, [started, 'a', gateName, passed ? '0' : '1', '1', `${gateName}: ${passed ? '10 passed' : '1 failed'}`, 'log.txt', item, 'claude/ky/x', commit].join('\t') + '\n');
+    },
+    slot: (letter) => {
+      const folder = path.join(wt, 'ky', letter);
+      fs.mkdirSync(path.dirname(folder), { recursive: true });
+      runGit(repo, ['worktree', 'add', '--detach', folder, 'master']);
+      return folder;
+    },
+  };
+  return world;
+}
+
+/** Writes a work item note directly (as createTask would), with the given properties. */
+export function writeItemNote(world: World, name: string, props: Record<string, unknown>, folder = 'Queued'): string {
+  const template = fs.readFileSync(path.join(import.meta.dirname, '..', '..', '..', 'workflow', 'templates', 'Work item.md'), 'utf8');
+  const lines = template.split(/\r?\n/);
+  const end = lines.indexOf('---', 1);
+  const front = lines.slice(1, end);
+  const set = (k: string, v: unknown): void => {
+    const text = Array.isArray(v) ? (v.length ? `${k}:\n${v.map((x) => `  - ${JSON.stringify(x)}`).join('\n')}` : `${k}:`) : v === '' || v === undefined || v === null ? `${k}:` : `${k}: ${typeof v === 'string' ? JSON.stringify(v) : String(v)}`;
+    const at = front.findIndex((l) => l === `${k}:` || l.startsWith(`${k}: `));
+    if (at >= 0) front.splice(at, 1, text);
+    else front.push(text);
+  };
+  const defaults = { project: '[[Knotty]]', repo: '[[app]]', doc: world.doc, phase: '7.9', status: 'queued', queued: '2026-12-11T09:00:00' };
+  for (const [k, v] of Object.entries({ ...defaults, ...props })) set(k, v);
+  const body = lines.slice(end + 1).join('\n').replace('{{title}}', name).replace('{{phase}}', String(props.phase ?? '7.9')).replace('{{doc_name}}', 'Plan').replace('{{doc_link}}', 'x').replace('{{touches}}', 'repos: app');
+  const file = path.join(world.vault, folder, `${name}.md`);
+  fs.writeFileSync(file, ['---', ...front, '---', body].join('\n'));
+  return file;
+}

@@ -1,0 +1,382 @@
+// The closers (Workflow.md § Closers): one command underneath. Each runs the stage's Done when
+// (the validator), refuses with the unmet criteria and counts an attempt if any fail, and otherwise
+// records what the stage reported, moves the item on by § Transitions, and gives back what the
+// stage held. The validator runs before the lock is taken (its checks run wst themselves); the
+// writes are under the lock, after reading the item again.
+import fs from 'node:fs';
+import path from 'node:path';
+import { budget, loadWorkflow } from './definitions.ts';
+import { groupGates, readGateRows } from './gates.ts';
+import { revParse } from './git.ts';
+import { getItem, getRepo, list, listItems, num, prop, readStatus, slotPlace } from './items.ts';
+import type { Item } from './items.ts';
+import { appendJsonl, flag, flags, holds, itemName, Refusal, releaseSlot, STAGE_BUDGETS, tell, today, writeItem, writeNoteBody } from './kernel.ts';
+import type { Args } from './kernel.ts';
+import { displayTime, localStamp, now } from './paths.ts';
+import { pushMerge } from './push.ts';
+import { blockItem } from './state.ts';
+import { createOptionItems, optionsSectionLines } from './tasks.ts';
+import { assertTransitionsMatch } from './transitions.ts';
+import type { TransitionKey } from './transitions.ts';
+import { stageContext, validate } from './validator.ts';
+import type { Validation } from './validator.ts';
+import { asBool, getSection, linkTarget, readText, setSection, withLock } from './vault.ts';
+import type { PropertyValue } from './vault.ts';
+
+/** Closers a later phase builds; refused with that phase's number. */
+export const DEFERRED_CLOSERS: Record<string, string> = { submitDesign: '8.5 (batches)', submitTriage: '8.5 (batches)', sendSummary: '8.4 (notifications)' };
+
+interface Move {
+  values: Record<string, PropertyValue>;
+  key: TransitionKey | null;
+  tellValues?: Record<string, string>;
+  variant?: number;
+  /** Writer `kernel` may also write these owners' properties (signed_off, cleared by a restack). */
+  also?: ('Mason')[];
+  lines: string[];
+  /** Blocks the item with this reason (a budget ran out) instead of moving it. */
+  block?: string;
+  /** A section the closer writes into the note first: [heading, lines]. */
+  section?: [string, string[]];
+}
+
+const keep = (item: Item): string[] => holds(item).filter((c) => !c.startsWith('slot:') && !c.startsWith('hot:'));
+
+function countFindings(text: string, lead: RegExp): number {
+  return text.split(/\r?\n/).filter((l) => lead.test(l)).length;
+}
+
+function readFileArg(args: Args, name: string, run: string): string {
+  const given = flag(args, name);
+  const file = given || '';
+  if (!file) throw new Refusal(`This closer takes --${name} (in ${run || 'the run folder'}).`);
+  if (!fs.existsSync(file)) throw new Refusal(`--${name} ${file} doesn't exist.`);
+  return readText(file).replace(/\s+$/, '');
+}
+
+// ---------------------------------------------------------------- the next check
+
+/** Workflow.md § Transitions, **the next check**: design when steps changed and the credit is there, otherwise Mason. */
+function nextCheck(item: Item): Move {
+  const changed = num(item, 'changed_steps');
+  const credit = String(readStatus().credit_state ?? 'none') || 'none';
+  if (changed > 0 && (credit === 'ok' || credit === 'stepped-down')) {
+    return {
+      key: 'nextCheckDesign',
+      values: { status: 'waiting-batch', stage: 'design', stage_state: 'done', waiting: 'waits for the design request (sending batches is Phase 8.5)', waiting_since: localStamp() },
+      lines: [`${item.name} waits for its design check.`],
+    };
+  }
+  const skipped = changed > 0 ? [...new Set([...list(item, 'skipped_checks'), 'design'])] : list(item, 'skipped_checks');
+  return {
+    key: 'nextCheckForYou',
+    values: { status: 'for-you', stage_state: 'done', skipped_checks: skipped, for_you_since: localStamp() },
+    variant: changed > 0 && credit === 'spent' ? 1 : 0,
+    lines: [`${item.name} is ready for Mason${changed > 0 ? ` (design skipped: the credit is ${credit === 'none' ? 'not linked yet' : credit})` : ''}.`],
+  };
+}
+
+// ---------------------------------------------------------------- each closer's effects
+
+type Effect = (item: Item, args: Args, run: string) => Move;
+
+const to = (stage: string, key: TransitionKey, extra: Record<string, PropertyValue> = {}, line = ''): Move => ({
+  key,
+  values: { status: 'active', stage, stage_state: 'pending', ...extra },
+  lines: line ? [line] : [],
+});
+
+const EFFECTS: Record<string, Effect> = {
+  requestReview: (item) => to('review', 'requestReview', {}, `${item.name} goes to code review.`),
+
+  requestOptions: () => {
+    throw new Refusal('requestOptions is handled before its effects.');
+  },
+
+  submitOption: (item) => to('walkthrough', 'submitOption', {}, `${item.name} goes to its walkthrough.`),
+
+  submitReview: (item, args, run) => {
+    const text = readFileArg(args, 'findings-file', run);
+    const findings = text === 'Nothing found.' ? 0 : countFindings(text, /^- \*\*Finding \d+\.\*\*/);
+    const rounds = num(item, 'review_rounds') + 1;
+    const values = { findings, review_rounds: rounds };
+    if (findings && rounds >= budget(loadWorkflow(), 'review_rounds')) {
+      return { key: null, values, block: 'the review found problems twice; the findings are open in its note', lines: [] };
+    }
+    return findings
+      ? to('fix', 'reviewFound', values, `${findings} finding(s): ${item.name} goes to the fix stage.`)
+      : to('walkthrough', 'reviewClean', values, `Nothing found: ${item.name} goes to its walkthrough.`);
+  },
+
+  submitFixes: (item, args) => (args['beyond-findings']
+    ? to('review', 'fixesBeyond', {}, `${item.name}'s fixes went beyond the findings: back to review.`)
+    : to('walkthrough', 'fixes', {}, `${item.name} goes to its walkthrough.`)),
+
+  submitWalkthrough: (item) => {
+    const repo = getRepo(linkTarget(item.props.repo));
+    const packetBase = revParse(repo.folder, prop(item, 'base')) || prop(item, 'base_commit');
+    if (prop(item, 'option_of')) {
+      return { key: 'walkthroughOption', values: { status: 'option-ready', stage: 'walkthrough', stage_state: 'done', packet_base_commit: packetBase }, lines: [`${item.name} is ready to compare.`] };
+    }
+    if (prop(item, 'user_surface') === '' || prop(item, 'changed_steps') === '') throw new Refusal('Report first: `wst report --user-surface <n>` and `wst report --changed-steps <n>`.');
+    if (num(item, 'user_surface') > 0) return to('breakit', 'walkthroughSurface', { packet_base_commit: packetBase }, `${item.name} goes to break it.`);
+    const next = nextCheck(item);
+    return { ...next, values: { ...next.values, packet_base_commit: packetBase } };
+  },
+
+  submitBreakit: (item, args, run) => {
+    const text = readFileArg(args, 'file', run);
+    const recorded = fs.existsSync(path.join(run, 'findings.jsonl')) ? readText(path.join(run, 'findings.jsonl')).trim().split(/\r?\n/).filter(Boolean).length : 0;
+    const move = recorded
+      ? { key: 'breakitFound' as const, values: { status: 'waiting-batch', stage: 'breakit', stage_state: 'done', waiting: `waits for triage of ${recorded} finding(s) (the triage batch is Phase 8.5)`, waiting_since: localStamp() }, lines: [`${recorded} finding(s) recorded: ${item.name} waits for triage.`] }
+      : nextCheck(item);
+    return { ...move, section: ['Break it', text.split(/\r?\n/)] };
+  },
+
+  submitBreakitFixes: (item) => to('breakit-review', 'breakitFixes', { breakit_fix_rounds: num(item, 'breakit_fix_rounds') + 1 }, `${item.name}'s break-it fixes go to review.`),
+
+  submitBreakitReview: (item, args, run) => {
+    const text = readFileArg(args, 'findings-file', run);
+    const findings = text === 'Nothing found.' ? 0 : countFindings(text, /^- \*\*Finding \d+\.\*\*/);
+    const rounds = num(item, 'breakit_review_rounds') + 1;
+    const current = getSection(item.text, 'Break it') ?? [];
+    const section = [...current, '', `**Review of the fixes, round ${rounds}, ${displayTime().split(' ')[0]}:**`, ...text.split(/\r?\n/)];
+    if (findings && rounds < budget(loadWorkflow(), 'breakit_review_rounds')) {
+      return { ...to('breakit-fix', 'breakitReviewFound', { breakit_review_rounds: rounds }, `${findings} finding(s) on the fixes: back to the break-it fix.`), section: ['Break it', section] };
+    }
+    const next = nextCheck(item);
+    return { ...next, values: { ...next.values, breakit_review_rounds: rounds }, section: ['Break it', section] };
+  },
+  submitDesignFixes: (item) => ({
+    key: 'designFixes',
+    values: { status: 'waiting-batch', stage: 'design', stage_state: 'done', design_fix_rounds: num(item, 'design_fix_rounds') + 1, waiting: 'waits for the design recheck (sending batches is Phase 8.5)', waiting_since: localStamp() },
+    lines: [`${item.name} waits for the design recheck.`],
+  }),
+
+  submitExplore: (item, args, run) => {
+    readFileArg(args, 'file', run);
+    return { key: 'explore', values: { status: 'completed', stage: 'explore', stage_state: 'done', completed_on: today() }, lines: [`${item.name} is complete.`] };
+  },
+
+  submitTweaks: (item) => ({ key: 'tweaks', values: { status: 'for-you', stage: 'tweaks', stage_state: 'done', for_you_since: localStamp() }, lines: [`${item.name}'s tweaks are made.`] }),
+
+  submitRestack: (item, args) => {
+    const changed = flag(args, 'code-changed');
+    if (changed !== 'true' && changed !== 'false') throw new Refusal('submitRestack takes --code-changed true or false.');
+    const restacks = (prop(item, 'restacks_on') === today() ? num(item, 'restacks_today') : 0) + 1;
+    const counted = { restacks_today: restacks, restacks_on: today(), code_changed: changed === 'true' };
+    if (changed === 'true') {
+      const wasSigned = asBool(item.props.signed_off);
+      return { ...to('review', 'restackChanged', { ...counted, signed_off: false }, `${item.name}'s code changed: back to review.`), also: ['Mason'], key: wasSigned ? 'restackChanged' : null };
+    }
+    const resume = prop(item, 'resume_stage');
+    if (!resume) throw new Refusal(`${item.name} has no resume_stage to go back to.`);
+    return to(resume, 'restackSame', { ...counted, resume_stage: '' }, `${item.name} goes back to ${resume}.`);
+  },
+
+  submitMerge: () => {
+    throw new Refusal('submitMerge is handled before its effects.');
+  },
+
+  submitCi: (item, args): Move => {
+    const state = flag(args, 'state');
+    const short = prop(item, 'pushed_commit').slice(0, 7);
+    const repo = linkTarget(item.props.repo);
+    if (state === 'running') {
+      const checks = num(item, 'ci_checks') + 1;
+      if (checks >= budget(loadWorkflow(), 'ci_checks')) return { key: null, values: { ci_checks: checks }, block: "CI hasn't finished after two hours", lines: [] };
+      return { key: 'ciRunning', values: { ci_checks: checks, ci_state: 'running', stage_state: 'pending', not_before: localStamp(new Date(now().getTime() + 10 * 60_000)) }, lines: [`CI is still running on ${short}; checked again in 10 minutes.`] };
+    }
+    if (state === 'green') {
+      return {
+        key: 'ciGreen',
+        tellValues: { short_commit: short },
+        values: { ci_state: 'green', status: 'completed', stage_state: 'done', completed_on: today(), holds: keep(item).filter((c) => c !== `merge:${repo}`) },
+        lines: [`${item.name} is complete: CI is green on ${short}.`],
+      };
+    }
+    if (state === 'red') {
+      return { key: 'ciRed', tellValues: { short_commit: short, repo }, values: { ci_state: 'red', status: 'blocked', stage_state: 'done', blocked_reason: `CI failed on ${short} after the push` }, lines: [`${item.name} is blocked: CI is red on ${short}.`] };
+    }
+    throw new Refusal('submitCi takes --state green, running or red.');
+  },
+
+  submitComparison: (item, args) => {
+    const note = flag(args, 'note');
+    if (!note || !fs.existsSync(note)) throw new Refusal('submitComparison takes --note <the comparison note>.');
+    const n = listItems().filter((i) => linkTarget(i.props.option_of) === item.name).length;
+    return { key: 'comparison', tellValues: { n: String(n) }, values: { status: 'waiting-choice', stage: 'compare', stage_state: 'done', for_you_since: localStamp() }, lines: [`${item.name} waits for Mason's choice between ${n} options.`] };
+  },
+
+  submitChoice: (item, args) => {
+    const letter = flag(args, 'chosen').toUpperCase();
+    if (!/^[A-C]$/.test(letter)) throw new Refusal('submitChoice takes --chosen A, B or C.');
+    const options = listItems().filter((i) => linkTarget(i.props.option_of) === item.name);
+    if (!options.some((o) => prop(o, 'option') === letter)) throw new Refusal(`${item.name} has no option ${letter}.`);
+    return {
+      key: 'choice',
+      tellValues: { letter },
+      values: { status: 'active', stage: 'build', stage_state: 'pending', chosen_option: `${letter}: ${options.find((o) => prop(o, 'option') === letter)!.props.option_text ?? ''}` },
+      lines: [`${item.name}: option ${letter} chosen; it carries on with the build.`],
+    };
+  },
+};
+
+// ---------------------------------------------------------------- close
+
+/** What every closer does around its effects. Returns the lines to print; a Refusal on failure. */
+export function close(closer: string, args: Args): string[] {
+  if (DEFERRED_CLOSERS[closer]) throw new Refusal(`${closer} is built in Phase ${DEFERRED_CLOSERS[closer]}.`);
+  const workflow = loadWorkflow();
+  const def = workflow.closers.get(closer);
+  if (!def) throw new Refusal(`No closer called ${closer} (Workflow.md § Closers).`);
+
+  if (closer === 'endDispatch' || closer === 'endPlanning') return closeSession(closer, def.stage);
+
+  const name = itemName(args);
+  const item = getItem(name);
+  const stage = prop(item, 'stage');
+  if (stage !== def.stage) throw new Refusal(`${closer} closes the ${def.stage} stage; ${name} is at ${stage || 'no stage'}.`);
+  if (process.env.WST_STAGE && process.env.WST_STAGE !== stage) throw new Refusal(`This session is the ${process.env.WST_STAGE} stage; ${closer} closes ${stage}.`);
+  if (prop(item, 'stage_state') !== 'running') throw new Refusal(`${name}'s ${stage} stage isn't running (${prop(item, 'stage_state') || 'no state'}); nothing to close.`);
+
+  const ctx = stageContext(name, stage, closer, closer === 'submitCi' && flag(args, 'state') === 'green' ? ['green'] : []);
+  const v = validate(ctx, { judges: true });
+  const run = ctx.run;
+  for (const verdict of v.verdicts) appendJsonl(run && path.join(run, 'verdicts.jsonl'), { at: localStamp(), closer, ...verdict });
+  for (const o of v.ownership) appendJsonl(run && path.join(run, 'verdicts.jsonl'), { at: localStamp(), closer, id: 'ownership', ok: false, why: o });
+
+  const failed = v.verdicts.filter((x) => !x.ok);
+  if (failed.length || v.ownership.length) return refuse(name, closer, v);
+
+  return withLock(() => {
+    assertTransitionsMatch(workflow);
+    const fresh = getItem(name);
+    if (prop(fresh, 'stage') !== stage || prop(fresh, 'stage_state') !== 'running') throw new Refusal(`${name} changed while its criteria were checked (${prop(fresh, 'status')} / ${prop(fresh, 'stage')}); nothing was written.`);
+    if (closer === 'requestOptions') return requestOptions(fresh, args);
+    if (closer === 'submitMerge') return submitMerge(fresh);
+    return apply(fresh, EFFECTS[closer](fresh, args, run));
+  });
+}
+
+/** A failed closer counts an attempt (a judge's fail, a send-back); past the budget, the item is blocked. */
+function refuse(name: string, closer: string, v: Validation): string[] {
+  const failed = v.verdicts.filter((x) => !x.ok);
+  const onlyJudge = !v.ownership.length && failed.every((f) => f.kind === 'judge');
+  const unmet = [...failed.map((f) => `${f.id} (${f.kind}): ${f.why}`), ...v.ownership.map((o) => `Ownership: ${o}`)];
+  const outcome = withLock(() => {
+    const item = getItem(name);
+    const workflow = loadWorkflow();
+    if (onlyJudge) {
+      const sendbacks = num(item, 'judge_sendbacks') + 1;
+      if (sendbacks > budget(workflow, 'judge_sendbacks')) {
+        blockItem(writeItem(item, { judge_sendbacks: sendbacks }), `the judge failed the ${prop(item, 'stage')} stage twice: ${failed.map((f) => `${f.id}: ${f.why}`).join('; ')}`);
+        return 'blocked';
+      }
+      writeItem(item, { judge_sendbacks: sendbacks });
+      return `sent back once (judge_sendbacks ${sendbacks} of ${budget(workflow, 'judge_sendbacks')})`;
+    }
+    const attempts = num(item, 'attempts') + 1;
+    if (attempts >= budget(workflow, 'attempts')) {
+      blockItem(writeItem(item, { attempts }), `the ${prop(item, 'stage')} stage's ${closer} was refused ${attempts} times; last unmet: ${unmet.slice(0, 3).join('; ')}`);
+      return 'blocked';
+    }
+    writeItem(item, { attempts });
+    return `attempt ${attempts} of ${budget(workflow, 'attempts')}`;
+  });
+  throw new Refusal([`${closer} refused (${outcome}). Unmet:`, ...unmet.map((u) => `- ${u}`), outcome === 'blocked' ? `${name} is blocked; Mason has been told.` : 'Meet them, then call it again.'].join('\n'));
+}
+
+/** Writes a move: the section it carries, the values, the slot, the stage budgets, and what Mason is told. */
+function apply(item: Item, move: Move): string[] {
+  if (move.block) {
+    blockItem(writeItem(item, move.values), move.block);
+    return [`${item.name} is blocked: ${move.block}.`];
+  }
+  let current = item;
+  if (move.section) {
+    const [heading, lines] = move.section;
+    current = writeNoteBody(current, (t) => setSection(t, heading, lines));
+  }
+  const values: Record<string, PropertyValue> = { ...move.values };
+  const status = String(values.status ?? prop(current, 'status'));
+  const nextStage = String(values.stage ?? prop(current, 'stage'));
+  const stageDef = loadWorkflow().stages.get(nextStage);
+  const keepsSlot = status === 'active' && !!stageDef?.needsSlot && values.stage_state === 'pending';
+  let problem = '';
+  if (!keepsSlot && prop(current, 'slot')) {
+    const released = releaseSlot(current);
+    problem = released.problem;
+    Object.assign(values, { slot: released.values.slot, holds: values.holds ?? released.values.holds });
+  }
+  if (values.stage !== undefined && values.stage !== prop(current, 'stage')) Object.assign(values, STAGE_BUDGETS);
+  if (values.status && values.status !== 'waiting-batch' && values.status !== 'blocked') Object.assign(values, { waiting: values.waiting ?? '', waiting_since: values.waiting_since ?? '' });
+  let written = writeItem(current, values, 'kernel', move.also ?? []);
+  if (problem) {
+    blockItem(written, problem);
+    return [...move.lines, `${item.name} is blocked: ${problem}.`];
+  }
+  if (move.key) {
+    const notice = tell(written, move.key, move.tellValues ?? {}, `${move.key}:${prop(written, 'run')}`, move.variant ?? 0);
+    if (notice) written = writeItem(written, { notified: [...list(written, 'notified'), notice] });
+  }
+  return move.lines.length ? move.lines : [`${item.name}: ${prop(written, 'status')} / ${prop(written, 'stage')}`];
+}
+
+function requestOptions(item: Item, args: Args): string[] {
+  const question = flag(args, 'question');
+  const options = flags(args, 'option').map((o) => {
+    const m = o.match(/^([A-C])=(.+)$/s);
+    if (!m) throw new Refusal(`--option is "A=<what it is>", not '${o}'.`);
+    return [m[1], m[2].trim()] as [string, string];
+  });
+  const dflt = flag(args, 'default');
+  if (!question) throw new Refusal('requestOptions takes --question "<the decision>".');
+  if (options.length < 2 || options.length > 3) throw new Refusal('requestOptions takes two or three --option A=…');
+  if (new Set(options.map((o) => o[0])).size !== options.length) throw new Refusal('Each --option has its own letter.');
+  if (!/^[A-C]: \S/.test(dflt)) throw new Refusal('requestOptions takes --default "A: why".');
+  const names = createOptionItems(item, question, options);
+  const withSection = writeNoteBody(item, (t) => setSection(t, 'Options', optionsSectionLines(item.name, question, options, dflt)));
+  apply(withSection, { key: 'requestOptions', values: { status: 'waiting-options', stage: 'build', stage_state: 'done', options_question: question, options_default: dflt }, lines: [] });
+  return [`${item.name} waits for its options: ${names.join(', ')}.`];
+}
+
+function submitMerge(item: Item): string[] {
+  const repo = getRepo(linkTarget(item.props.repo));
+  const folder = prop(item, 'slot') ? slotPlace(repo, prop(item, 'slot')).folder : repo.folder;
+  const result = pushMerge({
+    folder,
+    masonFolder: repo.folder,
+    main: repo.main,
+    branch: prop(item, 'branch'),
+    signedOff: asBool(item.props.signed_off),
+    gateRows: readGateRows(item.name),
+    requiredGates: groupGates(repo.name, repo.gates),
+  });
+  const run = prop(item, 'run');
+  appendJsonl(run && path.join(run, 'push.jsonl'), { at: localStamp(), ...result });
+  if (!result.ok) {
+    blockItem(item, `the push to ${repo.main} was held: ${result.why.join(' ')}`);
+    throw new Refusal(`Not pushed; ${item.name} is blocked and Mason has been told:\n${result.why.map((w) => `- ${w}`).join('\n')}`);
+  }
+  apply(item, {
+    key: 'merge',
+    values: { status: 'active', stage: 'ci', stage_state: 'pending', merge_commit: result.merge, pushed_commit: result.commit, ci_state: 'running', ci_checks: 0, holds: [...keep(item), `merge:${repo.name}`] },
+    lines: [],
+  });
+  return [`pushed ${result.commit.slice(0, 7)} to ${repo.main}; ${item.name} goes to its CI check.`];
+}
+
+/** The dispatcher's and the planner's closers: their Done when, and nothing to move. */
+function closeSession(closer: string, session: string): string[] {
+  const ctx = stageContext('', session, closer);
+  const v = validate(ctx, { judges: true });
+  for (const verdict of v.verdicts) appendJsonl(ctx.run && path.join(ctx.run, 'verdicts.jsonl'), { at: localStamp(), closer, ...verdict });
+  const failed = v.verdicts.filter((x) => !x.ok);
+  if (failed.length) throw new Refusal([`${closer} refused. Unmet:`, ...failed.map((f) => `- ${f.id} (${f.kind}): ${f.why}`)].join('\n'));
+  return [`${session} done.`];
+}
+
+export function closersKnown(): string[] {
+  return [...Object.keys(EFFECTS), 'endDispatch', 'endPlanning', ...Object.keys(DEFERRED_CLOSERS)];
+}

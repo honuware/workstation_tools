@@ -203,5 +203,5 @@ Made by `skills\new-slot`. Properties: `repo`, `slot`, `folder`, `server_port`, 
 | Run records | `%LOCALAPPDATA%\workstation_tools\runs\` | `sessions`, the hooks, `wst` (`Workflow.md` § Run records) |
 | `notify.json` | the state folder | Mason (the ntfy topic) |
 | Workflow test results | `workflow\evals\baseline.md` | `eval` |
-| The credit key | `%USERPROFILE%\.wst\credit_key` | Mason (10.3). Read only by `sessions` when it starts a `credit` session; no session may read the file (`guard.md` G25, and every settings file's deny) |
+| The credit key | `%USERPROFILE%\.wst\credit_key` | Mason (10.3). Read only by `sessions` when it starts a `credit` session; no session may read the file (`guard.md` G24, and every settings file's deny) |
 | Screenshot baselines and the seen-before record | `{vault}\media\Baselines\{repo}\{walkthrough}\{step}\{size}-{engine}.png`, and `Baselines\seen.md` | the kit and `batch` (D18 §1c) |

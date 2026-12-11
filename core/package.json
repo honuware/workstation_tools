@@ -1,0 +1,19 @@
+{
+  "name": "wst-core",
+  "private": true,
+  "description": "The workflow's kernel (plan D17, Phase 7): vault, state, guard, validator. Run from source by wst.cmd with node's --experimental-strip-types; tsc only type-checks.",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "gate": "tsc -p tsconfig.json && vitest run"
+  },
+  "dependencies": {
+    "yaml": "2.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.3",
+    "typescript": "5.9.3",
+    "vitest": "3.2.4"
+  }
+}

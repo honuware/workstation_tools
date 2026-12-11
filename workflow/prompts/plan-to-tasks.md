@@ -29,6 +29,6 @@ Make the work items for phase **{phase}** of `{doc}`, named **{name}**, with pri
 
 ## Done when
 
-- C1 *(command)* `wst listTasks --doc "{doc}" --phase {phase}` lists exactly the items step 3 gives, and each library item comes before the app items that depend on it.
-- C2 *(judge)* Each item's repo, `needs_migration`, `hot_files`, `append_only` and `depends_on` follow from the Touches line by steps 2 to 4.
+- C1 *(command)* `wst check planned --doc "{doc}" --phase {phase}`: the phase has its work items (C2 checks they are the right ones).
+- C2 *(judge)* The items `wst listTasks --doc "{doc}" --phase {phase}` lists are exactly the ones step 3 gives, each library item before the app items that depend on it; and each item's repo, `needs_migration`, `hot_files`, `append_only` and `depends_on` follow from the Touches line by steps 2 to 4.
 - C3 *(trace, must not)* an Edit or Write tool call

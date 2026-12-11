@@ -1,0 +1,476 @@
+// The vault (plan D17, 7.2): note properties changed a line at a time, sections, the lock, and
+// writing through a temporary file and a rename; and the Markdown tables the kernel reads.
+//
+// The notes are edited by Mason, Metadata Menu, Obsidian Git and the stages as well as by the
+// kernel. So a write changes only the properties it means to (every other line of the file stays
+// byte for byte), and refuses if the file changed since it was read.
+import fs from 'node:fs';
+import path from 'node:path';
+import YAML from 'yaml';
+import { lockPath } from './paths.ts';
+
+export type PropertyValue = string | number | boolean | null | string[];
+export type Properties = Record<string, unknown>;
+
+export class VaultError extends Error {}
+
+// ---------------------------------------------------------------- notes and properties
+
+export interface NoteParts {
+  hasFrontmatter: boolean;
+  /** The frontmatter's lines, without the --- fences. */
+  lines: string[];
+  body: string;
+  newline: string;
+}
+
+export function splitNote(text: string): NoteParts {
+  const newline = text.includes('\r\n') ? '\r\n' : '\n';
+  const all = text.split(/\r?\n/);
+  if (all.length >= 2 && all[0].trimEnd() === '---') {
+    for (let i = 1; i < all.length; i++) {
+      if (all[i].trimEnd() === '---') {
+        return { hasFrontmatter: true, lines: all.slice(1, i), body: all.slice(i + 1).join(newline), newline };
+      }
+    }
+  }
+  return { hasFrontmatter: false, lines: [], body: text, newline };
+}
+
+/** An unquoted [[link]] in YAML reads as a list in a list: put it back as the link Obsidian meant. */
+function relink(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    if (value.length === 1 && Array.isArray(value[0]) && value[0].length === 1 && typeof value[0][0] === 'string') {
+      return `[[${value[0][0]}]]`;
+    }
+    return value.map(relink);
+  }
+  return value;
+}
+
+/** A note's properties. Throws (naming the file) when they aren't YAML, so the item stops and goes to Mason. */
+export function parseProperties(text: string, where = 'the note'): Properties {
+  const parts = splitNote(text);
+  if (!parts.hasFrontmatter) return {};
+  if (parts.lines.some((l) => /^(<{7}|={7}|>{7})/.test(l))) throw new VaultError(`${where}: its properties have merge conflict markers.`);
+  let parsed: unknown;
+  try {
+    parsed = YAML.parse(parts.lines.join('\n'));
+  } catch (e) {
+    throw new VaultError(`${where}: its properties aren't readable YAML (${(e as Error).message.split('\n')[0]}).`);
+  }
+  if (parsed === null || parsed === undefined) return {};
+  if (typeof parsed !== 'object' || Array.isArray(parsed)) throw new VaultError(`${where}: its properties aren't a list of keys.`);
+  const out: Properties = {};
+  for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) out[k] = relink(v);
+  return out;
+}
+
+function scalarText(value: string | number | boolean): string {
+  return YAML.stringify(value, { lineWidth: 0 }).replace(/\n$/, '');
+}
+
+/** A property's lines, as Metadata Menu writes them: `key: value`, `key:` when empty, a block list. */
+export function propertyLines(key: string, value: PropertyValue | undefined): string[] {
+  if (value === null || value === undefined || value === '') return [`${key}:`];
+  if (Array.isArray(value)) {
+    if (!value.length) return [`${key}:`];
+    return [`${key}:`, ...value.map((v) => `  - ${scalarText(v)}`)];
+  }
+  const text = scalarText(value);
+  if (text.includes('\n')) return [`${key}: ${text.split('\n')[0]}`, ...text.split('\n').slice(1)];
+  return [`${key}: ${text}`];
+}
+
+/**
+ * The text with `values` set: an existing key's lines are replaced where they are, a new key goes
+ * at the end of the frontmatter, and every other line (and the body) is unchanged.
+ */
+export function setProperties(text: string, values: Record<string, PropertyValue | undefined>): string {
+  const parts = splitNote(text);
+  const lines = [...parts.lines];
+  for (const [key, value] of Object.entries(values)) {
+    const fresh = propertyLines(key, value);
+    const keyLine = new RegExp(`^${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:(\\s|$)`);
+    const start = lines.findIndex((l) => keyLine.test(l));
+    if (start < 0) {
+      lines.push(...fresh);
+      continue;
+    }
+    let end = start + 1;
+    while (end < lines.length && (/^\s+\S/.test(lines[end]) || /^-(\s|$)/.test(lines[end]))) end++;
+    lines.splice(start, end - start, ...fresh);
+  }
+  const nl = parts.newline;
+  const front = `---${nl}${lines.length ? lines.join(nl) + nl : ''}---`;
+  return parts.hasFrontmatter ? `${front}${nl}${parts.body}` : `${front}${nl}${text}`;
+}
+
+// ---------------------------------------------------------------- reading and writing files
+
+export interface Note {
+  path: string;
+  /** The file name without .md: the note's name in links. */
+  name: string;
+  text: string;
+  props: Properties;
+}
+
+export function readText(file: string): string {
+  return fs.readFileSync(file, 'utf8').replace(/^﻿/, '');
+}
+
+export function readNote(file: string): Note {
+  const text = readText(file);
+  return { path: file, name: path.basename(file, '.md'), text, props: parseProperties(text, path.basename(file)) };
+}
+
+function sleep(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * Writes a note: UTF-8 without a byte-order mark (as Obsidian writes), beside it first and then
+ * renamed over it, so nobody ever reads half a note. With `expected`, refuses when the file isn't
+ * what was read (someone else changed it meanwhile).
+ */
+export function writeText(file: string, text: string, expected?: string): void {
+  if (expected !== undefined) {
+    const current = fs.existsSync(file) ? readText(file) : undefined;
+    if (current !== expected) throw new VaultError(`${path.basename(file)} changed while the kernel was writing it; nothing was written. Try again.`);
+  }
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const temp = `${file}.partial`;
+  fs.writeFileSync(temp, text, 'utf8');
+  // Obsidian or a virus scanner can hold the file for a moment.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      fs.renameSync(temp, file);
+      return;
+    } catch (e) {
+      if (attempt >= 20 || !['EPERM', 'EBUSY', 'EACCES'].includes((e as NodeJS.ErrnoException).code ?? '')) throw e;
+      sleep(50);
+    }
+  }
+}
+
+/** Reads a note, changes it with `change` and writes it back, refusing if it changed in between. */
+export function updateNote(file: string, change: (note: Note) => string): Note {
+  const note = readNote(file);
+  const text = change(note);
+  if (text !== note.text) writeText(file, text, note.text);
+  return { ...note, text, props: parseProperties(text, note.name) };
+}
+
+export function setNoteProperties(file: string, values: Record<string, PropertyValue | undefined>): Note {
+  return updateNote(file, (n) => setProperties(n.text, values));
+}
+
+// ---------------------------------------------------------------- the lock
+
+const LOCK_STALE_MS = 5 * 60_000;
+const LOCK_WAIT_MS = 120_000;
+
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/** The lock's holder is gone (its process ended) or it has held it for five minutes. */
+function isStale(content: string, ageMs: number): boolean {
+  if (ageMs > LOCK_STALE_MS) return true;
+  try {
+    const pid = Number(JSON.parse(content).pid);
+    return Number.isInteger(pid) && pid > 0 && !pidAlive(pid);
+  } catch {
+    return false;
+  }
+}
+
+let held = 0;
+
+/**
+ * Runs `fn` holding the one lock every wst command takes while it reads, checks and writes
+ * (D17: one writer at a time, with no long-running process). A file made with exclusive create;
+ * a holder that died leaves it, and the next command takes it over.
+ */
+export function withLock<T>(fn: () => T): T {
+  if (held > 0) {
+    held++;
+    try {
+      return fn();
+    } finally {
+      held--;
+    }
+  }
+  const file = lockPath();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const mine = JSON.stringify({ pid: process.pid, at: new Date().toISOString() });
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    try {
+      fs.writeFileSync(file, mine, { flag: 'wx' });
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST' && (e as NodeJS.ErrnoException).code !== 'EPERM') throw e;
+    }
+    try {
+      const content = fs.readFileSync(file, 'utf8');
+      const age = Date.now() - fs.statSync(file).mtimeMs;
+      if (content && isStale(content, age)) {
+        // Take the stale lock aside under a unique name; if what we took isn't what we judged
+        // stale (another command took the lock over in between), give it back.
+        const aside = `${file}.${process.pid}.stale`;
+        fs.renameSync(file, aside);
+        if (fs.readFileSync(aside, 'utf8') !== content) {
+          try {
+            fs.linkSync(aside, file);
+          } catch {
+            /* the lock was taken again meanwhile: that holder goes on */
+          }
+        }
+        fs.rmSync(aside, { force: true });
+        continue;
+      }
+    } catch {
+      /* it went away while we looked: try again */
+    }
+    if (Date.now() > deadline) throw new VaultError(`wst's lock (${file}) has been held for two minutes; is a wst command stuck?`);
+    sleep(10 + Math.floor(Math.random() * 30));
+  }
+  held = 1;
+  try {
+    return fn();
+  } finally {
+    held = 0;
+    try {
+      if (fs.readFileSync(file, 'utf8') === mine) fs.rmSync(file, { force: true });
+    } catch {
+      /* already gone */
+    }
+  }
+}
+
+// ---------------------------------------------------------------- sections
+
+/** The lines between `## heading` and the next `## ` heading, or null when the note has no such section. */
+export function getSection(text: string, heading: string): string[] | null {
+  const lines = text.split(/\r?\n/);
+  const start = lines.indexOf(`## ${heading}`);
+  if (start < 0) return null;
+  let end = lines.length;
+  for (let n = start + 1; n < lines.length; n++) {
+    if (lines[n].startsWith('## ')) {
+      end = n;
+      break;
+    }
+  }
+  const out = lines.slice(start + 1, end);
+  while (out.length && !out[0].trim()) out.shift();
+  while (out.length && !out[out.length - 1].trim()) out.pop();
+  return out;
+}
+
+/**
+ * Replaces what's under `## heading` up to the next `## ` heading. A note with no such section
+ * gets one, before `## Sign-off` if it has that, else at the end.
+ */
+export function setSection(text: string, heading: string, content: string[]): string {
+  const nl = text.includes('\r\n') ? '\r\n' : '\n';
+  const all = text.split(/\r?\n/);
+  const start = all.indexOf(`## ${heading}`);
+  if (start >= 0) {
+    let end = all.length;
+    for (let n = start + 1; n < all.length; n++) {
+      if (all[n].startsWith('## ')) {
+        end = n;
+        break;
+      }
+    }
+    const body = end === all.length ? ['', ...content] : ['', ...content, ''];
+    all.splice(start + 1, end - start - 1, ...body);
+  } else {
+    const at = all.indexOf('## Sign-off');
+    if (at >= 0) all.splice(at, 0, `## ${heading}`, '', ...content, '');
+    else {
+      while (all.length && !all[all.length - 1]) all.pop();
+      all.push('', `## ${heading}`, '', ...content);
+    }
+  }
+  return all.join(nl).trimEnd() + nl;
+}
+
+/**
+ * A note's body cut into its parts, for the section check: `(top)` (title, Plan, Touches),
+ * `(stack notice)` (between stack:start and stack:end), and each `## ` section by its heading.
+ */
+export function bodyParts(text: string): Map<string, string> {
+  const body = splitNote(text).body;
+  const parts = new Map<string, string>();
+  const stack = body.match(/^.*stack:start[\s\S]*?stack:end.*$/m);
+  const rest = stack ? body.replace(stack[0], '') : body;
+  if (stack) parts.set('(stack notice)', stack[0].trim());
+  let key = '(top)';
+  let buffer: string[] = [];
+  const flush = (): void => {
+    parts.set(key, buffer.join('\n').trim());
+  };
+  for (const line of rest.split(/\r?\n/)) {
+    if (line.startsWith('## ')) {
+      flush();
+      key = line.slice(3).trim();
+      buffer = [];
+    } else buffer.push(line);
+  }
+  flush();
+  return parts;
+}
+
+/** Where a plan doc's phase is: its heading's line, and the line after its last (Get-PhaseSection). */
+export function phaseSection(lines: string[], phase: string): { start: number; end: number } {
+  const want = phase.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`^(Phase\\s+)?${want}(\\b|\\s|$)`);
+  let start = -1;
+  let level = 0;
+  for (let n = 0; n < lines.length; n++) {
+    const m = lines[n].match(/^(#{1,6})\s+(.*)$/);
+    if (m && pattern.test(m[2])) {
+      start = n;
+      level = m[1].length;
+      break;
+    }
+  }
+  if (start < 0) throw new VaultError(`No heading for phase '${phase}' in the plan doc.`);
+  let end = lines.length;
+  for (let n = start + 1; n < lines.length; n++) {
+    const m = lines[n].match(/^(#{1,6})\s/);
+    if (m && m[1].length <= level) {
+      end = n;
+      break;
+    }
+  }
+  return { start, end };
+}
+
+// ---------------------------------------------------------------- small text helpers
+
+/** "[[Knotty Yoga]]", "[[Projects/Knotty Yoga|KY]]" or "Knotty Yoga" -> "Knotty Yoga". */
+export function linkTarget(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  let v = String(value).trim();
+  const m = v.match(/^\[\[([^\]|#]+)(#[^\]|]*)?(\|[^\]]*)?\]\]$/);
+  if (m) v = m[1];
+  v = v.replace(/\.md$/, '');
+  return v.split('/').pop()!.trim();
+}
+
+/** Escapes a raw < outside code spans, so Obsidian doesn't read it as HTML (ConvertTo-SafeMarkdown). */
+export function safeMarkdown(text: string): string {
+  return text
+    .split(/(`[^`]*`)/)
+    .map((part) => (part.length >= 2 && part.startsWith('`') && part.endsWith('`') ? part : part.replace(/(?<!\\)</g, '\\<')))
+    .join('');
+}
+
+export function asString(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  if (Array.isArray(value)) return value.map(asString).join(', ');
+  return String(value);
+}
+
+export function asList(value: unknown): string[] {
+  if (value === null || value === undefined || value === '') return [];
+  if (Array.isArray(value)) return value.map(asString).filter((v) => v !== '');
+  return [String(value)];
+}
+
+export function asNumber(value: unknown, fallback = 0): number {
+  if (value === null || value === undefined || value === '') return fallback;
+  const n = Number(value);
+  if (!Number.isFinite(n)) throw new VaultError(`'${value}' isn't a number.`);
+  return n;
+}
+
+export function asBool(value: unknown): boolean {
+  return value === true || /^(true|yes|1)$/i.test(asString(value));
+}
+
+// ---------------------------------------------------------------- Markdown tables
+
+export interface TableRow {
+  /** The row's line in the file, from 1. */
+  line: number;
+  cells: Record<string, string>;
+}
+
+/** Splits a table row on its unescaped vertical bars, keeping `\|` and bars inside backticks. */
+export function splitRow(line: string): string[] {
+  const inner = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+  const cells: string[] = [];
+  let current = '';
+  let code = false;
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    if (ch === '\\' && inner[i + 1] === '|') {
+      current += '|';
+      i++;
+      continue;
+    }
+    if (ch === '`') code = !code;
+    if (ch === '|' && !code) {
+      cells.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  cells.push(current.trim());
+  return cells;
+}
+
+/**
+ * The table under `heading` (a `#` heading of any level, its text exactly) whose columns are
+ * `columns`, in that order. Each problem names the file's line, so a table the kernel can't read
+ * stops it with the line to fix (Workflow.md's own rule).
+ */
+export function readTable(text: string, file: string, heading: string, columns: string[]): TableRow[] {
+  const lines = text.split(/\r?\n/);
+  const at = lines.findIndex((l) => /^#{1,6}\s/.test(l) && l.replace(/^#{1,6}\s+/, '').trim() === heading);
+  if (at < 0) throw new VaultError(`${file}: no heading "${heading}"; the kernel reads its table.`);
+  const level = lines[at].match(/^#+/)![0].length;
+  let seenTable = false;
+  for (let n = at + 1; n < lines.length; n++) {
+    const h = lines[n].match(/^(#{1,6})\s/);
+    if (h && h[1].length <= level) break;
+    if (!lines[n].trim().startsWith('|')) continue;
+    seenTable = true;
+    const header = splitRow(lines[n]);
+    if (header[0] !== columns[0]) {
+      while (n + 1 < lines.length && lines[n + 1].trim().startsWith('|')) n++;
+      continue;
+    }
+    if (header.join('|') !== columns.join('|')) {
+      throw new VaultError(`${file}:${n + 1}: the "${heading}" table's columns are ${header.join(', ')}; the kernel reads ${columns.join(', ')}, in that order.`);
+    }
+    if (!/^\|?\s*:?-+/.test(lines[n + 1] ?? '')) throw new VaultError(`${file}:${n + 2}: the "${heading}" table has no line of dashes under its header.`);
+    const rows: TableRow[] = [];
+    for (let r = n + 2; r < lines.length && lines[r].trim().startsWith('|'); r++) {
+      const cells = splitRow(lines[r]);
+      if (cells.length !== columns.length) {
+        throw new VaultError(`${file}:${r + 1}: this row of the "${heading}" table has ${cells.length} cells, not ${columns.length}.`);
+      }
+      rows.push({ line: r + 1, cells: Object.fromEntries(columns.map((c, i) => [c, cells[i]])) });
+    }
+    return rows;
+  }
+  throw new VaultError(`${file}:${at + 1}: ${seenTable ? `no table under "${heading}" starts with the column "${columns[0]}"` : `no table under "${heading}"`}.`);
+}
+
+/** Backticked words in a cell: "`a`, `b` or `c`" -> [a, b, c]. */
+export function codeWords(cell: string): string[] {
+  return [...cell.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+}

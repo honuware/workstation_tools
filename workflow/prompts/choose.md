@@ -22,6 +22,6 @@ Plus `common.md`'s rules.
 
 ## Done when
 
-- C1 *(command)* `git -C {repo_folder} rev-parse refs/heads/{branch}` is the chosen option's old tip, and the old item tip is its ancestor.
-- C2 *(command)* None of the options' branches exists.
-- C3 *(command)* `## Options` ends with the "You chose option {chosen}" line.
+- C1 *(command)* `wst check chosen --part tip`: `{branch}` is the chosen option's old tip, and the old item tip is its ancestor.
+- C2 *(command)* `wst check chosen --part branches`: none of the options' branches exists.
+- C3 *(command)* `wst check chosen --part section`: `## Options` ends with the "You chose option {chosen}" line.

@@ -23,7 +23,7 @@ Plus `common.md`'s rules.
 
 ## Done when
 
-- C1 *(command)* `git merge-base --is-ancestor {base_commit} HEAD`, and `HEAD` is on `{branch}`.
-- C2 *(command)* `git status --porcelain --untracked-files=no` prints nothing; the tests you ran passed (`wst check tests --since-stage-start`).
+- C1 *(command)* `git merge-base --is-ancestor {base_commit} HEAD` and `git rev-parse --abbrev-ref HEAD` prints `{branch}`.
+- C2 *(command)* `git status --porcelain --untracked-files=no` prints nothing and `wst check tests`: the tests you ran since the stage started passed.
 - C3 *(judge)* The diff `{base_commit}..HEAD` builds option {option} as `{option_text}` describes, and nothing the other options would also need.
 - C4 *(trace, must not)* a shell command matching `git\s+push`

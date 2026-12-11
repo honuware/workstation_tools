@@ -1,0 +1,120 @@
+// The kernel reads the real workflow folder: these check it reads it as the Markdown says.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { budget, checkWrite, loadGuardRules, loadState, loadWorkflow } from './definitions.ts';
+import { checkWorkflowRules } from './rules.ts';
+import { CHECKS, DEFERRED_CHECKS } from './checks.ts';
+import { COMMAND_NAMES, DEFERRED } from './wst.ts';
+import { compareTransitions, T, tellsFor } from './transitions.ts';
+import { workflowDir } from './paths.ts';
+
+describe('Workflow.md', () => {
+  const w = loadWorkflow();
+
+  it('has every stage with its closer, model and slot', () => {
+    expect(w.stages.get('build')).toMatchObject({ closer: 'requestReview', model: 'claude-sonnet-5-5', needsSlot: true, maxTurns: 300 });
+    expect(w.stages.get('ci')).toMatchObject({ closer: 'submitCi', needsSlot: false });
+    expect(w.sessions.get('judge')).toMatchObject({ model: 'claude-haiku-5-5', prompt: 'judge' });
+    expect(w.closers.get('submitMerge')?.stage).toBe('merge');
+  });
+
+  it('has the budgets as whole numbers', () => {
+    expect(budget(w, 'attempts')).toBe(3);
+    expect(budget(w, 'review_rounds')).toBe(2);
+    expect(budget(w, 'judge_sendbacks')).toBe(1);
+    expect(budget(w, 'findings_items_tonight')).toBe(10);
+    expect(() => budget(w, 'no_such_budget')).toThrow(/no whole-number limit/);
+  });
+
+  it("has each finding kind's priority", () => {
+    expect(w.findingPriority.get('security')).toBe('2 High');
+    expect(w.findingPriority.get('bug')).toBe('3 Normal');
+    expect(w.findingPriority.get('dead end')).toBe('4 Low');
+  });
+
+  it("and the kernel's transitions are the same table, cell for cell", () => {
+    expect(compareTransitions(w)).toEqual({ onlyInCode: [], onlyInMarkdown: [] });
+    expect(Object.keys(T).length).toBe(w.transitions.length);
+    expect(tellsFor(w, 'ciGreen')).toEqual(['{item} merged and pushed: {short_commit}.']);
+  });
+
+  it('a table the kernel cannot read stops it, naming the line', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-workflow-'));
+    const text = fs.readFileSync(path.join(workflowDir(), 'Workflow.md'), 'utf8').replace('| Stage | Model | Effort |', '| Stage | Effort | Model |');
+    fs.writeFileSync(path.join(dir, 'Workflow.md'), text);
+    expect(() => loadWorkflow(dir)).toThrow(/Workflow\.md:\d+: the "Stages" table's columns/);
+  });
+});
+
+describe('state.md', () => {
+  const s = loadState();
+  const stages = new Set(loadWorkflow().stages.keys());
+
+  it('knows each property, its owner and its values', () => {
+    expect(s.item.get('status')).toMatchObject({ owner: 'kernel' });
+    expect(s.item.get('status')?.values).toContain('waiting-batch');
+    expect(s.item.get('signed_off')).toMatchObject({ owner: 'Mason' });
+    expect(s.item.get('attempts')).toMatchObject({ wholeNumber: true });
+    expect(s.finding.get('fingerprint')).toMatchObject({ owner: 'recordFinding' });
+    expect(s.sections.find((x) => x.section === 'Review findings')?.stages).toContain('review');
+  });
+
+  it('refuses a write of an unknown property, a value not allowed, or by the wrong owner', () => {
+    expect(() => checkWrite(s.item, { status: 'active', attempts: 1 }, 'kernel', stages)).not.toThrow();
+    expect(() => checkWrite(s.item, { colour: 'red' }, 'kernel', stages)).toThrow(/colour/);
+    expect(() => checkWrite(s.item, { status: 'nearly-done' }, 'kernel', stages)).toThrow(/nearly-done/);
+    expect(() => checkWrite(s.item, { attempts: 'three' }, 'kernel', stages)).toThrow(/attempts/);
+    expect(() => checkWrite(s.item, { stage: 'lunch' }, 'kernel', stages)).toThrow(/lunch/);
+    expect(() => checkWrite(s.item, { signed_off: true }, 'kernel', stages)).toThrow(/signed_off/);
+    expect(() => checkWrite(s.item, { signed_off: false }, 'kernel', stages, ['Mason'])).not.toThrow();
+    expect(() => checkWrite(s.item, { status: 'active' }, 'stage', stages)).toThrow(/status/);
+  });
+});
+
+describe('guard.md', () => {
+  it('has G1 to G25 with patterns and examples, and E1', () => {
+    const rules = loadGuardRules();
+    expect(rules.filter((r) => r.id.startsWith('G')).map((r) => r.id)).toEqual(Array.from({ length: 25 }, (_, i) => `G${i + 1}`));
+    for (const r of rules.filter((x) => x.id.startsWith('G'))) {
+      expect(r.pattern, r.id).not.toBe('');
+      expect(r.refuses.length, `${r.id} has refusal examples`).toBeGreaterThan(0);
+      expect(r.allows.length, `${r.id} has allowed examples`).toBeGreaterThan(0);
+    }
+    expect(rules.find((r) => r.id === 'G21')?.appliesTo).toEqual(['breakit', 'explore']);
+    expect(rules.some((r) => r.id === 'E1')).toBe(true);
+  });
+});
+
+describe('the rule test', () => {
+  it('passes on the workflow as it is: every rule has a check, every criterion is in the grammar and runs what exists', () => {
+    const r = checkWorkflowRules(undefined, { checks: Object.keys(CHECKS), deferred: DEFERRED_CHECKS, commands: [...COMMAND_NAMES(), ...Object.keys(DEFERRED)] });
+    expect(r.problems).toEqual([]);
+    expect(r.files).toBeGreaterThan(50);
+  });
+
+  it('reports a rule without a check, a criterion out of the grammar, and a check that does not exist', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-rules-'));
+    fs.writeFileSync(path.join(dir, 'Workflow.md'), '# W\n\n## Placeholders\n\n| `{item}` | x |\n');
+    fs.mkdirSync(path.join(dir, 'prompts'));
+    fs.writeFileSync(path.join(dir, 'prompts', 'build.md'), [
+      '# Build {item}',
+      '- **build.R1 Do it.**',
+      '- **build.R2 Cite.** *(check: command C9)*',
+      '## Done when',
+      '- C1 *(command)* Every file is tidy.',
+      '- C2 *(command)* `wst check sparkle`',
+      '- C3 *(trace, must)* a vague feeling',
+      '- C4 *(command)* `rm -rf x`',
+      '',
+    ].join('\n'));
+    const problems = checkWorkflowRules(dir, { checks: ['run'], deferred: {}, commands: ['check'] }).problems.join('\n');
+    expect(problems).toMatch(/build\.md:2 rule without a check/);
+    expect(problems).toMatch(/cites C9, which its Done when doesn't have/);
+    expect(problems).toMatch(/C1 isn't in the grammar/);
+    expect(problems).toMatch(/`wst check sparkle`, which doesn't exist/);
+    expect(problems).toMatch(/C3 isn't in the grammar/);
+    expect(problems).toMatch(/C4 runs `rm`; a criterion runs git or wst only/);
+  });
+});

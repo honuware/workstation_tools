@@ -1,0 +1,8 @@
+#!/bin/sh
+# wst for POSIX shells (Git Bash on Windows, the Linux container): the same as wst.cmd.
+# `wst dev` is the Linux-container helper (plan 6e.4); everything else is the kernel (Phase 7).
+here="$(cd "$(dirname "$0")" && pwd)"
+if [ "$1" = dev ]; then
+  exec node --no-warnings --experimental-strip-types "$here/dev/dev.mts" "$@"
+fi
+exec node --no-warnings --experimental-strip-types "$here/core/src/wst.ts" "$@"

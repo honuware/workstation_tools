@@ -297,10 +297,35 @@ restack items whose base moved, fill free slots by priority, move notes, rewrite
 5. **Phone notifications** (optional): the ntfy app, and `notify.json` (above). Then a
    Do Not Disturb or Focus schedule for it, midnight to 9 AM, as a second layer.
 
+## The kernel: `wst` (`core\`)
+
+Plan Phase 7 (D17): *Markdown decides and does; code only refuses and counts.* The kernel reads
+`workflow\` (`Workflow.md`'s tables, `state.md`, `guard.md`, each prompt's **Done when**) and the
+work vault, and keeps no state of its own: one lock file (`%LOCALAPPDATA%\workstation_tools\wst.lock`),
+every note written through a temporary file and a rename, a property at a time.
+
+```text
+wst                                   every command, closer, check and hook
+wst listTasks | getTaskStatus <item>  read-only, no lock
+wst dispatchAgent <item> [--dry-run]  claims a slot and hot files, names the branch, starts the stage's run folder
+wst requestReview                     a closer: runs the stage's Done when; refuses with what's unmet, or moves the item on
+wst check <name> [--flags]            the checks the Done when lines run
+wst hook guard | stop | stop-failure  the plugin's hooks (workflow\hooks\hooks.json), reading the hook input on stdin
+```
+
+Exit codes: 0 done, 1 refused (the reason on stderr), 2 not a command, 3 the night cap held a
+finding. It runs from its TypeScript source (`node --experimental-strip-types core\src\wst.ts`;
+`wst.cmd` for PowerShell and cmd, `wst` for Git Bash), so there is no build step: `tsc` only
+checks types. Its tests are vitest, in gates `tools-core-win` and `tools-core-linux`
+(`gate.ps1 tools-core`); each makes a scratch vault, repo and bare remote in the temp folder.
+`core\scripts\stop-hook-live.ts` is Done when C4 by hand: real Haiku sessions under the hooks,
+a few cents each run.
+
 ## Tests
 
 ```powershell
-.\tests\run_tests.ps1
+.\tests\run_tests.ps1     # Pester and the node tests
+.\gate.ps1 tools-core     # the kernel's vitest suite, Windows and Linux
 ```
 
 They use the Pester that ships with Windows PowerShell (3.4), so nothing needs installing; the walkthrough kit's own tests (`node --test packet\tests`) run as part of them, including a real two-window recording when Playwright and ffmpeg are on the machine. The

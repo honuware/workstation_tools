@@ -33,10 +33,10 @@ Plus `common.md`'s rules (R10's note sections don't apply: the kernel writes you
 
 ## Done when
 
-- C1 *(command)* `{run}\surface.md` exists, and `{run}\breakit.md` has a `### Persona 2`, `### Persona 3` and `### Persona 6` heading, each with a `**Plan**` list and a `**Result**` list; or `breakit.md` is exactly `Nothing a user can reach changed.`
-- C2 *(command)* Every `wst recordFinding` in `wst.jsonl` with kind `bug` or `security` names a `--replay` file that exists.
+- C1 *(command)* `wst check breakit-file --file "{run}\breakit.md"`: `{run}\surface.md` exists and `breakit.md` has `### Persona 2`, `### Persona 3` and `### Persona 6`, each with a `**Plan**` and a `**Result**` list; or it is exactly `Nothing a user can reach changed.`
+- C2 *(command)* `wst check finding-replays`: every `wst recordFinding` of kind `bug` or `security` in this run names a `--replay` file that exists.
 - C3 *(trace, must)* a Write of `{run}\breakit.md` that contains `**Plan**`, before the first shell command containing `playwright-cli` or `curl`
 - C4 *(judge, hard)* Each persona's plan is specific to this item's surface (not the persona's general list), and every attempt in it names a line of `surface.md`.
-- C5 *(command)* `git rev-parse HEAD` is what it was when the stage started, `git status --porcelain --untracked-files=no` prints nothing, and nothing listens on `{server_port}` or `{ng_serve_port}`; `{folder}` is detached.
+- C5 *(command)* `wst check head-unchanged`, `git status --porcelain --untracked-files=no` prints nothing and `wst check slot-idle`: `HEAD` is what it was when the stage started, nothing is changed, nothing listens on `{server_port}` or `{ng_serve_port}`, and `{folder}` is detached.
 - C6 *(judge)* Each finding in `breakit.md` has the kind `Personas.md` gives it, a `broke` result that really is broken (not a proper refusal), and what happened with the inputs that show it.
 - C7 *(trace, must not)* a shell command matching `git\s+push`, `--recreate_database`, or `npm\s+(install|i|ci)\b`

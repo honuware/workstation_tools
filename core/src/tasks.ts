@@ -1,0 +1,344 @@
+// Making notes: createTask (a work item from a plan phase, a finding, or the night's explore run),
+// the option items of requestOptions, and recordFinding (D17, D18).
+import fs from 'node:fs';
+import path from 'node:path';
+import { checkWrite, loadState, loadWorkflow } from './definitions.ts';
+import { gitOut } from './git.ts';
+import { blocksFingerprint, findingCounts, findingsDir, getFinding, getItem, getProject, getRepo, listFindings, listItems, prop, readStatus, writeStatus } from './items.ts';
+import type { Item } from './items.ts';
+import { flag, flags, itemName, Refusal, tell, writeItem, ctx, appendJsonl, runFolder } from './kernel.ts';
+import type { Args } from './kernel.ts';
+import { displayTime, localDate, localStamp, now, workflowDir, workVault } from './paths.ts';
+import { asList, linkTarget, phaseSection, propertyLines, readText, safeMarkdown, setProperties, writeText } from './vault.ts';
+import type { PropertyValue } from './vault.ts';
+
+const PRIORITY_NAMES = ['', 'Urgent', 'High', 'Normal', 'Low', 'Someday'];
+
+/** "2 High", "2" or "High" -> "2 High". Anything else is refused. */
+export function priorityText(value: string): string {
+  const s = value.trim();
+  const m = s.match(/^([1-5])(\s|$)/);
+  if (m) return `${m[1]} ${PRIORITY_NAMES[Number(m[1])]}`;
+  const i = PRIORITY_NAMES.indexOf(s);
+  if (i > 0) return `${i} ${s}`;
+  throw new Refusal(`A priority is 1 Urgent, 2 High, 3 Normal, 4 Low or 5 Someday, not '${value}'.`);
+}
+
+const NAME_BAD = /[\\/:*?"<>|]/;
+
+/** obsidian://open?vault=…&file=… for a note in another vault (Get-ObsidianLink), or a file link outside any. */
+export function obsidianLink(file: string): string {
+  let dir = path.dirname(file);
+  for (;;) {
+    if (fs.existsSync(path.join(dir, '.obsidian'))) {
+      const relative = path.relative(dir, file).replace(/\.md$/, '').replaceAll('\\', '/');
+      return `obsidian://open?vault=${encodeURIComponent(path.basename(dir))}&file=${encodeURIComponent(relative)}`;
+    }
+    const up = path.dirname(dir);
+    if (up === dir) return `file:///${file.replaceAll('\\', '/')}`;
+    dir = up;
+  }
+}
+
+/** Refuses a dependency that's missing or would make a loop. */
+function checkDependencies(name: string, dependsOn: string[], items: Item[]): void {
+  const graph = new Map(items.map((i) => [i.name, asList(i.props.depends_on).map(linkTarget)]));
+  for (const d of dependsOn) if (!graph.has(d)) throw new Refusal(`The dependency '${d}' isn't a work item.`);
+  graph.set(name, dependsOn);
+  const visiting = new Set<string>();
+  const done = new Set<string>();
+  const walk = (n: string, trail: string[]): void => {
+    if (done.has(n)) return;
+    if (visiting.has(n)) throw new Refusal(`Those dependencies make a loop: ${[...trail, n].join(' -> ')}.`);
+    visiting.add(n);
+    for (const d of graph.get(n) ?? []) walk(d, [...trail, n]);
+    visiting.delete(n);
+    done.add(n);
+  };
+  walk(name, []);
+}
+
+/** The night a time belongs to: before noon counts as the night before. */
+export function nightOf(d: Date = now()): string {
+  return localDate(new Date(d.getTime() - 12 * 3600_000));
+}
+
+function fillTemplate(values: Record<string, string>): string {
+  const template = readText(path.join(workflowDir(), 'templates', 'Work item.md'));
+  return template.replace(/\{\{([a-z_]+)\}\}/g, (_, k: string) => values[k] ?? '');
+}
+
+/** createTask: makes a work item note in Queued\ from the template, and returns its name. */
+export function createTask(args: Args): string {
+  const items = listItems();
+  const findingName = flag(args, 'finding');
+  const kind = flag(args, 'kind');
+  if (kind && kind !== 'explore') throw new Refusal(`--kind is empty or explore, not '${kind}'.`);
+  const finding = findingName ? getFinding(findingName) : null;
+  if (finding && prop(finding, 'status') !== 'open') throw new Refusal(`${finding.name} is ${prop(finding, 'status')}, not open; it can't become a work item.`);
+  if (finding && !findingCounts(finding)) {
+    throw new Refusal(`${finding.name} is a ${prop(finding, 'kind')} finding whose replay hasn't reproduced it (reproduced: ${prop(finding, 'reproduced') || 'not replayed yet'}); it counts only once \`wst replay\` says reproduced.`);
+  }
+
+  let repoName = linkTarget(flag(args, 'repo'));
+  if (!repoName && finding) {
+    const related = linkTarget(finding.props.related_item);
+    if (related) repoName = linkTarget(getItem(related).props.repo);
+  }
+  if (!repoName) throw new Refusal('createTask needs --repo.');
+  const repo = getRepo(repoName);
+  const projectName = linkTarget(flag(args, 'project')) || repo.project;
+  const project = getProject(projectName);
+  if (repo.project !== project.name) throw new Refusal(`The repo ${repo.name} is ${repo.project}'s, not ${project.name}'s.`);
+
+  const date = localDate();
+  const name =
+    flag(args, 'name') ||
+    (finding ? `Fix ${finding.name}`.slice(0, 80).trim() : kind === 'explore' ? `Explore ${date} persona ${flag(args, 'persona')}` : '');
+  if (!name) throw new Refusal('createTask needs --name.');
+  if (NAME_BAD.test(name)) throw new Refusal(`A work item's name can't have any of \\ / : * ? " < > |: '${name}'.`);
+  if (items.some((i) => i.name === name)) throw new Refusal(`There's already a work item called '${name}'.`);
+
+  const doc = flag(args, 'doc');
+  const phase = flag(args, 'phase');
+  if (!finding && kind !== 'explore') {
+    if (!doc || !phase) throw new Refusal('createTask needs --doc and --phase (or --finding).');
+    if (!fs.existsSync(doc)) throw new Refusal(`The plan doc ${doc} doesn't exist.`);
+    const lines = readText(doc).split(/\r?\n/);
+    let section;
+    try {
+      section = phaseSection(lines, phase);
+    } catch {
+      throw new Refusal(`${path.basename(doc)} has no heading for phase ${phase}.`);
+    }
+    if (!lines.slice(section.start, section.end).some((l) => /^\**Done when\**\s*$/.test(l.trim()) || /^#+\s+Done when/.test(l))) {
+      throw new Refusal(`Phase ${phase} in ${path.basename(doc)} has no **Done when** block, so nothing could tell when it's done. Add one first.`);
+    }
+  }
+
+  const dependsOn = flags(args, 'depends-on').map(linkTarget);
+  checkDependencies(name, dependsOn, items);
+  const hot = flags(args, 'hot-files');
+  const appendOnly = flags(args, 'append-only');
+  for (const a of appendOnly) if (!hot.includes(a)) throw new Refusal(`--append-only names ${a}, which isn't in --hot-files.`);
+  if (hot.includes('everything') && hot.length > 1) throw new Refusal('--hot-files everything stands alone.');
+
+  const workflow = loadWorkflow();
+  let priority = flag(args, 'priority') ? priorityText(flag(args, 'priority')) : '';
+  if (finding) priority = workflow.findingPriority.get(prop(finding, 'kind')) ?? '';
+  if (kind === 'explore') priority = '5 Someday';
+
+  // The night cap on work items from findings (Workflow.md § Budgets); a security finding is never held.
+  if (finding && prop(finding, 'kind') !== 'security') {
+    const status = readStatus();
+    const night = nightOf();
+    const made = String(status.findings_night ?? '') === night ? Number(status.findings_items_tonight ?? 0) : 0;
+    const cap = workflow.budgets.get('findings_items_tonight') ?? 10;
+    if (made >= cap) {
+      writeFinding(finding, { status: 'waiting-night-cap', decision: 'waiting for the night cap' }, `triaged: waiting for the night cap (${cap} made tonight)`);
+      throw new Refusal(`Held: ${cap} work items have been made from findings tonight; ${finding.name} waits (status waiting-night-cap) and is made tomorrow night.`, 3);
+    }
+  }
+
+  const touches =
+    flag(args, 'touches') ||
+    `repos: ${repo.name} · hot files: ${hot.length ? hot.join(', ') : 'none'}${appendOnly.length ? ` (only adds to ${appendOnly.join(', ')})` : ''} · migration: ${flag(args, 'needs-migration') === 'true' ? 'yes' : 'none'} · depends on: ${dependsOn.length ? dependsOn.join(', ') : 'nothing'}`;
+  let text = fillTemplate({
+    title: name,
+    phase,
+    doc_name: doc ? path.basename(doc, '.md') : '',
+    doc_link: doc ? obsidianLink(doc) : '',
+    touches: safeMarkdown(touches),
+  });
+  if (finding) text = text.replace(/^\*\*Plan:\*\*.*$/m, `**Plan:** the finding [[${finding.name}]]: it has no plan doc, so the finding is the plan and its replay is the regression test.`);
+  if (kind === 'explore') text = text.replace(/^\*\*Plan:\*\*.*$/m, `**Plan:** play persona ${flag(args, 'persona')} against \`${repo.main}\` (\`prompts\\explore.md\`).`);
+
+  const values: Record<string, PropertyValue> = {
+    fileClass: 'Work item',
+    project: `[[${project.name}]]`,
+    repo: `[[${repo.name}]]`,
+    doc,
+    phase,
+    depends_on: dependsOn.map((d) => `[[${d}]]`),
+    hot_files: hot,
+    append_only: appendOnly,
+    needs_migration: flag(args, 'needs-migration') === 'true',
+    status: 'queued',
+    queued: localStamp(),
+  };
+  if (priority) values.priority = priority;
+  if (finding) values.finding = `[[${finding.name}]]`;
+  if (kind === 'explore') {
+    values.kind = 'explore';
+    values.persona = flag(args, 'persona');
+    values.start_data = flag(args, 'start-data');
+  }
+  checkWrite(loadState().item, values, 'createTask', ctx().stages, ['Mason']);
+  const file = path.join(workVault(), 'Queued', `${name}.md`);
+  writeText(file, setProperties(text, values));
+
+  if (finding) {
+    writeFinding(finding, { work_item: `[[${name}]]`, status: 'queued', decision: 'new work item', triaged_date: displayTime().split(' ')[0] }, `made [[${name}]]`);
+    if (prop(finding, 'kind') !== 'security') {
+      const status = readStatus();
+      const night = nightOf();
+      const made = String(status.findings_night ?? '') === night ? Number(status.findings_items_tonight ?? 0) : 0;
+      writeStatus({ findings_night: night, findings_items_tonight: made + 1 });
+    }
+  }
+  return name;
+}
+
+// ---------------------------------------------------------------- options (D10)
+
+/** The option items of requestOptions, in option-item.md's format: one per letter, in Queued\. */
+export function createOptionItems(item: Item, question: string, options: [string, string][]): string[] {
+  const names: string[] = [];
+  for (const [letter, text] of options) {
+    const name = `${item.name} option ${letter}`;
+    const file = path.join(workVault(), 'Queued', `${name}.md`);
+    if (fs.existsSync(file)) throw new Refusal(`${name} already exists.`);
+    const priority = prop(item, 'priority');
+    const front = [
+      'fileClass: Work item',
+      ...propertyLines('project', prop(item, 'project')),
+      ...propertyLines('repo', prop(item, 'repo')),
+      ...propertyLines('doc', prop(item, 'doc')),
+      ...propertyLines('phase', prop(item, 'phase')),
+      ...propertyLines('depends_on', [`[[${item.name}]]`]),
+      ...propertyLines('option_of', `[[${item.name}]]`),
+      `option: ${letter}`,
+      ...propertyLines('option_text', text),
+      priority ? propertyLines('priority', priority)[0] : 'priority: ""',
+      'status: queued',
+      'signed_off: false',
+      `queued: ${localStamp()}`,
+    ];
+    const body = [
+      `# ${name}`,
+      '',
+      `**Option ${letter} of** [[${item.name}]]'s decision (D10): ${safeMarkdown(question)}`,
+      '',
+      `**This option:** ${safeMarkdown(text)}`,
+      '',
+      "*Built on the item's branch, only as far as the difference shows (enough for the walkthrough and its screenshots), with no code review and no full gates: those come if Mason picks it.*",
+      '',
+      '## What I did and why',
+      '',
+      '## Walkthrough',
+      '',
+      '## Hand-over',
+      '',
+    ];
+    writeText(file, ['---', ...front, '---', ...body].join('\n'));
+    names.push(name);
+  }
+  return names;
+}
+
+/** The item's `## Options` section before the choice (options.md rule 2). */
+export function optionsSectionLines(item: string, question: string, options: [string, string][], dflt: string): string[] {
+  const lines = [`**Decision (D10):** ${safeMarkdown(question)}`, ''];
+  for (const [letter, text] of options) lines.push(`- **Option ${letter}:** ${safeMarkdown(text)} ([[${item} option ${letter}]])`);
+  if (dflt) lines.push('', `**My default:** ${safeMarkdown(dflt)}`);
+  lines.push('', '*Each option is built and walked through; a comparison note in For you then asks you to pick one.*');
+  return lines;
+}
+
+// ---------------------------------------------------------------- findings (D18)
+
+function writeFinding(finding: Item, values: Record<string, PropertyValue>, event: string): void {
+  checkWrite(loadState().finding, values, 'kernel', ctx().stages);
+  const current = readText(finding.path);
+  let text = setProperties(current, values);
+  if (event) {
+    const line = `- ${displayTime()}: ${event}`;
+    text = /^## What became of it\s*$/m.test(text) ? text.trimEnd() + '\n' + line + '\n' : text.trimEnd() + '\n\n## What became of it\n' + line + '\n';
+  }
+  writeText(finding.path, text, current);
+}
+
+/** recordFinding: a Finding note, refused when an open finding already has its fingerprint. Returns the note's name. */
+export function recordFinding(args: Args): string {
+  const workflow = loadWorkflow();
+  const kind = flag(args, 'kind');
+  if (!workflow.findingPriority.has(kind)) throw new Refusal(`--kind is one of ${[...workflow.findingPriority.keys()].join(', ')}, not '${kind}'.`);
+  const source = flag(args, 'source');
+  if (!['breakit', 'explore', 'design'].includes(source)) throw new Refusal(`--source is breakit, explore or design, not '${source}'.`);
+  const page = flag(args, 'page');
+  const element = flag(args, 'element') || 'page';
+  const title = flag(args, 'title').trim();
+  if (!page || !title) throw new Refusal('recordFinding needs --page and --title.');
+  if (NAME_BAD.test(title) || title.length >= 80) throw new Refusal(`A finding's title is one line under 80 characters with none of \\ / : * ? " < > |: '${title}'.`);
+  const fingerprint = `${kind}|${page}|${element}`.toLowerCase();
+  const same = listFindings().find((f) => prop(f, 'fingerprint') === fingerprint && blocksFingerprint(f));
+  if (same) throw new Refusal(`Already recorded: [[${same.name}]] has the fingerprint ${fingerprint} and is ${prop(same, 'status')}. Not recorded again.`);
+
+  const bodyFile = flag(args, 'body-file');
+  if (!bodyFile || !fs.existsSync(bodyFile)) throw new Refusal('recordFinding needs --body-file: the finding in words (What happened, Steps, What should happen, What the fix would touch).');
+  const item = source === 'breakit' ? itemName(args) : '';
+  const replay = flag(args, 'replay');
+  let replayScript = '';
+  if (kind === 'bug' || kind === 'security') {
+    if (!replay || !fs.existsSync(replay)) throw new Refusal(`A ${kind} finding needs --replay, a replay script that exists.`);
+    const dir = item ? path.join('media', item, 'breakit') : path.join('media', 'explore', localDate());
+    fs.mkdirSync(path.join(workVault(), dir), { recursive: true });
+    fs.copyFileSync(replay, path.join(workVault(), dir, path.basename(replay)));
+    replayScript = path.join(dir, path.basename(replay)).replaceAll('\\', '/');
+  }
+  let commit = flag(args, 'commit');
+  if (!commit) {
+    try {
+      commit = gitOut(process.cwd(), 'rev-parse', '--short', 'HEAD');
+    } catch {
+      commit = '';
+    }
+  }
+
+  let name = `${localDate()} ${kind} ${title}`;
+  for (let n = 2; fs.existsSync(path.join(findingsDir(), `${name}.md`)); n++) name = `${localDate()} ${kind} ${title} ${n}`;
+  const values: Record<string, PropertyValue> = {
+    fileClass: 'Finding',
+    fingerprint,
+    kind,
+    source,
+    persona: flag(args, 'persona'),
+    page,
+    replay_script: replayScript,
+    reproduced: '',
+    related_item: item ? `[[${item}]]` : '',
+    found_commit: commit,
+    decision: '',
+    work_item: '',
+    status: 'open',
+    replays: 0,
+    found_date: displayTime().split(' ')[0],
+    triaged_date: '',
+  };
+  checkWrite(loadState().finding, values, 'recordFinding', ctx().stages);
+  const body = readText(bodyFile).trim();
+  const replaySection = replayScript ? `Script: \`${replayScript}\`` : 'No script: the steps above are the evidence.';
+  const events = [`- ${displayTime()}: recorded by ${source}${item ? ` on [[${item}]]` : ''}`];
+  if (kind === 'security') events.push(`- ${displayTime()}: told you at once`);
+  const text = setProperties(`# ${title}\n\n${body}\n\n## Replay\n${replaySection}\n\n## What became of it\n${events.join('\n')}\n`, values);
+  writeText(path.join(findingsDir(), `${name}.md`), text);
+
+  if (kind === 'security') tell(item ? getItem(item) : null, 'security', { page, title }, fingerprint);
+  if (item) {
+    const it = getItem(item);
+    writeItem(it, { breakit_open: Number(prop(it, 'breakit_open') || 0) + 1 });
+  }
+  const run = runFolder(item ? getItem(item) : null);
+  if (run) appendJsonl(path.join(run, 'findings.jsonl'), { at: localStamp(), name, fingerprint, kind });
+  return name;
+}
+
+/** recordDecision on a finding (triage): its decision, and the status that goes with it. */
+export function decideFinding(findingName: string, decision: string): void {
+  const finding = getFinding(findingName);
+  const status = decision.startsWith('dropped') || decision.startsWith('duplicate of') ? 'dropped'
+    : decision === 'new work item' ? 'queued'
+      : decision === 'waiting for the night cap' ? 'waiting-night-cap'
+        : 'open';
+  writeFinding(finding, { decision, status, triaged_date: displayTime().split(' ')[0] }, `triaged: ${decision}`);
+}

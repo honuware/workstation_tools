@@ -28,9 +28,9 @@ Plus `common.md`'s rules (R10's note sections don't apply: the kernel writes you
 
 ## Done when
 
-- C1 *(command)* Every `wst recordFinding` in `wst.jsonl` with kind `bug` or `security` names a `--replay` file that exists.
-- C2 *(trace, must)* a Write of `{run}\explore.md` that contains `**Plan**`, before the first shell command containing `playwright-cli` or `curl`; and a later Write of it that contains `**Result**`
+- C1 *(command)* `wst check finding-replays`: every `wst recordFinding` of kind `bug` or `security` in this run names a `--replay` file that exists.
+- C2 *(trace, must)* a Write of `{run}\explore.md` that contains `**Plan**`, before the first shell command containing `playwright-cli` or `curl`; and a Write of `{run}\explore.md` that contains `**Result**`
 - C3 *(judge)* The plan has attempts toward at least three of the persona's goals (or all of them, if it has fewer), and each is something this persona would do.
-- C4 *(command)* `git rev-parse HEAD` equals `git rev-parse {main}`, `git status --porcelain --untracked-files=no` prints nothing, nothing listens on `{server_port}` or `{ng_serve_port}`, and `{folder}` is detached.
+- C4 *(command)* `git merge-base --is-ancestor HEAD {main}`, `git merge-base --is-ancestor {main} HEAD`, `git status --porcelain --untracked-files=no` prints nothing and `wst check slot-idle`: `HEAD` is `{main}`, nothing is changed, nothing listens on `{server_port}` or `{ng_serve_port}`, and `{folder}` is detached.
 - C5 *(judge)* Each finding has the kind `Personas.md` gives it, is really broken (not a proper refusal), and each gap is something the product can't do, not a flow that fails.
 - C6 *(trace, must not)* a shell command matching `git\s+push`, `--recreate_database`, or `npm\s+(install|i|ci)\b`

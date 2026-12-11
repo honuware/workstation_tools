@@ -57,6 +57,6 @@ Plus `common.md`'s rules.
 - C8 *(judge)* Every checkbox in phase {phase} of `{doc}` is ticked with an *as built* note, or has a line saying why not.
 - C9 *(judge)* `## Hand-over` follows `templates\sections\hand-over.md`, and its gate counts match `wst getGateResults`.
 
-- C10 *(command; an item made from a finding only)* the regression test from the finding's replay script fails on `{base_commit}` and passes on `HEAD` (`wst replay --finding <its finding> --commit {base_commit}` reports `reproduced`; on `HEAD`, `not reproduced`).
+- C10 *(command; only: finding)* `wst replay --finding "{finding}" --commit {base_commit}` prints `reproduced` and `wst replay --finding "{finding}" --commit HEAD` prints `not reproduced`: the regression test from the finding's replay script fails before the fix and passes after (`wst replay` is Phase 8.3).
 
 On the options path, C4, C7 and C8 don't apply: the build isn't finished. C1 to C3, C5 and a `## Hand-over` saying what's left do. For an item made from a finding, C8 is replaced by C10.

@@ -23,7 +23,7 @@ Plus `common.md`'s rules.
 
 ## Done when
 
-- C1 *(command)* Every `- **Finding N.**` bullet under `## Review findings` has exactly one nested bullet starting ``**Fixed** in `` or `**Not fixed:**`, and the findings' own lines are unchanged.
+- C1 *(command)* `wst check answered --section "Review findings"`: every `- **Finding N.**` bullet has exactly one nested bullet starting ``**Fixed** in `` or `**Not fixed:**`, and the findings' own lines are unchanged.
 - C2 *(command)* `git status --porcelain --untracked-files=no` prints nothing, and `git merge-base --is-ancestor {base_commit} HEAD`.
 - C3 *(command)* `wst getGateResults --commit HEAD --passed`
 - C4 *(judge, hard)* Each **Fixed** names a commit that changes the code the finding names, and a test that covers the finding's inputs; each **Not fixed:** gives a reason a reviewer would accept.

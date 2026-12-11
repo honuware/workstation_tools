@@ -26,6 +26,6 @@ Plus `common.md`'s rules (you have no slot: R1 is about `{repo_folder}`, which y
 
 ## Done when
 
-- C1 *(trace, must)* a shell command listing pipelines for `{pushed_commit}` (`gh run list --commit {pushed_commit}`, `glab ci list --sha {pushed_commit}`, or `glab api` with `sha={pushed_commit}`).
+- C1 *(trace, must)* a shell command matching `(gh run list|glab ci list)[^\n]*{pushed_commit}` or `glab api[^\n]*sha={pushed_commit}`
 - C2 *(judge)* The state you close with is what that command's output (the last one) shows; the `## CI` line names that pipeline, and for `red` the failing job and its first error as the log shows it.
-- C3 *(command)* For `green`: `git -C {repo_folder} rev-parse --verify --quiet refs/heads/{branch}` fails (the branch is gone).
+- C3 *(command; only: green)* `git -C {repo_folder} rev-parse --verify --quiet refs/heads/{branch}` fails: for `green`, the branch is gone.

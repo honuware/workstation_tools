@@ -28,11 +28,11 @@ Plus `common.md`'s rules.
 
 ## Done when
 
-- C1 *(command)* Every finding under `## Break it` whose decision is `fix in the item` has exactly one nested bullet starting ``**Fixed** in `` or `**Not fixed:**`, and the findings' own lines are unchanged.
+- C1 *(command)* `wst check answered --section "Break it"`: every finding whose decision is `fix in the item` has exactly one nested bullet starting ``**Fixed** in `` or `**Not fixed:**`, and the findings' own lines are unchanged.
 - C2 *(command)* `git merge-base --is-ancestor {base_commit} HEAD`, and `git status --porcelain --untracked-files=no` prints nothing.
-- C3 *(command)* For each fixed finding, `wst replay <finding> --commit <its fix commit>` passes and `wst replay <finding> --commit <that commit's parent>` fails.
+- C3 *(command)* `wst check fix-replays`: for each fixed finding, its replay passes on its fix commit and fails on that commit's parent (`wst replay`, Phase 8.3).
 - C4 *(judge, hard)* Each **Fixed** names a commit that changes the code the finding is about, and a test that covers the finding's inputs; each **Not fixed:** gives a reason a reviewer would accept.
 - C5 *(judge)* The diff since the stage started changes only what the findings need, and loosens no check.
-- C6 *(command)* If any commit changed a template, a style or a page's script, `wst check packet`, and the latest run is newer than the last commit; and `wst getGateResults --commit HEAD --passed`.
-- C7 *(command)* Nothing listens on `{server_port}` or `{ng_serve_port}`, and `{folder}` is detached.
+- C6 *(command)* `wst check packet --if-ui-changed`, `wst check run --newer --if-ui-changed` and `wst getGateResults --commit HEAD --passed`: when a commit changed a template, a style or a page's script, the packet is the latest run and it's newer than the last commit; the gates passed on `HEAD` either way.
+- C7 *(command)* `wst check slot-idle`: nothing listens on `{server_port}` or `{ng_serve_port}`, and `{folder}` is detached.
 - C8 *(trace, must not)* a shell command matching `git\s+push`

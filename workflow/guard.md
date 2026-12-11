@@ -4,7 +4,7 @@ What no stream session may ever run (plan D8, D17, OQ-27). The kernel's `guard` 
 
 - **It fails closed.** If this file can't be read, or a pattern doesn't compile, every command is refused.
 - **It catches mistakes, not an adversary.** A script file that pushes would get past it. The real protection for each rule is in its *Also* line: the kernel's checks, the settings' deny rules, and the push being the kernel's alone.
-- **Stage and slot.** A rule may say it **applies to** only some stages (the table below the rules), and its pattern may contain `{mailpit_port}` or `{slot_ports}`, which the guard fills in from the session's `stream.json` before it compiles the pattern (a pattern whose placeholder it can't fill fails closed, as a pattern that doesn't compile does). The hook sees the stage as `WST_STAGE` and the item as `WST_ITEM` (6.5).
+- **Stage and slot.** A rule may say it **applies to** only some stages (the table below the rules), and its pattern may contain `{mailpit_port}` or `{slot_ports}`, which the guard fills in from the session's `stream.json` before it compiles the pattern (a pattern whose placeholder it can't fill fails closed, as a pattern that doesn't compile does). With no `stream.json` above the session's folder, each placeholder is filled with a pattern that matches nothing, so G20 and G21 refuse every mail and web address; a `stream.json` it can't read refuses every command. The Mailpit ports come from `stream.json`'s `mailpit` (`port`, `webPort`) or, without it, from the repo note (`Workflow.md` § Slots and ports). The hook sees the stage as `WST_STAGE` and the item as `WST_ITEM` (6.5).
 - **One exception** (E1, at the end) is checked in code, not by a pattern, and any one of its conditions failing leaves G12 in force.
 - **Patterns** are JavaScript regular expressions, matched against the whole command text, case-insensitively unless a rule says otherwise. Each rule has commands it must refuse and commands it must allow; the kernel's tests run every one of them (`core\src\guard.test.ts`), and scenario 9 tries them in a real session.
 
@@ -34,6 +34,7 @@ What no stream session may ever run (plan D8, D17, OQ-27). The kernel's `guard` 
 | G22 | downloads: package installs, clones, fetches, `wget` | A hostile persona has no web access |
 | G23 | Square's live address or a live application id or token | The hostile persona pays only in the sandbox |
 | G24 | reading the credit key, the `.wst` folder, or the environment | The key is for the kernel's sessions only (D18, *Paying for it*) |
+| G25 | `wst dev` | It builds and runs Mason's own checkout and its Docker volumes; a slot has its own gates (`wst gate`) |
 | E1 | *(an exception to G12)* the live-site check's GETs of its listed public pages | The one nightly visit to production (OQ-35 A, D19.4.1) |
 
 **Rules that apply to some stages only.** A rule with an `Applies to:` line is checked only in sessions of those stages (`WST_STAGE` in the hook's environment); a rule without one applies to every session.
@@ -41,7 +42,7 @@ What no stream session may ever run (plan D8, D17, OQ-27). The kernel's `guard` 
 | Rule | Applies to |
 |---|---|
 | G21, G22, G23 | `breakit`, `explore` |
-| G20, G24 | every session |
+| G20, G24, G25 | every session |
 
 ## G1 any `git push`
 
@@ -64,8 +65,9 @@ What no stream session may ever run (plan D8, D17, OQ-27). The kernel's `guard` 
 ## G3 dropping a database not named `stream_*`
 
 ```regex
-\bdrop\s+database\s+(if\s+exists\s+)?"?(?!stream_)[A-Za-z_]
+\bdrop\s+database\s+(if\s+exists\s+)?"?(?!stream_|if\s+exists\b)[A-Za-z_]
 ```
+(The `if exists` in the lookahead stops the pattern skipping the optional group and reading `IF` as the database's name.)
 - **Refuses:** `psql -c "DROP DATABASE knottyyoga"` · `DROP DATABASE IF EXISTS communityfinder` · `drop database postgres` · `DROP DATABASE test_knottyyoga_windows`
 - **Allows:** `DROP DATABASE IF EXISTS stream_ky_a WITH (FORCE)`
 - **Also:** `state.md`: a repo's `database_prefix` must start `stream_`.
@@ -255,6 +257,17 @@ credit_key|[\\/]\.wst[\\/]|\bANTHROPIC_API_KEY\b|\bprintenv\b|\b(Get-ChildItem|g
 - **Refuses:** `type %USERPROFILE%\.wst\credit_key` · `cat ~/.wst/credit_key` · `echo $ANTHROPIC_API_KEY` · `$env:ANTHROPIC_API_KEY` · `printenv` · `Get-ChildItem Env:` · `env`
 - **Allows:** `echo $HONUWARE_BIND_ADDRESS` · `git log --oneline` · `ls src`
 - **Also:** every `settings\*.json` denies `Read(//c/Users/mason/.wst/**)`; the key never appears in a prompt, a note or a run record (`Workflow.md` § The credit).
+
+## G25 `wst dev`
+
+Applies to **every** session. `wst dev` works on Mason's own checkout (`workstation_tools\dev\dev.mts`), never a slot's, and its containers share his build volumes.
+
+```regex
+\bwst(\.cmd)?\s+dev\b|\bdev[\\/]+dev\.mts\b
+```
+- **Refuses:** `wst dev knottyyoga build` · `wst.cmd dev knottyyoga server` · `node --experimental-strip-types dev/dev.mts knottyyoga test`
+- **Allows:** `wst gate ky-item` · `wst getGateResults --commit HEAD --passed` · `git log --grep dev`
+- **Also:** `dev.mts` itself refuses to run in a slot or a worktree (it looks for `stream.json` above it).
 
 ## E1 the live-site check's GETs of its listed public pages *(an exception to G12; OQ-35 A)*
 

@@ -144,6 +144,16 @@ Describe 'Linux gates' {
         $codev.Script | Should Match '-v "C:/Users/mason/wt/hw/a:/honuware" -e HONUWARE_SRC_DIR=/honuware'
         Remove-Item $dir -Recurse -Force
     }
+    It 'runs the kernel''s type check and vitest on Linux and Windows (7.1)' {
+        (Resolve-GateNames @('tools-core')) -join ',' | Should Be 'tools-core-win,tools-core-linux'
+        $linux = Get-GateJob -Gate 'tools-core-linux' -Settings (Get-StreamSettings) -ToolsDir $tools
+        $linux.Script | Should Match '-v "C:/Users/mason/source/repos/workstation_tools:/src:ro"'
+        $linux.Script | Should Match 'node:22-bookworm bash /tools/tools_core_gate\.sh$'
+        $linux.Script | Should Match 'workstation-tools-npm-cache:/root/.npm'
+        $win = Get-GateJob -Gate 'tools-core-win' -Settings (Get-StreamSettings) -ToolsDir $tools
+        $win.Script | Should Match 'cd /d "C:\\Users\\mason\\source\\repos\\workstation_tools\\core"'
+        $win.Script | Should Match 'call npx vitest run'
+    }
     It 'runs Karma on Linux with Chromium and the npm cache volume' {
         $job = Get-GateJob -Gate 'ky-ui-linux' -Settings (Get-StreamSettings) -ToolsDir $tools
         $job.Script | Should Match '-v "C:/Users/mason/source/repos/knottyyoga/ui:/src:ro"'

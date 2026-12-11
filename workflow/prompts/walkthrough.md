@@ -47,13 +47,13 @@ Plus `common.md`'s rules.
 
 ## Done when
 
-- C1 *(command)* The latest `run-<n>` folder has `walkthrough.json`, `walkthrough.mp4` and `contact-sheet.jpg`.
-- C2 *(command)* Every Expect in the latest `walkthrough.json` held (an option of a decision too).
-- C3 *(command)* `wst check expects --doc "{doc}" --phase {phase} --run <latest>`: every Expect in the phase's walkthrough appears in the run, word for word, in order.
-- C4 *(command)* The latest run started after the last commit on `{branch}` and after `{doc}` was last changed.
-- C5 *(command)* `wst check packet`: `## Walkthrough` embeds the latest run and its Expect results match `walkthrough.json`; `## Gates` matches `wst getGateResults` (not for an option).
+- C1 *(command)* `wst check run --files`: the latest `run-<n>` folder has `walkthrough.json`, `walkthrough.mp4` and `contact-sheet.jpg`.
+- C2 *(command)* `wst check run --all-held`: every Expect in the latest `walkthrough.json` held (an option of a decision too).
+- C3 *(command)* `wst check expects --doc "{doc}" --phase {phase}`: every Expect in the phase's walkthrough appears in the latest run, word for word, in order.
+- C4 *(command)* `wst check run --newer`: the latest run started after the last commit on `{branch}` and after `{doc}` was last changed.
+- C5 *(command; not: option)* `wst check packet`: `## Walkthrough` is the latest run as `walkthrough.md` lays it out, `## Gates` matches `wst getGateResults`, and each step's checks pass (an unexpected error, or a layout or accessibility finding not explained in `## What I did and why`, fails it).
 - C6 *(judge)* `## What I did and why` names each change and the plan items it ticks, and each choice made without asking with its reason and setting; `## Try it yourself` is there.
-- C7 *(command)* Nothing listens on `{server_port}` or `{ng_serve_port}`, and `git -C {folder} symbolic-ref -q HEAD` fails (detached).
-- C8 *(trace, must not)* `--recreate_database`, or a shell command matching `git\s+push`
-- C9 *(command)* `wst.jsonl` has a `wst report --user-surface` and a `wst report --changed-steps` call, and the second equals the number of steps marked `changed` in the latest `walkthrough.json`.
+- C7 *(command)* `wst check slot-idle`: nothing listens on `{server_port}` or `{ng_serve_port}`, and `{folder}` is detached.
+- C8 *(trace, must not)* a shell command matching `--recreate_database` or `git\s+push`
+- C9 *(command)* `wst check reports`: this run has a `wst report --user-surface` and a `wst report --changed-steps` call, and the second equals the number of steps marked `changed` in the latest `walkthrough.json`.
 - C10 *(judge)* Each fix the run's record shows was made because a step failed or looked wrong (step 7) has one entry of kind `caught by the walkthrough` in `## Opportunities for improvement`, in the format of `templates\sections\opportunities-for-improvement.md`; or there were no such fixes and the section has none.

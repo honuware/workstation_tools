@@ -18,7 +18,7 @@ Review **only the commits the break-it fix made**: `git diff {fix_base}..HEAD` (
 
 ## Rules
 
-- **breakit-review.R1 Read only the fix's commits, the finding and the repo's own files.** Not the rest of the branch's diff, not the work vault. *(check: settings `review` deny the work vault; trace, must not: a read of a path under `Agent Work`; command C3)*
+- **breakit-review.R1 Read only the fix's commits, the finding and the repo's own files.** Not the rest of the branch's diff, not the work vault. *(check: settings `review` deny the work vault; trace, must not: a read of a path under `Agent Work`; judge C3)*
 - **breakit-review.R2 Change nothing.** *(check: settings `review`; command C2)*
 - **breakit-review.R3 Every finding names a file and line in the fix's diff, and says what goes wrong with which inputs.** *(check: judge C4)*
 - **breakit-review.R4 Check the fix against the finding's own inputs.** The review reads the finding's steps and says whether they now behave. *(check: judge C4)*
@@ -28,8 +28,8 @@ Plus `common.md`'s rules (R10's note sections don't apply: the kernel writes you
 
 ## Done when
 
-- C1 *(command)* `{run}\findings.md` exists, and is either exactly `Nothing found.` or has at least one line matching ``^- \*\*Finding \d+\.\*\* `[^`]+:\d+` ``, and no other top-level bullets.
-- C2 *(command)* `git rev-parse HEAD` is what it was when the stage started, and `git status --porcelain` prints nothing.
-- C3 *(command)* Every `file:line` in `findings.md` is a file in `git diff --name-only {fix_base}..HEAD` or a caller of one.
+- C1 *(command)* `wst check findings-file --file "{run}\findings.md"`: exactly `Nothing found.`, or findings each starting ``- **Finding N.** `path:line` `` with a file that exists, and no other top-level bullets.
+- C2 *(command)* `wst check head-unchanged` and `git status --porcelain` prints nothing.
+- C3 *(judge)* Every `file:line` in `{run}\findings.md` is in a file the fix's commits changed, or in a caller of one.
 - C4 *(judge, hard)* Each finding is a real problem with the fix of the kinds in step 3 (not style, and not about code the fix didn't change), its location is in the fix's diff or a caller of it, and its inputs would make it go wrong as described.
 - C5 *(trace, must not)* a tool call reading a path containing `Agent Work`
