@@ -9,6 +9,7 @@
     "gate": "tsc -p tsconfig.json && vitest run"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.20.0",
     "yaml": "2.8.1"
   },
   "devDependencies": {

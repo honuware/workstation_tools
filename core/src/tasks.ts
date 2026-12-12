@@ -247,7 +247,7 @@ export function optionsSectionLines(item: string, question: string, options: [st
 
 // ---------------------------------------------------------------- findings (D18)
 
-function writeFinding(finding: Item, values: Record<string, PropertyValue>, event: string): void {
+export function writeFinding(finding: Item, values: Record<string, PropertyValue>, event: string): void {
   checkWrite(loadState().finding, values, 'kernel', ctx().stages);
   const current = readText(finding.path);
   let text = setProperties(current, values);

@@ -51,6 +51,7 @@ design_fix_rounds: 0
 breakit_open: 0
 design_defects: 0
 design_suggestions: 0
+design_answered:
 skipped_checks:
 merge_conflicts:
 merge_commit:

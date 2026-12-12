@@ -19,9 +19,10 @@ describe('wst', () => {
 
   it('exits 2 for what is not a command, and 1 with the phase for one a later phase builds', () => {
     expect(wst('sparkle').code).toBe(2);
-    const later = wst('replay');
+    const later = wst('eval');
     expect(later.code).toBe(1);
-    expect(later.stderr).toMatch(/Phase 8\.3/);
+    expect(later.stderr).toMatch(/Phase 9\.1/);
+    expect(wst('replay').code).toBe(2);
   });
 
   it('says when there are no work items', () => {

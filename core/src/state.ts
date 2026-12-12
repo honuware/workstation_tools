@@ -3,21 +3,25 @@
 // gate, pause and resume. Each takes the lock while it reads, checks and writes.
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { budget } from './definitions.ts';
+import { mayStart, shareFor } from './credit.ts';
 import { gatesPassedOn, groupGates, latestPerGate, readGateRows, sameCommit } from './gates.ts';
 import { git, gitOut, revParse } from './git.ts';
-import { comparisonFor, getItem, getProject, getRepo, itemSlug, list, listItems, num, openTweaks, prop, readStatus, slotPlace, writeStatus } from './items.ts';
+import {
+  comparisonFor, FINISHED, getItem, getProject, getRepo, itemSlug, list, listItems, listProjects, listRepos, num, openTweaks, prop, readStatus, slotPlace, writeStatus,
+} from './items.ts';
+import { readHeld } from './notify.ts';
 import type { Item, Repo } from './items.ts';
 import {
   appendJsonl, ctx, dependenciesOf, flag, holdersOf, holds, itemName, newRunFolder, Refusal, releaseSlot, runFolder, STAGE_BUDGETS, tell, today, writeItem,
 } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { decideFinding } from './tasks.ts';
-import { localStamp, now, runsDir, stateDir, toolsDir } from './paths.ts';
+import { displayTime, localStamp, now, runsDir, stateDir, workVault } from './paths.ts';
+import { sessionState, startSession, writeStreamJson } from './sessions.ts';
 import { assertTransitionsMatch } from './transitions.ts';
 import type { TransitionKey } from './transitions.ts';
-import { asBool, getSection, linkTarget, readText, withLock } from './vault.ts';
+import { asBool, getSection, linkTarget, readNote, readText, withLock } from './vault.ts';
 import type { PropertyValue } from './vault.ts';
 
 // ---------------------------------------------------------------- what runs next for an item
@@ -135,14 +139,15 @@ function checkMayStart(item: Item, repo: Repo): void {
 }
 
 /** The stage's starting copies (D17: the section and plan-doc checks compare against them). */
-function snapshot(run: string, item: Item, stage: string, head: string): void {
+function snapshot(run: string, item: Item, stage: string, head: string, mainTip: string): void {
   fs.copyFileSync(item.path, path.join(run, 'start-note.md'));
   const doc = prop(item, 'doc');
   const hasDoc = !!doc && fs.existsSync(doc);
   if (hasDoc) fs.copyFileSync(doc, path.join(run, 'start-doc.md'));
+  // mainTip: the main branch as it was (the merge's first parent; the slot's HEAD is wherever the last stage left it).
   fs.writeFileSync(
     path.join(run, 'start.json'),
-    JSON.stringify({ item: item.name, stage, at: localStamp(), head, note: 'start-note.md', doc: hasDoc ? 'start-doc.md' : '', notePath: item.path, docPath: doc }, null, 2),
+    JSON.stringify({ item: item.name, stage, at: localStamp(), head, main: mainTip, note: 'start-note.md', doc: hasDoc ? 'start-doc.md' : '', notePath: item.path, docPath: doc }, null, 2),
   );
 }
 
@@ -150,21 +155,72 @@ export function headOf(folder: string): string {
   return folder && fs.existsSync(folder) ? revParse(folder, 'HEAD') : '';
 }
 
-/** dispatchAgent: claims the slot and the hot files, sets the stage, and makes its run folder. */
+/** Whether dispatchAgent starts the session (sessions, 8.1): not with --no-start or WST_NO_START=1 (scripted runs, C2). */
+const startsSessions = (args: Args): boolean => !args['no-start'] && process.env.WST_NO_START !== '1';
+
+/** --resume: an interrupted stage carries on in its own session, within 48 hours and 3 resumes (Workflow.md § Budgets). */
+function resumeStage(item: Item, args: Args): string[] {
+  const { workflow } = ctx();
+  if (prop(item, 'stage_state') !== 'running') throw new Refusal(`${item.name}'s ${prop(item, 'stage') || 'stage'} isn't running; there's nothing to resume.`);
+  const run = prop(item, 'run');
+  const s = sessionState(run);
+  if (s.state !== 'interrupted') throw new Refusal(`${item.name}'s session is ${s.state}, not interrupted.`);
+  const started = prop(item, 'session_started') || s.started;
+  if (started && now().getTime() - new Date(started).getTime() > 48 * 3600_000) throw new Refusal(`${item.name}'s ${prop(item, 'stage')} session started ${started}, more than 48 hours ago: restart it (--restart), don't resume it.`);
+  const resumes = num(item, 'resumes') + 1;
+  const limit = budget(workflow, 'resumes');
+  if (resumes > limit) {
+    blockItem(item, `the ${prop(item, 'stage')} stage stopped ${limit} times`);
+    return [`${item.name} is blocked: the ${prop(item, 'stage')} stage stopped ${limit} times.`];
+  }
+  if (args['dry-run'] || process.env.WST_DRY_RUN === '1') return [`would resume ${item.name}'s ${prop(item, 'stage')} (resume ${resumes} of ${limit})`];
+  const written = writeItem(item, { resumes });
+  if (startsSessions(args)) startSession({ item: written, stage: prop(item, 'stage'), run, cwd: itemFolder(written), resume: true });
+  return [`resumed ${item.name}'s ${prop(item, 'stage')} (resume ${resumes} of ${limit})`, `run folder: ${run}`];
+}
+
+/** --restart: an ended or too-old stage counts one attempt and starts again from its prompt. */
+function restartStage(item: Item): Item {
+  if (prop(item, 'stage_state') !== 'running') return item;
+  const s = sessionState(prop(item, 'run'));
+  if (s.state === 'alive') throw new Refusal(`${item.name}'s ${prop(item, 'stage')} session is still running.`);
+  const attempts = num(item, 'attempts') + 1;
+  const limit = budget(ctx().workflow, 'attempts');
+  if (attempts >= limit) {
+    blockItem(writeItem(item, { attempts }), `the ${prop(item, 'stage')} stage ended ${attempts} times without meeting its criteria`);
+    throw new Refusal(`${item.name} is blocked: ${attempts} attempts at ${prop(item, 'stage')}.`);
+  }
+  return writeItem(item, { attempts, stage_state: 'pending' });
+}
+
+/** dispatchAgent: claims the slot and the hot files, sets the stage, makes its run folder and starts its session. */
 export function dispatchAgent(args: Args): string[] {
   const name = itemName(args);
-  const dryRun = !!args['dry-run'];
+  const dryRun = !!args['dry-run'] || process.env.WST_DRY_RUN === '1';
   return withLock(() => {
     const { workflow } = ctx();
     assertTransitionsMatch(workflow);
-    const items = listItems();
-    const item = items.find((i) => i.name === name) ?? getItem(name);
+    let items = listItems();
+    let item = items.find((i) => i.name === name) ?? getItem(name);
     const repo = getRepo(linkTarget(item.props.repo));
     checkMayStart(item, repo);
+    if (args.resume) return resumeStage(item, args);
+    if (args.restart) {
+      if (dryRun) return [`would restart ${item.name}'s ${prop(item, 'stage')} as a new attempt`];
+      item = restartStage(item);
+      items = listItems();
+    }
     const plan = planStage(item, items, flag(args, 'stage'));
     const def = workflow.stages.get(plan.stage);
     if (!def) throw new Refusal(`Workflow.md § Stages has no stage ${plan.stage}.`);
+    if (def.settings.startsWith('(none')) throw new Refusal(`${plan.stage} is a batch request: the tick sends it, not dispatchAgent.`);
     if (num(item, 'attempts') >= budget(workflow, 'attempts')) throw new Refusal(`${item.name}'s ${plan.stage} stage has used its ${budget(workflow, 'attempts')} attempts.`);
+    if (def.paysWith === 'credit') {
+      const verdict = mayStart(shareFor(plan.stage), def.maxSpend);
+      if (!verdict.ok) throw new Refusal(`${item.name}'s ${plan.stage} stage pays with the credit, which can't start it now: ${verdict.why}.`);
+    }
+    const chosen = flag(args, 'chosen');
+    if (chosen && plan.stage === 'choose' && comparisonFor(item.name)?.ticked !== chosen.toUpperCase()) throw new Refusal(`--chosen ${chosen}, but the comparison note has ${comparisonFor(item.name)?.ticked || 'nothing'} ticked.`);
 
     for (const d of list(item, 'depends_on').map(linkTarget)) {
       const dep = items.find((i) => i.name === d);
@@ -182,17 +238,28 @@ export function dispatchAgent(args: Args): string[] {
     values.slot = slot;
     values.holds = claims;
 
+    const baseFlag = flag(args, 'base');
     if (!prop(item, 'branch')) {
       const project = getProject(linkTarget(item.props.project));
       values.branch = `claude/${project.shortName}/${itemSlug(item.name)}`;
       const stackedOn = list(item, 'depends_on')
         .map((d) => items.find((i) => i.name === linkTarget(d)))
         .find((d) => d && prop(d, 'status') !== 'completed' && prop(d, 'branch'));
-      const base = stackedOn ? prop(stackedOn, 'branch') : repo.main;
+      // The dispatcher names the base (R5); without it, the one unmerged item it depends on, else the main branch.
+      const base = baseFlag || (stackedOn ? prop(stackedOn, 'branch') : repo.main);
       const commit = revParse(repo.folder, base);
       if (!commit) throw new Refusal(`The base ${base} doesn't resolve in ${repo.folder}.`);
       values.base = base;
       values.base_commit = commit;
+    }
+    const placeholders: Record<string, string> = {};
+    if (plan.stage === 'restack') {
+      // R3: the restack moves the branch onto the base as it is now; the stage reads both.
+      const base = baseFlag || prop(item, 'base');
+      const tip = flag(args, 'base-now') || revParse(repo.folder, base);
+      if (!tip || revParse(repo.folder, base) !== tip) throw new Refusal(`--base-now ${tip || '(none)'} isn't ${base}'s tip in ${repo.folder}.`);
+      values.base = base;
+      placeholders.base_now = tip;
     }
     if (flag(args, 'honuware-branch')) values.honuware_branch = flag(args, 'honuware-branch');
 
@@ -206,7 +273,8 @@ export function dispatchAgent(args: Args): string[] {
     values.session_started = localStamp();
     const written = writeItem(item, values);
     const head = headOf(folder);
-    snapshot(run, written, plan.stage, head);
+    snapshot(run, written, plan.stage, head, revParse(repo.folder, `refs/heads/${repo.main}`));
+    if (Object.keys(placeholders).length) fs.writeFileSync(path.join(run, 'placeholders.json'), JSON.stringify(placeholders, null, 2));
     if (plan.stage === 'choose') {
       // The choose stage moves the item's branch to the chosen option's tip; the check compares against these.
       const letter = comparisonFor(item.name)?.ticked ?? '';
@@ -218,11 +286,23 @@ export function dispatchAgent(args: Args): string[] {
       }, null, 2));
     }
     appendJsonl(path.join(run, 'wst.jsonl'), { at: localStamp(), command: 'dispatchAgent', args: process.argv.slice(3), slot, holds: claims });
+    if (slot && fs.existsSync(folder)) writeStreamJson(written, repo, slot);
+    let started = 'not started (--no-start): run it with WST_ITEM, WST_STAGE and WST_RUN set';
+    if (startsSessions(args)) {
+      try {
+        const pid = startSession({ item: written, stage: plan.stage, run, cwd: fs.existsSync(folder) ? folder : repo.folder });
+        started = `its session started (runner ${pid})`;
+      } catch (e) {
+        // A prompt with a hole, say: the stage counts an attempt instead of running.
+        sessionEnded({ _: [item.name], reason: (e as Error).message });
+        throw e;
+      }
+    }
     return [
       `dispatched ${item.name}: ${plan.stage}${slot ? ` in slot ${slot} (${folder})` : ''}`,
       `holds: ${claims.join(', ') || 'nothing'}`,
       `run folder: ${run}`,
-      'Starting its claude session is Phase 8.1 (sessions); until then start it with WST_ITEM, WST_STAGE and WST_RUN set.',
+      started,
     ];
   });
 }
@@ -368,7 +448,38 @@ function budgetLines(item: Item): string[] {
     .map((b) => `${b}: ${num(item, b)} of ${budget(workflow, b)}`);
 }
 
+/** getTaskStatus --machine: what the dispatcher reads about the machine (free slots, paused, the usage limit, what runs). */
+export function machineStatus(): Record<string, unknown> {
+  const status = readStatus();
+  const items = listItems().filter((i) => !FINISHED.has(prop(i, 'status')));
+  const until = String(status.usage_limit_until ?? '');
+  const inForce = !!until && new Date(until) > now();
+  const slots: { repo: string; slot: string; holder: string }[] = [];
+  for (const repo of listRepos()) {
+    for (const letter of 'abcdefghij'.slice(0, repo.slots)) {
+      const holder = items.find((i) => linkTarget(i.props.repo) === repo.name && holds(i).includes(`slot:${letter}`));
+      slots.push({ repo: repo.name, slot: letter, holder: holder?.name ?? '' });
+    }
+  }
+  const running = items.filter((i) => prop(i, 'stage_state') === 'running').map((i) => ({
+    item: i.name, stage: prop(i, 'stage'), slot: prop(i, 'slot'), started: prop(i, 'session_started'), session: prop(i, 'run') ? sessionState(prop(i, 'run')) : 'none',
+  }));
+  return {
+    paused: asBool(status.paused),
+    usage_limit: inForce ? { until, shown: displayTime(new Date(until)) } : null,
+    slots,
+    free: slots.filter((s) => !s.holder).map((s) => `${s.repo} ${s.slot}`),
+    running,
+    credit: { state: String(status.credit_state ?? 'none') || 'none', step: String(status.credit_step ?? '') },
+  };
+}
+
 export function getTaskStatus(args: Args): { code: number; out: string[] } {
+  if (args.machine) return { code: 0, out: [JSON.stringify(machineStatus(), null, 2)] };
+  if (args.held) {
+    const held = readHeld();
+    return { code: 0, out: args.json ? [JSON.stringify(held, null, 2)] : held.length ? held.map((h) => `${h.time} · ${h.kind} · ${h.item}: ${h.text}`) : ['Nothing held.'] };
+  }
   const item = getItem(itemName(args));
   const check = flag(args, 'check');
   if (check === 'migration') {
@@ -414,7 +525,13 @@ function history(name: string): string[] {
   for (const day of fs.readdirSync(runsDir()).sort()) {
     const dir = path.join(runsDir(), day);
     if (!fs.statSync(dir).isDirectory()) continue;
-    for (const run of fs.readdirSync(dir).filter((r) => r.startsWith(stem)).sort()) {
+    // In the order the stages started (their names sort build, ci, fix, merge…).
+    const started = (run: string): number => {
+      const file = path.join(dir, run, 'start.json');
+      return fs.existsSync(file) ? fs.statSync(file).mtimeMs : fs.statSync(path.join(dir, run)).birthtimeMs;
+    };
+    const runs = fs.readdirSync(dir).filter((r) => r.startsWith(stem)).map((r) => ({ r, at: started(r) })).sort((a, b) => a.at - b.at || a.r.localeCompare(b.r)).map((x) => x.r);
+    for (const run of runs) {
       const file = path.join(dir, run, 'wst.jsonl');
       if (!fs.existsSync(file)) continue;
       for (const line of readText(file).trim().split(/\r?\n/)) {
@@ -434,10 +551,55 @@ export function listTasks(args: Args): string[] {
   const doc = flag(args, 'doc');
   const phase = flag(args, 'phase');
   const status = flag(args, 'status');
+  if (args.json) return [JSON.stringify(listTasksJson(), null, 2)];
   const lines = listItems()
     .filter((i) => (!doc || prop(i, 'doc') === doc) && (!phase || prop(i, 'phase') === phase) && (!status || prop(i, 'status') === status))
     .map((i) => `${i.name} · ${prop(i, 'status')}${prop(i, 'stage') ? ` / ${prop(i, 'stage')} (${prop(i, 'stage_state')})` : ''} · priority ${prop(i, 'priority') || "the project's"} · slot ${prop(i, 'slot') || 'none'} · holds ${holds(i).join(', ') || 'nothing'}`);
   return lines.length ? lines : [doc || phase || status ? 'No work item matches.' : 'No work items.'];
+}
+
+/** Each item's line number in Work items.md (its place in Mason's order), by name. */
+function listPlaces(): Map<string, number> {
+  const file = path.join(workVault(), 'Work items.md');
+  const out = new Map<string, number>();
+  if (!fs.existsSync(file)) return out;
+  readText(file).split(/\r?\n/).forEach((l, n) => {
+    const m = l.match(/\[\[(?:[^\]|]*\/)?([^\]|/]+)(?:\|[^\]]*)?\]\]/);
+    if (m && !out.has(m[1])) out.set(m[1], n + 1);
+  });
+  return out;
+}
+
+/** listTasks --json: what the dispatcher decides from (dispatcher.md § What you read). */
+export function listTasksJson(): Record<string, unknown>[] {
+  const projects = new Map(listProjects().map((p) => [p.name, p]));
+  const rank = (name: string): number => {
+    const file = path.join(workVault(), 'Projects', `${name}.md`);
+    return fs.existsSync(file) ? Number(readNote(file).props.rank ?? 0) || 0 : 0;
+  };
+  const places = listPlaces();
+  return listItems().filter((i) => !FINISHED.has(prop(i, 'status'))).map((i) => {
+    const project = projects.get(linkTarget(i.props.project));
+    const run = prop(i, 'run');
+    const comparison = list(i, 'options').length || prop(i, 'status') === 'waiting-choice' || prop(i, 'status') === 'waiting-options' ? comparisonFor(i.name) : null;
+    return {
+      name: i.name,
+      ...i.props,
+      holds: holds(i),
+      effective_inputs: {
+        priority: prop(i, 'priority'),
+        project: project?.name ?? '',
+        project_priority: project?.priority ?? '',
+        project_rank: project ? rank(project.name) : 0,
+        project_state: project?.state ?? '',
+        list_place: places.get(i.name) ?? null,
+        queued: prop(i, 'queued'),
+      },
+      session: run ? sessionState(run) : { state: 'none', started: '' },
+      open_tweaks: openTweaks(i).length,
+      comparison: comparison ? comparison.ticked || 'open' : 'none',
+    };
+  });
 }
 
 /** The folder a commit like HEAD is read in: the item's slot, else its repo. */
@@ -505,7 +667,17 @@ export function sessionEnded(args: Args): string[] {
   return withLock(() => {
     const item = getItem(name);
     const run = runFolder(item);
-    if (run) fs.writeFileSync(path.join(run, 'end.json'), JSON.stringify({ at: localStamp(), reason, head: headOf(itemFolder(item)) }, null, 2));
+    if (run) {
+      // The runner's end.json (turns, spend) is kept; this adds why the stage didn't close.
+      const file = path.join(run, 'end.json');
+      let before: Record<string, unknown> = {};
+      try {
+        before = JSON.parse(readText(file));
+      } catch {
+        before = {};
+      }
+      fs.writeFileSync(file, JSON.stringify({ at: localStamp(), head: headOf(itemFolder(item)), ...before, reason }, null, 2));
+    }
     if (prop(item, 'stage_state') !== 'running') return [`${name}: the ${prop(item, 'stage')} stage had finished (${prop(item, 'stage_state') || prop(item, 'status')}); nothing to count.`];
     const attempts = num(item, 'attempts') + 1;
     const limit = budget(ctx().workflow, 'attempts');
@@ -518,27 +690,6 @@ export function sessionEnded(args: Args): string[] {
   });
 }
 
-/** wst gate: counts the stage's gate runs, then runs gate.ps1 (Phase 8.3's queue replaces it). */
-export function gate(argv: string[]): number {
-  const own = process.env.WST_ITEM;
-  if (own) {
-    const refused = withLock(() => {
-      const item = getItem(own);
-      const runs = num(item, 'gate_runs') + 1;
-      const limit = budget(ctx().workflow, 'gate_runs');
-      if (runs > limit) {
-        blockItem(item, `the ${prop(item, 'stage')} stage has run its ${limit} gate runs`);
-        return `No more gate runs: the stage has used its ${limit}; ${own} is blocked.`;
-      }
-      writeItem(item, { gate_runs: runs });
-      return '';
-    });
-    if (refused) throw new Refusal(refused);
-  }
-  const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(toolsDir(), 'gate.ps1'), ...argv], { stdio: 'inherit' });
-  return r.status ?? 1;
-}
-
 export function pause(paused: boolean): string[] {
   return withLock(() => {
     writeStatus({ paused });
@@ -549,6 +700,9 @@ export function pause(paused: boolean): string[] {
 /** Status.md's own record of the stop failure: the usage limit until its reset (Workflow.md § Usage limit). */
 export function recordUsageLimit(until: Date): void {
   withLock(() => writeStatus({ usage_limit_until: localStamp(until) }));
+  // The session it stopped (the hook runs in its environment): its runner leaves the stage to resume.
+  const run = process.env.WST_RUN;
+  if (run && fs.existsSync(run)) fs.writeFileSync(path.join(run, 'usage-limit.json'), JSON.stringify({ until: localStamp(until), at: localStamp() }));
 }
 
 export { headOf as slotHead, itemFolder };

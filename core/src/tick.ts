@@ -1,0 +1,464 @@
+// The tick (8.2, Workflow.md § The tick): every minute from Task Scheduler. In code, at no token
+// cost, it decides whether anything changed (a fingerprint in Status.md) and starts the dispatcher
+// session only then; it moves batches and the credit on, keeps the folders and Work items.md in
+// step with the notes, sends what's due, starts the 9 AM summary, makes the night's explore item,
+// queues the night checks, and once a day clears old media and run records. Each step is written
+// so a tick killed part-way leaves every note readable, and the next tick finishes the job.
+import { createHash } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { addMasterListLine } from '../../nightly/work-item.mts';
+import { collectBatches, sendDue } from './batch.ts';
+import { mayStart, writeCreditStatus } from './credit.ts';
+import { loadGates } from './gatedefs.ts';
+import { revParse } from './git.ts';
+import { comparisonFor, FINISHED, getRepo, list, listItems, openTweaks, prop, readStatus, writeStatus } from './items.ts';
+import type { Item } from './items.ts';
+import { newRunFolder, Refusal } from './kernel.ts';
+import type { Args } from './kernel.ts';
+import { deliver, isQuiet, queueNotice } from './notify.ts';
+import { displayTime, localDate, localStamp, now, runsDir, stateDir, toolsDir, workflowDir, workVault } from './paths.ts';
+import { sessionState, startSession } from './sessions.ts';
+import { machineStatus } from './state.ts';
+import { createTask } from './tasks.ts';
+import { asString, linkTarget, ownerAlive, readNote, readText, selfStarted, withLock, writeText } from './vault.ts';
+
+const DAY = 24 * 3600_000;
+
+// ---------------------------------------------------------------- 1. anything to do?
+
+const hash = (v: unknown): string => createHash('sha1').update(JSON.stringify(v)).digest('hex').slice(0, 16);
+
+/**
+ * Two halves, `<kernel>:<mason>`. The kernel half: slots that are free while an item wants one, sessions
+ * that ended, not_before passed, bases that moved, paused and the usage limit. Mason's half: what he
+ * writes (signed_off, priority, status, depends_on, tweak lines, a comparison's tick). The dispatcher's
+ * own changes are taken in when it ends (`afterDispatch`); Mason's half is kept from its start, so what
+ * he writes meanwhile is still news.
+ */
+export function tickFingerprint(at: Date = now()): string {
+  const items = listItems().filter((i) => !FINISHED.has(prop(i, 'status')));
+  const machine = machineStatus();
+  const free = new Set((machine.free as string[]).map((f) => f.split(' ')[0]));
+  const wanting = items.filter((i) => free.has(linkTarget(i.props.repo)) && ((prop(i, 'status') === 'queued' && !prop(i, 'stage')) || prop(i, 'stage_state') === 'pending')).map((i) => i.name).sort();
+  const ended = items.filter((i) => prop(i, 'stage_state') === 'running' && prop(i, 'run') && sessionState(prop(i, 'run'), at).state !== 'alive').map((i) => i.name).sort();
+  const notBefore = items.filter((i) => prop(i, 'not_before') && new Date(prop(i, 'not_before')) <= at).map((i) => i.name).sort();
+  const bases = items.filter((i) => prop(i, 'branch') && prop(i, 'base')).map((i) => {
+    try {
+      const repo = getRepo(linkTarget(i.props.repo));
+      return prop(i, 'base') === repo.main ? '' : `${i.name}=${revParse(repo.folder, `refs/heads/${prop(i, 'base')}`)}`;
+    } catch {
+      return '';
+    }
+  }).filter(Boolean).sort();
+  const kernel = hash({ wanting, ended, notBefore, bases, paused: machine.paused, limit: !!machine.usage_limit });
+  const mason = hash(items.map((i) => [i.name, prop(i, 'signed_off'), prop(i, 'priority'), prop(i, 'status'), list(i, 'depends_on'), openTweaks(i).length,
+    list(i, 'options').length || prop(i, 'status') === 'waiting-choice' ? comparisonFor(i.name)?.ticked ?? '' : '']).sort());
+  return `${kernel}:${mason}`;
+}
+
+/** The dispatcher's session ended (sessions.ts calls this): what it changed is no longer news; what Mason wrote meanwhile still is. */
+export function afterDispatch(): void {
+  const stored = String(readStatus().fingerprint ?? '');
+  const [kernel] = tickFingerprint().split(':');
+  writeStatus({ dispatcher_running: '', fingerprint: `${kernel}:${stored.split(':')[1] ?? ''}` });
+}
+
+// ---------------------------------------------------------------- 3. folders and the master list
+
+const pad = (n: number): string => String(n).padStart(2, '0');
+/** A `yyyy-MM-dd` date as the local day it names (alone, JavaScript reads it as UTC midnight: the day before, here). */
+const localDay = (s: string): Date => new Date(/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T00:00:00` : s);
+
+/** Workflow.md § Folders: the folder an item's note belongs in, from the vault's top. */
+export function folderFor(item: Item, at: Date = now()): string {
+  const status = prop(item, 'status');
+  if (FINISHED.has(status)) {
+    const d = prop(item, 'completed_on') ? localDay(prop(item, 'completed_on')) : at;
+    const day = Number.isNaN(d.getTime()) ? at : d;
+    return path.join('Completed', String(day.getFullYear()), pad(day.getMonth() + 1));
+  }
+  if (['for-you', 'waiting-decision', 'waiting-choice'].includes(status)) return 'For you';
+  if (status === 'queued' || (status === 'blocked' && !prop(item, 'branch'))) return 'Queued';
+  return 'Active';
+}
+
+const stateWord = (status: string): string => (status ? status[0].toUpperCase() + status.slice(1).replace(/-/g, ' ') : 'Queued');
+
+/** Moves each note to its folder, and each comparison note once chosen; then Work items.md's lines. Under the lock. */
+export function syncFolders(at: Date = now(), dry = false): string[] {
+  const out: string[] = [];
+  const vault = workVault();
+  for (const item of listItems()) {
+    const want = folderFor(item, at);
+    const have = path.relative(vault, path.dirname(item.path));
+    if (have === want) continue;
+    out.push(`${item.name}: ${have} → ${want}`);
+    if (dry) continue;
+    const target = path.join(vault, want, path.basename(item.path));
+    if (fs.existsSync(target)) {
+      out.push(`  (not moved: ${target} exists)`);
+      continue;
+    }
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.renameSync(item.path, target);
+  }
+  const forYou = path.join(vault, 'For you');
+  if (fs.existsSync(forYou)) {
+    for (const f of fs.readdirSync(forYou).filter((x) => x.endsWith('.md'))) {
+      const note = readNote(path.join(forYou, f));
+      if (asString(note.props.kind) !== 'comparison' || !asString(note.props.chosen)) continue;
+      const target = path.join(vault, 'Completed', String(at.getFullYear()), pad(at.getMonth() + 1), f);
+      out.push(`${note.name}: For you → Completed`);
+      if (dry || fs.existsSync(target)) continue;
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.renameSync(path.join(forYou, f), target);
+    }
+  }
+  out.push(...syncMasterList(dry));
+  return out;
+}
+
+/** Work items.md: each item's line points at its folder and says its state; a missing one is added under its project. */
+export function syncMasterList(dry = false): string[] {
+  const file = path.join(workVault(), 'Work items.md');
+  const exists = fs.existsSync(file);
+  const before = exists ? readText(file) : '# Work items\n';
+  let text = before;
+  const nl = text.includes('\r\n') ? '\r\n' : '\n';
+  for (const item of listItems()) {
+    const folder = path.relative(workVault(), path.dirname(item.path)).replace(/\\/g, '/');
+    const line = `- [[${folder}/${item.name}|${item.name}]] · ${stateWord(prop(item, 'status'))}`;
+    const lines = text.split(/\r?\n/);
+    const at = lines.findIndex((l) => l.includes(`/${item.name}|`) || l.includes(`[[${item.name}]]`) || l.includes(`[[${item.name}|`));
+    if (at >= 0) {
+      if (lines[at] !== line) {
+        lines[at] = line;
+        text = lines.join(nl);
+      }
+    } else text = addMasterListLine(text, item.name, folder, stateWord(prop(item, 'status')), linkTarget(item.props.project));
+  }
+  if (text === before && exists) return [];
+  if (!dry) writeText(file, text, exists ? before : undefined);
+  return ['Work items.md brought into step.'];
+}
+
+// ---------------------------------------------------------------- 2a. the night's explore item
+
+function workflowSetting(section: string, name: string): string {
+  const text = readText(path.join(workflowDir(), 'Workflow.md'));
+  const start = text.indexOf(`## ${section}`);
+  const body = start < 0 ? '' : text.slice(start, text.indexOf('\n## ', start + 3) < 0 ? undefined : text.indexOf('\n## ', start + 3));
+  const row = body.split(/\r?\n/).find((l) => l.startsWith(`| ${name} |`));
+  return row?.split('|')[2]?.trim() ?? '';
+}
+
+/** Personas.md: each persona's number and where it starts from (blank, lived-in or both). */
+export function personas(): { n: number; startsFrom: string }[] {
+  const file = path.join(workflowDir(), 'Personas.md');
+  if (!fs.existsSync(file)) return [];
+  const out: { n: number; startsFrom: string }[] = [];
+  let current: { n: number; startsFrom: string } | null = null;
+  for (const l of readText(file).split(/\r?\n/)) {
+    const h = l.match(/^## (\d+)\. /);
+    if (h) out.push((current = { n: Number(h[1]), startsFrom: 'blank' }));
+    const s = l.match(/^- \*\*Starts from:\*\* (blank|lived-in|both)/);
+    if (s && current) current.startsFrom = s[1];
+  }
+  return out;
+}
+
+/** Workflow.md § Explore and the credit's P5: one explore item a night, in an idle slot, if the allowance has room. */
+export function maybeExplore(at: Date = now(), dry = false): string[] {
+  const status = readStatus();
+  const lastDays = String(status.credit_state ?? '') !== 'none' && Number(status.credit_allowance_explore ?? 0) > 0 && isLastDays(status, at);
+  const night = at.getHours() >= 22 || at.getHours() < 6;
+  if (!night && !lastDays) return [];
+  const items = listItems().filter((i) => !FINISHED.has(prop(i, 'status')));
+  if (items.some((i) => prop(i, 'kind') === 'explore')) return [];
+  const nightOf = localDate(new Date(at.getTime() - 12 * 3600_000));
+  if (!lastDays && String(status.explore_night ?? '') === nightOf) return [];
+  const repoName = workflowSetting('Explore', 'Repo').replace(/`/g, '').split(':')[0].trim();
+  if (!repoName) return [];
+  const free = (machineStatus().free as string[]).filter((f) => f.startsWith(`${repoName} `));
+  const wanting = items.filter((i) => linkTarget(i.props.repo) === repoName && ((prop(i, 'status') === 'queued' && !prop(i, 'stage')) || prop(i, 'stage_state') === 'pending'));
+  if (free.length <= wanting.length) return [];
+  const credit = mayStart('explore', 1.5, at);
+  if (!credit.ok) return [`no explore item: ${credit.why}`];
+  const list = personas();
+  if (!list.length) return [];
+  const last = Number(status.explore_persona ?? 0);
+  const next = list.find((p) => p.n > last) ?? list[0];
+  const flip = String(status.explore_start_data ?? '') === 'lived-in' ? 'blank' : 'lived-in';
+  const startData = next.startsFrom === 'both' ? flip : next.startsFrom;
+  if (dry) return [`would make an explore item: persona ${next.n}, ${startData}`];
+  const name = createTask({ _: [], kind: 'explore', repo: repoName, persona: String(next.n), 'start-data': startData });
+  writeStatus({ explore_persona: next.n, explore_night: nightOf, ...(next.startsFrom === 'both' ? { explore_start_data: startData } : {}) });
+  return [`made ${name}`];
+}
+
+function isLastDays(status: Record<string, unknown>, at: Date): boolean {
+  const renews = localDay(String(status.credit_renews ?? ''));
+  if (Number.isNaN(renews.getTime())) return false;
+  const lastDays = Number(workflowSetting('The credit', 'Last days')) || 7;
+  return (renews.getTime() - at.getTime()) / DAY <= lastDays;
+}
+
+// ---------------------------------------------------------------- the tick's own state (outside the vault)
+
+interface TickState { day?: string; collected?: string; nightRuns?: Record<string, string>; summaryTries?: Record<string, number>; summaryRun?: string }
+const tickFile = (): string => path.join(stateDir(), 'tick.json');
+
+function readTick(): TickState {
+  try {
+    return JSON.parse(readText(tickFile()));
+  } catch {
+    return {};
+  }
+}
+
+function writeTick(s: TickState): void {
+  fs.mkdirSync(stateDir(), { recursive: true });
+  fs.writeFileSync(`${tickFile()}.partial`, JSON.stringify(s, null, 2));
+  fs.renameSync(`${tickFile()}.partial`, tickFile());
+}
+
+// ---------------------------------------------------------------- night checks
+
+/** The night gates due: nightly ones once a night, weekly ones once in seven, in the hours from 1 to 6 AM. */
+export function nightChecksDue(at: Date, runs: Record<string, string>): string[] {
+  if (at.getHours() < 1 || at.getHours() >= 6) return [];
+  const today = localDate(at);
+  const due: string[] = [];
+  for (const g of loadGates().gates.values()) {
+    if (!g.night?.everyDays) continue;
+    const last = runs[g.name];
+    if (last && (new Date(today).getTime() - new Date(last).getTime()) / DAY < g.night.everyDays) continue;
+    due.push(g.name);
+  }
+  return due;
+}
+
+function startDetached(args: string[]): number {
+  const child = spawn(process.execPath, ['--no-warnings', '--experimental-strip-types', path.join(toolsDir(), 'core', 'src', 'wst.ts'), ...args], {
+    detached: true, stdio: 'ignore', windowsHide: true, env: { ...process.env, WST_ITEM: '', WST_STAGE: '', WST_RUN: '' },
+  });
+  child.unref();
+  return child.pid ?? 0;
+}
+
+// ---------------------------------------------------------------- 5. once a day
+
+/** Workflow.md § Media clean-up: completed 30 or more days ago, its screenshots and recordings go, and each embed says so. */
+export function mediaCleanup(at: Date = now(), dry = false): string[] {
+  const out: string[] = [];
+  const shown = displayTime(at).split(' ')[0];
+  for (const item of listItems().filter((i) => prop(i, 'status') === 'completed' && prop(i, 'completed_on'))) {
+    if (at.getTime() - localDay(prop(item, 'completed_on')).getTime() < 30 * DAY) continue;
+    const media = path.join(workVault(), 'media', item.name);
+    if (!fs.existsSync(media)) continue;
+    const files = fs.readdirSync(media).filter((d) => /^run-\d+$/.test(d)).flatMap((d) => fs.readdirSync(path.join(media, d)).filter((f) => !f.endsWith('.mjs')).map((f) => path.join(media, d, f)));
+    if (!files.length) continue;
+    out.push(`${item.name}: ${files.length} screenshots and recordings removed`);
+    if (dry) continue;
+    for (const f of files) fs.rmSync(f, { recursive: true, force: true });
+    const text = readText(item.path);
+    const changed = text.replace(new RegExp(`!\\[\\[media/${item.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/run-\\d+/[^\\]]+\\]\\]`, 'g'), `Screenshots and recording removed on ${shown}.`);
+    if (changed !== text) writeText(item.path, changed, text);
+  }
+  return out;
+}
+
+/** Workflow.md § Run records: older than 90 days go, unless the run failed (an unmet verdict, or claude exited with an error). */
+export function pruneRuns(at: Date = now(), dry = false): string[] {
+  if (!fs.existsSync(runsDir())) return [];
+  let removed = 0;
+  for (const day of fs.readdirSync(runsDir())) {
+    const d = new Date(`${day}T00:00:00`);
+    if (Number.isNaN(d.getTime()) || at.getTime() - d.getTime() < 90 * DAY) continue;
+    const dir = path.join(runsDir(), day);
+    for (const run of fs.readdirSync(dir)) {
+      const folder = path.join(dir, run);
+      const verdicts = path.join(folder, 'verdicts.jsonl');
+      const end = path.join(folder, 'end.json');
+      const failed = (fs.existsSync(verdicts) && readText(verdicts).includes('"ok":false')) || (fs.existsSync(end) && /"exit":\s*[1-9]/.test(readText(end)));
+      if (failed) continue;
+      removed++;
+      if (!dry) fs.rmSync(folder, { recursive: true, force: true });
+    }
+    if (!dry && !fs.readdirSync(dir).length) fs.rmdirSync(dir);
+  }
+  return removed ? [`${removed} run records older than 90 days removed`] : [];
+}
+
+// ---------------------------------------------------------------- the tick
+
+/** Only one tick at a time: a second one started while one runs (a slow batch collection) exits at once. */
+/**
+ * Its holder is gone when its process has ended (or the pid now belongs to another process), or
+ * after 30 minutes, which no tick takes. A stale lock is renamed aside first, so of two ticks that
+ * both find it stale, only one takes it.
+ */
+export function tickLock(): (() => void) | null {
+  const file = path.join(stateDir(), 'tick.lock');
+  fs.mkdirSync(stateDir(), { recursive: true });
+  const mine = JSON.stringify({ pid: process.pid, started: selfStarted() });
+  const take = (): boolean => {
+    try {
+      fs.writeFileSync(file, mine, { flag: 'wx' });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (!take()) {
+    let holder: { pid?: number; started?: number } = {};
+    try {
+      const text = readText(file);
+      holder = /^\d+$/.test(text.trim()) ? { pid: Number(text) } : JSON.parse(text);
+    } catch {
+      holder = {};
+    }
+    let age = 0;
+    try {
+      age = Date.now() - fs.statSync(file).mtimeMs;
+    } catch {
+      /* gone meanwhile */
+    }
+    const stale = age > 30 * 60_000 || !ownerAlive(Number(holder.pid), holder.started);
+    if (!stale) return null;
+    const aside = `${file}.${process.pid}.stale`;
+    try {
+      fs.renameSync(file, aside);
+      fs.rmSync(aside, { force: true });
+    } catch {
+      /* another tick took it aside first */
+    }
+    if (!take()) return null;
+  }
+  return () => {
+    try {
+      if (readText(file) === mine) fs.rmSync(file, { force: true });
+    } catch {
+      /* already gone */
+    }
+  };
+}
+
+const noStart = (): boolean => process.env.WST_NO_START === '1';
+
+export async function tick(args: Args): Promise<{ code: number; out: string[] }> {
+  const dry = !!args['dry-run'];
+  const at = now();
+  const release = dry ? () => {} : tickLock();
+  if (!release) return { code: 0, out: ['Another tick is running.'] };
+  const out: string[] = [];
+  try {
+    const status = readStatus();
+    const state = readTick();
+    // Saved before each thing the tick starts, so a tick killed just after starting it never starts it again.
+    const saveTick = (): void => {
+      if (!dry) writeTick(state);
+    };
+    const limited = !!String(status.usage_limit_until ?? '') && new Date(String(status.usage_limit_until)) > at;
+
+    // Back after a restart: the machine booted since the last tick, or the last tick is 30 minutes old.
+    const boot = localStamp(new Date(at.getTime() - os.uptime() * 1000)).slice(0, 15);
+    const lastTick = String(status.last_tick ?? '');
+    const gap = lastTick && at.getTime() - new Date(lastTick).getTime() > 30 * 60_000;
+    const booted = String(status.last_boot ?? '') !== boot;
+    const interrupted = listItems().filter((i) => prop(i, 'stage_state') === 'running' && prop(i, 'run') && sessionState(prop(i, 'run'), at).state === 'interrupted');
+    if ((gap || booted) && interrupted.length && !dry) {
+      // Dated by the boot, so a tick killed before it wrote last_boot queues the same notice, which is sent once.
+      queueNotice({ at: `${boot}0:00`, item: '', key: `restart:${boot}`, text: `Back after a restart: resumed ${interrupted.length} stage(s).` });
+      out.push(`back after a restart: ${interrupted.length} stage(s) to resume`);
+    }
+    if (!dry) withLock(() => writeStatus({ last_tick: localStamp(at), last_boot: boot }));
+
+    // 1 and 2: the dispatcher, when something changed.
+    const fingerprint = tickFingerprint(at);
+    const running = String(status.dispatcher_running ?? '');
+    const dispatcherAlive = !!running && sessionState(running, at).state === 'alive';
+    // A dispatcher that ended normally cleared dispatcher_running itself (afterDispatch). One still named here
+    // died or never started (a tick killed between the two): what it was started for is news again.
+    let stored = String(status.fingerprint ?? '');
+    if (running && !dispatcherAlive && !dry) {
+      withLock(() => writeStatus({ dispatcher_running: '', fingerprint: '' }));
+      stored = '';
+    }
+    if (fingerprint !== stored || dry) {
+      if (dispatcherAlive) out.push('changed; the dispatcher is still running');
+      else if (limited) out.push(`changed; the usage limit is in force until ${displayTime(new Date(String(status.usage_limit_until)))}`);
+      else if (noStart()) out.push('changed; would start the dispatcher (WST_NO_START)');
+      else {
+        const run = newRunFolder('dispatcher', 'dispatcher');
+        if (!dry) withLock(() => writeStatus({ dispatcher_running: run, fingerprint }));
+        startSession({ item: null, stage: 'dispatcher', run, cwd: toolsDir(), dryRun: dry, wait: dry });
+        out.push(dry ? `the dispatcher's dry run: ${path.join(run, 'wst.jsonl')}` : `changed; the dispatcher started (${run})`);
+      }
+    }
+
+    // 2a: batches and the credit.
+    if (!dry) {
+      if (state.day !== localDate(at)) {
+        withLock(() => writeCreditStatus(at));
+        state.day = localDate(at);
+        out.push('a new day: the credit worked out');
+      }
+      out.push(...(await sendDue(at)));
+      if (!state.collected || at.getTime() - new Date(state.collected).getTime() >= 10 * 60_000) {
+        out.push(...(await collectBatches(at)));
+        state.collected = localStamp(at);
+      }
+      saveTick();
+    }
+    out.push(...withLock(() => maybeExplore(at, dry)));
+
+    // Night checks, at the lowest priority.
+    state.nightRuns ??= {};
+    for (const gate of nightChecksDue(at, state.nightRuns)) {
+      out.push(`night check ${gate} queued`);
+      if (dry) continue;
+      // Recorded first: a tick killed between the two misses one night's run rather than starting it twice.
+      state.nightRuns[gate] = localDate(at);
+      saveTick();
+      if (!noStart()) startDetached(['gate', gate, '--priority', '5']);
+    }
+
+    // 3: folders and the master list.
+    out.push(...withLock(() => syncFolders(at, dry)));
+
+    // 4: notifications, and the 9 AM summary.
+    if (!dry) out.push(...(await deliver(at)));
+    const today = displayTime(at).split(' ')[0];
+    state.summaryTries ??= {};
+    const summaryAlive = !!state.summaryRun && sessionState(state.summaryRun, at).state === 'alive';
+    if (!isQuiet(at) && String(readStatus().last_summary ?? '') !== today && !summaryAlive && !limited && (state.summaryTries[today] ?? 0) < 2) {
+      if (noStart() || dry) out.push('would start the 9 AM summary');
+      else {
+        const run = newRunFolder('summary', 'summary');
+        state.summaryTries = { [today]: (state.summaryTries[today] ?? 0) + 1 };
+        state.summaryRun = run;
+        saveTick();
+        startSession({ item: null, stage: 'summary', run, cwd: toolsDir() });
+        out.push(`the 9 AM summary started (${run})`);
+      }
+    }
+
+    // 5: once a day.
+    if (String(readStatus().last_cleanup ?? '') !== localDate(at)) {
+      out.push(...withLock(() => mediaCleanup(at, dry)), ...pruneRuns(at, dry));
+      if (!dry) withLock(() => writeStatus({ last_cleanup: localDate(at) }));
+    }
+    state.summaryTries = Object.fromEntries(Object.entries(state.summaryTries).filter(([d]) => d === today));
+    saveTick();
+    return { code: 0, out: args.quiet ? [] : out.length ? out : ['Nothing to do.'] };
+  } catch (e) {
+    if (e instanceof Refusal) throw e;
+    throw new Refusal(`The tick stopped: ${(e as Error).message}`);
+  } finally {
+    release();
+  }
+}

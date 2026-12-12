@@ -1,8 +1,8 @@
 // Holding the machine's build queue (plan D2, 1.4) while a `wst dev` part runs, so it never runs
-// beside a heavy job. The queue's lock is a Windows named mutex that only .NET can take, so a
-// small PowerShell process holds it: it waits its turn and for a quiet machine (queue\BuildQueue.psm1,
-// the same functions gate.ps1 uses), prints a ready line, then holds the lock until this process
-// closes its input or dies (Windows then releases the lock itself).
+// beside a heavy job. A small `wst holdQueue` process holds it (core\src\queue.ts, the same queue
+// `wst gate` uses): it waits its turn and for a quiet machine, prints a ready line, then holds the
+// queue until this process closes its input or dies (its running.json then names a dead process,
+// and the next job takes over).
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { join } from 'node:path';
@@ -11,21 +11,18 @@ import { TOOLS } from './apps.mts';
 
 export const READY = 'WST-QUEUE-READY';
 
-/** The PowerShell the holder runs: one line, calling the queue's own functions. */
-export function holderScript(job: string, priority: number, minFreeGB = 10): string {
+/** The holder's command line: node running wst holdQueue. */
+export function holderArgs(job: string, priority: number, minFreeGB = 10): string[] {
   if (!/^[\w.-]+$/.test(job)) throw new Error(`A job name is letters, digits, '.', '_' and '-': '${job}'.`);
   if (!Number.isInteger(priority) || priority < 1 || priority > 5) throw new Error(`A priority is 1 to 5, not ${priority}.`);
-  const module = join(TOOLS, 'queue', 'BuildQueue.psm1').replace(/'/g, "''");
-  return `Import-Module '${module}'; $h = Enter-BuildQueue -Job '${job}' -Stream 'dev' -Priority ${priority}; ` +
-    `try { Wait-QuietMachine -MinFreeGB ${minFreeGB}; [Console]::Out.WriteLine('${READY}'); [Console]::Out.Flush(); [void][Console]::In.ReadLine() } finally { Exit-BuildQueue $h }`;
+  return ['--no-warnings', '--experimental-strip-types', join(TOOLS, 'core', 'src', 'wst.ts'), 'holdQueue', '--job', job, '--stream', 'dev', '--priority', String(priority), '--min-free-gb', String(minFreeGB)];
 }
 
 export interface QueueHold { release(): Promise<void> }
 
 /** Waits for the job's turn (printing what it waits for) and returns a hold to release when the job is done. */
 export function enterQueue(job: string, priority: number, log: (line: string) => void = (l) => console.log(l)): Promise<QueueHold> {
-  const holder: ChildProcess = spawn('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', holderScript(job, priority)],
-    { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  const holder: ChildProcess = spawn(process.execPath, holderArgs(job, priority), { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   return new Promise((resolve, reject) => {
     let ready = false;
     let errors = '';

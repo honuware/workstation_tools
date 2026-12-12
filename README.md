@@ -4,19 +4,22 @@ Scripts for running several Claude Code sessions on one workstation without them
 each other's way. The plan they come from is `Better using Claude for Agentic development.md`
 in the Obsidian vault (Phases 1 to 3).
 
-## The build queue: `gate.ps1`
+## The build queue: `wst gate` (was `gate.ps1`)
 
 Every heavy job (a C++ build and its tests, a Linux Docker gate, an Angular test run) goes
-through `gate.ps1`, so only one runs at a time on this machine, whichever session or repo it
-comes from.
+through `wst gate`, so only one runs at a time on this machine, whichever session or repo it
+comes from. The gates themselves are the tables in each repo note's `## Gates` (the work vault's
+`Repos\`); the queue is `core\src\queue.ts` (plan 8.3). `gate.ps1` is now one line that runs
+`wst gate` with the same words, so `.\gate.ps1 ky -Priority 4` still works.
 
 ```powershell
-.\gate.ps1 ky                          # knottyyoga: C++ and Angular, Windows and Linux
-.\gate.ps1 ky-win -Filter 'ClassHelperTest.*'
-.\gate.ps1 hw,ky-cpp                   # honuware, then knottyyoga's C++ on both platforms
-.\gate.ps1 cf -Priority 4              # CommunityFinder, at Low priority
-.\gate.ps1 -Status                     # what's running, what's waiting (in run order), the last results
-.\gate.ps1 -List                       # every gate and group
+wst gate ky                            # knottyyoga: C++ and Angular, Windows and Linux
+wst gate ky-win --filter 'ClassHelperTest.*'
+wst gate hw,ky-cpp                     # honuware, then knottyyoga's C++ on both platforms
+wst gate cf --priority 4               # CommunityFinder, at Low priority
+wst gate --status                      # what's running, what's waiting (in run order), the last results
+wst gate --list                        # every gate and group, from the repo notes
+wst replay <finding>                   # a finding's replay script on a fresh database, through the queue
 ```
 
 Each gate prints one result line, which also goes to `results.log`:
@@ -29,16 +32,17 @@ knottyyoga Windows (pinned a3fd7ef): 6356 passed; knottyyoga_the_server not buil
 
 ### What it does
 
-- **One job at a time.** A system-wide lock. If a job is killed (Claude Code stops background
-  work when memory runs low), Windows releases its lock and the next job starts.
+- **One job at a time.** The running job's `running.json` names its process. If a job is
+  killed (Claude Code stops background work when memory runs low), the next job sees the
+  process is gone, sets the file aside and starts.
 - **Highest priority first.** Waiting jobs run by priority: `1` Urgent, `2` High, `3` Normal
   (the default), `4` Low, `5` Someday; oldest first among equals. A running job is never
   stopped. A job moves up one level for every two hours it waits, so low-priority work still
-  finishes. The priority comes from `-Priority`, else the stream's `stream.json` (the work
+  finishes. The priority comes from `--priority`, else the stream's `stream.json` (the work
   item's priority, set by the dispatcher), else Normal.
 - **A quiet machine first.** Before a job starts, it waits until nothing heavy runs outside
   the queue (a compiler, a test program, an Angular test run, a build container) and at least
-  10 GB of memory is free (`-MinFreeGB`), and it says what it's waiting for. `-NoWait` refuses
+  10 GB of memory is free (`--min-free-gb`), and it says what it's waiting for. `--no-wait` refuses
   instead of waiting. It gives up after three hours.
 - **Every step runs and reports.** A failing test doesn't stop the programs from being built,
   so a program that no longer compiles is never hidden. Each step prints
@@ -74,17 +78,17 @@ node --experimental-strip-types nightly\windows.mts --dry-run   # what it would 
 A night when `master` hasn't moved says so in the Night report. A failure becomes a `2 High`
 work item with the compiler's errors or the failing tests and the commits since the last green
 night, and a held notification for the 9 AM summary. It keeps what it last ran and last saw
-green in `%LOCALAPPDATA%\workstation_tools\nightly\windows.json`. `gate.ps1 nightly-win` runs the
+green in `%LOCALAPPDATA%\workstation_tools\nightly\windows.json`. `wst gate nightly-win` runs the
 same gates by hand.
 
 ### Streams
 
-Run from inside a stream's worktree (or with `-Stream <folder>`), the gates read the stream's
+Run from inside a stream's worktree (or with `--stream <folder>`), the gates read the stream's
 `stream.json`: its repo folders, its own Docker build volumes, whether the apps build
 against the pinned honuware or the stream's own honuware worktree (`honuwareCoDev`; the Windows gate then reconfigures with `FETCHCONTENT_SOURCE_DIR_HONUWARE` pointing at it, only when the cache differs), and the
 priority of the work item in it (`priority`). Without a
 `stream.json`, they use your checkouts in `C:\Users\mason\source\repos` and the volumes the
-gates have always used. The fields are listed at the top of `queue\GateJobs.psm1`.
+gates have always used. The placeholders each gate's script fills in from it are listed in the repo notes' `## Gates`.
 
 ### Where things go
 
@@ -311,13 +315,28 @@ wst dispatchAgent <item> [--dry-run]  claims a slot and hot files, names the bra
 wst requestReview                     a closer: runs the stage's Done when; refuses with what's unmet, or moves the item on
 wst check <name> [--flags]            the checks the Done when lines run
 wst hook guard | stop | stop-failure  the plugin's hooks (workflow\hooks\hooks.json), reading the hook input on stdin
+wst tick                              once a minute (Task Scheduler): folders and Work items.md, ended sessions, a
+                                      dispatcher only when something changed, explore runs, night checks, open
+                                      batches, the 9 AM summary, media clean-up (plan 8.2)
+wst gate | replay | holdQueue         the build queue (plan 8.3, above)
+wst sendBatch | batchAnswer           one-question requests through the Message Batches API, paid with the credit (8.5)
 ```
+
+Running (Phase 8): `core\src\sessions.ts` starts every `claude -p` session with the stage's model,
+effort, settings and the workflow plugin, `--setting-sources local` and no MCP servers, its output
+in the run folder, and resumes it after a restart. No session's environment holds the credit
+key (D18): every session runs with `ANTHROPIC_API_KEY` removed, and a **credit** session's claude
+asks `wst creditKey` for it (Claude Code's `apiKeyHelper`), which reads `%USERPROFILE%\.wst\credit_key`.
+So nothing a session starts inherits the key, and it is never recorded.
+`core\src\credit.ts` keeps the month's spend by share in `Status.md` (catch-up pacing, the
+step-down, the last seven days); `core\src\notify.ts` sends once per item and reason, holds
+everything but security findings in quiet hours, and sends the 9 AM summary.
 
 Exit codes: 0 done, 1 refused (the reason on stderr), 2 not a command, 3 the night cap held a
 finding. It runs from its TypeScript source (`node --experimental-strip-types core\src\wst.ts`;
 `wst.cmd` for PowerShell and cmd, `wst` for Git Bash), so there is no build step: `tsc` only
 checks types. Its tests are vitest, in gates `tools-core-win` and `tools-core-linux`
-(`gate.ps1 tools-core`); each makes a scratch vault, repo and bare remote in the temp folder.
+(`wst gate tools-core`); each makes a scratch vault, repo and bare remote in the temp folder.
 `core\scripts\stop-hook-live.ts` is Done when C4 by hand: real Haiku sessions under the hooks,
 a few cents each run.
 
@@ -325,10 +344,10 @@ a few cents each run.
 
 ```powershell
 .\tests\run_tests.ps1     # Pester and the node tests
-.\gate.ps1 tools-core     # the kernel's vitest suite, Windows and Linux
+wst gate tools-core       # the kernel's vitest suite, Windows and Linux
 ```
 
 They use the Pester that ships with Windows PowerShell (3.4), so nothing needs installing; the walkthrough kit's own tests (`node --test packet\tests`) run as part of them, including a real two-window recording when Playwright and ffmpeg are on the machine. The
-queue's ordering tests start real PowerShell processes against a private lock, so they never
-touch the real queue. The result-line tests read excerpts of real gate logs in
-`tests\fixtures`.
+queue's tests (`core\src\queue.test.ts`) start real `wst gate` processes against a private state
+folder, so they never touch the real queue. The result-line tests (`core\src\gatelog.test.ts`)
+read excerpts of real gate logs in `tests\fixtures`.

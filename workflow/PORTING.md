@@ -30,6 +30,8 @@ The existing stage prompts in `dispatch\prompts\*.md` (build, option, review, fi
 
 ## queue\BuildQueue.psm1
 
+*Ported in Phase 8.3 (`core\src\queue.ts`, `machine.ts`) and removed 12/11/2026. One change: the lock is no longer the Windows mutex but `running.json` naming the running job's process; a dead process's file is set aside by the next in line (`Workflow.md` § Build queue).*
+
 | Function | What it does | Goes to |
 |---|---|---|
 | `Get-DefaultStateDir` | The queue's state folder, `%LOCALAPPDATA%\workstation_tools\queue`: tickets in `waiting\`, `running.json`, `logs\`, `scripts\`, `results.log`. | **Kernel** `queue` (its state folder; `Workflow.md` § Run records says where). |
@@ -94,6 +96,8 @@ Count patterns, for the same table, are under `Read-GateLog` below.
 
 ## queue\GateResults.psm1
 
+*Ported in Phase 8.3 (`core\src\gatelog.ts`, patterns from the repo notes' § Gates) and removed 12/11/2026.*
+
 | Function | What it does | Goes to |
 |---|---|---|
 | `Remove-Ansi` | Strips colour codes before reading counts. | **Kernel** `queue`. |
@@ -102,6 +106,8 @@ Count patterns, for the same table, are under `Read-GateLog` below.
 | `Format-GateResult` | The result line `<label> (<honuware>): <counts>[; <steps>]`. Prefixed `FAILED: ` when there's no test count, when Karma stopped ("stopped after x of y"), when any test failed ("n of N failed (first three names, k more)"), when a step other than `tests` exited non-zero ("x failed"), or on a non-zero exit nothing else explains ("exit code n"). Skipped tests add ", n skipped". A skipped program ("x not built (running from this build folder)") isn't a failure. A local honuware shows as "local honuware", without the path. | **Kernel** `queue` (`wst getGateResults` prints it); the line's shape is shown in **Markdown** `templates\sections\Gates.md`. |
 
 ## gate.ps1
+
+*Phase 8.3: now a one-line shim running `wst gate` with the same words.*
 
 | Function | What it does | Goes to |
 |---|---|---|
@@ -477,7 +483,7 @@ Count patterns, for the same table, are under `Read-GateLog` below.
 | Function | What it does | Goes to |
 |---|---|---|
 | `tests\helpers\ScratchWorld.ps1`: `Invoke-ScratchGit`, `New-ScratchRepo`, `Add-ScratchCommit`, `New-ScratchNote`, `New-ScratchItem`, `New-ScratchWorld`, `Remove-ScratchWorld` (7) | Two scratch repos (knottyyoga with a migrations file and a UI, server_components), a work vault with project and repo notes, private worktree, state and lock locations; a recording runner for docker and npm. | **Kernel** `eval` (scratch worlds) and the kernel tests' fixtures. |
-| `tests\helpers\queued_job.ps1` (script) | One job through a private test queue, marking its start and end. | **Kernel** `queue` (`queue.test.ts`'s child-process job). |
+| `tests\helpers\queued_job.ps1` (script) | One job through a private test queue, marking its start and end. | **Kernel** `queue` (`queue.test.ts`'s child-process job). Removed 12/11/2026. |
 | `tests\run_tests.ps1` (script) | Runs Pester 3.4. | **Dropped**: vitest, through a queue gate. |
 | `tests\fixtures\*.log` | Excerpts of real gate logs. | **Kept**, moved beside `queue.test.ts`. |
 | BuildQueue.Tests: `New-TestQueue`, `Start-QueuedJob`, `New-Ticket`, `Read-Marks`, `Wait-Until`, `Stop-Leftovers` (6) | A private queue, a job started as a real process, tickets, timing marks, leftovers cleaned. | **Kernel** `queue.test.ts`. |
@@ -500,6 +506,8 @@ Count patterns, for the same table, are under `Read-GateLog` below.
 Pester `It` blocks written inside a `foreach` are one row each, with the data they loop over.
 
 ## tests\BuildQueue.Tests.ps1
+
+*Ported to `core\src\queue.test.ts` in Phase 8.3 and removed 12/11/2026.*
 
 | Test (Describe › It) | What it checks | Checked next by |
 |---|---|---|
@@ -558,6 +566,8 @@ Pester `It` blocks written inside a `foreach` are one row each, with the data th
 | The .cmd step reporting, run for real › runs every step, reports each exit code (a negative one too) and fails the script | Real `cmd`: 0, 3, -1 read back; exit 1. | `core\src\queue.test.ts` |
 
 ## tests\GateResults.Tests.ps1
+
+*Ported to `core\src\gatelog.test.ts` in Phase 8.3 (every fixture) and removed 12/11/2026.*
 
 | Test (Describe › It) | What it checks | Checked next by |
 |---|---|---|

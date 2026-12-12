@@ -13,10 +13,14 @@ import { getItem, prop } from './items.ts';
 import { appendJsonl, parseArgs, Refusal } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { localStamp } from './paths.ts';
+import { gateCommand, holdQueue, normalizeGateArgs, replayCommand } from './queue.ts';
+import { creditKey, runSession } from './sessions.ts';
 import {
-  claim, dispatchAgent, escalateToHuman, gate, getGateResults, getTaskStatus, listTasks, pause, recordDecision, release, report, requeue, sessionEnded,
+  claim, dispatchAgent, escalateToHuman, getGateResults, getTaskStatus, listTasks, pause, recordDecision, release, report, requeue, sessionEnded,
 } from './state.ts';
 import { createTask, recordFinding } from './tasks.ts';
+import { batchAnswer, sendBatchCommand } from './batch.ts';
+import { tick } from './tick.ts';
 import { withLock } from './vault.ts';
 
 interface Outcome {
@@ -28,10 +32,7 @@ const ok = (out: string[] | string): Outcome => ({ code: 0, out: Array.isArray(o
 
 /** Commands later phases build: they answer with the phase, not "unknown". */
 export const DEFERRED: Record<string, string> = {
-  replay: '8.3 (the build queue in code)',
-  sendBatch: '8.5 (batches)',
-  tick: '8.2 (the tick)',
-  eval: '8.6 (evals)',
+  eval: '9.1 (evals)',
 };
 
 const COMMANDS: Record<string, (args: Args, argv: string[]) => Outcome> = {
@@ -50,15 +51,29 @@ const COMMANDS: Record<string, (args: Args, argv: string[]) => Outcome> = {
   recordFinding: (a) => ok(withLock(() => recordFinding(a))),
   pause: () => ok(pause(true)),
   resume: () => ok(pause(false)),
-  gate: (_a, argv) => ({ code: gate(argv), out: [] }),
+  gate: (_a, argv) => gateCommand(parseArgs(normalizeGateArgs(argv))),
+  replay: (a) => replayCommand(a),
+  holdQueue: (a) => holdQueue(a),
+  creditKey: () => ok(creditKey()),
+  runSession: (a) => {
+    runSession(path.resolve(a._[0] ?? ''));
+    return ok([]);
+  },
 };
 
-export const COMMAND_NAMES = (): string[] => [...Object.keys(COMMANDS), 'check', 'hook', ...closersKnown()];
+/** The commands that wait on the network or a child (the tick, batches). */
+const ASYNC_COMMANDS: Record<string, (args: Args) => Promise<Outcome>> = {
+  tick: (a) => tick(a),
+  sendBatch: (a) => sendBatchCommand(a),
+  batchAnswer: async (a) => batchAnswer(a),
+};
+
+export const COMMAND_NAMES = (): string[] => [...Object.keys(COMMANDS), ...Object.keys(ASYNC_COMMANDS), 'check', 'hook', ...closersKnown()];
 
 function usage(): string[] {
   return [
     'wst <command> [--flags]',
-    `Commands: ${Object.keys(COMMANDS).join(', ')}`,
+    `Commands: ${[...Object.keys(COMMANDS), ...Object.keys(ASYNC_COMMANDS)].join(', ')}`,
     `Closers: ${closersKnown().join(', ')}`,
     `Checks (wst check <name>): ${Object.keys(CHECKS).join(', ')}`,
     'Hooks (wst hook <name>, reading the hook input on stdin): guard, stop, stop-failure',
@@ -104,6 +119,7 @@ export async function main(argv: string[]): Promise<Outcome> {
     return { code: r.ok ? 0 : 1, out: r.lines };
   }
   if (DEFERRED[command]) return { code: 1, out: [`wst ${command} is built in Phase ${DEFERRED[command]}.`] };
+  if (ASYNC_COMMANDS[command]) return ASYNC_COMMANDS[command](args);
   if (COMMANDS[command]) return COMMANDS[command](args, rest);
   if (loadWorkflow().closers.has(command) || DEFERRED_CLOSERS[command]) return ok(close(command, args));
   return { code: 2, out: [`Not a wst command: ${command}.`, ...usage()] };
@@ -120,6 +136,12 @@ export async function runRecorded(argv: string[]): Promise<Outcome> {
     outcome = { code, out: [err.message] };
   }
   const [command, ...rest] = argv;
+  if (command === 'creditKey') {
+    // The key itself: never recorded anywhere, only the fact that it was asked for.
+    const run = process.env.WST_RUN ?? '';
+    appendJsonl(run && path.join(run, 'wst.jsonl'), { at: localStamp(), command, args: [], stage: process.env.WST_STAGE ?? '', code: outcome.code, out: outcome.code ? outcome.out.slice(0, 1) : ['(the key, for apiKeyHelper)'] });
+    return outcome;
+  }
   if (command && command !== 'hook') {
     let run = '';
     try {

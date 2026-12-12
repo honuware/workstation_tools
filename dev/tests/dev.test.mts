@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +13,7 @@ import { APPS, devVolume, programs } from '../apps.mts';
 import { formatCommand, gtestFilter } from '../docker.mts';
 import { PRIORITY, USAGE, parseArgs, planSteps, refuseInStream, usageText } from '../dev.mts';
 import type { Step } from '../dev.mts';
-import { holderScript } from '../queue.mts';
+import { enterQueue, holderArgs } from '../queue.mts';
 import { programEnvironment, redact, secretValues, targetMatches } from '../secrets.mts';
 
 const DEV = fileURLToPath(new URL('../dev.mts', import.meta.url));
@@ -151,15 +151,31 @@ test('--local-honuware builds against your server_components in its own volume, 
   }
 });
 
-test('build, db, test and helper wait in the build queue at priority 1; the holder calls the queue\'s own functions', () => {
+test('build, db, test and helper wait in the build queue at priority 1; the holder is wst holdQueue', () => {
   assert.equal(PRIORITY, 1);
-  const script = holderScript('dev-knottyyoga-build', PRIORITY);
-  assert.match(script, /Import-Module '.*\\queue\\BuildQueue\.psm1'/);
-  assert.match(script, /Enter-BuildQueue -Job 'dev-knottyyoga-build' -Stream 'dev' -Priority 1/);
-  assert.match(script, /Wait-QuietMachine/);
-  assert.match(script, /finally \{ Exit-BuildQueue \$h \}/);
-  assert.throws(() => holderScript("x'; Remove-Item", 1), /job name/);
-  assert.throws(() => holderScript('ok', 0), /priority/);
+  const args = holderArgs('dev-knottyyoga-build', PRIORITY);
+  assert.match(args[2], /core[\\/]src[\\/]wst\.ts$/);
+  assert.deepEqual(args.slice(3), ['holdQueue', '--job', 'dev-knottyyoga-build', '--stream', 'dev', '--priority', '1', '--min-free-gb', '10']);
+  assert.throws(() => holderArgs("x'; Remove-Item", 1), /job name/);
+  assert.throws(() => holderArgs('ok', 0), /priority/);
+});
+
+test('the holder takes the queue, and lets it go when released', async () => {
+  const state = mkdtempSync(join(tmpdir(), 'dev-queue-'));
+  const saved = { state: process.env.WORKSTATION_TOOLS_STATE, quiet: process.env.WST_QUEUE_QUIET };
+  process.env.WORKSTATION_TOOLS_STATE = state;
+  process.env.WST_QUEUE_QUIET = '1';
+  try {
+    const hold = await enterQueue('dev-test', 1, () => undefined);
+    const running = join(state, 'queue', 'running.json');
+    assert.equal(JSON.parse(readFileSync(running, 'utf8')).job, 'dev-test');
+    await hold.release();
+    assert.equal(existsSync(running), false);
+  } finally {
+    if (saved.state === undefined) delete process.env.WORKSTATION_TOOLS_STATE; else process.env.WORKSTATION_TOOLS_STATE = saved.state;
+    if (saved.quiet === undefined) delete process.env.WST_QUEUE_QUIET; else process.env.WST_QUEUE_QUIET = saved.quiet;
+    rmSync(state, { recursive: true, force: true });
+  }
 });
 
 test('no secret appears in a printed command, and every one is replaced by *** in a program\'s output', () => {

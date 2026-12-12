@@ -16,6 +16,10 @@ import { getGateResults } from './state.ts';
 import { placeholderValues } from './validator.ts';
 import { getSection, linkTarget, phaseSection, readText, safeMarkdown, splitNote } from './vault.ts';
 import { checkWorkflowRules } from './rules.ts';
+import { cacheOrderProblems, designRuleIds, parseDesignAnswer, parseReviewAnswer, parseTriageAnswer } from './batch.ts';
+import { getFinding, readStatus } from './items.ts';
+import { checkSummaryLine } from './notify.ts';
+import { runReplay } from './queue.ts';
 
 export interface CheckResult {
   ok: boolean;
@@ -39,9 +43,9 @@ function context(args: Args): CheckContext {
   return { item, values, folder: values.folder || process.cwd(), run };
 }
 
-function startHead(run: string): string {
+function startHead(run: string, key: 'head' | 'main' = 'head'): string {
   const file = path.join(run, 'start.json');
-  return fs.existsSync(file) ? String(JSON.parse(readText(file)).head ?? '') : '';
+  return fs.existsSync(file) ? String(JSON.parse(readText(file))[key] ?? '') : '';
 }
 
 /** Whether a template, style or page script changed since the stage started (or there's no start to compare with). */
@@ -393,7 +397,8 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
       const gitDir = git(c.folder, 'rev-parse', '--git-dir').stdout.trim();
       if (fs.existsSync(path.resolve(c.folder, gitDir, 'MERGE_HEAD'))) return unmet('A merge is still in progress.');
       const branchTip = revParse(c.folder, c.values.branch);
-      const mainWas = startHead(c.run);
+      // The main branch as it was when the stage started (not the slot's HEAD, which the tweaks or walkthrough left at the branch).
+      const mainWas = startHead(c.run, 'main');
       let at = revParse(c.folder, 'HEAD');
       for (let i = 0; i < 50 && at; i++) {
         const ps = parents(c.folder, at);
@@ -605,9 +610,182 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
 };
 
 /** Checks named in prompts that later phases build; the validator fails them, naming the phase. */
-export const DEFERRED_CHECKS: Record<string, string> = {
-  'fix-replays': '8.3', 'review-answer': '8.5', 'design-answer': '8.5', 'sorting-answer': '8.5', 'triage-answer': '8.5', 'summary-line': '8.4', 'cache-order': '8.5',
+// ---------------------------------------------------------------- the answers to batch requests (8.4, 8.5)
+
+/** The answer file of `--answer`, read; refused when there's none. */
+function answerText(args: Args): { file: string; text: string } {
+  const file = flag(args, 'answer');
+  if (!file || !fs.existsSync(file)) throw new Refusal(`No answer file ${file || '(give --answer <file>)'}.`, 2);
+  return { file, text: readText(file) };
+}
+
+/** The request's own text, for "each quoted text appears in it": --request, or request.md beside the answer. */
+function requestText(args: Args, answerFile: string): string | null {
+  const file = flag(args, 'request') || path.join(path.dirname(answerFile), 'request.md');
+  return fs.existsSync(file) ? readText(file) : null;
+}
+
+const REVIEW_FORMS: Record<string, { verdicts: string[]; list: string; line: RegExp; quoted: boolean }> = {
+  frames: { verdicts: ['ok', 'findings'], list: 'FINDINGS:', line: /^- frame (before|100|300|600|1000): (flash|vanishing message|blinking spinner|jump|blank frame): \S.*$/, quoted: false },
+  words: { verdicts: ['ok', 'findings'], list: 'FINDINGS:', line: /^- [^:]+: (clarity|consistency|mistake|studio name): "([^"]+)": .+; .+$/, quoted: true },
+  'platform-text': { verdicts: ['none', 'flags'], list: 'FLAGS:', line: /^- [^:]+: "([^"]+)": .+; .+$/, quoted: true },
 };
+
+/** frames, words and platform text: the VERDICT, the list header, its lines, and `- none` exactly when the verdict says nothing. */
+export function reviewAnswerProblems(kind: string, text: string, request: string | null): string[] {
+  const form = REVIEW_FORMS[kind];
+  const lines = text.trim().split(/\r?\n/).map((l) => l.trimEnd()).filter(Boolean);
+  const problems: string[] = [];
+  const verdict = lines[0]?.match(/^VERDICT: (.+)$/)?.[1] ?? '';
+  if (!form.verdicts.includes(verdict)) problems.push(`The first line is "VERDICT: ${form.verdicts.join(' | ')}", not "${lines[0] ?? ''}".`);
+  if (lines[1] !== form.list) problems.push(`The second line is "${form.list}".`);
+  const entries = lines.slice(2);
+  const none = entries.length === 1 && entries[0] === '- none';
+  if (verdict === form.verdicts[0] && !none) problems.push(`VERDICT: ${form.verdicts[0]} goes with "- none" alone.`);
+  if (verdict === form.verdicts[1]) {
+    if (none || !entries.length) problems.push(`VERDICT: ${form.verdicts[1]} with nothing listed.`);
+    for (const l of entries) {
+      const m = l.match(form.line);
+      if (!m) problems.push(`Not in the form: "${l}".`);
+      else if (form.quoted && request !== null) {
+        const quote = m[m.length - 1];
+        if (!request.includes(quote)) problems.push(`"${quote}" isn't in the request's text.`);
+      }
+    }
+  }
+  return problems;
+}
+
+/** opportunities.md's answer: a block of nine fields per entry, in order; the ids it names exist. */
+export function sortingAnswerProblems(text: string, entries: string[] | null, knownIds: Set<string> | null): string[] {
+  const FIELDS = ['ENTRY', 'KIND', 'WHY', 'PROPOSAL', 'EXAMPLE', 'RESTATES', 'CONTRADICTS', 'CHECK', 'CHANGES'];
+  const problems: string[] = [];
+  const blocks = text.trim().split(/\r?\n\s*\r?\n/).map((b) => b.split(/\r?\n/).map((l) => l.trim()).filter(Boolean));
+  blocks.forEach((b, n) => {
+    const f: Record<string, string> = {};
+    FIELDS.forEach((name, i) => {
+      if (!b[i]?.startsWith(`${name}: `)) problems.push(`Block ${n + 1}, line ${i + 1} isn't "${name}: …".`);
+      else f[name] = b[i].slice(name.length + 2).trim();
+    });
+    if (b.length !== FIELDS.length) problems.push(`Block ${n + 1} has ${b.length} lines, not ${FIELDS.length}.`);
+    if (f.KIND && !['one-off', 'design rule', 'house rule', 'workflow change'].includes(f.KIND)) problems.push(`Block ${n + 1}: KIND "${f.KIND}" isn't one of the four.`);
+    const restates = f.RESTATES && f.RESTATES !== 'none';
+    if (f.PROPOSAL !== undefined && (f.PROPOSAL === 'none') !== (f.KIND === 'one-off' || !!restates)) problems.push(`Block ${n + 1}: PROPOSAL is none exactly when the kind is one-off or it RESTATES.`);
+    if (entries && f.ENTRY !== undefined && f.ENTRY !== entries[n]) problems.push(`Block ${n + 1} answers "${f.ENTRY}", but entry ${n + 1} is "${entries[n] ?? '(none)'}".`);
+    if (knownIds) {
+      for (const id of [restates ? f.RESTATES : '', f.CONTRADICTS && f.CONTRADICTS !== 'none' ? f.CONTRADICTS.split(':')[0].trim() : ''].filter(Boolean)) {
+        if (!knownIds.has(id)) problems.push(`Block ${n + 1} names ${id}, which isn't a rule or a decided proposal.`);
+      }
+    }
+  });
+  if (entries && blocks.length !== entries.length) problems.push(`${blocks.length} blocks for ${entries.length} entries.`);
+  return problems;
+}
+
+/** The entry ids of an opportunities request (`- **<id>** …` lines under "The entries"), when the request is beside the answer. */
+function requestEntries(request: string | null): string[] | null {
+  if (!request) return null;
+  const at = request.indexOf('**The entries:**');
+  if (at < 0) return null;
+  return [...request.slice(at).matchAll(/^- \*\*([^*]+)\*\*/gm)].map((m) => m[1]);
+}
+
+Object.assign(CHECKS, {
+  'review-answer': {
+    what: "a review answer keeps to its prompt's form",
+    run(args: Args) {
+      const kind = flag(args, 'kind');
+      const { file, text } = answerText(args);
+      if (kind === 'screenshot') {
+        const p = parseReviewAnswer(text).problems;
+        return p.length ? unmet(...p) : met('The answer keeps to its form.');
+      }
+      if (!REVIEW_FORMS[kind]) throw new Refusal('check review-answer --kind takes screenshot, frames, words or platform-text.', 2);
+      const p = reviewAnswerProblems(kind, text, requestText(args, file));
+      return p.length ? unmet(...p) : met('The answer keeps to its form.');
+    },
+  },
+  'design-answer': {
+    what: 'a design answer: DEFECT, SUGGESTION or one CLEAN line, each rule in Design rules.md',
+    run(args: Args) {
+      const { text } = answerText(args);
+      const steps = flag(args, 'steps') ? new Set(flag(args, 'steps').split(',')) : null;
+      const p = parseDesignAnswer(text, designRuleIds(), steps).problems;
+      return p.length ? unmet(...p) : met('The answer keeps to its form.');
+    },
+  },
+  'triage-answer': {
+    what: 'a triage answer: the fields in order, allowed values, calls that match, and R1 to R7 give the same outcome',
+    run(args: Args) {
+      const { text } = answerText(args);
+      const name = text.match(/^FINDING: (.+)$/m)?.[1]?.trim() ?? '';
+      let facts: { kind: string; source: string; reproduced: string } | undefined;
+      try {
+        const f = getFinding(name);
+        facts = { kind: prop(f, 'kind'), source: prop(f, 'source'), reproduced: prop(f, 'reproduced') };
+      } catch {
+        facts = undefined;
+      }
+      const p = parseTriageAnswer(text, facts, Number(readStatus().findings_items_tonight ?? 0)).problems;
+      if (!facts) p.push(`FINDING "${name}" isn't a finding note.`);
+      return p.length ? unmet(...p) : met('The answer keeps to its form and the rules give the same outcome.');
+    },
+  },
+  'sorting-answer': {
+    what: 'an opportunities answer: one nine-field block per entry, in order',
+    run(args: Args) {
+      const { file, text } = answerText(args);
+      const request = requestText(args, file);
+      const ids = request ? new Set([...request.matchAll(/\b(DR\d+|HR\d+|P\d+)\b/g)].map((m) => m[1])) : null;
+      const p = sortingAnswerProblems(text, requestEntries(request), ids);
+      return p.length ? unmet(...p) : met('The answer keeps to its form.');
+    },
+  },
+  'cache-order': {
+    what: 'a request prompt keeps what changes out of the cached part',
+    run(args: Args) {
+      const file = flag(args, 'prompt');
+      if (!file || !fs.existsSync(file)) throw new Refusal(`No prompt ${file || '(give --prompt <file>)'}.`, 2);
+      const p = cacheOrderProblems(readText(file), path.basename(file));
+      return p.length ? unmet(...p) : met('Fixed instructions first; nothing that changes is in them.');
+    },
+  },
+  'summary-line': {
+    what: "the 9 AM line matches the form and the held notices' counts",
+    run(args: Args) {
+      const r = checkSummaryLine(flag(args, 'text'));
+      return r.ok ? met(...r.lines) : unmet(...r.lines);
+    },
+  },
+  'fix-replays': {
+    what: "each fixed break-it finding's replay passes on its fix and fails on the fix's parent",
+    run(args: Args) {
+      const c = context(args);
+      const section = getSection(c.item.text, 'Break it') ?? [];
+      const problems: string[] = [];
+      let fixed = 0;
+      for (const e of entries(section, /^- /)) {
+        const commit = e.nested.join('\n').match(/\*\*Fixed\*\* in `([0-9a-f]{7,40})`/)?.[1];
+        const name = e.line.match(/\[\[([^\]|]+)/)?.[1];
+        if (!commit || !name) continue;
+        fixed++;
+        const f = getFinding(name);
+        const scriptRel = prop(f, 'replay_script');
+        if (!scriptRel) { problems.push(`${name} has no replay script.`); continue; }
+        const script = path.join(workVault(), scriptRel);
+        const repoName = c.values.repo;
+        const onFix = runReplay(repoName, script, { commit, slot: c.folder });
+        const onParent = runReplay(repoName, script, { commit: `${commit}^`, slot: c.folder });
+        if (onFix.reproduced) problems.push(`${name} still reproduces on its fix ${commit} (log: ${onFix.log}).`);
+        if (!onParent.reproduced) problems.push(`${name} doesn't reproduce on ${commit}'s parent, so the replay doesn't test the fix (log: ${onParent.log}).`);
+      }
+      if (!fixed) return met('No finding was fixed in the item; nothing to replay.');
+      return problems.length ? unmet(...problems) : met(`${fixed} fixed finding(s): each replay fails before its fix and passes on it.`);
+    },
+  },
+} satisfies Record<string, { what: string; run: Check }>);
+
+export const DEFERRED_CHECKS: Record<string, string> = {};
 
 export async function runCheck(name: string, args: Args): Promise<CheckResult> {
   const check = CHECKS[name];

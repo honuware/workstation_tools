@@ -131,6 +131,12 @@ export function makeWorld(options: { gates?: string } = {}): World {
     WST_STAGE: '',
     WST_RUN: '',
     WST_CHECK: '',
+    // Scripted: dispatchAgent doesn't start sessions (a test that wants one sets WST_CLAUDE and clears this),
+    // the queue doesn't wait for the machine, the credit key and the phone are the world's own.
+    WST_NO_START: '1',
+    WST_QUEUE_QUIET: '1',
+    WST_CREDIT_KEY_FILE: path.join(root, 'credit_key'),
+    WST_NOTIFY_LOG: path.join(root, 'notified.jsonl'),
     ...GIT_ENV,
   };
   Object.assign(process.env, env);
@@ -160,6 +166,25 @@ export function makeWorld(options: { gates?: string } = {}): World {
   return world;
 }
 
+export const TEST_CREDIT_KEY = 'sk-ant-test-not-a-real-key';
+
+/**
+ * A world with the credit set up: a copy of the workflow folder whose Workflow.md has a renewal day
+ * (the real one is empty until Mason links the Console organization), and a credit key file. The
+ * caller deletes WST_WORKFLOW_DIR afterwards.
+ */
+export function creditWorld(renewalDay = 1, options: { gates?: string } = {}): World {
+  const w = makeWorld(options);
+  const dir = path.join(w.root, 'workflow');
+  fs.cpSync(path.join(import.meta.dirname, '..', '..', '..', 'workflow'), dir, { recursive: true });
+  const file = path.join(dir, 'Workflow.md');
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/^\| Renewal day \|.*\|$/m, `| Renewal day | ${renewalDay} |`));
+  process.env.WST_WORKFLOW_DIR = dir;
+  w.env.WST_WORKFLOW_DIR = dir;
+  fs.writeFileSync(path.join(w.root, 'credit_key'), TEST_CREDIT_KEY + '\n');
+  return w;
+}
+
 /** Writes a work item note directly (as createTask would), with the given properties. */
 export function writeItemNote(world: World, name: string, props: Record<string, unknown>, folder = 'Queued'): string {
   const template = fs.readFileSync(path.join(import.meta.dirname, '..', '..', '..', 'workflow', 'templates', 'Work item.md'), 'utf8');
@@ -176,6 +201,7 @@ export function writeItemNote(world: World, name: string, props: Record<string, 
   for (const [k, v] of Object.entries({ ...defaults, ...props })) set(k, v);
   const body = lines.slice(end + 1).join('\n').replace('{{title}}', name).replace('{{phase}}', String(props.phase ?? '7.9')).replace('{{doc_name}}', 'Plan').replace('{{doc_link}}', 'x').replace('{{touches}}', 'repos: app');
   const file = path.join(world.vault, folder, `${name}.md`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, ['---', ...front, '---', body].join('\n'));
   return file;
 }

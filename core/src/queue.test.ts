@@ -1,0 +1,190 @@
+// The build queue and `wst gate` (8.3): the order jobs run in, the gates read from a repo note, two
+// gates started at once running one after the other (Done when C3), and `wst replay` (C5).
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { fillScript, loadGates, resolveGates, streamSettings } from './gatedefs.ts';
+import { getFinding, prop } from './items.ts';
+import { parseArgs } from './kernel.ts';
+import { effectivePriority, normalizeGateArgs, queueOrder } from './queue.ts';
+import { ownerAlive, selfStarted } from './vault.ts';
+import type { Ticket } from './queue.ts';
+import { makeWorld } from './testing/world.ts';
+import type { World } from './testing/world.ts';
+
+const WST = path.join(import.meta.dirname, 'wst.ts');
+const WIN = process.platform === 'win32';
+
+function wst(argv: string[], cwd: string): Promise<{ code: number; out: string }> {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, ['--no-warnings', '--experimental-strip-types', WST, ...argv], { env: process.env, cwd, windowsHide: true });
+    let out = '';
+    child.stdout.on('data', (d) => (out += d));
+    child.stderr.on('data', (d) => (out += d));
+    child.on('close', (code) => resolve({ code: code ?? 1, out }));
+  });
+}
+
+const PASSED = ['echo [  PASSED  ] 3 tests.', 'echo [==========] 3 tests from 1 test suite ran. (1 ms total)'];
+
+/** The scratch repo note's gates: a quick one, a slow one that writes when it starts and ends, a replay, and night checks. */
+function addGates(w: World): void {
+  const order = path.join(w.root, 'order.txt');
+  const lang = WIN ? 'bat' : 'sh';
+  const slow = WIN
+    ? [`echo start>>"${order}"`, 'ping -n 3 127.0.0.1 >nul', `echo end>>"${order}"`, ...PASSED]
+    : [`echo start >> "${order}"`, 'sleep 2', `echo end >> "${order}"`, ...PASSED.map((l) => l.replace(/^echo (.*)$/, "echo '$1'"))];
+  const quick = WIN ? PASSED : PASSED.map((l) => l.replace(/^echo (.*)$/, "echo '$1'"));
+  const replay = WIN
+    ? ['node "{replay_script}"', 'if errorlevel 1 (echo REPLAY reproduced) else (echo REPLAY not reproduced)']
+    : ['if node "{replay_script}"; then echo "REPLAY not reproduced"; else echo "REPLAY reproduced"; fi'];
+  const block = (name: string, lines: string[]): string[] => [`#### ${name}`, '', '```' + lang, ...lines, '```', ''];
+  const note = path.join(w.vault, 'Repos', 'app.md');
+  fs.appendFileSync(note, [
+    '',
+    '### The gates',
+    '',
+    '| Gate | Result label | Notes |',
+    '|---|---|---|',
+    '| `app-win` | `app Windows` | |',
+    '| `app-linux` | `app Linux` | |',
+    '| `app-slow` | `app slow` | |',
+    '| `ky-replay` | `app replay` | |',
+    '',
+    '| Group | Gates, in order |',
+    '|---|---|',
+    "| `app-quick` | `app-win`, `app-linux`: an item's gates (this note's `gates`) |",
+    '',
+    '### Night checks',
+    '',
+    '| Gate | Night report check | Kind | Script | How often | Notes |',
+    '|---|---|---|---|---|---|',
+    '| `app-crawl` | monkey crawl | `night` | | nightly | Result label `night: crawl` |',
+    '| `app-fuzz` | api fuzz | `night` | | weekly | Result label `night: fuzz` |',
+    '| `app-mutation` | mutation | `night` | | after each merge | Result label `night: mutation` |',
+    '',
+    ...block('app-win', quick),
+    ...block('app-linux', [...quick, 'echo {repo_folder}']),
+    ...block('app-slow', slow),
+    ...block('ky-replay', replay),
+    ...block('app-crawl', ['echo NIGHT passed: 0 findings']),
+    ...block('app-fuzz', ['echo NIGHT passed: 0 findings']),
+    ...block('app-mutation', ['echo NIGHT passed: 0 findings']),
+  ].join('\n'));
+}
+
+const ticket = (file: string, priority: number, since: string): Ticket => ({ job: file, stream: 'master', priority, pid: 1, since, file });
+
+describe('the order jobs run in', () => {
+  it('is priority, moving up a level for every 2 hours waited, then arrival', () => {
+    const at = new Date('2026-12-11T12:00:00');
+    expect(effectivePriority(5, '2026-12-11T11:00:00', at)).toBe(5);
+    expect(effectivePriority(5, '2026-12-11T07:30:00', at)).toBe(3);
+    expect(effectivePriority(2, '2026-12-10T12:00:00', at)).toBe(1);
+    const order = queueOrder([
+      ticket('late-urgent', 1, '2026-12-11T11:59:00'),
+      ticket('old-low', 4, '2026-12-11T05:00:00'),
+      ticket('normal', 3, '2026-12-11T11:00:00'),
+      ticket('also-urgent-earlier', 1, '2026-12-11T11:00:00'),
+    ], at);
+    // old-low has waited 7 hours: 4 Low has risen to 1 Urgent, and it came first.
+    expect(order.map((t) => t.file)).toEqual(['old-low', 'also-urgent-earlier', 'late-urgent', 'normal']);
+  });
+
+  it("takes gate.ps1's parameters as wst flags", () => {
+    expect(normalizeGateArgs(['ky-item', '-Stream', 'x', '-Priority', '2', '-NoWait', '-MinFreeGB', '6'])).toEqual(['ky-item', '--stream', 'x', '--priority', '2', '--no-wait=true', '--min-free-gb', '6']);
+    // PowerShell's own ways: any case, the colon form, and a switch before the gates.
+    expect(normalizeGateArgs(['-stream', 'x', '-priority:2', '-nowait', 'ky'])).toEqual(['--stream', 'x', '--priority=2', '--no-wait=true', 'ky']);
+    const args = parseArgs(normalizeGateArgs(['-NoWait', 'ky', '-Status']));
+    expect(args._).toEqual(['ky']);
+    expect(args['no-wait']).toBe('true');
+    expect(args.status).toBe('true');
+    // A gate name that starts with a dash isn't a parameter we know: left alone.
+    expect(normalizeGateArgs(['-Whatever'])).toEqual(['-Whatever']);
+  });
+
+  it('a reused process id is not the ticket\'s owner', () => {
+    // This process, as itself, is alive; as a process that started an hour earlier, it isn't.
+    expect(ownerAlive(process.pid, selfStarted())).toBe(true);
+    const parent = process.ppid;
+    expect(ownerAlive(parent)).toBe(true);
+    expect(ownerAlive(parent, Date.now() - 3_600_000 * 24 * 365)).toBe(false);
+    expect(ownerAlive(999_999_999)).toBe(false);
+  });
+});
+
+describe('the gates, from the repo notes', () => {
+  it('reads each gate, its label and script, the groups, and how often a night check runs', () => {
+    const w = makeWorld();
+    addGates(w);
+    const c = loadGates();
+    expect(c.gates.get('app-win')).toMatchObject({ repo: 'app', label: 'app Windows', lang: WIN ? 'bat' : 'sh' });
+    expect(resolveGates(c, ['app-item', 'app-slow'])).toEqual(['app-win', 'app-linux', 'app-slow']);
+    // A note after the gates, with code in it, isn't a gate.
+    expect(c.groups.get('app-quick')).toEqual(['app-win', 'app-linux']);
+    expect(() => resolveGates(c, ['nope'])).toThrow(/Unknown gate 'nope'/);
+    expect(['app-crawl', 'app-fuzz', 'app-mutation'].map((g) => c.gates.get(g)?.night?.everyDays)).toEqual([1, 7, 0]);
+    expect(fillScript(c, c.gates.get('app-linux')!, streamSettings(null))).toContain(w.repo);
+    expect(() => fillScript(c, { ...c.gates.get('app-win')!, script: 'echo {no_such_thing}' }, streamSettings(null))).toThrow(/\{no_such_thing\}, which nothing fills in/);
+  });
+});
+
+describe('wst gate', () => {
+  it('runs two gates started at once one after the other, and records each', async () => {
+    const w = makeWorld();
+    addGates(w);
+    const [a, b] = await Promise.all([wst(['gate', 'app-slow'], w.root), wst(['gate', 'app-slow', '-Priority', '2'], w.root)]);
+    expect(a.code, a.out).toBe(0);
+    expect(b.code, b.out).toBe(0);
+    expect(a.out).toContain('app slow: 3 passed');
+    expect(fs.readFileSync(path.join(w.root, 'order.txt'), 'utf8').split(/\r?\n/).map((l) => l.trim()).filter(Boolean)).toEqual(['start', 'end', 'start', 'end']);
+    const results = fs.readFileSync(path.join(w.state, 'queue', 'results.log'), 'utf8').trim().split('\n');
+    expect(results).toHaveLength(2);
+    for (const r of results) expect(r.split('\t').slice(1, 6)).toEqual(['master', 'app-slow', '0', expect.any(String), 'app slow: 3 passed']);
+    expect(fs.existsSync(path.join(w.state, 'queue', 'running.json'))).toBe(false);
+  }, 60_000);
+
+  it('refuses an unknown gate', async () => {
+    const w = makeWorld();
+    addGates(w);
+    const r = await wst(['gate', 'nope'], w.root);
+    expect(r.code).not.toBe(0);
+    expect(r.out).toMatch(/Unknown gate 'nope'/);
+  }, 60_000);
+});
+
+describe('wst replay', () => {
+  function finding(w: World, name: string, script: string, exit: number): void {
+    const dir = path.join(w.vault, 'media', 'explore', '2026-12-11');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, script), `process.exit(${exit});\n`);
+    fs.writeFileSync(path.join(w.vault, 'Findings', `${name}.md`), [
+      '---', 'fileClass: Finding', `fingerprint: "bug|/portal|${script}"`, 'kind: bug', 'source: explore', 'persona: 1', 'page: /portal',
+      `replay_script: media/explore/2026-12-11/${script}`, 'reproduced:', 'related_item:', 'found_commit:', 'decision:', 'work_item:', 'status: open', 'replays: 0', 'found_date: 12/11/2026', 'triaged_date:',
+      '---', `# ${name}`, '', '## What became of it', '- 12/11/2026 2:00 AM: recorded by explore', '',
+    ].join('\n'));
+  }
+
+  it('marks a planted bug reproduced, and a non-bug not reproduced (which drops it)', async () => {
+    const w = makeWorld();
+    addGates(w);
+    finding(w, '2026-12-11 bug The card overflows', 'bug.mjs', 1);
+    finding(w, '2026-12-11 bug Not a bug', 'fine.mjs', 0);
+    const bug = await wst(['replay', '2026-12-11 bug The card overflows', '--repo', 'app'], w.root);
+    expect(bug.code, bug.out).toBe(0);
+    expect(bug.out).toMatch(/^reproduced$/m);
+    const fine = await wst(['replay', '2026-12-11 bug Not a bug', '--repo', 'app'], w.root);
+    expect(fine.out).toMatch(/^not reproduced$/m);
+    const found = getFinding('2026-12-11 bug The card overflows');
+    expect(['reproduced', 'status', 'replays'].map((k) => prop(found, k))).toEqual(['reproduced', 'open', '1']);
+    const dropped = getFinding('2026-12-11 bug Not a bug');
+    expect(['reproduced', 'status', 'decision'].map((k) => prop(dropped, k))).toEqual(['not reproduced', 'dropped', 'dropped: did not reproduce']);
+    expect(dropped.text).toContain('replayed: not reproduced');
+    // No second try.
+    const again = await wst(['replay', '2026-12-11 bug The card overflows', '--repo', 'app'], w.root);
+    expect(again.code).toBe(1);
+    expect(again.out).toMatch(/replayed already/);
+    expect(prop(getFinding('2026-12-11 bug The card overflows'), 'replays')).toBe('1');
+  }, 60_000);
+});

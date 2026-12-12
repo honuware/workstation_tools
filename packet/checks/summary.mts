@@ -40,6 +40,7 @@ const SOURCE_ORDER: [string, string][] = [
   ['layout', 'layout'], ['axe', 'axe'], ['layoutlens', 'LayoutLens'], ['errors', 'errors'], ['phone', 'phone'],
   ['slow-phone', 'slow phone'], ['spelling', 'spelling'],
   ['platform', 'platform'], ['keyboard', 'keyboard'], ['text200', 'text at 200%'], ['locale', 'time zone and language'],
+  ['review', 'model review'],
 ];
 
 function distinctKey(f: Finding): string {

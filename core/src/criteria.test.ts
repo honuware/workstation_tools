@@ -57,6 +57,13 @@ describe('command criteria', () => {
   it('fills placeholders, escaping them for a pattern, and names the missing ones', () => {
     expect(fillPlaceholders('{branch} {x}', { branch: 'claude/a.b' }, true)).toEqual({ text: 'claude/a\\.b {x}', missing: ['x'] });
     expect(fillPlaceholders('\\d{4}', {}, false).missing).toEqual([]);
+    // `{run}\findings.md` is a path: the backslash is the platform's separator (the Linux gate runs these too).
+    const sep = process.platform === 'win32' ? '\\' : '/';
+    expect(fillPlaceholders('"{run}\\findings.md"', { run: 'R' }, false).text).toBe(`"R${sep}findings.md"`);
+    const pattern = fillPlaceholders('{run}\\breakit\\.md', { run: 'R' }, true).text;
+    expect(new RegExp(pattern).test(`R${sep}breakit.md`)).toBe(true);
+    // A regex's own escape after a placeholder is left alone.
+    expect(fillPlaceholders('{run}\\\\x', { run: 'R' }, true).text).toBe('R\\\\x');
   });
 });
 

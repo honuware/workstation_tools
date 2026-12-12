@@ -11,7 +11,7 @@ import { claim, dispatchAgent, escalateToHuman, sessionEnded } from './state.ts'
 import { createTask, nightOf, recordFinding } from './tasks.ts';
 import { makeWorld } from './testing/world.ts';
 import type { World } from './testing/world.ts';
-import { setProperties, setSection, withLock, writeText } from './vault.ts';
+import { getSection, setProperties, setSection, withLock, writeText } from './vault.ts';
 
 let w: World;
 const args = (...a: string[]): ReturnType<typeof parseArgs> => parseArgs(a);
@@ -188,6 +188,41 @@ describe('a closer', () => {
     process.env.WST_STAGE = '';
     sessionEnded(args());
     expect(() => close('requestReview', args())).toThrow(/isn't running/);
+  });
+});
+
+describe("the review's findings in the note", () => {
+  it('are copied in by submitReview; a second round goes after the first, and blocks the item with both there', () => {
+    task('Beta 1');
+    const { folder } = startBuild('Beta 1');
+    w.gate('Beta 1', w.commit(folder, 'greeting.txt', 'hi\n', 'Say hi'), 'app-win', true);
+    close('requestReview', args());
+    const review = (text: string): string[] => {
+      dispatchAgent(args('Beta 1'));
+      // stream.json, written into the slot by dispatchAgent, is kept out of git (the review's C2).
+      expect(w.git(folder, 'status', '--porcelain')).toBe('');
+      process.env.WST_STAGE = 'review';
+      const file = path.join(prop(item('Beta 1'), 'run'), 'findings.md');
+      fs.writeFileSync(file, text);
+      return close('submitReview', args('--findings-file', file));
+    };
+    const first = '- **Finding 1.** `greeting.txt:1`: a small letter.';
+    review(`${first}\n`);
+    expect(getSection(item('Beta 1').text, 'Review findings')).toEqual([first]);
+
+    dispatchAgent(args('Beta 1'));
+    process.env.WST_STAGE = 'fix';
+    const fixed = w.commit(folder, 'greeting.txt', 'Hi\n', 'Capital');
+    w.gate('Beta 1', fixed, 'app-win', true);
+    const answer = `  - **Fixed** in \`${fixed.slice(0, 7)}\`: a capital. Test: greeting.`;
+    const file = item('Beta 1').path;
+    fs.writeFileSync(file, setSection(fs.readFileSync(file, 'utf8'), 'Review findings', [first, answer]));
+    close('submitFixes', args('--beyond-findings'));
+
+    const second = '- **Finding 2.** `greeting.txt:1`: still short.';
+    expect(review(`${second}\n`)[0]).toMatch(/blocked: the review found problems twice/);
+    expect(getSection(item('Beta 1').text, 'Review findings')).toEqual([first, answer, '', expect.stringMatching(/^\*\*Round 2, \d+\/\d+\/\d{4}:\*\*$/), second]);
+    expect(item('Beta 1').props).toMatchObject({ status: 'blocked', findings: 1, review_rounds: 2 });
   });
 });
 

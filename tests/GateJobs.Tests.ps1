@@ -1,7 +1,6 @@
 # What each gate runs: your checkouts by default, a stream's worktrees and volumes from its
 # stream.json, pinned or co-dev honuware, and the .cmd scripts' step reporting (run for real).
 Import-Module (Join-Path $PSScriptRoot '..\queue\GateJobs.psm1') -Force
-Import-Module (Join-Path $PSScriptRoot '..\queue\GateResults.psm1') -Force
 $tools = Split-Path -Parent $PSScriptRoot
 
 function New-StreamFile([hashtable]$Content) {
@@ -223,8 +222,9 @@ Describe 'The .cmd step reporting, run for real' {
         Set-Content (Join-Path $dir 'gate.cmd') $script -Encoding ASCII
         $output = cmd /c "`"$(Join-Path $dir 'gate.cmd')`"" 2>&1
         $code = $LASTEXITCODE
-        $summary = Read-GateLog -Text ($output -join "`n")
-        ($summary.Steps | ForEach-Object { "$($_.Name)=$($_.Exit)" }) -join ',' | Should Be 'first=0,second=3,third=-1'
+        # The STEP lines wst gate reads (core\src\gatelog.ts; gatelog.test.ts reads them too).
+        $steps = @($output | ForEach-Object { if ("$_" -match '^STEP (\S+) exit=(-?\d+)') { "$($Matches[1])=$($Matches[2])" } })
+        ($steps -join ',') | Should Be 'first=0,second=3,third=-1'
         $code | Should Be 1
         Remove-Item $dir -Recurse -Force
     }

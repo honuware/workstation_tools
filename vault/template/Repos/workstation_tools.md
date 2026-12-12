@@ -8,7 +8,7 @@ host: GitHub
 main_branch: master
 git_access: commit
 ci: none (tests\run_tests.ps1)
-gates:
+gates: tools-item
 slots: 2
 server_port:
 ng_serve_port:
@@ -24,7 +24,60 @@ claude_md: CLAUDE.md
 ---
 ## Gates
 
-No gates: `GateJobs.psm1` defines none for this repo. Its Pester tests run with `tests\run_tests.ps1`, outside the build queue (the kernel's own two gates come with Phase 7.1).
+The kernel's two gates (plan 7.1, added 12/11/2026). `wst gate` runs them from the scripts below (plan 8.3); `gate.ps1` is a one-line shim for it. The Pester tests still run with `tests\run_tests.ps1`, outside the build queue.
+
+### Placeholders
+
+| Placeholder | Filled with | Comes from |
+|---|---|---|
+| `{repo_folder}` | The workstation_tools checkout being checked | stream.json `repos.workstation_tools` in a slot; without a stream.json, this note's `folder` |
+| `{repo_folder_docker}` | `{repo_folder}` with each `\` turned into `/` and no trailing slash | Derived |
+| `{tools_linux_docker}` | `workstation_tools\queue\linux`, the same way | Derived |
+| `{npm_cache}` | The npm cache volume | stream.json `linuxVolumes.npm-cache`; default `workstation-tools-npm-cache` |
+| `{cpuset}` | `0-` followed by the CPUs minus one (`0-11`) | stream.json `cpus`; default 12 |
+| `{container}` | `wq-{gate}-{stream}`, lower-cased (`wq-tools-core-linux-master`) | Derived |
+
+### Gates
+
+| Gate | Platform | Steps (in order, each a command) | Count pattern | Floor | Notes |
+|---|---|---|---|---|---|
+| `tools-core-linux` | Linux: Docker, image `node:22-bookworm` | The `docker run` in `#### tools-core-linux`: `queue\linux\tools_core_gate.sh` copies the repo to `/work` (no `node_modules`, `.venv` or `.git`), then 1. `setup` 2. `npm-ci` in `core` 3. `tsc` 4. `vitest` | vitest | None | Result label `workstation_tools kernel Linux`. The repo is mounted read-only. No database or network needed: the tests make their own scratch vault and bare remote |
+| `tools-core-win` | Windows: `cmd.exe` | In `{repo_folder}\core`: 1. `npm-ci`: `npm ci --no-audit --no-fund` 2. `tsc`: `npx tsc -p tsconfig.json` 3. `vitest`: `npx vitest run` | vitest | None | Result label `workstation_tools kernel Windows` |
+
+#### tools-core-win
+
+```bat
+@echo off
+set FAILED=0
+cd /d "{repo_folder}\core"
+call npm ci --no-audit --no-fund
+set CODE=%ERRORLEVEL%
+echo STEP npm-ci exit=%CODE%
+if not "%CODE%"=="0" set FAILED=1
+call npx tsc -p tsconfig.json
+set CODE=%ERRORLEVEL%
+echo STEP tsc exit=%CODE%
+if not "%CODE%"=="0" set FAILED=1
+call npx vitest run
+set CODE=%ERRORLEVEL%
+echo STEP vitest exit=%CODE%
+if not "%CODE%"=="0" set FAILED=1
+exit /b %FAILED%
+```
+
+#### tools-core-linux
+
+```bat
+@echo off
+docker run --rm --name {container} --cpuset-cpus={cpuset} -v "{repo_folder_docker}:/src:ro" -v "{tools_linux_docker}:/tools:ro" -v {npm_cache}:/root/.npm node:22-bookworm bash /tools/tools_core_gate.sh
+```
+
+### Groups
+
+| Group | Gates, in order |
+|---|---|
+| `tools-core` | `tools-core-win`, `tools-core-linux` |
+| `tools-item` | `tools-core-linux`: an item's gate (this note's `gates`, OQ-40: Linux only) |
 
 ## Git
 

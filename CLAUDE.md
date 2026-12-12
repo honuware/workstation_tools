@@ -57,4 +57,4 @@ plan is `Better using Claude for Agentic development.md` in
   names, images and volumes live once, in `dev\apps.mts`. Tests:
   `node --no-warnings --experimental-strip-types --test dev/tests/dev.test.mts streams/tests/slot-server.test.mts nightly/tests/windows.test.mts`.
   The containers that stay up (`mailpit-*`, `wst-server-*`, `wst-scheduler-*`) aren't heavy
-  work to the queue (`BuildQueue.psm1` `$ServiceContainers`).
+  work to the queue (the list in `workflow\Workflow.md` § Build queue, read by `core\src\queue.ts`).

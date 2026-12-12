@@ -63,7 +63,7 @@ export function decide(state: RepoState | undefined, commit: string, force = fal
 
 export interface GateRun { gate: string; result: string; log: string; exitCode: number; failed: boolean }
 
-/** gate.ps1's output: the log path line, then the result line last. */
+/** `wst gate`'s output: the log path line, then the result line last. */
 export function readGateOutput(gate: string, stdout: string, exitCode: number): GateRun {
   const lines = stdout.split(/\r?\n/).map((l) => l.trimEnd()).filter(Boolean);
   const log = /^\s*log: (.+?) \([\d.]+ min\)$/m.exec(stdout)?.[1] ?? '';
@@ -95,7 +95,7 @@ export function itemName(repo: string, date: Date): string {
 /** The section a failure's work item starts with: what failed, where its logs are, and the commits that could have caused it. */
 export function failureSection(repo: string, commit: string, runs: GateRun[], details: Record<string, string[]>, commits: string[], lastGreen?: string): string {
   const lines = ['## What failed on Windows', '',
-    `The nightly Windows run (plan 6e.2) on \`master\` at \`${commit.slice(0, 7)}\` failed. An item's gates run on Linux only, so this is the first time these commits were built and tested on Windows. Fix it on this item's branch; it's done when ${runs.map((r) => `\`gate.ps1 ${r.gate}\``).join(' and ')} pass${runs.length === 1 ? 'es' : ''} again.`, ''];
+    `The nightly Windows run (plan 6e.2) on \`master\` at \`${commit.slice(0, 7)}\` failed. An item's gates run on Linux only, so this is the first time these commits were built and tested on Windows. Fix it on this item's branch; it's done when ${runs.map((r) => `\`wst gate ${r.gate}\``).join(' and ')} pass${runs.length === 1 ? 'es' : ''} again.`, ''];
   for (const run of runs) {
     lines.push(`- \`${run.gate}\`: ${run.result}`);
     if (run.log) lines.push(`  - log: \`${run.log}\``);
@@ -131,12 +131,12 @@ function git(folder: string, args: string[]): string {
 export interface Options {
   vault: string; state: string; held: string; ref?: string; repos?: string[]; gates?: string[];
   worktrees: Record<string, string>; force: boolean; dryRun: boolean; now?: () => Date;
-  /** Runs one gate through the queue (tests replace it): gate.ps1's output and exit code. */
+  /** Runs one gate through the queue (tests replace it): `wst gate`'s output and exit code. */
   runGate?: (gate: string, folder: string) => { stdout: string; status: number };
 }
 
 export function runGateThroughQueue(gate: string, folder: string): { stdout: string; status: number } {
-  const g = spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(TOOLS, 'gate.ps1'), gate, '-Stream', folder, '-Priority', String(PRIORITY)],
+  const g = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', join(TOOLS, 'core', 'src', 'wst.ts'), 'gate', gate, '--stream', folder, '--priority', String(PRIORITY)],
     { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   return { stdout: g.stdout ?? '', status: g.status ?? 1 };
 }
@@ -155,7 +155,7 @@ export function parseOptions(argv: string[]): Options {
   };
 }
 
-/** The night worktree: made detached at the ref the first night; a slot's stream.json is never replaced, a night worktree's is written so gate.ps1 runs it at priority 5. */
+/** The night worktree: made detached at the ref the first night; a slot's stream.json is never replaced, a night worktree's is written so `wst gate` runs it at priority 5. */
 function prepareWorktree(note: RepoNote, folder: string, commit: string, log: (l: string) => void): void {
   if (!existsSync(folder)) {
     log(`  making the night worktree ${folder}`);
@@ -193,7 +193,7 @@ export async function runNight(o: Options, log: (l: string) => void = console.lo
       continue;
     }
     const gates = r.gates.filter((g) => !o.gates || o.gates.includes(g));
-    if (o.dryRun) { log(`  would run, at priority ${PRIORITY}, in ${folder}: ${gates.map((g) => `gate.ps1 ${g}`).join(', then ')}`); continue; }
+    if (o.dryRun) { log(`  would run, at priority ${PRIORITY}, in ${folder}: ${gates.map((g) => `wst gate ${g}`).join(', then ')}`); continue; }
     prepareWorktree(note, folder, commit, log);
     if (r.ui && gates.some((g) => g.includes('ui-') || g.startsWith('hwui'))) {
       const ui = resolve(folder, r.ui);
@@ -207,7 +207,7 @@ export async function runNight(o: Options, log: (l: string) => void = console.lo
     }
     const runs: GateRun[] = [];
     for (const gate of gates) {
-      log(`  gate.ps1 ${gate} -Stream ${folder} -Priority ${PRIORITY}`);
+      log(`  wst gate ${gate} --stream ${folder} --priority ${PRIORITY}`);
       const g = (o.runGate ?? runGateThroughQueue)(gate, folder);
       const run = readGateOutput(gate, g.stdout, g.status);
       log(`  ${run.result}`);

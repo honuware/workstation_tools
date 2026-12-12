@@ -1,0 +1,954 @@
+// Batch requests (8.5, Workflow.md § Batch requests, plan D18 *Batches*): one question in, one answer
+// out, no tools, through the Message Batches API at half price, paid with the credit. A closer can't
+// wait on the network, so it leaves a request "due" in the state folder; the tick sends what's due,
+// collects every open batch every ten minutes, writes each answer where the table says, resends a
+// batch not back in 24 hours once, and moves an item on when every batch it waits on is in.
+//
+// The fixed instructions go first, in the system prompt, marked for caching; `## This request` is
+// the user message; `## Done when` is never sent. WST_BATCH_FAKE=<folder> swaps the API for files
+// (tests, C2): a request batch is written there, and its answers are read from <id>.results.jsonl.
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import Anthropic from '@anthropic-ai/sdk';
+import { appendSeen, readSeen, seenDecision, today as seenToday } from '../../packet/checks/baselines.mts';
+import type { CaptureResult } from '../../packet/checks/summary.mts';
+import { latestRun, walkthroughLines } from './checks.ts';
+import { addSpend, creditSettings, creditView, mayStart } from './credit.ts';
+import { budget, loadWorkflow } from './definitions.ts';
+import { getFinding, getItem, getRepo, list, listFindings, listItems, num, prop, readStatus, slotPlace, writeStatus } from './items.ts';
+import type { Item } from './items.ts';
+import { appendJsonl, parseArgs, Refusal, STAGE_BUDGETS, tell, writeItem, writeNoteBody } from './kernel.ts';
+import type { TransitionKey } from './transitions.ts';
+import type { Args } from './kernel.ts';
+import { displayTime, localStamp, now, stateDir, toolsDir, workflowDir, workVault } from './paths.ts';
+import { recordDecision } from './state.ts';
+import { createTask } from './tasks.ts';
+import { linkTarget, ownerAlive, readTable, readText, setSection, VaultError, withLock } from './vault.ts';
+import type { PropertyValue } from './vault.ts';
+
+// ---------------------------------------------------------------- the table and the prices
+
+export interface RequestDef { name: string; model: string; effort: string; prompt: string; maxTokens: number }
+
+export function requestDefs(dir = workflowDir()): Map<string, RequestDef> {
+  const text = readText(path.join(dir, 'Workflow.md'));
+  const out = new Map<string, RequestDef>();
+  for (const r of readTable(text, 'Workflow.md', 'Batch requests', ['Request', 'Model', 'Effort', 'Prompt', 'Sent by', 'The answer goes to', 'Max output tokens'])) {
+    out.set(r.cells.Request, { name: r.cells.Request, model: r.cells.Model, effort: r.cells.Effort, prompt: r.cells.Prompt, maxTokens: Number(r.cells['Max output tokens']) });
+  }
+  return out;
+}
+
+export interface Price { input: number; output: number; cacheWrite: number; cacheRead: number }
+
+export function batchPrices(dir = workflowDir()): Map<string, Price> {
+  const text = readText(path.join(dir, 'Workflow.md'));
+  const out = new Map<string, Price>();
+  for (const r of readTable(text, 'Workflow.md', 'The credit', ['Model', 'Input', 'Output', 'Cache write', 'Cache read'])) {
+    out.set(r.cells.Model, { input: Number(r.cells.Input), output: Number(r.cells.Output), cacheWrite: Number(r.cells['Cache write']), cacheRead: Number(r.cells['Cache read']) });
+  }
+  return out;
+}
+
+export interface Usage { input_tokens?: number; output_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number }
+
+/** P1: a batch answer's cost, at the batch prices. */
+export function requestCost(model: string, u: Usage, prices = batchPrices()): number {
+  const p = prices.get(model);
+  if (!p) throw new VaultError(`Workflow.md § The credit has no batch price for ${model}.`);
+  return ((u.input_tokens ?? 0) * p.input + (u.output_tokens ?? 0) * p.output + (u.cache_creation_input_tokens ?? 0) * p.cacheWrite + (u.cache_read_input_tokens ?? 0) * p.cacheRead) / 1_000_000;
+}
+
+// ---------------------------------------------------------------- a request's text
+
+/** Placeholders that change only when Mason edits a file, so they may sit in the cached part. */
+export const STABLE = new Set(['design_rules', 'house_rules', 'proposed_decided']);
+/** Placeholders whose value is image files, one per line: attached after the text. */
+const IMAGES = new Set(['capture', 'contact_sheets', 'frames']);
+
+export interface PromptParts { fixed: string; request: string }
+
+/** The prompt file in its two parts: from `## Fixed instructions` up to `## This request`, and from there up to `## Done when`. */
+export function promptParts(text: string, label: string): PromptParts {
+  const lines = text.split(/\r?\n/);
+  const at = (h: string): number => lines.findIndex((l) => l.trim() === h);
+  const fixedAt = at('## Fixed instructions');
+  const requestAt = at('## This request');
+  if (fixedAt < 0 || requestAt < 0 || requestAt < fixedAt) throw new VaultError(`${label} needs "## Fixed instructions" and, after it, "## This request".`);
+  let end = lines.findIndex((l, i) => i > requestAt && l.trim() === '## Done when');
+  if (end < 0) end = lines.length;
+  return { fixed: lines.slice(fixedAt, requestAt).join('\n').trim(), request: lines.slice(requestAt + 1, end).join('\n').trim() };
+}
+
+/** `wst check cache-order`'s rule: nothing but a stable placeholder before `## This request`. */
+export function cacheOrderProblems(text: string, label: string): string[] {
+  let parts: PromptParts;
+  try {
+    parts = promptParts(text, label);
+  } catch (e) {
+    return [(e as Error).message];
+  }
+  return [...parts.fixed.matchAll(/\{([a-z_]+)\}/g)].filter((m) => !STABLE.has(m[1])).map((m) => `{${m[1]}} comes before "## This request", so the start of each request would differ and nothing would be cached.`);
+}
+
+type Block = { type: 'text'; text: string } | { type: 'image'; source: { type: 'base64'; media_type: 'image/png' | 'image/jpeg'; data: string } };
+
+export interface BuiltRequest { custom_id: string; params: { model: string; max_tokens: number; system: { type: 'text'; text: string; cache_control: { type: 'ephemeral' } }[]; messages: { role: 'user'; content: Block[] }[]; output_config?: { effort: string } } }
+
+function fill(text: string, values: Record<string, string>, label: string, images: string[]): string {
+  const missing = new Set<string>();
+  const out = text.replace(/\{([a-z_]+)\}/g, (whole, k: string) => {
+    const v = values[k];
+    if (v === undefined || v === '') {
+      missing.add(k);
+      return whole;
+    }
+    if (IMAGES.has(k)) {
+      const files = v.split(/\r?\n/).filter(Boolean);
+      const first = images.length + 1;
+      images.push(...files);
+      return files.length === 1 ? `(image ${first}, attached below)` : `(images ${first} to ${images.length}, attached below, in this order)`;
+    }
+    return v;
+  });
+  if (missing.size) throw new Refusal(`${label} has no value for ${[...missing].map((m) => `{${m}}`).join(', ')}; a request is never sent with a hole in it.`);
+  return out;
+}
+
+/** One request of the batch: the fixed part cached in the system prompt, this request's part and its images as the user message. */
+export function buildRequest(def: RequestDef, customId: string, values: Record<string, string>, model = def.model): BuiltRequest {
+  const label = `prompts\\${def.prompt}.md`;
+  const parts = promptParts(readText(path.join(workflowDir(), 'prompts', `${def.prompt}.md`)), label);
+  const images: string[] = [];
+  const fixed = fill(parts.fixed, values, label, images);
+  if (images.length) throw new VaultError(`${label}: an image placeholder sits in the fixed part.`);
+  const request = fill(parts.request, values, label, images);
+  const content: Block[] = [{ type: 'text', text: request }];
+  for (const file of images) {
+    content.push({ type: 'image', source: { type: 'base64', media_type: /\.jpe?g$/i.test(file) ? 'image/jpeg' : 'image/png', data: fs.readFileSync(file).toString('base64') } });
+  }
+  return {
+    custom_id: customId,
+    params: {
+      model, max_tokens: def.maxTokens,
+      system: [{ type: 'text', text: fixed, cache_control: { type: 'ephemeral' } }],
+      messages: [{ role: 'user', content }],
+      output_config: { effort: def.effort },
+    },
+  };
+}
+
+// ---------------------------------------------------------------- the API, or files standing in for it
+
+export interface Answer { custom_id: string; ok: boolean; text: string; usage: Usage; model: string; error: string }
+
+interface Transport {
+  send(requests: BuiltRequest[]): Promise<string>;
+  ended(id: string): Promise<boolean>;
+  results(id: string): Promise<Answer[]>;
+}
+
+function fakeTransport(folder: string): Transport {
+  return {
+    async send(requests) {
+      fs.mkdirSync(folder, { recursive: true });
+      const n = fs.readdirSync(folder).filter((f) => f.endsWith('.requests.jsonl')).length + 1;
+      const id = `msgbatch_fake_${String(n).padStart(3, '0')}`;
+      fs.writeFileSync(path.join(folder, `${id}.requests.jsonl`), requests.map((r) => JSON.stringify(r)).join('\n') + '\n');
+      return id;
+    },
+    async ended(id) {
+      return fs.existsSync(path.join(folder, `${id}.results.jsonl`));
+    },
+    async results(id) {
+      return readText(path.join(folder, `${id}.results.jsonl`)).split(/\r?\n/).filter(Boolean).map((l) => toAnswer(JSON.parse(l)));
+    },
+  };
+}
+
+function toAnswer(r: any): Answer {
+  const res = r.result ?? {};
+  if (res.type !== 'succeeded') return { custom_id: r.custom_id, ok: false, text: '', usage: {}, model: '', error: res.type === 'errored' ? `errored: ${res.error?.error?.message ?? res.error?.type ?? ''}` : String(res.type) };
+  const text = (res.message?.content ?? []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('');
+  return { custom_id: r.custom_id, ok: true, text, usage: res.message?.usage ?? {}, model: res.message?.model ?? '', error: '' };
+}
+
+function apiTransport(): Transport {
+  // The key is read here, into this client only; never into an environment, a prompt or a record.
+  const client = new Anthropic({ apiKey: fs.readFileSync(creditSettings().keyFile, 'utf8').trim(), timeout: 120_000 });
+  return {
+    async send(requests) {
+      // No retries: a retried create after a timeout could make (and bill) a second batch.
+      const b = await client.messages.batches.create({ requests: requests as any }, { maxRetries: 0 });
+      return b.id;
+    },
+    async ended(id) {
+      return (await client.messages.batches.retrieve(id)).processing_status === 'ended';
+    },
+    async results(id) {
+      const out: Answer[] = [];
+      for await (const r of await client.messages.batches.results(id)) out.push(toAnswer(r));
+      return out;
+    },
+  };
+}
+
+const transport = (): Transport => (process.env.WST_BATCH_FAKE ? fakeTransport(process.env.WST_BATCH_FAKE) : apiTransport());
+
+// ---------------------------------------------------------------- the records
+
+/** What a batch is for: which closer's or tick's request, and what waits on it. */
+export type Purpose = 'screenshots' | 'closer look' | 'design' | 'triage' | 'sorting' | 'platform text';
+
+export interface RequestMeta { custom_id: string; request: string; model: string; [k: string]: string }
+
+export interface BatchRecord {
+  id: string;
+  purpose: Purpose;
+  item: string;
+  sent: string;
+  resends: number;
+  state: 'open' | 'in' | 'resent' | 'lost';
+  /** The batch this one resends. */
+  resendOf?: string;
+  requests: RequestMeta[];
+  /** Kept so a resend sends exactly the same. */
+  file: string;
+  cost?: number;
+}
+
+export const batchesDir = (): string => path.join(stateDir(), 'batches');
+const recordFile = (id: string): string => path.join(batchesDir(), `${id}.json`);
+
+export function readRecord(id: string): BatchRecord {
+  return JSON.parse(readText(recordFile(id)));
+}
+
+function writeRecord(r: BatchRecord): void {
+  fs.mkdirSync(batchesDir(), { recursive: true });
+  const tmp = recordFile(r.id) + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(r, null, 2));
+  fs.renameSync(tmp, recordFile(r.id));
+}
+
+export function allRecords(): BatchRecord[] {
+  if (!fs.existsSync(batchesDir())) return [];
+  return fs.readdirSync(batchesDir()).filter((f) => f.endsWith('.json')).map((f) => {
+    try {
+      return JSON.parse(readText(path.join(batchesDir(), f))) as BatchRecord;
+    } catch {
+      return null;
+    }
+  }).filter((r): r is BatchRecord => !!r);
+}
+
+/** Status.md's open_batches, from the records (state.md: id, kind, item, sent, resends, what waits on it). Under the lock. */
+function writeOpenBatches(): void {
+  const lines = allRecords().filter((r) => r.state === 'open').map((r) => `${r.id} | ${r.purpose} | ${r.item || '(none)'} | ${r.sent} | ${r.resends} | ${r.requests.length} request(s)`);
+  writeStatus({ open_batches: lines });
+}
+
+// ---------------------------------------------------------------- due requests (from the closers)
+
+export interface Due { purpose: Purpose; item: string; findings?: string[]; at: string }
+
+const dueDir = (): string => path.join(batchesDir(), 'due');
+
+/** A closer asks for a batch: the tick sends it. Written whole (a rename), so a crash never leaves half a request. */
+export function queueDue(purpose: Purpose, item: string, extra: Partial<Due> = {}): void {
+  fs.mkdirSync(dueDir(), { recursive: true });
+  const file = path.join(dueDir(), `${Date.now()}-${process.pid}-${purpose.replace(/\W+/g, '-')}.json`);
+  fs.writeFileSync(file + '.tmp', JSON.stringify({ purpose, item, at: localStamp(), ...extra }));
+  fs.renameSync(file + '.tmp', file);
+}
+
+export function dueRequests(): { file: string; due: Due }[] {
+  if (!fs.existsSync(dueDir())) return [];
+  return fs.readdirSync(dueDir()).filter((f) => f.endsWith('.json')).sort().map((f) => ({ file: path.join(dueDir(), f), due: JSON.parse(readText(path.join(dueDir(), f))) as Due }));
+}
+
+// ---------------------------------------------------------------- sending
+
+export interface Planned { request: BuiltRequest; meta: RequestMeta }
+
+/** The mark written just before a batch goes out, and removed once its record is written. */
+export function sendingMark(key: string): string {
+  return path.join(batchesDir(), 'sending', `${createHash('sha256').update(key).digest('hex').slice(0, 24)}.json`);
+}
+
+/**
+ * Sends with the mark in place, so a tick stopped between the send and the record never sends
+ * (and pays for) it a second time: the next tick finds the mark and gives up on it instead.
+ */
+async function sendOnce(mark: string, requests: BuiltRequest[], t: Transport = transport()): Promise<string> {
+  fs.mkdirSync(path.dirname(mark), { recursive: true });
+  fs.writeFileSync(mark, JSON.stringify({ at: localStamp(), requests: requests.length }));
+  try {
+    return await t.send(requests);
+  } catch (e) {
+    // Refused or unreachable before anything was made: it may be sent again.
+    fs.rmSync(mark, { force: true });
+    throw e;
+  }
+}
+
+/** Sends one batch, if the credit allows it (P7). Returns its record, or why it wasn't sent. */
+export async function sendBatch(purpose: Purpose, item: string, planned: Planned[], at: Date = now(), key = ''): Promise<{ record: BatchRecord | null; why: string }> {
+  if (!planned.length) return { record: null, why: 'nothing to send' };
+  fs.mkdirSync(batchesDir(), { recursive: true });
+  // `key` names the request (the due file); without one, every call is its own.
+  const intent = sendingMark(key || `${planned.map((p) => p.meta.custom_id).join('|')} ${Date.now()} ${process.pid}`);
+  let record: BatchRecord | null = null;
+  if (fs.existsSync(intent)) {
+    const sentAs = String(JSON.parse(readText(intent)).id ?? '');
+    if (!sentAs) return { record: null, why: 'a tick was stopped while sending it, so it may have gone already; it is not sent twice' };
+    // Sent and recorded by a tick stopped before it finished: finish its bookkeeping, don't send again.
+    record = allRecords().find((r) => r.id === sentAs) ?? null;
+    if (!record) return { record: null, why: `it went as ${sentAs}, but that batch has no record` };
+  } else {
+    const prices = batchPrices();
+    const cap = planned.reduce((n, p) => n + requestCost(p.meta.model, { output_tokens: p.request.params.max_tokens, input_tokens: 20_000 }, prices), 0);
+    const verdict = mayStart(purpose === 'platform text' ? 'daily' : 'items', cap, at);
+    if (!verdict.ok) return { record: null, why: verdict.why };
+    const id = await sendOnce(intent, planned.map((p) => p.request));
+    const file = path.join(batchesDir(), `${id}.requests.jsonl`);
+    fs.writeFileSync(file, planned.map((p) => JSON.stringify(p.request)).join('\n') + '\n');
+    record = { id, purpose, item, sent: localStamp(at), resends: 0, state: 'open', requests: planned.map((p) => p.meta), file };
+    writeRecord(record);
+    fs.writeFileSync(intent, JSON.stringify({ at: localStamp(), id }));
+  }
+  const sent = record;
+  withLock(() => {
+    writeOpenBatches();
+    if (item) {
+      const it = getItem(item);
+      if (!list(it, 'batches').includes(sent.id)) writeItem(it, { batches: [...list(it, 'batches'), sent.id] });
+    }
+  });
+  return { record: sent, why: '' };
+}
+
+// ---------------------------------------------------------------- what each purpose sends
+
+const isPhone = (c: { size: string }): boolean => c.size.startsWith('phone');
+const isDesktop = (c: { size: string }): boolean => c.size === 'desktop' || c.size === 'wide';
+const sizeWidth = (size: string): string => ({ 'phone-small': '360', 'phone-se': '375', phone: '390', 'phone-large': '430', 'phone-320': '320', 'phone-landscape': '844', tablet: '768', 'tablet-landscape': '1024', desktop: '1280', wide: '2560' } as Record<string, string>)[size] ?? size;
+
+export function seenFile(): string {
+  return path.join(workVault(), 'media', 'Baselines', 'seen.md');
+}
+
+/** The captures of the item's latest run that a model looks at (Workflow.md § Batch requests; P3's step). */
+export function screenshotPlan(item: Item, step: number): Planned[] {
+  const run = latestRun(item.name);
+  if (!run) return [];
+  const defs = requestDefs();
+  const haiku = defs.get('screenshot review')!;
+  const sonnet = defs.get('screenshot review, closer look')!;
+  const seen = readSeen(seenFile());
+  const out: Planned[] = [];
+  for (const s of run.data.steps ?? []) {
+    const captures = (s.checks?.captures ?? []) as CaptureResult[];
+    const stepChanged = captures.some((c) => c.baseline === 'changed');
+    for (const c of captures) {
+      if (!seenDecision(c.hash, seen).send) continue;
+      if (step >= 2 && !isPhone(c) && !isDesktop(c)) continue;
+      const flagged = c.findings.some((f) => !f.expected && f.severity !== 'info');
+      // Sonnet: the phone captures of a changed step, and anything a script flagged; from step 1, only what's flagged.
+      const closer = flagged || (step === 0 && stepChanged && isPhone(c));
+      const values = captureValues(run.folder, s, c);
+      const customId = `${s.id}-${c.id}`.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 64);
+      out.push({ request: buildRequest(haiku, `h-${customId}`.slice(0, 64), values), meta: { custom_id: `h-${customId}`.slice(0, 64), request: haiku.name, model: haiku.model, step: s.id, capture: c.id, size: c.size, engine: c.engine, hash: c.hash, run: run.folder } });
+      if (closer) out.push({ request: buildRequest(sonnet, `s-${customId}`.slice(0, 64), { ...values, haiku_findings: '(not yet: this request went with Haiku\'s, in the same batch)' }), meta: { custom_id: `s-${customId}`.slice(0, 64), request: sonnet.name, model: sonnet.model, step: s.id, capture: c.id, size: c.size, engine: c.engine, hash: c.hash, run: run.folder } });
+    }
+  }
+  return out;
+}
+
+function captureValues(runFolder: string, s: { id: string; text: string; expects?: { text: string }[] }, c: CaptureResult): Record<string, string> {
+  const marksFile = path.join(runFolder, (c.marked ?? c.file).replace(/\.marked\.png$|\.png$/, '.marks.json'));
+  let marks = '(none)';
+  try {
+    marks = (JSON.parse(readText(marksFile)) as { n?: number; number?: number; role?: string; name?: string }[]).map((m, i) => `${m.n ?? m.number ?? i + 1}. ${m.role ?? ''} "${m.name ?? ''}"`).join('\n') || '(none)';
+  } catch {
+    /* no marks file: none listed */
+  }
+  const scripts = c.findings.filter((f) => !f.expected && f.severity !== 'info');
+  return {
+    step: s.id, step_text: s.text || s.id, expect: (s.expects ?? []).map((e) => e.text).join('; ') || '(nothing listed)',
+    size: `${sizeWidth(c.size)} px (${c.size})`, engine: c.engine,
+    script_findings: scripts.length ? scripts.map((f, i) => `${i + 1}. ${f.source} ${f.kind}: ${f.detail}`).join('\n') : '- none',
+    marks, capture: path.join(runFolder, c.marked ?? c.file),
+  };
+}
+
+function designPlan(item: Item, step: number): Planned[] {
+  const run = latestRun(item.name);
+  const def = requestDefs().get('design')!;
+  const steps = (run?.data.steps ?? []).filter((s) => (s.checks?.captures ?? []).some((c) => c.baseline === 'changed'));
+  const sheets = steps.map((s) => s.checks?.contactSheet).filter((x): x is string => !!x).map((f) => path.join(run!.folder, f));
+  const findings = steps.map((s) => {
+    const review = (s.checks?.captures ?? []).flatMap((c) => c.findings.filter((f) => f.source === 'review'));
+    return `- ${s.id}: ${review.length ? review.map((f) => `${f.kind}: ${f.detail}`).join('; ') : 'nothing found'}`;
+  }).join('\n');
+  const rules = path.join(workflowDir(), 'Design rules.md');
+  const model = step >= 3 ? 'claude-sonnet-5-5' : def.model;
+  const values: Record<string, string> = {
+    ...stringValues(item), design_rules: fs.existsSync(rules) ? readText(rules) : '', review_findings: findings || '- none', contact_sheets: sheets.join('\n'),
+  };
+  return [{ request: buildRequest(def, 'design', values, model), meta: { custom_id: 'design', request: def.name, model, steps: steps.map((s) => s.id).join(',') } }];
+}
+
+function stringValues(item: Item): Record<string, string> {
+  const doc = prop(item, 'doc');
+  let plan = '';
+  try {
+    const lines = readText(doc).split(/\r?\n/);
+    const head = lines.findIndex((l) => new RegExp(`^#+ .*\\b${prop(item, 'phase').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(l));
+    if (head >= 0) {
+      const level = lines[head].match(/^#+/)![0].length;
+      const end = lines.findIndex((l, i) => i > head && new RegExp(`^#{1,${level}} `).test(l));
+      plan = lines.slice(head, end < 0 ? undefined : end).join('\n');
+    }
+  } catch {
+    plan = '';
+  }
+  return { item: item.name, phase: prop(item, 'phase'), plan_text: plan || '(the phase text could not be read)' };
+}
+
+function triagePlan(names: string[]): Planned[] {
+  const def = requestDefs().get('triage')!;
+  const status = readStatus();
+  return names.map((name, i) => {
+    const f = getFinding(name);
+    const related = linkTarget(f.props.related_item);
+    const item = related ? getItem(related) : null;
+    const run = item ? prop(item, 'run') : '';
+    const open = listFindings().filter((o) => o.name !== f.name && prop(o, 'status') === 'open' && prop(o, 'page') === prop(f, 'page'));
+    const touches = item?.text.match(/^\*\*Touches:\*\*\s*(.+)$/m)?.[1] ?? '';
+    const values = {
+      finding: f.name, finding_text: f.text,
+      open_findings: open.length ? open.map((o) => `- ${o.name} (${prop(o, 'fingerprint')})`).join('\n') : '- none',
+      surface: item ? (run && fs.existsSync(path.join(run, 'surface.md')) ? readText(path.join(run, 'surface.md')) : `(the item reported ${prop(item, 'user_surface') || 'no'} user surface)`) : 'none: this is an explore finding',
+      touches: touches || '(none)', findings_items_tonight: String(status.findings_items_tonight ?? 0),
+    };
+    const id = `t${i + 1}`;
+    return { request: buildRequest(def, id, values), meta: { custom_id: id, request: def.name, model: def.model, finding: f.name } };
+  });
+}
+
+function sortingPlan(item: Item): Planned[] {
+  const def = requestDefs().get('sorting your tweaks')!;
+  const entries = item.text.match(/^## Opportunities for improvement\s*\n([\s\S]*?)(?=^## |(?![\s\S]))/m)?.[1]?.trim();
+  if (!entries) return [];
+  const read = (f: string): string => (fs.existsSync(f) ? readText(f) : '');
+  const values = {
+    entries, design_rules: read(path.join(workflowDir(), 'Design rules.md')), house_rules: read(path.join(workflowDir(), 'House rules.md')) || '(none)',
+    proposed_decided: read(path.join(workVault(), 'Proposed rules.md')) || '(none)', item: item.name,
+  };
+  return [{ request: buildRequest(def, 'sorting', values), meta: { custom_id: 'sorting', request: def.name, model: def.model } }];
+}
+
+/** Sends what the closers left due. A due request the credit can't pay for marks the check skipped (P6). */
+export async function sendDue(at: Date = now()): Promise<string[]> {
+  const lines: string[] = [];
+  const step = creditView(at).step;
+  for (const { file, due } of dueRequests()) {
+    let item: Item | null = null;
+    try {
+      item = due.item ? getItem(due.item) : null;
+    } catch {
+      fs.rmSync(file, { force: true });
+      continue;
+    }
+    if (due.purpose === 'triage') {
+      // Triage reads `reproduced`: a bug or security finding is replayed first (Workflow.md § Findings).
+      const waiting = (due.findings ?? []).filter((n) => needsReplay(n));
+      if (waiting.length) {
+        for (const n of waiting) startReplay(n);
+        lines.push(`triage for ${due.item || 'findings'} waits for ${waiting.length} replay(s)`);
+        continue;
+      }
+    }
+    let planned: Planned[] = [];
+    try {
+      planned = due.purpose === 'screenshots' && item ? screenshotPlan(item, step)
+        : due.purpose === 'design' && item ? designPlan(item, step)
+          : due.purpose === 'triage' ? triagePlan(due.findings ?? [])
+            : due.purpose === 'sorting' && item ? sortingPlan(item)
+              : [];
+    } catch (e) {
+      lines.push(`${due.purpose} for ${due.item || 'findings'} not sent: ${(e as Error).message}`);
+      if (item) withLock(() => noteLine(getItem(item!.name), `The ${due.purpose} request couldn't be made: ${(e as Error).message}`));
+      fs.rmSync(file, { force: true });
+      continue;
+    }
+    const { record, why } = planned.length ? await sendBatch(due.purpose, due.item, planned, at, path.basename(file)) : { record: null, why: 'nothing to send' };
+    if (record) lines.push(`sent ${record.id}: ${due.purpose} for ${due.item || 'findings'}, ${record.requests.length} request(s)`);
+    else {
+      lines.push(`${due.purpose} for ${due.item || 'findings'} not sent: ${why}`);
+      if (item && why !== 'nothing to send') withLock(() => skipped(getItem(item!.name), due.purpose, why));
+      // Every capture seen before: nothing to send, and the step lines already carry the earlier findings.
+    }
+    fs.rmSync(file, { force: true });
+  }
+  withLock(() => advanceWaiting(at, lines));
+  return lines;
+}
+
+const replayMark = (finding: string): string => path.join(batchesDir(), 'replays', `${finding.replace(/[^\w.-]+/g, '_')}.json`);
+
+/** A bug or security finding with a script and no replay result yet; one whose replay already ran and failed to answer isn't waited on. */
+function needsReplay(name: string): boolean {
+  let f: Item;
+  try {
+    f = getFinding(name);
+  } catch {
+    return false;
+  }
+  if (!['bug', 'security'].includes(prop(f, 'kind')) || !prop(f, 'replay_script') || prop(f, 'reproduced')) return false;
+  const mark = replayMark(name);
+  if (!fs.existsSync(mark)) return true;
+  const { pid, started } = JSON.parse(readText(mark));
+  // A mark with no process yet: the tick that wrote it was stopped before starting the replay (startReplay retries it).
+  if (!Number(pid)) return true;
+  return ownerAlive(Number(pid), Number(started) || undefined);
+}
+
+/** Starts `wst replay <finding>` in the background, once (it queues on the build queue like any gate). */
+function startReplay(name: string): void {
+  const mark = replayMark(name);
+  if (fs.existsSync(mark)) {
+    // Marked first, then started: a mark with no process, older than two minutes, is a start a killed tick never made.
+    const { pid } = JSON.parse(readText(mark));
+    if (Number(pid) || Date.now() - fs.statSync(mark).mtimeMs < 120_000) return;
+  }
+  fs.mkdirSync(path.dirname(mark), { recursive: true });
+  fs.writeFileSync(mark, JSON.stringify({ pid: 0, at: localStamp() }));
+  // The item's own slot, which the break-it run left at the build it found the bug in; an explore run's finding replays on the repo note's night slot.
+  const slotArgs: string[] = [];
+  try {
+    const related = linkTarget(getFinding(name).props.related_item);
+    const item = related ? getItem(related) : null;
+    if (item && prop(item, 'slot')) slotArgs.push('--slot', slotPlace(getRepo(linkTarget(item.props.repo)), prop(item, 'slot')).folder);
+  } catch {
+    /* no item: the default slot */
+  }
+  const child = spawn(process.execPath, ['--no-warnings', '--experimental-strip-types', path.join(toolsDir(), 'core', 'src', 'wst.ts'), 'replay', name, ...slotArgs], {
+    detached: true, stdio: 'ignore', windowsHide: true, env: { ...process.env, WST_ITEM: '', WST_STAGE: '', WST_RUN: '' },
+  });
+  child.unref();
+  fs.writeFileSync(mark, JSON.stringify({ pid: child.pid ?? 0, started: Date.now(), at: localStamp() }));
+}
+
+function noteLine(item: Item, line: string): void {
+  writeNoteBody(item, (t) => t.replace(/\s*$/, `\n\n*${displayTime()}: ${line}*\n`));
+}
+
+/** P6, and a batch not back after its resend: the item goes on without the check, and its note says so. */
+function skipped(item: Item, purpose: Purpose, why: string): void {
+  const check = purpose === 'design' ? 'design' : purpose === 'triage' ? 'breakit' : 'screenshots';
+  // A design that won't come counts as answered (with nothing), so the item goes on to Mason.
+  writeItem(item, { skipped_checks: [...new Set([...list(item, 'skipped_checks'), check])], ...(purpose === 'design' ? { design_answered: 'skipped', design_defects: 0 } : {}) });
+  if (purpose === 'design') writeNoteBody(getItem(item.name), (t) => setSection(t, 'Design', [`**Skipped:** ${why}.`]));
+  else noteLine(getItem(item.name), `The ${purpose} check was skipped: ${why}.`);
+}
+
+// ---------------------------------------------------------------- collecting
+
+/** Every ten minutes: each open batch that's ended is read and its answers written; one not back in 24 hours is resent once, then given up. */
+export async function collectBatches(at: Date = now()): Promise<string[]> {
+  const lines: string[] = [];
+  const open = allRecords().filter((x) => x.state === 'open');
+  // The client (and the key file it reads) only when there's a batch to ask about: no credit, no key, no call.
+  const t = open.length ? transport() : null;
+  for (const r of open) {
+    if (!t) break;
+    if (await t.ended(r.id)) {
+      const answers = await t.results(r.id);
+      const prices = batchPrices();
+      let cost = 0;
+      const dir = path.join(batchesDir(), r.id);
+      fs.mkdirSync(dir, { recursive: true });
+      for (const a of answers) {
+        const meta = r.requests.find((m) => m.custom_id === a.custom_id);
+        if (meta && a.ok) cost += requestCost(meta.model, a.usage, prices);
+        fs.writeFileSync(path.join(dir, `${a.custom_id}.md`), a.ok ? a.text : `(no answer: ${a.error})`);
+      }
+      if (cost) addSpend(r.purpose === 'platform text' ? 'daily' : 'items', cost, `${r.purpose} batch ${r.id}`, r.item, at, true);
+      // A tick killed after the answers were written but before the record says so doesn't write them twice.
+      const written = path.join(dir, 'written');
+      withLock(() => {
+        if (!fs.existsSync(written)) {
+          writeAnswers(r, answers);
+          fs.writeFileSync(written, localStamp(at));
+        }
+        writeRecord({ ...r, state: 'in', cost });
+        writeOpenBatches();
+      });
+      lines.push(`${r.id} is in: ${answers.filter((a) => a.ok).length} of ${r.requests.length} answered, ${cost.toFixed(4)} USD`);
+      continue;
+    }
+    if (at.getTime() - new Date(r.sent).getTime() < 24 * 3600_000) continue;
+    const limit = budget(loadWorkflow(), 'batch_resends');
+    if (r.resends < limit) {
+      const requests = readText(r.file).split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l) as BuiltRequest);
+      const intent = sendingMark(`resend of ${r.id}`);
+      if (fs.existsSync(intent)) {
+        // A tick was stopped while resending it: the resend may have gone, so it isn't sent again.
+        withLock(() => {
+          writeRecord({ ...r, state: 'lost' });
+          writeOpenBatches();
+          if (r.item) skipped(getItem(r.item), r.purpose, 'a tick was stopped while resending the batch, so it was not sent a third time');
+        });
+        lines.push(`${r.id}: a tick was stopped while resending it; not sent again`);
+        continue;
+      }
+      const id = await sendOnce(intent, requests, t);
+      const file = path.join(batchesDir(), `${id}.requests.jsonl`);
+      writeRecord({ ...r, id, file, sent: localStamp(at), resends: r.resends + 1, resendOf: r.id, state: 'open' });
+      writeRecord({ ...r, state: 'resent' });
+      fs.copyFileSync(r.file, file);
+      fs.rmSync(intent, { force: true });
+      withLock(() => {
+        if (r.item) {
+          const it = getItem(r.item);
+          writeItem(it, { batches: list(it, 'batches').map((b) => (b === r.id ? id : b)), batch_resends: num(it, 'batch_resends') + 1 });
+        }
+        writeOpenBatches();
+      });
+      lines.push(`${r.id} wasn't back in 24 hours: resent as ${id}`);
+    } else {
+      withLock(() => {
+        writeRecord({ ...r, state: 'lost' });
+        writeOpenBatches();
+        if (r.item) skipped(getItem(r.item), r.purpose, "the batch didn't come back after a resend");
+      });
+      lines.push(`${r.id} wasn't back after its resend: ${r.item || 'its findings'} go(es) on without it`);
+    }
+  }
+  withLock(() => advanceWaiting(at, lines));
+  return lines;
+}
+
+// ---------------------------------------------------------------- writing the answers
+
+function writeAnswers(r: BatchRecord, answers: Answer[]): void {
+  const byId = new Map(answers.map((a) => [a.custom_id, a]));
+  if (r.purpose === 'screenshots' || r.purpose === 'closer look') return writeScreenshotAnswers(r, byId);
+  if (r.purpose === 'design') return writeDesignAnswer(r, byId.get('design'));
+  if (r.purpose === 'triage') return writeTriageAnswers(r, byId);
+  if (r.purpose === 'sorting') return writeSortingAnswer(r, byId.get('sorting'));
+}
+
+/** A screenshot answer as the validator's review-answer check reads it. */
+export function parseReviewAnswer(text: string): { verdict: string; checks: string[]; findings: { element: string; kind: string; text: string }[]; problems: string[] } {
+  const lines = text.trim().split(/\r?\n/).map((l) => l.trimEnd());
+  const problems: string[] = [];
+  const verdict = lines.find((l) => l.startsWith('VERDICT:'))?.slice(8).trim() ?? '';
+  if (!/^(ok|findings)$/.test(verdict)) problems.push(`VERDICT is "${verdict || '(none)'}", not ok or findings.`);
+  const checksAt = lines.indexOf('CHECKS:');
+  const findingsAt = lines.indexOf('FINDINGS:');
+  if (checksAt < 0 || findingsAt < 0 || findingsAt < checksAt) problems.push('The answer needs CHECKS: and then FINDINGS:.');
+  const checks = checksAt >= 0 ? lines.slice(checksAt + 1, findingsAt < 0 ? undefined : findingsAt).filter((l) => l.startsWith('- ') && l !== '- none') : [];
+  const findings: { element: string; kind: string; text: string }[] = [];
+  for (const l of findingsAt >= 0 ? lines.slice(findingsAt + 1).filter((x) => x.startsWith('- ') && x !== '- none') : []) {
+    const m = l.match(/^- (element \d+|page): (broken|cut off|overlapping|unreadable|misaligned|confusing|differs from the step): (.+)$/);
+    if (!m) problems.push(`Not a finding line: "${l}".`);
+    else findings.push({ element: m[1], kind: m[2], text: m[3] });
+  }
+  if (verdict === 'ok' && findings.length) problems.push('VERDICT: ok with findings listed.');
+  if (verdict === 'findings' && !findings.length) problems.push('VERDICT: findings with none listed.');
+  return { verdict, checks, findings, problems };
+}
+
+function writeScreenshotAnswers(r: BatchRecord, byId: Map<string, Answer>): void {
+  const item = r.item ? getItem(r.item) : null;
+  const runFolder = r.requests[0]?.run;
+  if (!runFolder || !fs.existsSync(path.join(runFolder, 'walkthrough.json'))) return;
+  const file = path.join(runFolder, 'walkthrough.json');
+  const data = JSON.parse(readText(file));
+  const seen: Parameters<typeof appendSeen>[1] = [];
+  for (const meta of r.requests) {
+    const a = byId.get(meta.custom_id);
+    const step = (data.steps ?? []).find((s: any) => s.id === meta.step);
+    const capture = (step?.checks?.captures ?? []).find((c: any) => c.id === meta.capture);
+    if (!a?.ok || !capture) continue;
+    const parsed = parseReviewAnswer(a.text);
+    if (parsed.problems.length) {
+      capture.findings.push({ source: 'review', kind: 'unreadable answer', severity: 'info', detail: `${meta.request}: ${parsed.problems[0]}` });
+      continue;
+    }
+    for (const f of parsed.findings) capture.findings.push({ source: 'review', kind: f.kind, severity: 'warning', selector: f.element, detail: `${meta.model.includes('sonnet') ? 'Sonnet' : 'Haiku'}: ${f.text}` });
+    seen.push({ hash: meta.hash, model: meta.model, date: seenToday(), status: parsed.findings.length ? 'open' : 'passed', findings: parsed.findings.map((f) => `${f.element}: ${f.kind}: ${f.text}`).join('; ') });
+  }
+  fs.writeFileSync(file, JSON.stringify(data, null, 2));
+  if (seen.length) appendSeen(seenFile(), seen);
+  // The step lines in ## Walkthrough are made from walkthrough.json, so they carry the answers now.
+  const run = item ? latestRun(item.name) : null;
+  if (item && run && run.folder === runFolder) writeNoteBody(item, (t) => setSection(t, 'Walkthrough', walkthroughLines(run)));
+}
+
+export interface DesignAnswer { defects: { rule: string; step: string; width: string; what: string }[]; suggestions: { step: string; width: string; what: string; general: boolean }[]; clean: string; problems: string[] }
+
+export function parseDesignAnswer(text: string, ruleIds: Set<string> | null = null, steps: Set<string> | null = null): DesignAnswer {
+  const out: DesignAnswer = { defects: [], suggestions: [], clean: '', problems: [] };
+  for (const l of text.trim().split(/\r?\n/).map((x) => x.trim()).filter(Boolean)) {
+    let m = l.match(/^DEFECT: (DR\d+) \| ([^|]+?) \| ([^|]+?) \| (.+)$/);
+    if (m) {
+      out.defects.push({ rule: m[1], step: m[2], width: m[3], what: m[4] });
+      if (ruleIds && !ruleIds.has(m[1])) out.problems.push(`${m[1]} isn't a rule in Design rules.md.`);
+      if (steps && !steps.has(m[2])) out.problems.push(`${m[2]} isn't a changed step in the request.`);
+      continue;
+    }
+    m = l.match(/^SUGGESTION: ([^|]+?) \| ([^|]+?) \| (.+?) \| general: (yes|no)$/);
+    if (m) {
+      out.suggestions.push({ step: m[1], width: m[2], what: m[3], general: m[4] === 'yes' });
+      if (steps && !steps.has(m[1])) out.problems.push(`${m[1]} isn't a changed step in the request.`);
+      continue;
+    }
+    m = l.match(/^CLEAN: (.+)$/);
+    if (m && !out.clean) {
+      out.clean = m[1];
+      continue;
+    }
+    out.problems.push(`Not a DEFECT, SUGGESTION or one CLEAN line: "${l}".`);
+  }
+  if (out.clean && (out.defects.length || out.suggestions.length)) out.problems.push('CLEAN with defects or suggestions.');
+  if (!out.clean && !out.defects.length && !out.suggestions.length) out.problems.push('An empty answer.');
+  if (out.defects.length > 12 || out.suggestions.length > 12) out.problems.push('More than 12 defects or suggestions.');
+  return out;
+}
+
+export function designRuleIds(): Set<string> {
+  const file = path.join(workflowDir(), 'Design rules.md');
+  return new Set(fs.existsSync(file) ? [...readText(file).matchAll(/\bDR(\d+)\b/g)].map((m) => `DR${m[1]}`) : []);
+}
+
+/** submitDesign (the kernel's closer): `## Design` from the answer, in templates\sections\design.md's format. */
+export function designSection(a: DesignAnswer, changedSteps: number, at: Date, before: string[] | null): string[] {
+  const when = displayTime(at);
+  if (before) {
+    // The recheck: the first review's section stays; a line under its header, and each defect still there marked.
+    const still = (line: string): boolean => a.defects.some((d) => line.includes(`${d.rule} · ${d.step} ·`));
+    const out: string[] = [];
+    let open = 0;
+    for (let i = 0; i < before.length; i++) {
+      out.push(before[i]);
+      if (i === 0) out.push(`*Recheck, ${when}: ${a.defects.length ? `${a.defects.length} defect${a.defects.length === 1 ? '' : 's'} still open` : 'none open'}.*`);
+      if (/^- \*\*D\d+\.\*\*/.test(before[i]) && still(before[i])) {
+        let j = i + 1;
+        while (j < before.length && /^\s+- /.test(before[j])) out.push(before[j++]);
+        out.push('  - Still open after the fix.');
+        open++;
+        i = j - 1;
+      }
+    }
+    void open;
+    return out;
+  }
+  const head = `*Design review, ${when}: ${changedSteps} changed steps, ${a.defects.length} defects, ${a.suggestions.length} suggestions.*`;
+  return [
+    head, ...(a.clean ? [`*${a.clean}*`] : []), '',
+    '### Defects', ...(a.defects.length ? a.defects.map((d, i) => `- **D${i + 1}.** ${d.rule} · ${d.step} · ${d.width}: ${d.what}`) : ['None.']), '',
+    '### Suggestions', ...(a.suggestions.length ? a.suggestions.map((s, i) => `- [ ] **S${i + 1}.** ${s.step} · ${s.width}: ${s.what}${s.general ? ' *General.*' : ''}`) : ['None.']),
+  ];
+}
+
+function writeDesignAnswer(r: BatchRecord, a: Answer | undefined): void {
+  const item = getItem(r.item);
+  if (!a?.ok) return skipped(item, 'design', `the design request had no answer (${a?.error || 'missing'})`);
+  const steps = new Set((r.requests[0]?.steps ?? '').split(',').filter(Boolean));
+  const parsed = parseDesignAnswer(a.text, designRuleIds(), steps);
+  if (parsed.problems.length) return skipped(item, 'design', `the design answer didn't keep to its form (${parsed.problems[0]})`);
+  const recheck = num(item, 'design_fix_rounds') > 0;
+  const before = recheck ? (item.text.match(/^## Design\s*\n([\s\S]*?)(?=^## |(?![\s\S]))/m)?.[1] ?? '').trimEnd().split(/\r?\n/) : null;
+  const lines = designSection(parsed, steps.size, now(), before);
+  const written = writeNoteBody(item, (t) => setSection(t, 'Design', lines));
+  writeItem(written, { design_defects: parsed.defects.length, design_suggestions: parsed.suggestions.length, design_answered: r.id });
+}
+
+export interface TriageAnswer { fields: Record<string, string>; calls: string[]; problems: string[] }
+
+const TRIAGE_FIELDS: [string, RegExp][] = [
+  ['FINDING', /.+/], ['REPRODUCED', /^(reproduced|not reproduced|not applicable)$/], ['DUPLICATE', /^(no|yes: .+)$/],
+  ['PART OF THE ITEM', /^(yes|no|not applicable)$/], ['PART WHY', /.+/], ['SIGNIFICANT', /^(yes|no|not applicable)$/], ['SIGNIFICANT WHY', /.+/],
+  ['OUTCOME', /^(dropped|duplicate|fix in the item|new work item|waiting for the night cap)$/], ['PRIORITY', /^(2 High|3 Normal|4 Low|none)$/], ['TELL', /^(at once|no)$/],
+];
+const KIND_PRIORITY: Record<string, string> = { security: '2 High', bug: '3 Normal', friction: '4 Low', 'dead end': '4 Low', design: '4 Low' };
+
+/** triage-answer: the fields in order, each a value its list allows, and calls that match the outcome; then R1 to R7 recomputed (C2). */
+export function parseTriageAnswer(text: string, finding?: { kind: string; source: string; reproduced: string }, nightCount = 0, nightCap = 10): TriageAnswer {
+  const lines = text.trim().split(/\r?\n/).map((l) => l.trim());
+  const fields: Record<string, string> = {};
+  const problems: string[] = [];
+  TRIAGE_FIELDS.forEach(([name, allowed], i) => {
+    const l = lines[i] ?? '';
+    if (!l.startsWith(`${name}: `)) return problems.push(`Line ${i + 1} isn't "${name}: …" (it's "${l}").`);
+    fields[name] = l.slice(name.length + 2).trim();
+    if (!allowed.test(fields[name])) problems.push(`${name} is "${fields[name]}", which its list doesn't allow.`);
+  });
+  if (lines[TRIAGE_FIELDS.length] !== 'CALLS:') problems.push('CALLS: is missing after TELL.');
+  const calls = lines.slice(TRIAGE_FIELDS.length + 1).filter(Boolean);
+  if (!calls.some((c) => c.startsWith('wst recordDecision '))) problems.push('No `wst recordDecision` call.');
+  const creates = calls.filter((c) => c.startsWith('wst createTask '));
+  if ((fields.OUTCOME === 'new work item') !== (creates.length === 1)) problems.push('A `createTask` line goes with `new work item`, and only with it.');
+  if (calls.some((c) => !/^wst (recordDecision|createTask) /.test(c))) problems.push('A call that is neither recordDecision nor createTask.');
+  if (finding && !problems.length) {
+    const want = expectedTriage(fields, finding, nightCount, nightCap);
+    for (const k of ['OUTCOME', 'PRIORITY', 'TELL'] as const) if (fields[k] !== want[k]) problems.push(`${k} is "${fields[k]}", but the rules give "${want[k]}".`);
+  }
+  return { fields, calls, problems };
+}
+
+/** triage.R1 to R7, from the answer's judgement fields and the finding's facts. */
+export function expectedTriage(f: Record<string, string>, finding: { kind: string; source: string; reproduced: string }, nightCount: number, nightCap: number): Record<'OUTCOME' | 'PRIORITY' | 'TELL', string> {
+  let outcome: string;
+  if ((finding.kind === 'bug' || finding.kind === 'security') && finding.reproduced === 'not reproduced') outcome = 'dropped';
+  else if (f.DUPLICATE?.startsWith('yes')) outcome = 'duplicate';
+  else if (finding.source === 'explore') outcome = 'new work item';
+  else if (f['PART OF THE ITEM'] === 'yes' && f.SIGNIFICANT === 'no') outcome = 'fix in the item';
+  else outcome = 'new work item';
+  if (outcome === 'new work item' && nightCount >= nightCap && finding.kind !== 'security') outcome = 'waiting for the night cap';
+  return { OUTCOME: outcome, PRIORITY: outcome === 'new work item' || outcome === 'waiting for the night cap' ? KIND_PRIORITY[finding.kind] : 'none', TELL: finding.kind === 'security' ? 'at once' : 'no' };
+}
+
+/** Splits a call line as a shell would: words, and "quoted strings" with \" inside. */
+export function splitCall(line: string): string[] {
+  const out: string[] = [];
+  const re = /"((?:[^"\\]|\\.)*)"|(\S+)/g;
+  for (const m of line.matchAll(re)) out.push(m[1] !== undefined ? m[1].replace(/\\(.)/g, '$1') : m[2]);
+  return out;
+}
+
+/** submitTriage (the kernel's closer): checks each answer, then runs its calls. A bad answer leaves the finding open, for Mason. */
+function writeTriageAnswers(r: BatchRecord, byId: Map<string, Answer>): void {
+  const cap = budget(loadWorkflow(), 'findings_items_tonight');
+  for (const meta of r.requests) {
+    const a = byId.get(meta.custom_id);
+    let f: Item;
+    try {
+      f = getFinding(meta.finding);
+    } catch {
+      continue;
+    }
+    const facts = { kind: prop(f, 'kind'), source: prop(f, 'source'), reproduced: prop(f, 'reproduced') };
+    const parsed = a?.ok ? parseTriageAnswer(a.text, facts, Number(readStatus().findings_items_tonight ?? 0), cap) : { fields: {}, calls: [], problems: [`no answer (${a?.error || 'missing'})`] };
+    if (parsed.problems.length || parsed.fields.FINDING !== f.name) {
+      const why = parsed.problems[0] ?? `it answered for "${parsed.fields.FINDING}"`;
+      appendJsonl(path.join(batchesDir(), r.id, 'triage.jsonl'), { finding: f.name, ok: false, why });
+      if (f.props.related_item) {
+        const it = getItem(linkTarget(f.props.related_item));
+        noteLine(it, `Triage of [[${f.name}]] was refused (${why}); it stays open for you.`);
+      }
+      continue;
+    }
+    for (const call of parsed.calls) {
+      const argv = splitCall(call).slice(1);
+      const args: Args = parseArgs(argv.slice(1));
+      if (argv[0] === 'recordDecision') {
+        const decision = flag(args, 'decision');
+        const words: Record<string, string> = { dropped: 'dropped: did not reproduce', duplicate: `duplicate of ${parsed.fields.DUPLICATE.replace(/^yes: /, '')}`, 'fix in the item': 'fixed in the item' };
+        recordDecision({ ...args, finding: f.name, decision: words[decision] ?? decision });
+      } else if (argv[0] === 'createTask') {
+        createTask({ ...args, finding: f.name, priority: parsed.fields.PRIORITY });
+      }
+    }
+    appendJsonl(path.join(batchesDir(), r.id, 'triage.jsonl'), { finding: f.name, ok: true, outcome: parsed.fields.OUTCOME });
+  }
+}
+
+const flag = (a: Args, k: string): string => (typeof a[k] === 'string' ? (a[k] as string) : '');
+
+function writeSortingAnswer(r: BatchRecord, a: Answer | undefined): void {
+  if (!a?.ok) return;
+  const file = path.join(workVault(), 'Proposed rules.md');
+  const head = fs.existsSync(file) ? readText(file).trimEnd() : '# Proposed rules';
+  fs.writeFileSync(file, `${head}\n\n## From [[${r.item}]], ${displayTime()}\n\n${a.text.trim()}\n`);
+}
+
+// ---------------------------------------------------------------- moving waiting items on
+
+/** An item waiting on batches moves on when every batch it waits on is in (or lost). Under the lock. */
+export function advanceWaiting(at: Date, lines: string[]): void {
+  const records = new Map(allRecords().map((r) => [r.id, r]));
+  for (const item of listItems().filter((i) => prop(i, 'status') === 'waiting-batch')) {
+    const ids = list(item, 'batches');
+    const stage = prop(item, 'stage');
+    if (stage === 'design' && !prop(item, 'design_answered') && !ids.some((id) => records.get(id)?.purpose === 'design')) {
+      // The next check: the design request goes once no screenshot batch is open.
+      const screenshotsOpen = ids.some((id) => records.get(id)?.state === 'open');
+      const due = dueRequests().some((d) => d.due.item === item.name && d.due.purpose === 'design');
+      if (!screenshotsOpen && !due && !lines.some((l) => l.includes(`design for ${item.name}`))) {
+        queueDue('design', item.name);
+        lines.push(`design for ${item.name} is due`);
+      }
+      continue;
+    }
+    if (ids.some((id) => records.get(id)?.state === 'open')) continue;
+    const mine = ids.map((id) => records.get(id)).filter((r): r is BatchRecord => !!r);
+    if (stage === 'breakit') {
+      if (!mine.some((r) => r.purpose === 'triage')) continue;
+      const fixInItem = mine.filter((r) => r.purpose === 'triage').some((r) => fs.existsSync(path.join(batchesDir(), r.id, 'triage.jsonl'))
+        && readText(path.join(batchesDir(), r.id, 'triage.jsonl')).includes('"outcome":"fix in the item"'));
+      if (fixInItem) moveOn(item, { status: 'active', stage: 'breakit-fix', stage_state: 'pending' }, 'triageInItem', lines);
+      else {
+        const next = nextCheckValues(item);
+        moveOn(item, next, next.status === 'for-you' ? 'nextCheckForYou' : 'nextCheckDesign', lines);
+      }
+      continue;
+    }
+    if (stage === 'design') {
+      if (!prop(item, 'design_answered')) continue;
+      const fixRound = num(item, 'design_defects') > 0 && num(item, 'design_fix_rounds') === 0;
+      if (fixRound) moveOn(item, { status: 'active', stage: 'design-fix', stage_state: 'pending', design_answered: '' }, 'designDefects', lines);
+      else moveOn(item, { status: 'for-you', stage: 'design', stage_state: 'done', for_you_since: localStamp(at), design_answered: '' }, 'designDone', lines);
+    }
+  }
+}
+
+function nextCheckValues(item: Item): Record<string, PropertyValue> {
+  const credit = String(readStatus().credit_state ?? 'none') || 'none';
+  if (num(item, 'changed_steps') > 0 && (credit === 'ok' || credit === 'stepped-down')) return { status: 'waiting-batch', stage: 'design', stage_state: 'done', waiting: 'waits for the design request', waiting_since: localStamp() };
+  return { status: 'for-you', stage_state: 'done', for_you_since: localStamp(), skipped_checks: num(item, 'changed_steps') > 0 ? [...new Set([...list(item, 'skipped_checks'), 'design'])] : list(item, 'skipped_checks') };
+}
+
+/** Moves a waiting item by its § Transitions row; the row's words, if it has any, go to Mason once. */
+function moveOn(item: Item, values: Record<string, PropertyValue>, key: TransitionKey, lines: string[]): void {
+  const records = new Map(allRecords().map((r) => [r.id, r]));
+  const keep = list(item, 'batches').filter((id) => records.get(id)?.state === 'open');
+  const next: Record<string, PropertyValue> = { batches: keep, ...values };
+  if (values.status !== 'waiting-batch') Object.assign(next, { waiting: '', waiting_since: '' });
+  if (values.stage !== undefined && values.stage !== prop(item, 'stage')) Object.assign(next, STAGE_BUDGETS);
+  let written = writeItem(item, next);
+  const variant = key === 'nextCheckForYou' && list(written, 'skipped_checks').includes('design') && String(readStatus().credit_state) === 'spent' ? 1 : 0;
+  const notice = tell(written, key, {}, `${key}:${prop(written, 'run')}`, variant);
+  if (notice) written = writeItem(written, { notified: [...list(written, 'notified'), notice] });
+  lines.push(`${item.name}: ${prop(written, 'status')} / ${prop(written, 'stage')}`);
+}
+
+// ---------------------------------------------------------------- wst sendBatch
+
+/** wst sendBatch --request "<name>" [--item <i>] --values-file <json> [--images a.png,b.png]: one request of any kind (the 6d.4 run's platform text). Prints the batch id. */
+export async function sendBatchCommand(args: Args): Promise<{ code: number; out: string[] }> {
+  const name = flag(args, 'request');
+  const def = requestDefs().get(name);
+  if (!def) throw new Refusal(`Workflow.md § Batch requests has no request "${name}".`, 2);
+  const valuesFile = flag(args, 'values-file');
+  if (!valuesFile || !fs.existsSync(valuesFile)) throw new Refusal('wst sendBatch takes --values-file <a JSON object of the placeholders>.', 2);
+  const values = JSON.parse(readText(valuesFile)) as Record<string, string>;
+  const purpose: Purpose = name === 'platform text' ? 'platform text' : name === 'triage' ? 'triage' : name === 'design' ? 'design' : name.startsWith('screenshot') ? 'screenshots' : 'sorting';
+  const { record, why } = await sendBatch(purpose, flag(args, 'item'), [{ request: buildRequest(def, 'r1', values), meta: { custom_id: 'r1', request: def.name, model: def.model } }]);
+  if (!record) throw new Refusal(`Not sent: ${why}.`);
+  return { code: 0, out: [record.id] };
+}
+
+/** wst batchAnswer <batch id> [r1]: an answer once it's in (the 6d.4 run reads its platform-text answer with it). */
+export function batchAnswer(args: Args): { code: number; out: string[] } {
+  const id = String(args._[0] ?? '');
+  const file = path.join(batchesDir(), id, `${String(args._[1] ?? 'r1')}.md`);
+  if (!fs.existsSync(file)) throw new Refusal(`${id} isn't in yet (or has no such request).`);
+  return { code: 0, out: [readText(file)] };
+}

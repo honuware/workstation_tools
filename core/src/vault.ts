@@ -4,6 +4,7 @@
 // The notes are edited by Mason, Metadata Menu, Obsidian Git and the stages as well as by the
 // kernel. So a write changes only the properties it means to (every other line of the file stays
 // byte for byte), and refuses if the file changed since it was read.
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
@@ -125,7 +126,7 @@ export function readNote(file: string): Note {
   return { path: file, name: path.basename(file, '.md'), text, props: parseProperties(text, path.basename(file)) };
 }
 
-function sleep(ms: number): void {
+export function sleep(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
@@ -171,13 +172,57 @@ export function setNoteProperties(file: string, values: Record<string, PropertyV
 const LOCK_STALE_MS = 5 * 60_000;
 const LOCK_WAIT_MS = 120_000;
 
-function pidAlive(pid: number): boolean {
+export function pidAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
   } catch (e) {
     return (e as NodeJS.ErrnoException).code === 'EPERM';
   }
+}
+
+/** When this process started (ms since 1970), to write beside its pid so a reused pid isn't taken for it. */
+export function selfStarted(): number {
+  return Math.round(Date.now() - process.uptime() * 1000);
+}
+
+const startCache = new Map<number, { at: number; started: number | null }>();
+
+/** When the process with this pid started (ms since 1970), or null if it can't be told. Cached for a minute. */
+export function processStarted(pid: number): number | null {
+  const hit = startCache.get(pid);
+  if (hit && Date.now() - hit.at < 60_000) return hit.started;
+  let started: number | null = null;
+  try {
+    if (process.platform === 'win32') {
+      const r = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().ToString('o')`], { encoding: 'utf8', windowsHide: true, timeout: 15_000 });
+      const t = Date.parse((r.stdout ?? '').trim());
+      started = Number.isFinite(t) ? t : null;
+    } else {
+      // /proc/<pid>/stat field 22 is the start in clock ticks after boot; /proc/stat's btime is the boot.
+      const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+      const ticks = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]);
+      const boot = Number(/^btime (\d+)$/m.exec(fs.readFileSync('/proc/stat', 'utf8'))?.[1]);
+      started = Number.isFinite(ticks) && Number.isFinite(boot) ? boot * 1000 + ticks * 10 : null;
+    }
+  } catch {
+    started = null;
+  }
+  startCache.set(pid, { at: Date.now(), started });
+  return started;
+}
+
+/**
+ * The process that wrote a record is still running: its pid is alive and, when the record says
+ * when it started, the live process started then too (Windows reuses pids quickly, often after a
+ * reboot). A start time that can't be read counts as a match.
+ */
+export function ownerAlive(pid: number, started?: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0 || !pidAlive(pid)) return false;
+  if (pid === process.pid) return true;
+  if (!started) return true;
+  const actual = processStarted(pid);
+  return actual === null || Math.abs(actual - started) < 10_000;
 }
 
 /** The lock's holder is gone (its process ended) or it has held it for five minutes. */

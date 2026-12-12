@@ -24,7 +24,7 @@ claude_md: CLAUDE.md
 ---
 ## Gates
 
-The build queue (`wst gate`, Phase 8) reads this section: it fills in the placeholders, runs each gate's script, and reads the counts from the log with the patterns below. Until then `gate.ps1` is what runs (`workstation_tools\queue\GateJobs.psm1` writes the scripts, `GateResults.psm1` reads the logs), and this section must match it line for line.
+The build queue (`wst gate`, plan 8.3) reads this section: it fills in the placeholders, runs each gate's script, and reads the counts from the log with the patterns below. This section is the only definition of the gates; `gate.ps1` is a one-line shim for `wst gate`.
 
 ### Placeholders
 
@@ -87,7 +87,7 @@ docker run --rm --name {container} --cpuset-cpus={cpuset} -v "{repo_folder_docke
 
 ### Count patterns
 
-From `GateResults.psm1` (`Read-GateLog`); `tests\fixtures\*.log` are real logs they're tested on. Colour codes are removed from the log first. Karma's `TOTAL` line gives the counts when there is one, else the last `Executed` line does. Each count is the **last** match in the log; failed-spec names are every match, without repeats.
+Read by `core\src\gatelog.ts` (`readGateLog`, ported from `GateResults.psm1`); `tests\fixtures\*.log` are real logs they're tested on. Colour codes are removed from the log first. Karma's `TOTAL` line gives the counts when there is one, else the last `Executed` line does. Each count is the **last** match in the log; failed-spec names are every match, without repeats.
 
 ```yaml
 ansi: '\x1b\[[0-9;?]*[A-Za-z]'                                    # removed before anything is read

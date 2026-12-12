@@ -27,7 +27,7 @@ scheduler_program: server\knottyyoga_server\out\build\x64-Debug\src\scheduler\kn
 ---
 ## Gates
 
-The build queue (`wst gate`, Phase 8) reads this section: it fills in the placeholders, runs each gate's script, and reads the counts from the log with the patterns below. Until then `gate.ps1` is what runs (`workstation_tools\queue\GateJobs.psm1` writes the scripts, `GateResults.psm1` reads the logs), and this section must match it line for line.
+The build queue (`wst gate`, plan 8.3) reads this section: it fills in the placeholders, runs each gate's script, and reads the counts from the log with the patterns below. This section is the only definition of the gates; `gate.ps1` is a one-line shim for `wst gate`.
 
 ### Placeholders
 
@@ -47,7 +47,12 @@ The build queue (`wst gate`, Phase 8) reads this section: it fills in the placeh
 | `{container}` | `wq-{gate}-{stream}`, lower-cased, each run of characters other than `a-z`, `0-9`, `_`, `.` and `-` turned into one `-` (`wq-ky-linux-a`) | Derived |
 | `{tools_folder_docker}` | workstation_tools' folder, slash form (`C:/Users/mason/source/repos/workstation_tools`) | The folder `gate.ps1` runs from (the `workstation_tools` note's `folder`) |
 | `{vsdevcmd}` | `C:\Program Files\Microsoft Visual Studio\18\Community\Common7\Tools\VsDevCmd.bat` | Machine setting |
-| `{filter_arg}` | With a test filter: a space, then `--gtest_filter=` and the filter. Otherwise nothing | The caller (`gate.ps1 -Filter`) |
+| `{filter_arg}` | With a test filter: a space, then `--gtest_filter=` and the filter. Otherwise nothing | The caller (`wst gate --filter`) |
+| `{tools_folder}` | workstation_tools' folder, as it is | The folder `wst` runs from |
+| `{asan_volume}` | The sanitizer build volume: `knottyyoga-linux-build-asan` | stream.json `linuxVolumes.knottyyoga-asan`; else that default |
+| `{night_slot}` | The slot a night check or a replay runs in: the stream.json's folder, else slot `b` (`C:\Users\mason\wt\ky\b`) | stream.json; the replay's `--slot` |
+| `{check_folder}` | A night check's folder under `checks\` | The row's **Script** cell |
+| `{replay_script}`, `{replay_commit}` | The finding's replay script, and the commit to build (empty: the slot as it is) | `wst replay` |
 
 ### Gates
 
@@ -165,7 +170,7 @@ docker run --rm --name {container} --cpuset-cpus={cpuset} -v "{repo_folder_docke
 
 ### Count patterns
 
-From `GateResults.psm1` (`Read-GateLog`); `tests\fixtures\*.log` are real logs they're tested on. Colour codes are removed from the log first. The kinds are tried in this order and the first one found decides: gtest, Karma's `TOTAL` line, Karma's last `Executed` line. Each count is the **last** match in the log; failed-test names are every match, without repeats.
+Read by `core\src\gatelog.ts` (`readGateLog`, ported from `GateResults.psm1`); `tests\fixtures\*.log` are real logs they're tested on. Colour codes are removed from the log first. The kinds are tried in this order and the first one found decides: gtest, Karma's `TOTAL` line, Karma's last `Executed` line. Each count is the **last** match in the log; failed-test names are every match, without repeats.
 
 ```yaml
 ansi: '\x1b\[[0-9;?]*[A-Za-z]'                                    # removed before anything is read
@@ -197,14 +202,228 @@ The result line is `gate.ps1`'s (`Format-GateResult`): the label, the honuware i
 | `ky-ui` | `ky-ui-win`, `ky-ui-linux` |
 | `ky-item` | `ky-linux`, `ky-ui-linux`: an item's gates (this note's `gates`) |
 | `nightly-win` | `hw-win`, `ky-win`, `ky-ui-win`, `cf-win`, `cf-ui-win`, `hwui-win`: the nightly Windows run |
+| `night` | `night-random-cpp`, `night-random-ui`, `night-clock-edges`, `night-static`, `night-passive-scan`, `night-slow-queries`, `night-public-pages`, `night-mutation`, `night-monkey-crawl`, `night-data-health`, `night-races`, `night-api-fuzz`, `night-network-faults`: every night check below |
 
-A group's gates run one at a time, in this order. `gate.ps1` also takes a comma list of gates and groups (`hw,ky-cpp`).
+A group's gates run one at a time, in this order. `wst gate` also takes a comma list of gates and groups (`hw,ky-cpp`).
+
+### Night checks, sanitizers and replays
+
+The night checks of `## Night checks` (below) as gates. Each writes its line to the Night report when it ends (`checks\shared\record-night.mts`, called by the queue). **How often** is what the tick reads (Workflow.md § The tick): `nightly` and `weekly` ones it queues at priority 5 (Someday) in the night; the others start from what they follow (a merge, a walkthrough) or by hand. A row with a **Script** folder runs that folder's `run.mts` with the `#### a night check under checks` script, `{check_folder}` being the folder's name under `checks\`.
+
+| Gate | Night report check | Kind | Script | How often | Notes |
+|---|---|---|---|---|---|
+| `night-random-cpp` | tests in random order | `gtest` | | weekly | Result label `night: tests in random order (C++)` |
+| `night-random-ui` | tests in random order (Karma) | `karma` | | weekly | Result label `night: tests in random order (Karma)` |
+| `night-clock-edges` | clock edges | `gtest` | | weekly | Result label `night: clock edges` |
+| `night-static` | static checks | `night` | `checks\static-checks` | weekly | Result label `night: static checks` |
+| `night-passive-scan` | passive security scan | `night` | `checks\passive-scan` | weekly | Result label `night: passive security scan` |
+| `night-slow-queries` | slow queries | `night` | `checks\slow-queries` | weekly | Result label `night: slow queries` |
+| `night-public-pages` | public pages | `night` | `checks\public-pages` | weekly | Result label `night: public pages` |
+| `night-mutation` | mutation | `night` | `checks\mutation` | after each merge | Result label `night: mutation` |
+| `night-monkey-crawl` | monkey crawl | `night` | `checks\monkey-crawl` | nightly | Result label `night: monkey crawl` |
+| `night-data-health` | data health | `night` | `checks\data-health` | after each walkthrough | Result label `night: data health` |
+| `night-races` | races | `night` | `checks\races` | weekly | Result label `night: races` |
+| `night-api-fuzz` | api fuzzer | `night` | `checks\api-fuzzer` | weekly | Result label `night: api fuzzer` |
+| `night-network-faults` | network faults | `night` | `checks\network-faults` | weekly | Result label `night: network faults` |
+
+| Gate | Platform | Steps (in order, each a command) | Count pattern | Floor | Notes |
+|---|---|---|---|---|---|
+| `ky-asan` | Linux: Docker, image `honuware_sanitizer_build:latest` (built from `queue\linux\sanitizer.Dockerfile`, cached) | The script in `#### ky-asan`: `image`, then `sanitizer_gate.sh`: the tests built with clang, ASan and UBSan, and run | gtest | None | Result label `knottyyoga sanitizers`. Its own volume (`{asan_volume}`) |
+| `ky-replay` | Windows: `cmd.exe`, the slot's Linux build and server | The script in `#### ky-replay`: `checks\replay\run.mts` builds the slot's programs (at `{replay_commit}` when one is given, then back), starts its server on a fresh `stream_*` database, runs `{replay_script}` and prints `REPLAY reproduced` (the script failed: the bug is there) or `REPLAY not reproduced` | none | None | Result label `knottyyoga replay`. Only `wst replay` runs it (Workflow.md § Findings) |
+
+#### a night check under checks
+
+```bat
+@echo off
+cd /d "{tools_folder}"
+node --no-warnings --experimental-strip-types "{tools_folder}\checks\{check_folder}\run.mts" --slot "{night_slot}"
+set CODE=%ERRORLEVEL%
+echo STEP {check_folder} exit=%CODE%
+exit /b %CODE%
+```
+
+#### night-random-cpp
+
+```bat
+@echo off
+docker run --rm --name {container} --network knotty-net --cpuset-cpus={cpuset} -v "{repo_folder_docker}/server:/src"{codev_mounts} -v honuware-conan2:/root/.conan2 -v {volume}:/build -v "{tools_folder_docker}/queue/linux:/tools:ro" -e HONUWARE_DB_SSLMODE=disable -e GATE_BUILD_FUNCTION=knotty_yoga_build -e GATE_TESTS=knottyyoga_tests -e "GATE_PROGRAMS=" -w /src knottyyoga_build:latest bash /tools/app_gate.sh{filter_arg} --gtest_shuffle --gtest_repeat=3
+```
+
+#### night-clock-edges
+
+```bat
+@echo off
+docker run --rm --name {container} --network knotty-net --cpuset-cpus={cpuset} -v "{repo_folder_docker}/server:/src"{codev_mounts} -v honuware-conan2:/root/.conan2 -v {volume}:/build -v "{tools_folder_docker}/queue/linux:/tools:ro" -e HONUWARE_DB_SSLMODE=disable -e GATE_BUILD_FUNCTION=knotty_yoga_build -e GATE_TESTS=knottyyoga_tests -e "GATE_PROGRAMS=" -w /src knottyyoga_build:latest bash /tools/app_gate.sh{filter_arg} --gtest_filter=ClockEdgeTest.*
+```
+
+#### night-random-ui
+
+```bat
+@echo off
+docker run --rm --name {container} --cpuset-cpus={cpuset} -v "{repo_folder_docker}/ui:/src:ro" -v "{tools_folder_docker}/queue/linux:/tools:ro" -v {npm_cache_volume}:/root/.npm -e GATE_CHROMIUM=1 -e "GATE_STEP_1=seed1=npx ng test --watch=false --browsers=ChromeHeadlessNoSandbox --karma-config=/tools/karma-random.conf.js" -e "GATE_STEP_2=seed2=npx ng test --watch=false --browsers=ChromeHeadlessNoSandbox --karma-config=/tools/karma-random.conf.js" node:22-bookworm bash /tools/angular_gate.sh
+```
+
+#### ky-asan
+
+```bat
+@echo off
+docker build -q -t honuware_sanitizer_build:latest -f "{tools_folder}\queue\linux\sanitizer.Dockerfile" "{tools_folder}\queue\linux" >nul
+if errorlevel 1 (echo STEP image exit=1& exit /b 1)
+docker run --rm --name {container} --network knotty-net --cpuset-cpus={cpuset} -v "{repo_folder_docker}/server:/src"{codev_mounts} -v honuware-conan2:/root/.conan2 -v {asan_volume}:/build -v "{tools_folder_docker}/queue/linux:/tools:ro" -e HONUWARE_DB_SSLMODE=disable -e GATE_PROJECT=knottyyoga -w /src honuware_sanitizer_build:latest bash /tools/sanitizer_gate.sh{filter_arg}
+```
+
+#### ky-replay
+
+```bat
+@echo off
+cd /d "{tools_folder}"
+node --no-warnings --experimental-strip-types "{tools_folder}\checks\replay\run.mts" --slot "{night_slot}" --script "{replay_script}" --commit "{replay_commit}"
+set CODE=%ERRORLEVEL%
+echo STEP replay exit=%CODE%
+exit /b %CODE%
+```
 
 ### Checked against gate.ps1
 
 12/9/2026, for slot `a` (`C:\Users\mason\wt\ky\a\stream.json`: `name` `a`, `repos.knottyyoga` `C:\Users\mason\wt\ky\a`, `honuwareCoDev` false, `linuxVolumes` `knottyyoga-pinned` = `knottyyoga-linux-build-pinned-a`, `cpus` 12, no filter). Filled in by hand: `{repo_folder}` = `C:\Users\mason\wt\ky\a`, `{build_folder}` = `C:\Users\mason\wt\ky\a\server\knottyyoga_server\out\build\x64-Debug`, `{honuware_define}` = ` "-DFETCHCONTENT_SOURCE_DIR_HONUWARE="` (a stream on the pin), `{codev_mounts}` empty, `{volume}` = `knottyyoga-linux-build-pinned-a`, `{npm_cache_volume}` = `workstation-tools-npm-cache`, `{cpus}` = 12, `{cpuset}` = `0-11`, `{container}` = `wq-ky-linux-a` and `wq-ky-ui-linux-a`, `{tools_folder_docker}` = `C:/Users/mason/source/repos/workstation_tools`, `{filter_arg}` empty. The slot's `CMakeCache.txt` has an empty `FETCHCONTENT_SOURCE_DIR_HONUWARE`, so the `if exist` line stays; nothing was running from its build folder.
 
 Compared, line by line, with the four scripts `Get-GateJob` writes for that stream.json (`GateJobs.psm1` imported read-only; no job started): `ky-win`, `ky-linux`, `ky-ui-win`, `ky-ui-linux`. The same comparison, by a script applying the rules above, also covered all 14 gates in every repo note with no stream.json (with and without a filter), and `ky-win`, `ky-linux`, `cf-win`, `cf-linux`, `hw-win`, `hw-linux` in a co-dev stream with a filter and the servers running (so the `if exist` line is dropped and the server's link skipped). **Differences: none** (38 of 38 the same).
+
+## Night checks
+
+Plan 6b.5 and 6d.2. Each is a gate in `## Gates` above (`wst gate night-...`; the group `night` runs all of them), writes its line to `Night reports\<date>.md` in this vault (`checks\shared\record-night.mts`, called by the queue), and ends its output with `NIGHT passed|failed: <summary>`. The tick queues the nightly and weekly ones in the night (plan 8.2), at priority 5. The ones that need the site use slot `b`: a fresh `stream_ky_b` database and its server (`walkthrough.ps1`), never `knottyyoga`.
+
+| Check | Gate | Command (run from `workstation_tools`) | How often | How its output is read |
+|---|---|---|---|---|
+| tests in random order | `night-random-cpp` | `docker run ... app_gate.sh --gtest_shuffle --gtest_repeat=3` on your checkout (Linux volume, no programs built) | weekly | gtest's counts and every `Randomizing tests' orders with a seed of N`; a failure names the test, and the seed replays it (`--gtest_random_seed=N`) |
+| tests in random order (Karma) | `night-random-ui` | two `ng test` runs with `queue\linux\karma-random.conf.js`, each printing `Randomized with seed N` (`KARMA_SEED` replays one) | weekly | Karma's `Executed N of N`, summed over the two seeds |
+| clock edges | `night-clock-edges` | `app_gate.sh --gtest_filter=ClockEdgeTest.*` (Linux, your checkout) | weekly | gtest's counts: 15 tests, a booking, a reminder run and a billing run at each of five edges |
+| static checks | `night-static` | `checks\static-checks\run.mts --slot <slot>` | weekly | one phrase per tool (house rules against `checks\static-checks\baseline.json`, semgrep, gitleaks, npm audit, cppcheck and clang-tidy on C++ changed in 7 days, trivy on `knottyyoga_server:latest`); the log lists ten examples each |
+| passive security scan | `night-passive-scan` | `checks\passive-scan\run.mts`: ZAP's automation framework through `zaproxy/zap-stable` over every GET in the permission matrix, signed out and as a member and an admin | weekly | alerts by risk; a high or medium alert not in `checks\passive-scan\accepted.json` (each with a reason) fails |
+| slow queries | `night-slow-queries` | `checks\slow-queries\run.mts`: a private Postgres 13.1 container with `pg_stat_statements`, the slot's server on it, a fixed workload | weekly | the ten slowest by mean time; compared with the last run's snapshot, more than 20 percent slower and over 1 ms fails |
+| public pages | `night-public-pages` | `checks\public-pages\run.mts`: `ng build`, the build served beside the slot's server, Lighthouse 12 on the sitemap's pages | weekly | lowest score per category against the budget below |
+| mutation | `night-mutation` | `checks\mutation\run.mts --files <ui files>`: Stryker 9 with its Karma runner (`ng test --include <spec>`; the command runner cannot switch mutants inside a browser page), installed in `checks\mutation\tool`; give the files as `--files` or the `NIGHT_MUTATION_FILES` environment variable, else the files changed since `HEAD~1` that have a spec | after each merge, on the files it changed | the file's mutation score against 70 percent; the log lists the survivors with line and mutator |
+| monkey crawl | `night-monkey-crawl` | `checks\monkey-crawl\run.mts`: the production build served beside the slot's server, crawled signed out, as a member and as an admin at 390 px with some `/api` answers slowed or made to fail | nightly, on `master` | counts of console errors, uncaught exceptions, server errors, blank pages and dead ends |
+| data health | `night-data-health` | `checks\data-health\run.mts`: the queries in the next section | after every walkthrough, break-it and explore run | each broken invariant and its rows |
+| races | `night-races` | `checks\races\run.mts`: last spot, a purchase paid twice with vouchers (and with Square's sandbox when `NIGHT_SQUARE_SANDBOX_TOKEN` is set), two admins on one product; then data health | weekly | what each race answered, and what is wrong in the data afterwards |
+| api fuzzer | `night-api-fuzz` | `checks\api-fuzzer\run.mts`: fast-check over the permission matrix's routes as signed out, member, staff and admin | weekly | one line per route and kind of failure (5xx, hang, dropped connection, server down), with the shrunk body |
+| network faults | `night-network-faults` | `checks\network-faults\run.mts`: Toxiproxy (`ghcr.io/shopify/toxiproxy`) between slot b's server and Postgres, five faults during a booking and a purchase | weekly | whether each request answered cleanly, whether the server came back, and data health afterwards |
+
+Every row's tests: `node --experimental-strip-types --no-warnings --test "checks/**/tests/*.test.mts"` in `workstation_tools`.
+
+## Data health
+
+Plan 6d.2. Each query returns one row for each thing wrong, so an empty result is healthy. The script (`checks\data-health\health.mts`) reads every sql code block in this section: the first line is `-- invariant: <name>`, the second says what a row means. Run after every walkthrough, break-it and explore run on that run's database, and after each race and network fault. A broken invariant is a bug finding, replayed like any other. When a column or table changes, the query changes here, not in the script.
+
+```sql
+-- invariant: seats-within-capacity
+-- a session holds more seats than its capacity
+SELECT es.id, es.capacity, count(*) AS seats FROM event_sessions es JOIN bookings b ON b.event_session_id = es.id AND b.status IN ('confirmed','attended','no_show') WHERE es.status <> 'cancelled' GROUP BY es.id, es.capacity HAVING count(*) > es.capacity
+```
+
+```sql
+-- invariant: booked-count-matches-bookings
+-- an event session's booked_count is not the number of seats its bookings hold
+SELECT es.id, es.booked_count, (SELECT count(*) FROM bookings b WHERE b.event_session_id = es.id AND b.status IN ('confirmed','attended','no_show')) AS seats FROM event_sessions es WHERE es.booked_count <> (SELECT count(*) FROM bookings b WHERE b.event_session_id = es.id AND b.status IN ('confirmed','attended','no_show'))
+```
+
+```sql
+-- invariant: one-seat-per-person-per-session
+-- a person holds two seats in one session
+SELECT event_session_id, person_id, count(*) FROM bookings WHERE status IN ('confirmed','attended','no_show') AND event_session_id IS NOT NULL GROUP BY event_session_id, person_id HAVING count(*) > 1
+```
+
+```sql
+-- invariant: waitlist-positions-unique
+-- two waitlisted people share a place in the line
+SELECT event_session_id, waitlist_position, count(*) FROM bookings WHERE status = 'waitlisted' AND waitlist_position IS NOT NULL GROUP BY event_session_id, waitlist_position HAVING count(*) > 1
+```
+
+```sql
+-- invariant: booking-has-a-session
+-- a booking is for neither an event session nor a service session
+SELECT id FROM bookings WHERE event_session_id IS NULL AND service_session_id IS NULL
+```
+
+```sql
+-- invariant: live-booking-on-a-dead-purchase
+-- a confirmed or waitlisted booking whose purchase was cancelled or refunded
+SELECT b.id, b.status, p.id AS purchase_id, p.status AS purchase_status FROM bookings b JOIN purchases p ON p.id = b.purchase_id WHERE b.status IN ('confirmed','waitlisted') AND p.status IN ('cancelled','refunded')
+```
+
+```sql
+-- invariant: purchase-never-overpaid
+-- more money is applied to a purchase than it costs
+SELECT p.id, p.total_cents, sum(pp.applied_cents) AS applied FROM purchases p JOIN purchase_payments pp ON pp.purchase_id = p.id GROUP BY p.id, p.total_cents HAVING sum(pp.applied_cents) > p.total_cents
+```
+
+```sql
+-- invariant: paid-cents-matches-payments
+-- a purchase's paid_cents is not what its payments applied
+SELECT p.id, p.paid_cents, COALESCE(sum(pp.applied_cents), 0) AS applied FROM purchases p LEFT JOIN purchase_payments pp ON pp.purchase_id = p.id GROUP BY p.id, p.paid_cents HAVING p.paid_cents <> COALESCE(sum(pp.applied_cents), 0)
+```
+
+```sql
+-- invariant: funded-purchase-is-paid-in-full
+-- a purchase marked funded has not been paid its total
+SELECT id, total_cents, paid_cents FROM purchases WHERE status = 'funded' AND paid_cents < total_cents
+```
+
+```sql
+-- invariant: payment-applied-within-amount
+-- a payment is applied to purchases for more than it was for
+SELECT pay.id, pay.amount_cents, sum(pp.applied_cents) AS applied FROM payments pay JOIN purchase_payments pp ON pp.payment_id = pay.id GROUP BY pay.id, pay.amount_cents HAVING sum(pp.applied_cents) > pay.amount_cents
+```
+
+```sql
+-- invariant: completed-payment-belongs-to-a-purchase
+-- a completed payment (not a refund) is applied to no purchase
+SELECT pay.id, pay.provider, pay.amount_cents FROM payments pay WHERE pay.status = 'COMPLETED' AND pay.refund_for_payment_id IS NULL AND NOT EXISTS (SELECT 1 FROM purchase_payments pp WHERE pp.payment_id = pay.id)
+```
+
+```sql
+-- invariant: provider-payment-id-unique
+-- one provider payment is recorded twice
+SELECT provider, provider_payment_id, count(*) FROM payments WHERE provider_payment_id IS NOT NULL AND provider_payment_id <> '' GROUP BY provider, provider_payment_id HAVING count(*) > 1
+```
+
+```sql
+-- invariant: voucher-balance-adds-up
+-- a voucher's remaining value is not its starting value less what was redeemed
+SELECT v.id, v.code, v.initial_value_cents, v.remaining_value_cents, COALESCE(sum(r.redeemed_cents), 0) AS redeemed FROM vouchers v LEFT JOIN voucher_redemptions r ON r.voucher_id = v.id GROUP BY v.id HAVING v.remaining_value_cents <> v.initial_value_cents - COALESCE(sum(r.redeemed_cents), 0) OR v.remaining_value_cents < 0
+```
+
+```sql
+-- invariant: entitlement-seats-within-total
+-- more people hold an entitlement than it has seats
+SELECT e.id, e.seats_total, count(*) AS holders FROM entitlements e JOIN entitlement_assignments a ON a.entitlement_id = e.id AND a.removed_us IS NULL WHERE e.status = 'active' GROUP BY e.id, e.seats_total HAVING count(*) > e.seats_total
+```
+
+```sql
+-- invariant: no-active-entitlement-on-a-refunded-purchase
+-- an entitlement is still active although its purchase was cancelled or refunded
+SELECT e.id, p.id AS purchase_id, p.status FROM entitlements e JOIN purchases p ON p.id = e.purchase_id WHERE e.status = 'active' AND p.status IN ('cancelled','refunded')
+```
+
+```sql
+-- invariant: subscription-period-is-ordered
+-- a subscription's current period ends before it starts
+SELECT id, current_period_start_us, current_period_end_us FROM subscriptions WHERE current_period_end_us <= current_period_start_us
+```
+
+```sql
+-- invariant: product-codes-unique
+-- two products share a code
+SELECT code, count(*) FROM products WHERE code IS NOT NULL AND code <> '' GROUP BY code HAVING count(*) > 1
+```
+
+## Public pages
+
+Lighthouse's budget for the public pages (`night-public-pages`): the lowest allowed score in each category, and how many pages (the sitemap's first, home first). Set by 6b.5's first run (12/10, mobile settings, the production build gzipped, on a blank site) from what the pages scored: performance 42 to 53 (largest contentful paint 5.6 to 11.9 seconds), accessibility 100, best practices 96, SEO 92 to 100. The minimums sit just under that; raise a minimum when the pages improve.
+
+```json
+{ "minimum": { "performance": 40, "accessibility": 95, "best-practices": 90, "seo": 90 }, "maxPages": 6 }
+```
 
 ## Git
 

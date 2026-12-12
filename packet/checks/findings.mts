@@ -3,7 +3,9 @@
 export type Source = 'layout' | 'axe' | 'layoutlens' | 'errors' | 'speed' | 'phone' | 'slow-phone' | 'email' | 'spelling'
   // 6d.3 and 6d.4: the site-wide checks (inline styles, the theme, studio phrases), the keyboard and
   // screen reader pass, text at 200%, and time zone and language.
-  | 'platform' | 'keyboard' | 'text200' | 'locale';
+  | 'platform' | 'keyboard' | 'text200' | 'locale'
+  // 8.5: what the screenshot, frames and words batch requests found, written in by the kernel when the answers come back.
+  | 'review';
 export type Severity = 'error' | 'warning' | 'info';
 
 export interface Finding {

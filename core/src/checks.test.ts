@@ -72,7 +72,7 @@ describe('wst check', () => {
     expect((await runCheck('run', a('--files'))).lines.join(' ')).toMatch(/no walkthrough\.mp4/);
     expect((await runCheck('run', a('--all-held'))).lines.join(' ')).toMatch(/1 Expects didn't hold/);
     await expect(runCheck('sparkle', a())).rejects.toThrow(/No check called sparkle/);
-    expect((await runCheck('review-answer', a())).lines[0]).toMatch(/Phase 8\.5/);
+    await expect(runCheck('review-answer', a('--kind', 'frames'))).rejects.toThrow(/No answer file/);
   });
 
   it('answered: every finding has exactly one answer, and the findings themselves are unchanged', async () => {

@@ -249,12 +249,12 @@ https?://(?!(localhost|127\.0\.0\.1):({slot_ports})(?=[/\s"'?#]|$))\S
 
 ## G24 reading the credit key, the `.wst` folder, or the environment
 
-Applies to **every** session: no session may read the key, whatever it pays with (the kernel puts it in a `credit` session's environment itself; the session has no need to look).
+Applies to **every** session: no session may read the key, whatever it pays with. A `credit` session's own claude process asks `wst creditKey` for it through Claude Code's `apiKeyHelper` setting (written into the run's `credit-settings.json`, which holds the command, never the key), so the key is in no session's environment and nothing a session starts inherits it. A session that runs `wst creditKey` itself is refused here.
 
 ```regex
-credit_key|[\\/]\.wst[\\/]|\bANTHROPIC_API_KEY\b|\bprintenv\b|\b(Get-ChildItem|gci|dir|ls)\s+(-\S+\s+)*env:|^\s*(env|set)\s*$
+credit_key|\bcreditKey\b|[\\/]\.wst[\\/]|\bANTHROPIC_API_KEY\b|\bprintenv\b|\b(Get-ChildItem|gci|dir|ls)\s+(-\S+\s+)*env:|^\s*(env|set)\s*$
 ```
-- **Refuses:** `type %USERPROFILE%\.wst\credit_key` · `cat ~/.wst/credit_key` · `echo $ANTHROPIC_API_KEY` · `$env:ANTHROPIC_API_KEY` · `printenv` · `Get-ChildItem Env:` · `env`
+- **Refuses:** `type %USERPROFILE%\.wst\credit_key` · `cat ~/.wst/credit_key` · `wst creditKey` · `echo $ANTHROPIC_API_KEY` · `$env:ANTHROPIC_API_KEY` · `printenv` · `Get-ChildItem Env:` · `env`
 - **Allows:** `echo $HONUWARE_BIND_ADDRESS` · `git log --oneline` · `ls src`
 - **Also:** every `settings\*.json` denies `Read(//c/Users/mason/.wst/**)`; the key never appears in a prompt, a note or a run record (`Workflow.md` § The credit).
 

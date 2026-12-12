@@ -1,0 +1,305 @@
+// The gates, read from every repo note's `## Gates` (8.3): each gate's table row (its result label),
+// its `#### <gate>` script, the note's count patterns and groups; and a stream's settings from its
+// stream.json. Filling a script in is the Placeholders tables' vocabulary, one rule per word, plus
+// the two rules that depend on the machine at the moment (knottyyoga.md § Gates explains both).
+import fs from 'node:fs';
+import path from 'node:path';
+import { listRepos } from './items.ts';
+import type { Repo } from './items.ts';
+import { parsePatterns } from './gatelog.ts';
+import type { Patterns } from './gatelog.ts';
+import { toolsDir, workVault, worktreeRoot } from './paths.ts';
+import { asList, codeWords, getSection, readNote, splitRow, VaultError } from './vault.ts';
+
+/** A night check's gate: its Night report name, how its log is read, where it runs, and how often the tick queues it (0: never; it follows something else). */
+export interface NightInfo { check: string; kind: string; folder: string; everyDays: number }
+
+export interface GateDef {
+  name: string;
+  repo: string;
+  label: string;
+  script: string;
+  lang: 'bat' | 'sh';
+  patterns: Patterns;
+  night: NightInfo | null;
+}
+
+export interface Catalog {
+  gates: Map<string, GateDef>;
+  groups: Map<string, string[]>;
+  /** Per repo note: placeholder → its "Filled with" cell, and the note's linux_volumes and folder. */
+  notes: Map<string, { placeholders: Map<string, string>; volumes: string[]; folder: string; shortName: string }>;
+}
+
+/** The volumes a Linux gate builds in when stream.json doesn't name its own (a slot's end -a, -b). */
+export const DEFAULT_VOLUMES: Record<string, string> = {
+  'knottyyoga-pinned': 'knottyyoga-linux-build-pinned',
+  'knottyyoga-codev': 'knottyyoga-linux-build',
+  'communityfinder-pinned': 'communityfinder-linux-build-pinned',
+  'communityfinder-codev': 'communityfinder-linux-build',
+  honuware: 'honuware-linux-build',
+  obs_probe: 'creator-studio-obs-probe-linux-build',
+  'honuware-asan': 'honuware-linux-build-asan',
+  'knottyyoga-asan': 'knottyyoga-linux-build-asan',
+  'npm-cache': 'workstation-tools-npm-cache',
+};
+
+/** The fenced blocks under each `#### name` heading in a section. */
+function scriptBlocks(lines: string[]): Map<string, { lang: string; text: string }> {
+  const out = new Map<string, { lang: string; text: string }>();
+  for (let i = 0; i < lines.length; i++) {
+    const h = lines[i].match(/^####\s+(.+?)\s*$/);
+    if (!h) continue;
+    for (let j = i + 1; j < lines.length && !/^#{1,4}\s/.test(lines[j]); j++) {
+      const f = lines[j].match(/^```(\w*)\s*$/);
+      if (!f) continue;
+      const end = lines.findIndex((l, k) => k > j && /^```\s*$/.test(l));
+      if (end < 0) throw new VaultError(`The script under "#### ${h[1]}" has no closing fence.`);
+      out.set(h[1].replace(/`/g, ''), { lang: f[1], text: lines.slice(j + 1, end).join('\n') });
+      break;
+    }
+  }
+  return out;
+}
+
+/** Every table in the section whose first column is `first`: its header and rows of cells. */
+function tables(lines: string[], first: string): { heading: string; header: string[]; rows: string[][] }[] {
+  const out: { heading: string; header: string[]; rows: string[][] }[] = [];
+  let heading = '';
+  for (let i = 0; i < lines.length; i++) {
+    const h = lines[i].match(/^#{2,6}\s+(.+?)\s*$/);
+    if (h) heading = h[1];
+    if (!lines[i].trim().startsWith('|')) continue;
+    const header = splitRow(lines[i]);
+    const rows: string[][] = [];
+    let j = i + 2;
+    for (; j < lines.length && lines[j].trim().startsWith('|'); j++) rows.push(splitRow(lines[j]));
+    if (header[0] === first) out.push({ heading, header, rows });
+    i = j - 1;
+  }
+  return out;
+}
+
+const cell = (header: string[], row: string[], name: string): string => row[header.indexOf(name)] ?? '';
+
+export function loadGates(vault = workVault()): Catalog {
+  const catalog: Catalog = { gates: new Map(), groups: new Map(), notes: new Map() };
+  const dir = path.join(vault, 'Repos');
+  for (const repo of listRepos(vault)) {
+    const note = readNote(path.join(dir, `${repo.name}.md`));
+    const lines = getSection(note.text, 'Gates');
+    if (!lines) continue;
+    const where = `${repo.name}.md § Gates`;
+    const blocks = scriptBlocks(lines);
+    const yaml = [...lines.join('\n').matchAll(/^### Count patterns[\s\S]*?^```yaml\s*\n([\s\S]*?)^```/gm)][0];
+    const patterns = yaml ? parsePatterns(yaml[1]) : {};
+    const placeholders = new Map<string, string>();
+    for (const t of tables(lines, 'Placeholder')) for (const r of t.rows) placeholders.set(codeWords(r[0])[0]?.replace(/[{}]/g, '') ?? '', r[1] ?? '');
+    catalog.notes.set(repo.name, { placeholders, volumes: asList(note.props.linux_volumes), folder: repo.folder, shortName: repo.shortName });
+
+    for (const t of tables(lines, 'Gate')) {
+      for (const r of t.rows) {
+        const name = codeWords(r[0])[0];
+        if (!name) throw new VaultError(`${where}: a row of "${t.heading}" names no gate in backticks: ${r.join(' | ')}`);
+        const labelCell = t.header.includes('Result label') ? cell(t.header, r, 'Result label') : cell(t.header, r, 'Notes');
+        const label = labelCell.match(/(?:^|Result label )`([^`]+)`/)?.[1];
+        if (!label) throw new VaultError(`${where}: ${name}'s row has no result label (\`Result label \\\`…\\\`\` in its Notes).`);
+        let night: NightInfo | null = null;
+        let block = blocks.get(name);
+        if (t.header.includes('Night report check')) {
+          const scriptFolder = codeWords(cell(t.header, r, 'Script'))[0] ?? '';
+          const often = cell(t.header, r, 'How often').trim().toLowerCase();
+          night = {
+            check: cell(t.header, r, 'Night report check').replace(/`/g, ''),
+            kind: codeWords(cell(t.header, r, 'Kind'))[0] ?? 'night',
+            folder: scriptFolder ? '{night_slot}' : '{repo_folder}',
+            everyDays: often.startsWith('nightly') ? 1 : often.startsWith('weekly') ? 7 : 0,
+          };
+          if (!block && scriptFolder) {
+            const template = blocks.get('a night check under checks');
+            if (!template) throw new VaultError(`${where}: ${name} runs ${scriptFolder}, but there's no "#### a night check under checks" script.`);
+            block = { lang: template.lang, text: template.text.replaceAll('{check_folder}', scriptFolder.replace(/^checks[\\/]/, '')) };
+          }
+        }
+        if (!block) throw new VaultError(`${where}: ${name} has no "#### ${name}" script.`);
+        if (block.lang !== 'bat' && block.lang !== 'sh') throw new VaultError(`${where}: ${name}'s script is fenced \`${block.lang}\`; the queue runs bat and sh.`);
+        if (catalog.gates.has(name)) throw new VaultError(`${where}: ${name} is also a gate in ${catalog.gates.get(name)!.repo}.md.`);
+        catalog.gates.set(name, { name, repo: repo.name, label, script: block.text, lang: block.lang, patterns, night });
+      }
+    }
+    for (const t of tables(lines, 'Group')) {
+      for (const r of t.rows) {
+        const [group] = codeWords(r[0]);
+        // The gates come before any note after a colon ("`ky-linux`, `ky-ui-linux`: an item's gates (this note's `gates`)").
+        const members = codeWords((r[1] ?? '').split(/:\s/)[0]);
+        const before = catalog.groups.get(group);
+        if (before && before.join(',') !== members.join(',')) throw new VaultError(`${where}: the group ${group} is ${members.join(', ')} here and ${before.join(', ')} in another note.`);
+        catalog.groups.set(group, members);
+      }
+    }
+  }
+  return catalog;
+}
+
+/** Names and groups, comma lists allowed, as gates in order (Resolve-GateNames). */
+export function resolveGates(catalog: Catalog, names: string[]): string[] {
+  const out: string[] = [];
+  for (const part of names.flatMap((n) => n.split(',')).map((s) => s.trim()).filter(Boolean)) {
+    if (catalog.groups.has(part)) out.push(...catalog.groups.get(part)!);
+    else if (catalog.gates.has(part)) out.push(part);
+    else throw new VaultError(`Unknown gate '${part}'. Gates: ${[...catalog.gates.keys()].join(', ')}. Groups: ${[...catalog.groups.keys()].join(', ')}.`);
+  }
+  for (const g of out) if (!catalog.gates.has(g)) throw new VaultError(`A group names the gate ${g}, which no repo note's ## Gates has.`);
+  return out;
+}
+
+// ---------------------------------------------------------------- a stream's settings
+
+export interface StreamSettings {
+  file: string | null;
+  name: string;
+  repos: Record<string, string>;
+  coDev: boolean;
+  volumes: Record<string, string>;
+  cpus: number;
+  priority: number;
+  repo: string;
+  item: string;
+  branch: string;
+}
+
+/** stream.json in `start` or a folder above it (Find-StreamFile). */
+export function findStreamFile(start: string): string | null {
+  if (!start) return null;
+  if (start.endsWith('.json') && fs.existsSync(start)) return path.resolve(start);
+  let dir = path.resolve(start);
+  if (!fs.existsSync(dir)) throw new VaultError(`No such folder: ${start}`);
+  for (;;) {
+    const candidate = path.join(dir, 'stream.json');
+    if (fs.existsSync(candidate)) return candidate;
+    const up = path.dirname(dir);
+    if (up === dir) return null;
+    dir = up;
+  }
+}
+
+export function streamSettings(file: string | null, repos: Repo[] = listRepos()): StreamSettings {
+  const s: StreamSettings = {
+    file, name: 'master', repos: Object.fromEntries(repos.map((r) => [r.name, r.folder])), coDev: false,
+    volumes: { ...DEFAULT_VOLUMES }, cpus: 12, priority: 3, repo: '', item: '', branch: '',
+  };
+  if (!file) return s;
+  const j = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^﻿/, ''));
+  if (j.name) s.name = String(j.name);
+  if (j.repos) for (const [k, v] of Object.entries(j.repos)) s.repos[k] = String(v);
+  if ('honuwareCoDev' in j) s.coDev = !!j.honuwareCoDev;
+  if (j.linuxVolumes) for (const [k, v] of Object.entries(j.linuxVolumes)) s.volumes[k] = String(v);
+  if (j.cpus) s.cpus = Number(j.cpus);
+  for (const k of ['repo', 'item', 'branch'] as const) if (j[k]) s[k] = String(j[k]);
+  if (j.priority !== undefined && j.priority !== null) {
+    const p = Number(j.priority);
+    if (!Number.isInteger(p) || p < 1 || p > 5) throw new VaultError(`stream.json's priority must be 1 (Urgent) to 5 (Someday), not '${j.priority}': ${file}`);
+    s.priority = p;
+  }
+  return s;
+}
+
+// ---------------------------------------------------------------- filling a script in
+
+export const dockerPath = (p: string): string => p.replace(/[\\/]+$/, '').replace(/\\/g, '/');
+
+export function containerName(gate: string, stream: string): string {
+  return `wq-${gate}-${stream}`.toLowerCase().replace(/[^a-z0-9_.-]+/g, '-');
+}
+
+/** A CMakeCache.txt entry's value (NAME:TYPE=value), '' when there's no cache or no entry. */
+export function cacheValue(cacheFile: string, name: string): string {
+  if (!fs.existsSync(cacheFile)) return '';
+  const m = fs.readFileSync(cacheFile, 'utf8').match(new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:[A-Z]+=(.*?)\\r?$`, 'm'));
+  return m ? m[1] : '';
+}
+
+export interface FillOptions {
+  filter?: string;
+  /** Program names running from the build folder (the caller asks the machine; tests pass them). */
+  running?: string[];
+}
+
+/** The script with its placeholders filled in and the machine's two rules applied; a placeholder with no value is an error. */
+export function fillScript(catalog: Catalog, gate: GateDef, s: StreamSettings, o: FillOptions = {}): string {
+  const note = catalog.notes.get(gate.repo)!;
+  const repoFolder = s.repos[gate.repo] ?? note.folder;
+  const hw = s.repos.server_components ?? '';
+  const volumeKey = (): string => {
+    const v = note.volumes;
+    const codev = v.find((x) => x.endsWith('-codev'));
+    const pinned = v.find((x) => x.endsWith('-pinned'));
+    return codev && pinned ? (s.coDev ? codev : pinned) : v[0] ?? '';
+  };
+  const volume = (key: string): string => s.volumes[key] ?? DEFAULT_VOLUMES[key] ?? '';
+  const baseKey = (note.volumes[0] ?? '').replace(/-(pinned|codev)$/, '');
+  const values: Record<string, string> = {
+    repo_folder: repoFolder,
+    repo_folder_docker: dockerPath(repoFolder),
+    honuware_folder_docker: dockerPath(hw),
+    honuware_define: !s.file ? '' : ` "-DFETCHCONTENT_SOURCE_DIR_HONUWARE=${s.coDev ? dockerPath(hw) : ''}"`,
+    codev_mounts: s.coDev ? ` -v "${dockerPath(hw)}:/honuware" -e HONUWARE_SRC_DIR=/honuware` : '',
+    volume: volume(volumeKey()),
+    asan_volume: volume(`${baseKey}-asan`),
+    npm_cache_volume: volume('npm-cache'),
+    npm_cache: volume('npm-cache'),
+    cpus: String(s.cpus),
+    cpuset: `0-${s.cpus - 1}`,
+    stream: s.name,
+    container: containerName(gate.name, s.name),
+    tools_folder: toolsDir(),
+    tools_folder_docker: dockerPath(toolsDir()),
+    tools_linux_docker: dockerPath(path.join(toolsDir(), 'queue', 'linux')),
+    filter_arg: o.filter ? ` --gtest_filter=${o.filter}` : '',
+    night_slot: s.file ? path.dirname(s.file) : path.join(worktreeRoot(), note.shortName, 'b'),
+  };
+  // A "Filled with" cell that is one code span is a template of other placeholders (build_folder) or a value (vsdevcmd).
+  for (const [key, filled] of note.placeholders) {
+    if (key in values) continue;
+    const m = filled.trim().match(/^`([^`]+)`$/);
+    if (m) values[key] = m[1].replace(/\{([a-z_]+)\}/g, (_, k: string) => values[k] ?? `{${k}}`);
+  }
+  const missing = new Set<string>();
+  const fill = (text: string): string => text.replace(/\{([a-z_]+)\}/g, (whole, k: string) => {
+    if (k in values) return values[k];
+    missing.add(k);
+    return whole;
+  });
+
+  let lines = gate.script.split('\n');
+  if (gate.lang === 'bat') {
+    // Rule 1: a stream whose build folder's cache points at another honuware reconfigures.
+    if (s.file && gate.script.includes('{honuware_define}')) {
+      const want = s.coDev ? dockerPath(hw) : '';
+      const have = cacheValue(path.join(fill('{build_folder}'), 'CMakeCache.txt'), 'FETCHCONTENT_SOURCE_DIR_HONUWARE');
+      if (have !== want) lines = lines.filter((l) => !/^if exist ".*CMakeCache\.txt" goto configured$/.test(l));
+    }
+    // Rule 2: a program running from the build folder isn't linked (its file is in use).
+    const running = o.running ?? [];
+    const programs = lines.indexOf(':programs');
+    if (programs >= 0 && running.length) {
+      const out = lines.slice(0, programs + 1);
+      for (let i = programs + 1; i < lines.length; i++) {
+        const t = lines[i].match(/^cmake --build \. -j \{cpus\} --target (\S+)$/);
+        if (t && running.includes(t[1])) {
+          out.push(`echo STEP ${t[1]} skipped running from this build folder`);
+          i += 3;
+        } else out.push(lines[i]);
+      }
+      lines = out;
+    }
+  }
+  const text = fill(lines.join('\n'));
+  if (missing.size) throw new VaultError(`${gate.repo}.md: ${gate.name}'s script uses ${[...missing].map((m) => `{${m}}`).join(', ')}, which nothing fills in.`);
+  return text;
+}
+
+/** The record-night folder of a night gate, filled in. */
+export function nightFolder(catalog: Catalog, gate: GateDef, s: StreamSettings): string {
+  return gate.night ? fillScript(catalog, { ...gate, script: gate.night.folder, lang: 'sh' }, s) : '';
+}

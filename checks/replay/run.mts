@@ -1,0 +1,99 @@
+// A finding's replay (plan 8.3, `wst replay`; the repo note's `ky-replay` gate runs this):
+//   node checks/replay/run.mts --slot <slot folder> --script <replay .mjs> [--commit <commit>]
+// Builds the slot's programs (at --commit when one is given, then puts the slot back), gives the
+// slot a blank stream_* database and starts its server (and `npm run serve:stream` when the script
+// uses the slot's ng serve port), runs the script, and prints one line:
+//   REPLAY reproduced      the script failed: what it asserts doesn't hold, so the bug is there
+//   REPLAY not reproduced  the script passed
+// Anything that stops the replay itself (a build that fails, a server that doesn't answer) prints
+// `REPLAY error: …` and exits 2, so it is never mistaken for a result.
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { option, TOOLS } from '../shared/slot.mts';
+
+type SlotServer = typeof import('../../streams/slot-server.mts');
+type Docker = typeof import('../../dev/docker.mts');
+
+function git(folder: string, ...args: string[]): string {
+  return execFileSync('git', ['-C', folder, ...args], { encoding: 'utf8' }).trim();
+}
+
+/** Where the slot is now, to put it back: its branch, else its commit. */
+function position(folder: string): string {
+  try {
+    return git(folder, 'symbolic-ref', '-q', '--short', 'HEAD');
+  } catch {
+    return git(folder, 'rev-parse', 'HEAD');
+  }
+}
+
+async function waitForPort(port: number, seconds: number): Promise<boolean> {
+  const deadline = Date.now() + seconds * 1000;
+  while (Date.now() < deadline) {
+    try { if ((await fetch(`http://localhost:${port}/`, { signal: AbortSignal.timeout(3000) })).ok) return true; } catch { /* not yet */ }
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  return false;
+}
+
+function killTree(pid: number | undefined): void {
+  if (!pid) return;
+  if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true });
+  else try { process.kill(-pid); } catch { /* gone */ }
+}
+
+export async function main(argv: string[]): Promise<number> {
+  const folder = option(argv, 'slot');
+  const script = option(argv, 'script');
+  const commit = option(argv, 'commit', '');
+  const server = await import(pathToFileURL(join(TOOLS, 'streams', 'slot-server.mts')).href) as SlotServer;
+  const { buildCommand, formatCommand } = await import(pathToFileURL(join(TOOLS, 'dev', 'docker.mts')).href) as Docker;
+  const log = (line: string): void => console.log(line);
+  if (!existsSync(script)) { console.log(`REPLAY error: no script ${script}`); return 2; }
+  const slot = server.readSlot(folder);
+  const back = commit ? position(folder) : '';
+  let ui: ReturnType<typeof spawn> | null = null;
+  try {
+    if (commit) {
+      if (git(folder, 'status', '--porcelain', '--untracked-files=no')) { console.log(`REPLAY error: ${folder} has uncommitted changes; a replay at ${commit} would lose them`); return 2; }
+      git(folder, '-c', 'advice.detachedHead=false', 'checkout', '--detach', commit);
+      log(`STEP checkout exit=0 (${git(folder, 'rev-parse', '--short', 'HEAD')})`);
+    }
+    const build = buildCommand(slot.app, folder, slot.volume);
+    log(`> docker ${formatCommand(build.args)}`);
+    const built = spawnSync('docker', build.args, { stdio: 'inherit' });
+    log(`STEP build exit=${built.status ?? 1}`);
+    if (built.status !== 0) { console.log('REPLAY error: the build failed'); return 2; }
+    server.stopAll(slot, log);
+    server.makeDatabase(slot, log);
+    await server.startServer(slot, log);
+    if (!(await server.waitForHealth(`http://127.0.0.1:${slot.port}/api/health`))) { console.log("REPLAY error: the slot's server didn't answer"); return 2; }
+    const stream = JSON.parse(readFileSync(join(folder, 'stream.json'), 'utf8').replace(/^﻿/, '')) as { ui?: { port?: number } };
+    const uiPort = stream.ui?.port ?? 0;
+    if (uiPort && readFileSync(script, 'utf8').includes(`:${uiPort}`)) {
+      ui = spawn(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'serve:stream'], { cwd: join(folder, 'ui'), stdio: 'ignore', shell: process.platform === 'win32', windowsHide: true, detached: process.platform !== 'win32' });
+      if (!(await waitForPort(uiPort, 240))) { console.log(`REPLAY error: ng serve didn't answer on ${uiPort}`); return 2; }
+    }
+    const run = spawnSync(process.execPath, [script], {
+      cwd: join(folder, 'ui'), stdio: 'inherit', timeout: 10 * 60_000,
+      env: { ...process.env, REPLAY_SERVER_URL: `http://127.0.0.1:${slot.port}`, REPLAY_UI_URL: uiPort ? `http://localhost:${uiPort}` : '' },
+    });
+    log(`STEP script exit=${run.status ?? 'timeout'}`);
+    if (run.status === null) { console.log('REPLAY error: the script ran past 10 minutes'); return 2; }
+    console.log(run.status === 0 ? 'REPLAY not reproduced' : 'REPLAY reproduced');
+    return 0;
+  } catch (e) {
+    console.log(`REPLAY error: ${(e as Error).message.split(/\r?\n/)[0]}`);
+    return 2;
+  } finally {
+    killTree(ui?.pid);
+    try { server.stopAll(slot, () => {}); } catch { /* best effort */ }
+    if (back) git(folder, '-c', 'advice.detachedHead=false', 'checkout', back.match(/^[0-9a-f]{40}$/) ? '--detach' : '--quiet', back);
+  }
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
+}

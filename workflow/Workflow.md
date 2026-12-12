@@ -39,7 +39,7 @@ Sessions that aren't stages of an item:
 | judge, hard | claude-sonnet-5-5 | medium | observer | judge | (its answer) | 20 | 1 | credit |
 | summary | claude-haiku-5-5 | low | observer | summary | sendSummary | 10 | 0.25 | credit |
 
-- **Pays with** (D18, *Paying for it*; OQ-31): `plan` sessions run with `ANTHROPIC_API_KEY` removed and use Mason's plan; `credit` sessions and batch requests use the key and are counted against the month's credit (**The credit**, below). Building, reviewing, fixing, the walkthrough and **break it** (it needs tools, every turn depends on the last, so it can't be batched) pay with the plan; the checking that is one question, or a paced run of its own, pays with the credit.
+- **Pays with** (D18, *Paying for it*; OQ-31): `plan` sessions run with `ANTHROPIC_API_KEY` removed and use Mason's plan; `credit` sessions and batch requests use the key and are counted against the month's credit (**The credit**, below). No session's environment holds the key: every session runs with `ANTHROPIC_API_KEY` removed, and a `credit` session's claude gets the key from `wst creditKey` through Claude Code's `apiKeyHelper` setting (the run's `credit-settings.json`), so nothing the session starts inherits it. Building, reviewing, fixing, the walkthrough and **break it** (it needs tools, every turn depends on the last, so it can't be batched) pay with the plan; the checking that is one question, or a paced run of its own, pays with the credit.
 - **The order of an item's stages** (D13): build, review, fix, walkthrough, then **break it**, then **design**, then `For you`. Break it, its fix and the fix's review (`breakit`, `breakit-fix`, `breakit-review`) happen only when the walkthrough reported something a user can reach (`user_surface` above 0); an item that changes nothing a user can reach (a refactor) skips them. Design happens only when a script marked a step changed (`changed_steps` above 0) and the credit is there; its fix (`design-fix`) happens once. Neither break it nor design reads `## Hand-over` (D13).
 - **A batch stage** (`design`, `triage`, and the screenshot reviews of **Batch requests** below) isn't a `claude -p` session: the kernel sends one request through the Message Batches API with the stage's prompt, the tick collects the answer, and the kernel's closer writes it where it goes. Its **Max turns** is 1 and its **Max spend** caps one request.
 - **Overrides.** A project note's `model` and `effort` replace these for its code stages (build, option, fix, tweaks, restack), as today (D16). A merge with conflicts (`merge_conflicts` above 0, set by the merge stage's first `wst` call) runs at effort `high` (D12).
@@ -233,6 +233,8 @@ Settings for the explore runs (D18 §3, OQ-33 as changed in 0.27 and OQ-39):
 | Setting | Value |
 |---|---|
 | Runs a night | about one: one `explore` item is made per night, only if a slot is idle and today's explore allowance has room (**The credit**, P5) |
+| Made | by the first tick from 10 PM to 6 AM when those hold; in the last days (**The credit**, P4) by any tick when they hold, still one at a time |
+| Repo | `knottyyoga`: the site the personas are written for |
 | Spend per run | 1.50 USD |
 | Turns per run | 40 |
 | Model, effort | `claude-sonnet-5-5`, high |
@@ -263,6 +265,14 @@ The plan's API credit (D18, *Paying for it*; OQ-31, OQ-38, OQ-39). Settings, the
 | explore | 30 | the explore runs: about one a night at up to 1.50 USD |
 | daily | 5 | the 9 AM summary, the night report, and the judge |
 | kept back | 5 | a batch resend, and a month with more items than expected |
+
+**Batch prices** (USD per million tokens, half the standard price; a cache write is 1.25 times the input price, a cache read a tenth; from the API reference of 12/11/2026). P1 counts a batch's cost from its usage at these:
+
+| Model | Input | Output | Cache write | Cache read |
+|---|---|---|---|---|
+| claude-haiku-5-5 | 0.05 | 0.25 | 0.0625 | 0.005 |
+| claude-sonnet-5-5 | 1.00 | 5.00 | 1.25 | 0.05 |
+| claude-opus-5-5 | 2.00 | 10.00 | 2.50 | 0.10 |
 
 **Rules** the tick follows (8.2), each in the order it applies:
 
@@ -304,11 +314,11 @@ The build queue uses the same levels for gate jobs (**Build queue**, below).
 One heavy job at a time on this machine, for every session and every repo (D2). `wst gate <gates>` queues the gates; `wst gate --status` and `--list` show the queue. The gate commands themselves are in each repo note's `## Gates`.
 
 - **Order:** a job carries its item's effective priority (Mason's own runs: `3 Normal` unless he gives `--priority`); oldest first among equals; a job moves up one level for every 2 hours it waits, never above `1 Urgent`. A running job is never stopped.
-- **The lock** is system-wide and freed by Windows when its holder dies, so a job killed for low memory never leaves the queue stuck.
+- **The lock** is a file, `running.json` in the state folder's `queue`, naming the running job's process. A job whose process has died no longer holds it (the next in line sets the file aside and takes over), so a job killed for low memory never leaves the queue stuck. Waiting jobs are one ticket file each beside it.
 - **A quiet machine first.** Before a job starts, it waits until none of this runs outside the queue, and says what it's waiting for:
   - programs: `cl`, `link`, `ninja`, `knottyyoga_tests`, `honuware_test_runner`, `communityfinder_tests`, `obs_probe_tests`;
   - `node` running `ng test`, `ng build`, `ng lint`, Karma, vitest or `playwright test` (not `ng serve`);
-  - any Docker container except the ones always running: `gitlab-runner`, `knotty-postgres-docker`;
+  - any Docker container except the ones always running: `gitlab-runner`, `knotty-postgres-docker`, `mailpit-*`, `wst-server-*`, `wst-scheduler-*`, `wst-scratch-*` (a slot's or `wst dev`'s servers and Mailpit, and a test's throwaway database);
   - and at least **10 GB** of memory free.
   It gives up after **3 hours** of waiting, with what was still busy.
 - **One log per job**, kept 30 days, and one result line in `results.log`: time, gate, repo, branch, commit, result, counts, log path. `wst getGateResults` reads it.

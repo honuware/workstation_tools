@@ -27,7 +27,7 @@ An app item that depends on an unmerged honuware item builds against its branch 
 
 ## Gates
 
-The build queue (`wst gate`, Phase 8) reads this section: it fills in the placeholders, runs each gate's script, and reads the counts from the log with the patterns below. Until then `gate.ps1` is what runs (`workstation_tools\queue\GateJobs.psm1` writes the scripts, `GateResults.psm1` reads the logs), and this section must match it line for line.
+The build queue (`wst gate`, plan 8.3) reads this section: it fills in the placeholders, runs each gate's script, and reads the counts from the log with the patterns below. This section is the only definition of the gates; `gate.ps1` is a one-line shim for `wst gate`.
 
 These gates build honuware on its own. An app's gates build it too, at the app's pinned commit, or in co-dev from this repo's checkout (`{honuware_folder_docker}` in the `knottyyoga` and `communityfinder` notes).
 
@@ -98,9 +98,24 @@ exit /b %FAILED%
 docker run --rm --name {container} --network knotty-net --cpuset-cpus={cpuset} -v "{repo_folder_docker}:/src" -v honuware-conan2:/root/.conan2 -v {volume}:/build -e HONUWARE_DB_SSLMODE=disable -w /src honuware_build:latest bash docker/build_and_test.sh{filter_arg}
 ```
 
+### Sanitizers
+
+| Gate | Platform | Steps (in order, each a command) | Count pattern | Floor | Notes |
+|---|---|---|---|---|---|
+| `hw-asan` | Linux: Docker, image `honuware_sanitizer_build:latest` (built from `workstation_tools\queue\linux\sanitizer.Dockerfile`, cached) | The script in `#### hw-asan`: `image`, then `sanitizer_gate.sh`: the tests built with clang, ASan and UBSan and run, then each fuzzer for 60 s | gtest | None | Result label `honuware sanitizers`. Its own volume (`{asan_volume}`: `honuware-linux-build-asan`, or stream.json `linuxVolumes.honuware-asan`) |
+
+#### hw-asan
+
+```bat
+@echo off
+docker build -q -t honuware_sanitizer_build:latest -f "{tools_folder}\queue\linux\sanitizer.Dockerfile" "{tools_folder}\queue\linux" >nul
+if errorlevel 1 (echo STEP image exit=1& exit /b 1)
+docker run --rm --name {container} --network knotty-net --cpuset-cpus={cpuset} -v "{repo_folder_docker}:/src" -v honuware-conan2:/root/.conan2 -v {asan_volume}:/build -v "{tools_folder_docker}/queue/linux:/tools:ro" -e HONUWARE_DB_SSLMODE=disable -e GATE_PROJECT=honuware -w /src honuware_sanitizer_build:latest bash /tools/sanitizer_gate.sh{filter_arg}
+```
+
 ### Count patterns
 
-From `GateResults.psm1` (`Read-GateLog`); `tests\fixtures\*.log` are real logs they're tested on. Colour codes are removed from the log first. Each count is the **last** match in the log; failed-test names are every match, without repeats.
+Read by `core\src\gatelog.ts` (`readGateLog`, ported from `GateResults.psm1`); `tests\fixtures\*.log` are real logs they're tested on. Colour codes are removed from the log first. Each count is the **last** match in the log; failed-test names are every match, without repeats.
 
 ```yaml
 ansi: '\x1b\[[0-9;?]*[A-Za-z]'                                    # removed before anything is read

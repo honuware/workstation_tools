@@ -13,6 +13,9 @@ import type { Item } from './items.ts';
 import { appendJsonl, flag, flags, holds, itemName, Refusal, releaseSlot, STAGE_BUDGETS, tell, today, writeItem, writeNoteBody } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { displayTime, localStamp, now } from './paths.ts';
+import { queueDue } from './batch.ts';
+import type { Purpose } from './batch.ts';
+import { sendSummary } from './notify.ts';
 import { pushMerge } from './push.ts';
 import { blockItem } from './state.ts';
 import { createOptionItems, optionsSectionLines } from './tasks.ts';
@@ -24,9 +27,14 @@ import { asBool, getSection, linkTarget, readText, setSection, withLock } from '
 import type { PropertyValue } from './vault.ts';
 
 /** Closers a later phase builds; refused with that phase's number. */
-export const DEFERRED_CLOSERS: Record<string, string> = { submitDesign: '8.5 (batches)', submitTriage: '8.5 (batches)', sendSummary: '8.4 (notifications)' };
+export const DEFERRED_CLOSERS: Record<string, string> = {};
+
+/** The batch closers: the kernel runs them when the answer comes in (batch.ts), never a session. */
+const KERNEL_CLOSERS = new Set(['submitDesign', 'submitTriage']);
 
 interface Move {
+  /** Batch requests the move asks for (the tick sends them). */
+  due?: { purpose: Purpose; findings?: string[] }[];
   values: Record<string, PropertyValue>;
   key: TransitionKey | null;
   tellValues?: Record<string, string>;
@@ -41,6 +49,13 @@ interface Move {
 }
 
 const keep = (item: Item): string[] => holds(item).filter((c) => !c.startsWith('slot:') && !c.startsWith('hot:'));
+
+/** The findings this run recorded (`wst recordFinding` writes each to the run's findings.jsonl). */
+function recordedFindings(run: string): string[] {
+  const file = path.join(run, 'findings.jsonl');
+  if (!fs.existsSync(file)) return [];
+  return readText(file).trim().split(/\r?\n/).filter(Boolean).map((l) => String(JSON.parse(l).name));
+}
 
 function countFindings(text: string, lead: RegExp): number {
   return text.split(/\r?\n/).filter((l) => lead.test(l)).length;
@@ -63,7 +78,7 @@ function nextCheck(item: Item): Move {
   if (changed > 0 && (credit === 'ok' || credit === 'stepped-down')) {
     return {
       key: 'nextCheckDesign',
-      values: { status: 'waiting-batch', stage: 'design', stage_state: 'done', waiting: 'waits for the design request (sending batches is Phase 8.5)', waiting_since: localStamp() },
+      values: { status: 'waiting-batch', stage: 'design', stage_state: 'done', waiting: 'waits for the design request (sent once its screenshot batches are in)', waiting_since: localStamp() },
       lines: [`${item.name} waits for its design check.`],
     };
   }
@@ -100,12 +115,18 @@ const EFFECTS: Record<string, Effect> = {
     const findings = text === 'Nothing found.' ? 0 : countFindings(text, /^- \*\*Finding \d+\.\*\*/);
     const rounds = num(item, 'review_rounds') + 1;
     const values = { findings, review_rounds: rounds };
+    // The kernel copies the findings into the note (review-findings.md): a later round goes after the earlier ones.
+    const lines = text.split(/\r?\n/);
+    const section: [string, string[]] = ['Review findings', rounds > 1 ? [...(getSection(item.text, 'Review findings') ?? []), '', `**Round ${rounds}, ${displayTime().split(' ')[0]}:**`, ...lines] : lines];
     if (findings && rounds >= budget(loadWorkflow(), 'review_rounds')) {
-      return { key: null, values, block: 'the review found problems twice; the findings are open in its note', lines: [] };
+      return { key: null, values, block: 'the review found problems twice; the findings are open in its note', lines: [], section };
     }
-    return findings
-      ? to('fix', 'reviewFound', values, `${findings} finding(s): ${item.name} goes to the fix stage.`)
-      : to('walkthrough', 'reviewClean', values, `Nothing found: ${item.name} goes to its walkthrough.`);
+    return {
+      ...(findings
+        ? to('fix', 'reviewFound', values, `${findings} finding(s): ${item.name} goes to the fix stage.`)
+        : to('walkthrough', 'reviewClean', values, `Nothing found: ${item.name} goes to its walkthrough.`)),
+      section,
+    };
   },
 
   submitFixes: (item, args) => (args['beyond-findings']
@@ -115,25 +136,26 @@ const EFFECTS: Record<string, Effect> = {
   submitWalkthrough: (item) => {
     const repo = getRepo(linkTarget(item.props.repo));
     const packetBase = revParse(repo.folder, prop(item, 'base')) || prop(item, 'base_commit');
+    const due = [{ purpose: 'screenshots' as const }];
     if (prop(item, 'option_of')) {
-      return { key: 'walkthroughOption', values: { status: 'option-ready', stage: 'walkthrough', stage_state: 'done', packet_base_commit: packetBase }, lines: [`${item.name} is ready to compare.`] };
+      return { key: 'walkthroughOption', due, values: { status: 'option-ready', stage: 'walkthrough', stage_state: 'done', packet_base_commit: packetBase }, lines: [`${item.name} is ready to compare.`] };
     }
     if (prop(item, 'user_surface') === '' || prop(item, 'changed_steps') === '') throw new Refusal('Report first: `wst report --user-surface <n>` and `wst report --changed-steps <n>`.');
-    if (num(item, 'user_surface') > 0) return to('breakit', 'walkthroughSurface', { packet_base_commit: packetBase }, `${item.name} goes to break it.`);
+    if (num(item, 'user_surface') > 0) return { ...to('breakit', 'walkthroughSurface', { packet_base_commit: packetBase }, `${item.name} goes to break it.`), due };
     const next = nextCheck(item);
-    return { ...next, values: { ...next.values, packet_base_commit: packetBase } };
+    return { ...next, due, values: { ...next.values, packet_base_commit: packetBase } };
   },
 
   submitBreakit: (item, args, run) => {
     const text = readFileArg(args, 'file', run);
-    const recorded = fs.existsSync(path.join(run, 'findings.jsonl')) ? readText(path.join(run, 'findings.jsonl')).trim().split(/\r?\n/).filter(Boolean).length : 0;
-    const move = recorded
-      ? { key: 'breakitFound' as const, values: { status: 'waiting-batch', stage: 'breakit', stage_state: 'done', waiting: `waits for triage of ${recorded} finding(s) (the triage batch is Phase 8.5)`, waiting_since: localStamp() }, lines: [`${recorded} finding(s) recorded: ${item.name} waits for triage.`] }
+    const recorded = recordedFindings(run);
+    const move: Move = recorded.length
+      ? { key: 'breakitFound', due: [{ purpose: 'triage', findings: recorded }], values: { status: 'waiting-batch', stage: 'breakit', stage_state: 'done', waiting: `waits for triage of ${recorded.length} finding(s)`, waiting_since: localStamp() }, lines: [`${recorded.length} finding(s) recorded: ${item.name} waits for triage.`] }
       : nextCheck(item);
     return { ...move, section: ['Break it', text.split(/\r?\n/)] };
   },
 
-  submitBreakitFixes: (item) => to('breakit-review', 'breakitFixes', { breakit_fix_rounds: num(item, 'breakit_fix_rounds') + 1 }, `${item.name}'s break-it fixes go to review.`),
+  submitBreakitFixes: (item) => ({ ...to('breakit-review', 'breakitFixes', { breakit_fix_rounds: num(item, 'breakit_fix_rounds') + 1 }, `${item.name}'s break-it fixes go to review.`), due: [{ purpose: 'screenshots' }] }),
 
   submitBreakitReview: (item, args, run) => {
     const text = readFileArg(args, 'findings-file', run);
@@ -149,16 +171,22 @@ const EFFECTS: Record<string, Effect> = {
   },
   submitDesignFixes: (item) => ({
     key: 'designFixes',
-    values: { status: 'waiting-batch', stage: 'design', stage_state: 'done', design_fix_rounds: num(item, 'design_fix_rounds') + 1, waiting: 'waits for the design recheck (sending batches is Phase 8.5)', waiting_since: localStamp() },
+    due: [{ purpose: 'screenshots' }],
+    values: { status: 'waiting-batch', stage: 'design', stage_state: 'done', design_fix_rounds: num(item, 'design_fix_rounds') + 1, design_answered: '', waiting: 'waits for the design recheck', waiting_since: localStamp() },
     lines: [`${item.name} waits for the design recheck.`],
   }),
 
   submitExplore: (item, args, run) => {
     readFileArg(args, 'file', run);
-    return { key: 'explore', values: { status: 'completed', stage: 'explore', stage_state: 'done', completed_on: today() }, lines: [`${item.name} is complete.`] };
+    const recorded = recordedFindings(run);
+    return {
+      key: 'explore', due: recorded.length ? [{ purpose: 'triage', findings: recorded }] : [],
+      values: { status: 'completed', stage: 'explore', stage_state: 'done', completed_on: today() },
+      lines: [`${item.name} is complete${recorded.length ? `; ${recorded.length} finding(s) go to triage` : ''}.`],
+    };
   },
 
-  submitTweaks: (item) => ({ key: 'tweaks', values: { status: 'for-you', stage: 'tweaks', stage_state: 'done', for_you_since: localStamp() }, lines: [`${item.name}'s tweaks are made.`] }),
+  submitTweaks: (item) => ({ key: 'tweaks', due: [{ purpose: 'screenshots' }], values: { status: 'for-you', stage: 'tweaks', stage_state: 'done', for_you_since: localStamp() }, lines: [`${item.name}'s tweaks are made.`] }),
 
   submitRestack: (item, args) => {
     const changed = flag(args, 'code-changed');
@@ -227,11 +255,18 @@ const EFFECTS: Record<string, Effect> = {
 /** What every closer does around its effects. Returns the lines to print; a Refusal on failure. */
 export function close(closer: string, args: Args): string[] {
   if (DEFERRED_CLOSERS[closer]) throw new Refusal(`${closer} is built in Phase ${DEFERRED_CLOSERS[closer]}.`);
+  if (KERNEL_CLOSERS.has(closer)) throw new Refusal(`${closer} is the kernel's: it runs when the batch's answer comes in (the tick), never from a session.`);
   const workflow = loadWorkflow();
   const def = workflow.closers.get(closer);
   if (!def) throw new Refusal(`No closer called ${closer} (Workflow.md § Closers).`);
 
   if (closer === 'endDispatch' || closer === 'endPlanning') return closeSession(closer, def.stage);
+  if (closer === 'sendSummary') {
+    const ctx = stageContext('', def.stage, closer);
+    const lines = sendSummary(args);
+    appendJsonl(ctx.run && path.join(ctx.run, 'verdicts.jsonl'), { at: localStamp(), closer, ok: true });
+    return lines;
+  }
 
   const name = itemName(args);
   const item = getItem(name);
@@ -289,14 +324,14 @@ function refuse(name: string, closer: string, v: Validation): string[] {
 
 /** Writes a move: the section it carries, the values, the slot, the stage budgets, and what Mason is told. */
 function apply(item: Item, move: Move): string[] {
-  if (move.block) {
-    blockItem(writeItem(item, move.values), move.block);
-    return [`${item.name} is blocked: ${move.block}.`];
-  }
   let current = item;
   if (move.section) {
     const [heading, lines] = move.section;
     current = writeNoteBody(current, (t) => setSection(t, heading, lines));
+  }
+  if (move.block) {
+    blockItem(writeItem(current, move.values), move.block);
+    return [`${item.name} is blocked: ${move.block}.`];
   }
   const values: Record<string, PropertyValue> = { ...move.values };
   const status = String(values.status ?? prop(current, 'status'));
@@ -320,6 +355,7 @@ function apply(item: Item, move: Move): string[] {
     const notice = tell(written, move.key, move.tellValues ?? {}, `${move.key}:${prop(written, 'run')}`, move.variant ?? 0);
     if (notice) written = writeItem(written, { notified: [...list(written, 'notified'), notice] });
   }
+  for (const d of move.due ?? []) queueDue(d.purpose, d.purpose === 'triage' && prop(written, 'kind') === 'explore' ? '' : item.name, d.findings ? { findings: d.findings } : {});
   return move.lines.length ? move.lines : [`${item.name}: ${prop(written, 'status')} / ${prop(written, 'stage')}`];
 }
 
@@ -361,6 +397,9 @@ function submitMerge(item: Item): string[] {
   }
   apply(item, {
     key: 'merge',
+    // The item's Opportunities for improvement go to the sorting request (Proposed rules.md).
+    // (Entries only: the template's italic placeholder line isn't one.)
+    due: (getSection(item.text, 'Opportunities for improvement') ?? []).some((l) => /^- \*\*O\d+\*\*/.test(l)) ? [{ purpose: 'sorting' }] : [],
     values: { status: 'active', stage: 'ci', stage_state: 'pending', merge_commit: result.merge, pushed_commit: result.commit, ci_state: 'running', ci_checks: 0, holds: [...keep(item), `merge:${repo.name}`] },
     lines: [],
   });
@@ -378,5 +417,5 @@ function closeSession(closer: string, session: string): string[] {
 }
 
 export function closersKnown(): string[] {
-  return [...Object.keys(EFFECTS), 'endDispatch', 'endPlanning', ...Object.keys(DEFERRED_CLOSERS)];
+  return [...Object.keys(EFFECTS), 'endDispatch', 'endPlanning', 'sendSummary', ...KERNEL_CLOSERS, ...Object.keys(DEFERRED_CLOSERS)];
 }

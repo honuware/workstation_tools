@@ -15,7 +15,7 @@ If the machine is `paused` or the usage limit is in force, start nothing: record
 ## The rules, in order
 
 **dispatcher.R1 A rejected base sends what's built on it back to Queued** (D15). For each unfinished item with a `rejected` item anywhere in its `depends_on` (directly or through others):
-- if its stage is running, record "goes back to Queued after this stage ({base} was rejected)" and leave it;
+- if its stage is running, record "goes back to Queued after this stage (`<base>` was rejected)" and leave it;
 - otherwise rename its branch, if it has one: `git -C <repo folder> branch -m <branch> <branch>-on-rejected-base-<yyyymmdd>`; then `wst requeue <item> --kept <that name> --reason "<base> was rejected"`.
 *(check: judge C3)*
 

@@ -16,6 +16,7 @@
 //   judge    anything: a separate session answers pass or fail.
 //
 // The kind's parentheses may say when it applies: `*(command; only: finding)*`, `*(judge; not: option, options-path)*`.
+import path from 'node:path';
 
 export type Kind = 'command' | 'trace' | 'judge';
 /** finding: an item made from a finding. option: an option item. options-path: the build closing with requestOptions. green: submitCi --state green. */
@@ -268,16 +269,27 @@ export function partHappened(part: TracePart, calls: ToolCall[]): { happened: bo
   }
 }
 
+/**
+ * The workflow's Markdown writes paths the Windows way (`{run}\findings.md`). A backslash right
+ * after a placeholder is a path separator: on Linux (the kernel's own Linux gate) it becomes `/`.
+ */
+export const PLACEHOLDER = /\{([a-z_]+)\}(\\(?![\\{]))?/g;
+export function separatorAfter(backslash: string | undefined, escape = false): string {
+  if (!backslash) return '';
+  if (path.sep === '/') return '/';
+  return escape ? '\\\\' : '\\';
+}
+
 /** Fills {placeholders}; a pattern's values are escaped so a path or commit matches itself. */
 export function fillPlaceholders(text: string, values: Record<string, string>, escape: boolean): { text: string; missing: string[] } {
   const missing: string[] = [];
-  const filled = text.replace(/\{([a-z_]+)\}/g, (all, name: string) => {
+  const filled = text.replace(PLACEHOLDER, (all, name: string, backslash: string | undefined) => {
     const v = values[name];
     if (v === undefined || v === '') {
       missing.push(name);
       return all;
     }
-    return escape ? v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : v;
+    return (escape ? v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : v) + separatorAfter(backslash, escape);
   });
   return { text: filled, missing };
 }
