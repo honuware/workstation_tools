@@ -1,6 +1,6 @@
 # Format: Gates
 
-Written by the walkthrough stage (and the tweaks stage, after rerunning gates) under `## Gates` in the work-item note, from what the build queue recorded for the item (today `packet.ps1 -Write`, `Get-GateLines`; after the switch, `wst getGateResults`). It must match this format exactly: the validator compares it against the run record.
+Written by the walkthrough stage (and the tweaks stage, after rerunning gates) under `## Gates` in the work-item note, from what the build queue recorded for the item (`wst getGateResults`). It must match this format exactly: the validator compares it against the run record.
 
 ## Rules
 

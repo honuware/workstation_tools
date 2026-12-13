@@ -294,8 +294,8 @@ export function writeStreamJson(item: Item, repo: Repo, slot: string): string {
 }
 
 /**
- * Keeps stream.json out of git in the slot (its repo's info/exclude, as new_slot.ps1 does), so a
- * stage's `git status --porcelain` never sees it, even in a slot that wasn't made by new_slot.
+ * Keeps stream.json out of git in the slot (its repo's info/exclude, as the new-slot skill does), so a
+ * stage's `git status --porcelain` never sees it, even in a slot that skill didn't make.
  */
 export function excludeStreamJson(folder: string): void {
   const r = git(folder, 'rev-parse', '--git-common-dir');
@@ -322,7 +322,18 @@ export interface SessionRecord {
   resume: boolean;
   started: string;
   dryRun?: boolean;
+  /** Set for the session on top of the runner's own (a dry run's copy of the vault and its state folder). */
+  env?: Record<string, string>;
 }
+
+/** Added to a dry run's prompt (`wst tick --dry-run`): the vault is a copy, but the repos are real. */
+const DRY_RUN_NOTE = [
+  '',
+  '## This is a dry run',
+  '',
+  "You work on a copy of the work vault (`wst tick --dry-run`), so dispatch, release and record reasons as usual: they change only the copy, and `dispatchAgent` starts nothing. The repos are real, so run no git command that changes anything: for dispatcher.R1, don't rename the branch; pass the name you'd give it to `wst requeue --kept`.",
+  '',
+].join('\n');
 
 let versionCache = '';
 export function claudeVersion(): string {
@@ -342,6 +353,7 @@ export interface StartOptions {
   extra?: Record<string, string>;
   resume?: boolean;
   dryRun?: boolean;
+  env?: Record<string, string>;
   /** Run the runner in this process and wait (tests, C2); otherwise it's started detached. */
   wait?: boolean;
 }
@@ -357,13 +369,13 @@ export function startSession(o: StartOptions): number {
   const { model, effort } = modelAndEffort(def, o.item);
   const prompt = o.resume
     ? 'You were interrupted (a restart, a low-memory stop or the usage limit) and are resumed now. Follow common.R16 before anything else: run `git status` and `wst getTaskStatus`, then carry on with your stage and end with its closer.\n'
-    : buildPrompt(def, o.item, o.run, o.extra);
+    : buildPrompt(def, o.item, o.run, o.extra) + (o.dryRun ? DRY_RUN_NOTE : '');
   fs.writeFileSync(path.join(o.run, o.resume ? `prompt-resume-${Date.now()}.md` : 'prompt.md'), prompt);
   const c = claudeProgram();
   const args = [...c.prefix, ...sessionArgs(def, o.run, model, effort, { sessionId, resume: !!o.resume })];
   const record: SessionRecord = {
     name: o.item?.name ?? o.stage, stage: o.stage, item: o.item?.name ?? '', cwd: o.cwd, program: c.program, args,
-    paysWith: def.paysWith, sessionId, resume: !!o.resume, started: localStamp(), dryRun: o.dryRun,
+    paysWith: def.paysWith, sessionId, resume: !!o.resume, started: localStamp(), dryRun: o.dryRun, env: o.env,
   };
   fs.writeFileSync(path.join(o.run, 'session.json'), JSON.stringify(record, null, 2));
   fs.rmSync(path.join(o.run, 'end.json'), { force: true });
@@ -441,6 +453,7 @@ export function runSession(run: string): void {
     PLAYWRIGHT_CLI_SESSION: browserSession(run),
   };
   if (record.dryRun) base.WST_DRY_RUN = '1';
+  Object.assign(base, record.env ?? {});
   // The dispatcher, judge and summary fall back to the plan when the credit can't pay; a stage that pays with it doesn't start.
   let pay: Payment;
   try {

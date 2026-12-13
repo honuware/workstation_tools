@@ -1,14 +1,13 @@
-// A work item made by a script, the way new_item.ps1 makes one (streams\Touches.psm1,
-// New-TouchesWorkItem): the vault's Templates\Work item.md with its title, Plan and Touches lines
-// filled in, its properties set (the same YAML Notes.psm1 writes), the note in Queued\, and a line
-// in Work items.md under its project's heading. Written beside and then moved, as Notes.psm1 does,
-// so Obsidian never reads half a note.
+// A work item made by a script: the vault's Templates\Work item.md with its title, Plan and Touches
+// lines filled in, its properties set (YAML quoted only where needed), the note in Queued\, and a
+// line in Work items.md under its project's heading. Written beside and then moved, so Obsidian
+// never reads half a note.
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 export type YamlValue = string | number | boolean | null | string[];
 
-/** Notes.psm1's ConvertTo-YamlScalar: quoted only when YAML would read it as something else. */
+/** A YAML scalar, quoted only when YAML would read it as something else. */
 export function yamlScalar(value: string | number | boolean | null): string {
   if (value === null) return '';
   if (typeof value === 'boolean' || typeof value === 'number') return String(value);
@@ -24,7 +23,7 @@ export function yamlLines(key: string, value: YamlValue): string[] {
   return [scalar === '' ? `${key}:` : `${key}: ${scalar}`];
 }
 
-/** Notes.psm1's Set-FrontmatterValue: a key's lines replaced where they are, a new key added at the end. */
+/** A key's lines replaced where they are, a new key added at the end. */
 export function setFrontmatter(text: string, values: Record<string, YamlValue>): string {
   const nl = text.includes('\r\n') ? '\r\n' : '\n';
   const match = /^---\r?\n([\s\S]*?)\r?\n---(\r?\n|$)/.exec(text);
@@ -41,7 +40,7 @@ export function setFrontmatter(text: string, values: Record<string, YamlValue>):
   return `---${nl}${lines.join(nl)}${nl}---${nl}${body}`;
 }
 
-/** WorkVault.psm1's Update-MasterListLine, for a new item: `- [[Queued/<name>|<name>]] · Queued` under `## <project>`. */
+/** A new item's line in Work items.md: `- [[Queued/<name>|<name>]] · Queued` under `## <project>`. */
 export function addMasterListLine(text: string, name: string, folder: string, state: string, project: string): string {
   const nl = text.includes('\r\n') ? '\r\n' : '\n';
   const link = `[[${folder.replace(/\\/g, '/')}/${name}|${name}]]`;

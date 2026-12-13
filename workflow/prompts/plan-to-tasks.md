@@ -4,7 +4,7 @@ Make the work items for phase **{phase}** of `{doc}`, named **{name}**, with pri
 
 ## Steps
 
-1. **Find the Touches line:** the line starting `**Touches:**` directly under the phase's heading (the first heading whose text starts with `{phase}` or `Phase {phase}`), before any sub-heading. No Touches line: stop, and say so: "Phase {phase} has no Touches line under its heading (D7): write one first." Have the `touches-line` agent propose one if Mason asks.
+1. **Find the Touches line:** the line starting `**Touches:**` directly under the phase's heading (the first heading whose text starts with `{phase}` or `Phase {phase}`), before any sub-heading. No Touches line: stop, and say so: "Phase {phase} has no Touches line under its heading (D7): write one first." Have the `wst-workflow:touches-line` agent propose one if Mason asks.
 2. **Read it** (its parts are separated by ` · `):
    - `repos:` the repo notes' names (each must be a note in `Repos\`);
    - `hot files:` each name, with `(adds)` meaning it only adds to that file's list; `everything`; or `none`;

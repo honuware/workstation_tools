@@ -1,6 +1,6 @@
 # Format: Walkthrough
 
-Written by the walkthrough stage (and the tweaks stage, after it reruns the walkthrough) under `## Walkthrough` in the work-item note, from the latest finished run in `media/<item>/run-<n>/` (today `packet.ps1 -Write`, `Get-WalkthroughLines`). It must match this format exactly: the validator compares it against the run record.
+Written by the walkthrough stage (and the tweaks stage, after it reruns the walkthrough) under `## Walkthrough` in the work-item note, from the latest finished run in `media/<item>/run-<n>/`. It must match this format exactly: the validator compares it against the run record.
 
 ## Rules
 

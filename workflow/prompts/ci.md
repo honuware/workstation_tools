@@ -11,7 +11,7 @@ The kernel pushed `{pushed_commit}` to `{main}` of `{repo}` ({host}). Check its 
 2. **Its state:**
    - every run or job finished and succeeded: `green`;
    - any still queued or running: `running`;
-   - any failed or was cancelled: `red`. Read the failing job's log (`gh run view <id> --log-failed`, or `glab ci trace <job id>`) and find its first error. Have `gate-log-reader` read it if it's long.
+   - any failed or was cancelled: `red`. Read the failing job's log (`gh run view <id> --log-failed`, or `glab ci trace <job id>`) and find its first error. Have `wst-workflow:gate-log-reader` read it if it's long.
 3. **Write a line** under `## CI` in the note: the time, the pipeline's link, the state, and for `red` the failing job and its first error.
 4. **Once green:** delete the merged branch, `git -C {repo_folder} branch -d {branch}` (only `-d`: git refuses if it isn't merged).
 5. **Close:** `wst submitCi --state green`, `running` or `red`.

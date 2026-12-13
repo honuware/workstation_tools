@@ -1,5 +1,5 @@
 // A slot's scratch database and server, for the night checks that need a running site
-// (plan 6b.5, 6d.2): read stream.json, bring the server up with walkthrough.ps1, run SQL in the
+// (plan 6b.5, 6d.2): read stream.json, bring the server up from the slot's build, run SQL in the
 // slot's own stream_* database. Never the database called knottyyoga: assertScratch refuses it.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -44,13 +44,6 @@ export function psql(database: string, sql: string, container: string = POSTGRES
   return out.split(/\r?\n/).filter((line) => line.length).map((line) => line.split('\t'));
 }
 
-export function walkthrough(slotFolder: string, ...flags: string[]): string {
-  const script = join(TOOLS, 'walkthrough.ps1');
-  const result = spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-Slot', slotFolder, ...flags], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  if (result.status !== 0) throw new Error(`walkthrough.ps1 ${flags.join(' ')} failed (exit ${result.status}): ${(result.stderr || result.stdout).slice(0, 1500)}`);
-  return result.stdout;
-}
-
 export async function waitForServer(baseUrl: string, seconds = 90): Promise<void> {
   const deadline = Date.now() + seconds * 1000;
   while (Date.now() < deadline) {
@@ -64,8 +57,8 @@ export async function waitForServer(baseUrl: string, seconds = 90): Promise<void
 }
 
 /**
- * A blank database and the server on it. Kept inside checks/ (not walkthrough.ps1) so a night check does not depend on
- * the slot-server work in progress: DROP/CREATE of the slot's own stream_* database, --install_schema, the server container.
+ * A blank database and the server on it, kept inside checks/ so a night check doesn't depend on the walkthrough's
+ * streams\slot-server.mts commands: DROP/CREATE of the slot's own stream_* database, --install_schema, the server container.
  * No mail goes anywhere (the server only needs a non-empty mail password, which the scratch environment gives it).
  */
 export async function startFreshSlot(slot: SlotInfo, extraEnv: Record<string, string> = {}): Promise<void> {

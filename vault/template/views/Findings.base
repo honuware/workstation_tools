@@ -1,0 +1,71 @@
+filters:
+  and:
+    - file.inFolder("Findings")
+    - fileClass == "Finding"
+formulas:
+  became: 'if(work_item, "Work item: " + work_item, if(decision, decision, "not triaged yet"))'
+  age_days: '(now() - date(found_date)).days'
+views:
+  - type: table
+    name: Open, by kind and page
+    filters:
+      and:
+        - 'status == "open"'
+    groupBy:
+      property: kind
+      direction: ASC
+    order:
+      - file.name
+      - page
+      - persona
+      - source
+      - reproduced
+      - related_item
+      - formula.age_days
+    sort:
+      - property: page
+        direction: ASC
+      - property: found_date
+        direction: ASC
+  - type: table
+    name: What became of each
+    filters:
+      and:
+        - 'status != "open"'
+    order:
+      - file.name
+      - kind
+      - status
+      - formula.became
+      - related_item
+      - triaged_date
+    sort:
+      - property: triaged_date
+        direction: DESC
+  - type: table
+    name: Waiting for the night cap
+    filters:
+      and:
+        - 'status == "waiting-night-cap"'
+    order:
+      - file.name
+      - kind
+      - page
+      - found_date
+    sort:
+      - property: found_date
+        direction: ASC
+  - type: table
+    name: Security
+    filters:
+      and:
+        - 'kind == "security"'
+    order:
+      - file.name
+      - status
+      - formula.became
+      - reproduced
+      - found_date
+    sort:
+      - property: found_date
+        direction: DESC

@@ -1,6 +1,6 @@
 # Format: Tweaks (under Anything you'd like different?)
 
-Written by the tweaks stage under `## Anything you'd like different?` in the work-item note: it ticks each of Mason's lines, writes what it did under it, and for a tweak that changed something visible, puts the screens before and after (today `packet.ps1 -Tweak -Steps …`, `Get-TweakScreenshotLines`). It must match this format exactly: the validator compares it against the run record.
+Written by the tweaks stage under `## Anything you'd like different?` in the work-item note: it ticks each of Mason's lines, writes what it did under it, and for a tweak that changed something visible, puts the screens before and after. It must match this format exactly: the validator compares it against the run record.
 
 ## Rules
 

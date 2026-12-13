@@ -63,7 +63,7 @@ test('finds a slot\'s stream.json and the app\'s test helper beside its server',
   assert.equal(findTestHelper(join(build, 'server.exe')), join(build, 'src', 'test_helper', 'knottyyoga_test_helper.exe'));
 });
 
-test('a walkthrough script gets its checks from packet.ps1\'s environment: the ui folder, the baselines, Mailpit\'s page and API, spelling', async () => {
+test('a walkthrough script gets its checks from the environment the walkthrough stage sets: the ui folder, the baselines, Mailpit\'s page and API, spelling', async () => {
   const slot = mkdtempSync(join(tmpdir(), 'slot-'));
   writeFileSync(join(slot, 'stream.json'), JSON.stringify({ slot: 'b', server: { port: 18280 } }));
   const env = { WALK_PLAYWRIGHT: 'file:///C:/wt/ky/b/ui/node_modules/playwright/index.mjs', WALK_SLOT: slot, WALK_REPO: 'knottyyoga', WALK_ITEM: 'Beta 13.2' };

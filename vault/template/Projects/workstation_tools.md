@@ -1,7 +1,7 @@
 ---
 fileClass: Project
 short_name: tools
-description: The scripts that run this flow: the build queue, slots, the dispatcher.
+description: "The scripts that run this flow: the build queue, slots, the dispatcher."
 priority: 3 Normal
 rank: 6
 state: active

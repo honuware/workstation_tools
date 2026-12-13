@@ -156,6 +156,25 @@ describe('dispatchAgent and claims', () => {
   });
 });
 
+describe('requeue (dispatcher.R1)', () => {
+  it("keeps a started item's branch and queues it again, and refuses one that never started", async () => {
+    const { writeItem } = await import('./kernel.ts');
+    const { requeue } = await import('./state.ts');
+    task('Never started');
+    expect(() => requeue(args('Never started', '--reason', 'Base was rejected'))).toThrow(/has no branch .* already queued: record the reason with `wst recordDecision/);
+    task('Started');
+    dispatchAgent(args('Started'));
+    expect(() => requeue(args('Started', '--kept', 'x', '--reason', 'Base was rejected'))).toThrow(/stage is running/);
+    withLock(() => writeItem(item('Started'), { stage_state: 'done' }));
+    const branch = prop(item('Started'), 'branch');
+    expect(() => requeue(args('Started', '--reason', 'Base was rejected'))).toThrow(/needs --kept/);
+    requeue(args('Started', '--kept', `${branch}-on-rejected-base-20261213`, '--reason', 'Base was rejected'));
+    expect(prop(item('Started'), 'status')).toBe('queued');
+    expect(prop(item('Started'), 'branch')).toBe('');
+    expect(prop(item('Started'), 'previous_branch')).toBe(`${branch}-on-rejected-base-20261213`);
+  });
+});
+
 describe('a closer', () => {
   it('runs the Done when, then moves the item on and keeps the slot for the next stage', () => {
     task('Beta 1');

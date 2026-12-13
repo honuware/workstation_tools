@@ -1,5 +1,5 @@
 // A gate's log, read: the test counts, the steps and the honuware source, and the one result line
-// (8.3; GateResults.psm1's Read-GateLog and Format-GateResult, ported). The patterns are a repo
+// (8.3; ported from the PowerShell queue). The patterns are a repo
 // note's `### Count patterns` yaml (`## Gates`); a note without one uses DEFAULT_PATTERNS, the
 // same text. Which group of each pattern means what is fixed here, by the pattern's name.
 

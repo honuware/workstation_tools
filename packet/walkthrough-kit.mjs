@@ -8,7 +8,7 @@
 //   - marks where each Part starts and ends in its window's video, so record.mjs can cut a
 //     clip per Part and join them in the walkthrough's order;
 //   - takes a screenshot per step, named by step, tied to the step's Expect lines;
-//   - writes walkthrough.json, which packet.ps1 turns into the note's Walkthrough section;
+//   - writes walkthrough.json, from which the walkthrough stage writes the note's Walkthrough section;
 //   - refuses to start within 15 minutes of midnight, and fails a run that crosses it (the
 //     day's money figures change halfway through).
 //
@@ -20,7 +20,7 @@
 // baseline, drawn with numbered boxes for the model review, and its emails read from Mailpit.
 // A step names what it expects: walk.step(page, 'A3', 'Click Pay.', { expected: { requests:
 // ['/api/pay 402'] }, slowPhone: true }). The code is TypeScript in packet/checks/*.mts, imported
-// only when `checks` is given, so run node with --experimental-strip-types (packet.ps1 does):
+// only when `checks` is given, so run node with --experimental-strip-types (the walkthrough stage does):
 //   const { checksFromEnvironment } = await import(process.env.WALK_CHECKS);
 //   const walk = await startWalkthrough({ chromium, webkit, out: process.env.WALK_OUT,
 //     checks: await checksFromEnvironment({ walkthrough: 'site-tour' }) });
@@ -217,7 +217,7 @@ export function overlay() {
 }
 
 /**
- * Starts a walkthrough. `out` is the run's folder (packet.ps1 makes media/<item>/run-N and
+ * Starts a walkthrough. `out` is the run's folder (the walkthrough stage makes media/<item>/run-N and
  * passes it as WALK_OUT); screenshots go there, the raw videos into its raw/ folder.
  * Options: viewport, slowMo (ms between actions), pause (ms held after each screenshot,
  * long enough to read the screen in the recording), title, clock, now (tests).
@@ -230,7 +230,7 @@ export async function startWalkthrough({
   contextOptions = {},
 } = {}) {
   if (!chromium) throw new Error('Pass Playwright\'s chromium: startWalkthrough({ chromium, out }).');
-  if (!out) throw new Error('Pass the run\'s folder: startWalkthrough({ chromium, out }) (packet.ps1 sets WALK_OUT).');
+  if (!out) throw new Error('Pass the run\'s folder: startWalkthrough({ chromium, out }) (the walkthrough stage sets WALK_OUT).');
   checkClock(new Date(clock()));
   const raw = join(out, 'raw');
   rmSync(raw, { recursive: true, force: true });
@@ -244,7 +244,7 @@ export async function startWalkthrough({
 
   // The checks (plan 6b.4) are TypeScript (packet/checks/*.mts): imported only when asked for,
   // so a walkthrough without them runs on plain node. With them, run node with
-  // --experimental-strip-types (packet.ps1 does).
+  // --experimental-strip-types (the walkthrough stage does).
   //   checks: { uiFolder, baselines: { root, repo, walkthrough }, mailpit: { web }, spelling: { repoFolder, base, repo }, ... }
   let engine = null;
   let PageWatch = null;

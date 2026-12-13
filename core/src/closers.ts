@@ -245,7 +245,7 @@ export const EFFECTS: Record<string, Effect> = {
     if (!/^[A-C]$/.test(letter)) throw new Refusal('submitChoice takes --chosen A, B or C.');
     const options = listItems().filter((i) => linkTarget(i.props.option_of) === item.name);
     if (!options.some((o) => prop(o, 'option') === letter)) throw new Refusal(`${item.name} has no option ${letter}.`);
-    // What choose.md step 5 says the kernel does (Dispatcher.psm1's Invoke-OptionChoice, ported; run 0654's
+    // What choose.md step 5 says the kernel does (ported from the retired PowerShell dispatcher; run 0654's
     // scenario 08 found it missing): the options filed as chosen or not, their branch and migration let go,
     // and the comparison note marked chosen (the tick's syncFolders moves them all to Completed\).
     for (const o of options) {

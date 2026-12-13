@@ -1,4 +1,4 @@
-// The build queue (8.3, Workflow.md § Build queue; was queue\BuildQueue.psm1 and gate.ps1): one
+// The build queue (8.3, Workflow.md § Build queue; was PowerShell, gate.ps1 is now its shim): one
 // heavy job at a time on this machine. Waiting jobs hold a ticket file each and take turns by
 // priority, moving up a level for every 2 hours waited; the running job holds running.json, made
 // with an exclusive create and naming its process, so a job that dies (killed for low memory, say)

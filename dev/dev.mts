@@ -94,10 +94,10 @@ export type Step =
 export function refuseInStream(folders: string[]): void {
   for (const folder of folders) {
     const full = resolve(folder);
-    if (full.toLowerCase().startsWith(WORKTREE_ROOT.toLowerCase() + '\\')) throw new Error(`wst dev is for your own checkouts, not a slot or worktree (${full}). A slot's server is walkthrough.ps1's.`);
+    if (full.toLowerCase().startsWith(WORKTREE_ROOT.toLowerCase() + '\\')) throw new Error(`wst dev is for your own checkouts, not a slot or worktree (${full}). A slot's server is streams\\slot-server.mts's.`);
     let dir = full;
     for (;;) {
-      if (existsSync(join(dir, 'stream.json'))) throw new Error(`wst dev doesn't run in a slot (${join(dir, 'stream.json')}): a slot's server is walkthrough.ps1's.`);
+      if (existsSync(join(dir, 'stream.json'))) throw new Error(`wst dev doesn't run in a slot (${join(dir, 'stream.json')}): a slot's server is streams\\slot-server.mts's.`);
       const parent = dirname(dir);
       if (parent === dir) break;
       dir = parent;

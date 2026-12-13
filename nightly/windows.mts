@@ -12,16 +12,18 @@
 // failing tests or the compiler's errors and the commits since the last green night, and a held
 // notification, so it's in the 9 AM summary.
 //
-// For testing (C2) every location can be moved: --vault, --state, --held, --worktree ky=<folder>,
+// The tick starts it once a night from 1 AM (plan 10.3). For testing (C2) every location can be
+// moved: --vault, --state, --held (the kernel's outbox), --worktree ky=<folder>,
 // --ref <branch>, --gates <gate,...>, --force (run even when nothing merged).
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TOOLS, WORKTREE_ROOT } from '../dev/apps.mts';
 import { appendNightResult, DEFAULT_VAULT } from '../checks/shared/night.mts';
 import type { NightResult } from '../checks/shared/night.mts';
+import { outboxPath } from '../core/src/paths.ts';
 import { createWorkItem, openItem, writeNote } from './work-item.mts';
 
 export const CHECK = 'Windows build and tests';
@@ -110,16 +112,15 @@ export function failureSection(repo: string, commit: string, runs: GateRun[], de
   return lines.join('\n');
 }
 
-/** Adds a held notification (dispatch\Notify.psm1's held_notifications.json), so the 9 AM summary counts it and Queue.md lists it. */
-export function holdNotification(path: string, item: string, text: string, at: Date): void {
-  const raw = existsSync(path) ? readFileSync(path, 'utf8').replace(/^\uFEFF/, '').trim() : '';
-  const parsed: unknown = raw ? JSON.parse(raw) : [];
-  const held = Array.isArray(parsed) ? parsed : [parsed];
+/**
+ * A notice in the kernel's outbox (core\src\notify.ts): the tick sends it once, or in quiet hours holds it
+ * for the 9 AM summary, which counts it as an "other change" and the Queue view lists it.
+ */
+export function holdNotification(outbox: string, item: string, text: string, at: Date): void {
   const p = (n: number) => String(n).padStart(2, '0');
   const stamp = `${at.getFullYear()}-${p(at.getMonth() + 1)}-${p(at.getDate())}T${p(at.getHours())}:${p(at.getMinutes())}:${p(at.getSeconds())}`;
-  held.push({ At: stamp, Kind: 'other', Item: item, Text: text });
-  mkdirSync(join(path, '..'), { recursive: true });
-  writeNote(path, JSON.stringify(held, null, 2));
+  mkdirSync(join(outbox, '..'), { recursive: true });
+  appendFileSync(outbox, JSON.stringify({ at: stamp, item, key: `nightWindows:${item}`, text }) + '\n');
 }
 
 function git(folder: string, args: string[]): string {
@@ -149,7 +150,7 @@ export function parseOptions(argv: string[]): Options {
   return {
     vault: value('vault') ?? DEFAULT_VAULT,
     state: value('state') ?? join(local, 'workstation_tools', 'nightly'),
-    held: value('held') ?? join(local, 'workstation_tools', 'dispatch', 'held_notifications.json'),
+    held: value('held') ?? outboxPath(),
     ref: value('ref'), repos: value('repos')?.split(','), gates: value('gates')?.split(','),
     worktrees, force: argv.includes('--force'), dryRun: argv.includes('--dry-run'),
   };

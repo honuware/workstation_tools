@@ -132,7 +132,8 @@ function copyWorkflow(root: string, places: { vault: string; docs: string; wt: s
   return dir;
 }
 
-function repoNote(spec: RepoSpec, folder: string, ports: number): string {
+/** A scenario repo's note; the i-th repo gets `ports` = the port base + 60 * i, so no two slots share a port. */
+export function repoNote(spec: RepoSpec, folder: string, ports: number): string {
   return [
     '---',
     'fileClass: Repo',
@@ -146,7 +147,7 @@ function repoNote(spec: RepoSpec, folder: string, ports: number): string {
     `slots: ${spec.slots}`,
     'server_port:',
     `ng_serve_port: ${ports}`,
-    `walkthrough_port: ${ports + 50}`,
+    `walkthrough_port: ${ports + 30}`,
     'mailpit_port:',
     'mailpit_web_port:',
     'database_prefix:',
@@ -246,7 +247,7 @@ export function makeEvalWorld(root: string, spec: WorldSpec): EvalWorld {
     gitOk(folder, ['fetch', '--quiet', 'origin']);
     gitOk(folder, ['branch', '--set-upstream-to=origin/master', 'master']);
     linkModules(folder);
-    fs.writeFileSync(path.join(vault, 'Repos', `${r.name}.md`), repoNote(r, folder, base + i * 20));
+    fs.writeFileSync(path.join(vault, 'Repos', `${r.name}.md`), repoNote(r, folder, base + i * 60));
   });
 
   fs.writeFileSync(path.join(vault, 'Status.md'), `---\nfileClass: Status\npaused: false\nusage_limit_until:\nrepo_problems:\ncredit_state: none\nlast_summary: ${shownToday()}\n---\n# Status\n`);
@@ -305,7 +306,7 @@ export function makeEvalWorld(root: string, spec: WorldSpec): EvalWorld {
       fs.mkdirSync(path.dirname(folder), { recursive: true });
       gitOk(repoOf(name), ['worktree', 'add', '--quiet', '--detach', folder, 'master']);
       linkModules(folder);
-      // As new_slot.ps1 leaves a slot no item has used yet (Slots.psm1's New-StreamSetting): its own ports,
+      // As the new-slot skill leaves a slot no item has used yet: its own ports,
       // which an explore night or a replay in it reads; each stage's writeStreamJson adds the rest.
       const place = slotPlace(getRepo(name), letter);
       fs.writeFileSync(path.join(folder, 'stream.json'), JSON.stringify({ name: letter, slot: letter, repo: name, priority: 3, ui: { port: place.ngServePort, walkthroughPort: place.walkthroughPort } }, null, 2));
@@ -313,7 +314,7 @@ export function makeEvalWorld(root: string, spec: WorldSpec): EvalWorld {
       return folder;
     },
   };
-  // Each repo's slots, as new_slot.ps1 makes them.
+  // Each repo's slots, as the new-slot skill makes them.
   for (const r of repoSpecs) for (let i = 0; i < r.slots; i++) world.slot('abcdefghij'[i], r.name);
   return world;
 }

@@ -1,0 +1,37 @@
+filters:
+  and:
+    - file.inFolder("Completed")
+    - or:
+        - fileClass == "Work item"
+        - 'kind == "comparison"'
+views:
+  - type: table
+    name: Completed
+    filters:
+      and:
+        - fileClass == "Work item"
+    order:
+      - file.name
+      - status
+      - project
+      - phase
+      - repo
+      - merge_commit
+      - ci_state
+      - completed_on
+    sort:
+      - property: completed_on
+        direction: DESC
+  - type: table
+    name: Decisions
+    filters:
+      and:
+        - 'kind == "comparison"'
+    order:
+      - file.name
+      - item
+      - chosen
+      - decided_on
+    sort:
+      - property: decided_on
+        direction: DESC

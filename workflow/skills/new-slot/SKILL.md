@@ -21,7 +21,7 @@ Mason asks: "make slot `b` for server_components", "set up the slots for communi
 4. **Volumes:** `docker volume create <each volume>-{slot}`.
 5. **UI packages:** if `{folder}\{ui_folder}\package-lock.json` exists, `npm ci --no-audit --no-fund` there.
 6. **stream.json:** if `{folder}\stream.json` doesn't exist, write it idle: `{"slot": "{slot}", "repo": "<name>", "item": null, "branch": null, "ports": {…}, "database": "{database}", "volumes": {…}, "env": {"PORT": "<server port>", "HONUWARE_BIND_ADDRESS": "127.0.0.1", "HONUWARE_DB_NAME": "{database}"}}`.
-7. **Slot note:** if `Slots\{short_name} {slot}.md` isn't in the work vault, ask the kernel to make it: `wst slot --register {repo} {slot}`.
+7. **Slot note:** if `Slots\{short_name} {slot}.md` isn't in the work vault, write it (`workflow\state.md` § Slot note): properties `repo` (a link to the repo note), `slot`, `folder`, `server_port`, `ng_serve_port`, `walkthrough_port`, `database`, `linux_volumes` (the values from step 3 of "Before you start") and `made_on` (today, `yyyy-MM-dd`), and a `# {short_name} {slot}` heading. Nothing else: who holds the slot is an item's `slot:{slot}` claim.
 
 ## Rules
 

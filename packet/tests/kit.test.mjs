@@ -1,4 +1,4 @@
-// node --test packet/tests   (tests\Packet.Tests.ps1 runs it with the rest)
+// node --test packet/tests   (the tools-core-win gate's node-tests step runs it with the rest)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, existsSync, readFileSync, statSync, rmSync } from 'node:fs';

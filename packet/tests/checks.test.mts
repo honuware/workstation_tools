@@ -388,7 +388,7 @@ test('loads the mobile audit\'s layout checks from the repo under test, as plain
   assert.match(layoutChecksExpression('function layoutChecks(o) { return o; }', { minTapTarget: 44, minInputFontPx: 16, checkInputFont: true, ignore: [] }), /\(\{"minTapTarget":44/);
 });
 
-test('finds the repo\'s ui folder from the Playwright module packet.ps1 hands over', () => {
+test('finds the repo\'s ui folder from the Playwright module the walkthrough stage hands over', () => {
   assert.equal(uiFolderFromPlaywright('file:///C:/Users/mason/wt/ky/a/ui/node_modules/playwright/index.mjs').replace(/\\/g, '/'), 'C:/Users/mason/wt/ky/a/ui');
 });
 

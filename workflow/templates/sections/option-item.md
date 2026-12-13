@@ -1,6 +1,6 @@
 # Format: an option work item's note
 
-Written when a build asks Mason to choose by looking (D10's third kind): one note per option in `Queued\`, named `<item> option <letter>` (today `options.ps1`, `New-DecisionOption`; after the switch, `wst requestOptions`, one `createTask` per option). Its sections are then filled by the option's own stages. It must match this format exactly: the validator compares it against the run record.
+Written when a build asks Mason to choose by looking (D10's third kind): one note per option in `Queued\`, named `<item> option <letter>` (`wst requestOptions`, one `createTask` per option). Its sections are then filled by the option's own stages. It must match this format exactly: the validator compares it against the run record.
 
 ## Rules
 

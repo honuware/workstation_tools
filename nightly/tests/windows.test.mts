@@ -49,7 +49,7 @@ test('reads gate.ps1\'s output: the log path and the result line', () => {
   assert.equal(readGateOutput('hw-win', 'hw-win: honuware Windows: 900 passed\n', 0).failed, false);
 });
 
-test('a work item\'s properties are written as Notes.psm1 writes them, and its line goes under its project', () => {
+test('a work item\'s properties are written as the kernel writes them, and its line goes under its project', () => {
   assert.equal(yamlScalar('[[Knotty Yoga]]'), '"[[Knotty Yoga]]"');
   assert.equal(yamlScalar('2 High'), '2 High');
   assert.equal(yamlScalar('2026-12-10T03:00:00'), '2026-12-10T03:00:00');
@@ -86,7 +86,7 @@ function scratch() {
   const state = join(root, 'state');
   mkdirSync(state);
   writeFileSync(join(state, 'windows.json'), JSON.stringify({ knottyyoga: { lastRun: green, lastGreen: green } }));
-  return { root, repo, vault, log, state, green, head, held: join(root, 'held.json') };
+  return { root, repo, vault, log, state, green, head, held: join(root, 'outbox.jsonl') };
 }
 
 test('a failure becomes a 2 High work item with the compiler\'s error and the commits since the last green night, in the Night report and the 9 AM summary', async () => {
@@ -119,9 +119,12 @@ test('a failure becomes a 2 High work item with the compiler\'s error and the co
   assert.match(readFileSync(join(s.vault, 'Work items.md'), 'utf8'), /## Knotty Yoga\n- \[\[Queued\/Windows nightly knottyyoga 2026-12-10\|Windows nightly knottyyoga 2026-12-10\]\] · Queued/);
   const report = readFileSync(join(s.vault, 'Night reports', '2026-12-09.md'), 'utf8');
   assert.match(report, /\*\*Windows build and tests\*\* \(knottyyoga, `.{7}`\): failed: .*Finding: \[\[Windows nightly knottyyoga 2026-12-10\]\]/);
-  const held = JSON.parse(readFileSync(s.held, 'utf8'));
-  assert.equal(held[0].Item, name);
-  assert.match(held[0].Text, /error C2059/);
+  // A notice in the kernel's outbox, which the tick holds for the 9 AM summary.
+  const notices = readFileSync(s.held, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0].item, name);
+  assert.equal(notices[0].key, `nightWindows:${name}`);
+  assert.match(notices[0].text, /error C2059/);
   const state = JSON.parse(readFileSync(join(s.state, 'windows.json'), 'utf8'));
   assert.equal(state.knottyyoga.lastRun, s.head);
   assert.equal(state.knottyyoga.lastGreen, s.green, 'still the last green');

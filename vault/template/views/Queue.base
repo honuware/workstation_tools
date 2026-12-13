@@ -1,0 +1,103 @@
+filters:
+  or:
+    - file.name == "Status"
+    - and:
+        - fileClass == "Work item"
+        - 'status != "completed"'
+        - 'status != "rejected"'
+        - 'status != "dropped"'
+        - 'status != "chosen"'
+        - 'status != "not-chosen"'
+formulas:
+  effective_priority: 'if(priority, priority, project.asFile().properties.priority)'
+  running: 'if(stage_state == "running", "▶ " + stage, if(stage_state == "pending", "next: " + stage, stage))'
+  why: 'if(status == "blocked", blocked_reason, waiting)'
+views:
+  - type: table
+    name: Machine
+    filters:
+      and:
+        - file.name == "Status"
+    order:
+      - paused
+      - usage_limit_until
+      - repo_problems
+      - held
+      - last_tick
+      - dispatcher_running
+  - type: table
+    name: Running
+    filters:
+      and:
+        - fileClass == "Work item"
+        - 'stage_state == "running"'
+    order:
+      - file.name
+      - formula.running
+      - slot
+      - formula.effective_priority
+      - repo
+      - session_started
+      - attempts
+    sort:
+      - property: slot
+        direction: ASC
+  - type: table
+    name: Waiting
+    filters:
+      and:
+        - fileClass == "Work item"
+        - 'stage_state != "running"'
+        - 'status != "for-you"'
+        - 'status != "waiting-choice"'
+        - 'status != "waiting-decision"'
+    order:
+      - file.name
+      - status
+      - formula.running
+      - formula.why
+      - formula.effective_priority
+      - project
+      - depends_on
+      - waiting_since
+    sort:
+      - property: formula.effective_priority
+        direction: ASC
+      - property: queued
+        direction: ASC
+  - type: table
+    name: Blocked
+    filters:
+      and:
+        - 'status == "blocked"'
+    order:
+      - file.name
+      - stage
+      - blocked_reason
+      - attempts
+      - branch
+      - file.mtime
+    sort:
+      - property: file.mtime
+        direction: DESC
+  - type: table
+    name: Everything
+    filters:
+      and:
+        - fileClass == "Work item"
+    order:
+      - file.name
+      - status
+      - formula.running
+      - formula.why
+      - formula.effective_priority
+      - project
+      - repo
+      - phase
+      - slot
+      - branch
+    sort:
+      - property: formula.effective_priority
+        direction: ASC
+      - property: queued
+        direction: ASC

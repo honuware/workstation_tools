@@ -1,5 +1,6 @@
 // Where things are (plan D17, state.md § Outside the vault). Each has an environment override,
 // so the tests run against a scratch world and never the real vault, state or worktrees.
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +16,18 @@ export function workflowDir(): string {
 
 export function workVault(): string {
   return process.env.WORKSTATION_WORK_VAULT || 'C:\\Users\\mason\\Documents\\Obsidian\\Agent Work';
+}
+
+/** A copy of the vault made for a dry run (`wst tick --dry-run`): its root holds this file. */
+export const DRY_RUN_MARK = '.wst-dry-run';
+
+/**
+ * Whether this process is a dry run's: the dispatcher a dry run starts has WST_DRY_RUN=1 and works on a
+ * copy of the vault, so its claims and reasons land in the copy. Anything else under WST_DRY_RUN may not
+ * write the vault (vault.ts writeText refuses).
+ */
+export function dryRunOnCopy(): boolean {
+  return process.env.WST_DRY_RUN === '1' && fs.existsSync(path.join(workVault(), DRY_RUN_MARK));
 }
 
 export function stateDir(): string {

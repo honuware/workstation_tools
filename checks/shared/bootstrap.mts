@@ -1,5 +1,5 @@
 // What every night check that needs the running site starts with: the slot's blank scratch
-// database and server (walkthrough.ps1), the made-up world in it, and the server stopped at the
+// database and server (startFreshSlot), the made-up world in it, and the server stopped at the
 // end. `--reuse` keeps whatever is running (for working on a check by hand).
 import { flag, readSlot, startFreshSlot, stopSlot, waitForServer } from './slot.mts';
 import type { SlotInfo } from './slot.mts';

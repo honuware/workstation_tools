@@ -7,7 +7,7 @@ remote: https://github.com/honuware/workstation_tools.git
 host: GitHub
 main_branch: master
 git_access: commit
-ci: none (tests\run_tests.ps1)
+ci: none (wst gate tools-core)
 gates: tools-item
 slots: 2
 server_port:
@@ -24,7 +24,7 @@ claude_md: CLAUDE.md
 ---
 ## Gates
 
-The kernel's two gates (plan 7.1, added 12/11/2026). `wst gate` runs them from the scripts below (plan 8.3); `gate.ps1` is a one-line shim for it. The Pester tests still run with `tests\run_tests.ps1`, outside the build queue.
+The kernel's two gates (plan 7.1, added 12/11/2026). `wst gate` runs them from the scripts below (plan 8.3); `gate.ps1` is a one-line shim for it. The Windows one also runs the node tests outside the kernel (`packet`, `checks`, `nightly`, `streams`, `dev`), which the retired Pester runner used to run (plan 10.2). They stay off Linux: four of them check Windows paths, and these tools only run on Windows.
 
 ### Placeholders
 
@@ -42,7 +42,7 @@ The kernel's two gates (plan 7.1, added 12/11/2026). `wst gate` runs them from t
 | Gate | Platform | Steps (in order, each a command) | Count pattern | Floor | Notes |
 |---|---|---|---|---|---|
 | `tools-core-linux` | Linux: Docker, image `node:22-bookworm` | The `docker run` in `#### tools-core-linux`: `queue\linux\tools_core_gate.sh` copies the repo to `/work` (no `node_modules`, `.venv` or `.git`), then 1. `setup` 2. `npm-ci` in `core` 3. `tsc` 4. `vitest` | vitest | None | Result label `workstation_tools kernel Linux`. The repo is mounted read-only. No database or network needed: the tests make their own scratch vault and bare remote |
-| `tools-core-win` | Windows: `cmd.exe` | In `{repo_folder}\core`: 1. `npm-ci`: `npm ci --no-audit --no-fund` 2. `tsc`: `npx tsc -p tsconfig.json` 3. `vitest`: `npx vitest run` | vitest | None | Result label `workstation_tools kernel Windows` |
+| `tools-core-win` | Windows: `cmd.exe` | In `{repo_folder}\core`: 1. `npm-ci`: `npm ci --no-audit --no-fund` 2. `tsc`: `npx tsc -p tsconfig.json` 3. `vitest`: `npx vitest run`; then in `{repo_folder}`: 4. `node-tests`: `node --test` on the tests outside `core` | vitest | None | Result label `workstation_tools kernel Windows`. The count is vitest's; a failing node test shows as the step `node-tests` failing |
 
 #### tools-core-win
 
@@ -61,6 +61,11 @@ if not "%CODE%"=="0" set FAILED=1
 call npx vitest run
 set CODE=%ERRORLEVEL%
 echo STEP vitest exit=%CODE%
+if not "%CODE%"=="0" set FAILED=1
+cd /d "{repo_folder}"
+call node --no-warnings --experimental-strip-types --test --test-reporter=dot "packet/tests/*.test.mts" "packet/tests/kit.test.mjs" "checks/*/tests/*.test.mts" "nightly/tests/*.test.mts" "streams/tests/*.test.mts" "dev/tests/*.test.mts"
+set CODE=%ERRORLEVEL%
+echo STEP node-tests exit=%CODE%
 if not "%CODE%"=="0" set FAILED=1
 exit /b %FAILED%
 ```

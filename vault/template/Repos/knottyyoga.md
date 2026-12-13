@@ -170,7 +170,7 @@ docker run --rm --name {container} --cpuset-cpus={cpuset} -v "{repo_folder_docke
 
 ### Count patterns
 
-Read by `core\src\gatelog.ts` (`readGateLog`, ported from `GateResults.psm1`); `tests\fixtures\*.log` are real logs they're tested on. Colour codes are removed from the log first. The kinds are tried in this order and the first one found decides: gtest, Karma's `TOTAL` line, Karma's last `Executed` line. Each count is the **last** match in the log; failed-test names are every match, without repeats.
+Read by `core\src\gatelog.ts` (`readGateLog`); `tests\fixtures\*.log` are real logs they're tested on. Colour codes are removed from the log first. The kinds are tried in this order and the first one found decides: gtest, Karma's `TOTAL` line, Karma's last `Executed` line. Each count is the **last** match in the log; failed-test names are every match, without repeats.
 
 ```yaml
 ansi: '\x1b\[[0-9;?]*[A-Za-z]'                                    # removed before anything is read
@@ -287,11 +287,11 @@ exit /b %CODE%
 
 12/9/2026, for slot `a` (`C:\Users\mason\wt\ky\a\stream.json`: `name` `a`, `repos.knottyyoga` `C:\Users\mason\wt\ky\a`, `honuwareCoDev` false, `linuxVolumes` `knottyyoga-pinned` = `knottyyoga-linux-build-pinned-a`, `cpus` 12, no filter). Filled in by hand: `{repo_folder}` = `C:\Users\mason\wt\ky\a`, `{build_folder}` = `C:\Users\mason\wt\ky\a\server\knottyyoga_server\out\build\x64-Debug`, `{honuware_define}` = ` "-DFETCHCONTENT_SOURCE_DIR_HONUWARE="` (a stream on the pin), `{codev_mounts}` empty, `{volume}` = `knottyyoga-linux-build-pinned-a`, `{npm_cache_volume}` = `workstation-tools-npm-cache`, `{cpus}` = 12, `{cpuset}` = `0-11`, `{container}` = `wq-ky-linux-a` and `wq-ky-ui-linux-a`, `{tools_folder_docker}` = `C:/Users/mason/source/repos/workstation_tools`, `{filter_arg}` empty. The slot's `CMakeCache.txt` has an empty `FETCHCONTENT_SOURCE_DIR_HONUWARE`, so the `if exist` line stays; nothing was running from its build folder.
 
-Compared, line by line, with the four scripts `Get-GateJob` writes for that stream.json (`GateJobs.psm1` imported read-only; no job started): `ky-win`, `ky-linux`, `ky-ui-win`, `ky-ui-linux`. The same comparison, by a script applying the rules above, also covered all 14 gates in every repo note with no stream.json (with and without a filter), and `ky-win`, `ky-linux`, `cf-win`, `cf-linux`, `hw-win`, `hw-linux` in a co-dev stream with a filter and the servers running (so the `if exist` line is dropped and the server's link skipped). **Differences: none** (38 of 38 the same).
+Compared, line by line, with the four scripts the PowerShell queue of the time wrote for that stream.json (read-only; no job started): `ky-win`, `ky-linux`, `ky-ui-win`, `ky-ui-linux`. The same comparison, by a script applying the rules above, also covered all 14 gates in every repo note with no stream.json (with and without a filter), and `ky-win`, `ky-linux`, `cf-win`, `cf-linux`, `hw-win`, `hw-linux` in a co-dev stream with a filter and the servers running (so the `if exist` line is dropped and the server's link skipped). **Differences: none** (38 of 38 the same).
 
 ## Night checks
 
-Plan 6b.5 and 6d.2. Each is a gate in `## Gates` above (`wst gate night-...`; the group `night` runs all of them), writes its line to `Night reports\<date>.md` in this vault (`checks\shared\record-night.mts`, called by the queue), and ends its output with `NIGHT passed|failed: <summary>`. The tick queues the nightly and weekly ones in the night (plan 8.2), at priority 5. The ones that need the site use slot `b`: a fresh `stream_ky_b` database and its server (`walkthrough.ps1`), never `knottyyoga`.
+Plan 6b.5 and 6d.2. Each is a gate in `## Gates` above (`wst gate night-...`; the group `night` runs all of them), writes its line to `Night reports\<date>.md` in this vault (`checks\shared\record-night.mts`, called by the queue), and ends its output with `NIGHT passed|failed: <summary>`. The tick queues the nightly and weekly ones in the night (plan 8.2), at priority 5. The ones that need the site use slot `b`: a fresh `stream_ky_b` database and its server (`checks\shared\slot.mts`), never `knottyyoga`.
 
 | Check | Gate | Command (run from `workstation_tools`) | How often | How its output is read |
 |---|---|---|---|---|

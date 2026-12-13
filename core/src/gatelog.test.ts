@@ -1,5 +1,5 @@
 // The result line, read from excerpts of real gate logs (tests\fixtures, see its README): ported from
-// tests\GateResults.Tests.ps1 when gate.ps1 became `wst gate` (8.3).
+// the PowerShell queue's tests when gate.ps1 became `wst gate` (8.3).
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';

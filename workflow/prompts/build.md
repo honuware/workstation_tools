@@ -12,7 +12,7 @@ Build the phase **{phase}** of the plan `{doc}`, in `{repo}`, on `{branch}`, sta
 2. **Read** the phase in `{doc}` (from its heading to the next heading at its level), the repo's `CLAUDE.md`, and your notes (`MEMORY.md`). If the note has `## Options` saying Mason chose one, the branch already has that option's code: carry on with the rest of the phase from there.
 3. **Build it,** with tests for every change, as the plan and `CLAUDE.md` ask. Respect the layering: lower layers first. Commit as each part lands.
 4. **Tick the phase's checkboxes** in `{doc}` as each lands, each with a short *as built* note. Change nothing else in `{doc}` except adding one line to a shared list (D5).
-5. **Gates:** `wst gate {gates}`. For a failure, have `gate-log-reader` read the log, fix the cause, commit, and run the gates again. At most six runs in this stage.
+5. **Gates:** `wst gate {gates}`. For a failure, have `wst-workflow:gate-log-reader` read the log, fix the cause, commit, and run the gates again. At most six runs in this stage.
 6. **Write `## Hand-over`** in the note (`templates\sections\hand-over.md`): what you built, which plan items, the gate counts from `wst getGateResults`, and what the review, fix and walkthrough stages should know.
 7. **Close:** `wst requestReview`.
 
@@ -26,7 +26,7 @@ If the item's note has a `finding` property, the item came from triage (`createT
 
 ## A choice only Mason can make, that he'd want to see
 
-A layout, a flow, which page something lives on (D10's third kind). Don't pick, and don't ask. Have the `decision-options` agent frame it (give it the phase, the choice and the files).
+A layout, a flow, which page something lives on (D10's third kind). Don't pick, and don't ask. Have the `wst-workflow:decision-options` agent frame it (give it the phase, the choice and the files).
 - **If it says *show*:**
   1. First build everything every option will need, whichever is chosen: the logic, the data, and the wiring that gets it to the page (an import, a call that refreshes it), with their tests. Each option then adds only where and how it shows, and its judge refuses anything the other options would also need (option.R1). Commit it all: the options start from the branch as it is.
   2. Write in `## Hand-over` what's built so far and what's left after the choice.

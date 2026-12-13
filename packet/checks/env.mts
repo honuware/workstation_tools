@@ -1,4 +1,4 @@
-// The `checks` option for startWalkthrough, from the environment packet.ps1 gives a walkthrough
+// The `checks` option for startWalkthrough, from the environment the walkthrough stage gives a walkthrough
 // script (WALK_PLAYWRIGHT, WALK_SLOT, WALK_REPO, WALK_ITEM), so a script says it in one line:
 //
 //   const { checksFromEnvironment } = await import(process.env.WALK_CHECKS);
@@ -30,7 +30,7 @@ export function uiFolderFromPlaywright(playwrightModule: string): string {
 
 export async function checksFromEnvironment(options: ChecksFromEnvironmentOptions = {}): Promise<Record<string, unknown>> {
   const env = options.env ?? process.env;
-  if (!env.WALK_PLAYWRIGHT) throw new Error('WALK_PLAYWRIGHT isn\'t set: run the walkthrough through packet.ps1 -Run.');
+  if (!env.WALK_PLAYWRIGHT) throw new Error('WALK_PLAYWRIGHT isn\'t set: set it as the walkthrough prompt\'s step 6 says.');
   const uiFolder = uiFolderFromPlaywright(env.WALK_PLAYWRIGHT);
   const checks: Record<string, unknown> = { uiFolder };
   const repo = env.WALK_REPO ?? '';

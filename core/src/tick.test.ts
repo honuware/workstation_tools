@@ -14,7 +14,7 @@ import { stateDir } from './paths.ts';
 import { loadWorkflow } from './definitions.ts';
 import { browserSession, buildPrompt } from './sessions.ts';
 import { dispatchAgent } from './state.ts';
-import { afterDispatch, folderFor, maybeExplore, mediaCleanup, nightChecksDue, pruneRuns, stagesNow, syncFolders, tick, tickFingerprint, tickLock } from './tick.ts';
+import { afterDispatch, folderFor, maybeExplore, mediaCleanup, nightChecksDue, pruneRuns, stagesNow, syncFolders, tick, tickFingerprint, tickLock, windowsNightDue } from './tick.ts';
 import { readNote, withLock } from './vault.ts';
 
 const WST = path.join(import.meta.dirname, 'wst.ts');
@@ -206,6 +206,51 @@ describe('folders and the master list', () => {
   });
 });
 
+describe('a dry run (10.1)', () => {
+  it("runs the dispatcher on a copy of the vault: it sees its own claims fill the slots, and the real notes don't change", async () => {
+    const w = makeWorld();
+    process.env.WST_NOW = '2026-12-11T14:00:00';
+    for (const n of ['Dry A', 'Dry B', 'Dry C']) writeItemNote(w, n, {});
+    const before = allNotes(w.vault).map((f) => fs.readFileSync(f, 'utf8'));
+    // A stand-in dispatcher: three starts for two slots, then the third's reason, as the prompt asks.
+    const seen = path.join(w.root, 'seen.json');
+    const fake = path.join(w.root, 'fake-dispatcher.mjs');
+    fs.writeFileSync(fake, [
+      "import fs from 'node:fs';",
+      "import { spawnSync } from 'node:child_process';",
+      "if (process.argv.includes('--version')) { process.stdout.write('9.9.9 (fake)\\n'); process.exit(0); }",
+      `const wst = (...a) => spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', ${JSON.stringify(WST)}, ...a], { env: process.env, encoding: 'utf8' });`,
+      "const prompt = fs.readFileSync(0, 'utf8');",
+      `fs.writeFileSync(${JSON.stringify(seen)}, JSON.stringify({ vault: process.env.WORKSTATION_WORK_VAULT, dry: process.env.WST_DRY_RUN, note: prompt.includes('## This is a dry run') }));`,
+      "for (const n of ['Dry A', 'Dry B', 'Dry C']) wst('dispatchAgent', n, '--stage', 'build');",
+      "wst('recordDecision', '--item', 'Dry C', '--waiting', 'waits for a slot');",
+      "process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', num_turns: 1, total_cost_usd: 0.01 }) + '\\n');",
+    ].join('\n'));
+    process.env.WST_CLAUDE = fake;
+    process.env.WST_NO_START = '';
+
+    const out = (await tick(parseArgs(['--dry-run']))).out.join('\n');
+    const s = JSON.parse(fs.readFileSync(seen, 'utf8'));
+    expect(s.dry).toBe('1');
+    expect(s.note).toBe(true);
+    expect(s.vault).not.toBe(w.vault);
+    expect(out).toMatch(/would dispatch Dry A: build in slot a/);
+    expect(out).toMatch(/would dispatch Dry B: build in slot b/);
+    expect(out).toMatch(/refused Dry C: /);
+    expect(out).toContain('waits: Dry C: waits for a slot');
+    // The claims and the reason are in the copy; the real vault is byte for byte as it was.
+    expect(fs.readFileSync(path.join(s.vault, 'Queued', 'Dry A.md'), 'utf8')).toMatch(/^slot: a$/m);
+    expect(allNotes(w.vault).map((f) => fs.readFileSync(f, 'utf8'))).toEqual(before);
+    // Under WST_DRY_RUN, a write to a vault that isn't a dry run's copy is refused.
+    process.env.WST_DRY_RUN = '1';
+    try {
+      expect(() => withLock(() => writeStatus({ paused: true }))).toThrow(/A dry run changes nothing/);
+    } finally {
+      delete process.env.WST_DRY_RUN;
+    }
+  });
+});
+
 describe("the night's explore item", () => {
   it('is made once a night, for the next persona, when a slot is idle and the allowance has room', () => {
     creditWorld();
@@ -276,6 +321,17 @@ describe('night checks', () => {
     expect(nightChecksDue(new Date('2026-12-13T02:00:00'), { 'app-crawl': '2026-12-12', 'app-fuzz': '2026-12-12' })).toEqual(['app-crawl']);
     expect(nightChecksDue(new Date('2026-12-19T02:00:00'), { 'app-crawl': '2026-12-19', 'app-fuzz': '2026-12-12' })).toEqual(['app-fuzz']);
     expect(nightChecksDue(new Date('2026-12-12T06:00:00'), {})).toEqual([]);
+  });
+
+  it('start the nightly Windows run once a night from 1 AM, only when the repo notes define its gates', () => {
+    const w = makeWorld();
+    expect(windowsNightDue(new Date('2026-12-12T02:00:00'), {})).toBe(false);
+    fs.appendFileSync(path.join(w.vault, 'Repos', 'app.md'), '| `nightly-win` | `app-win` |\n');
+    expect(windowsNightDue(new Date('2026-12-12T00:30:00'), {})).toBe(false);
+    expect(windowsNightDue(new Date('2026-12-12T01:00:00'), {})).toBe(true);
+    expect(windowsNightDue(new Date('2026-12-12T03:00:00'), { 'nightly-windows': '2026-12-12' })).toBe(false);
+    expect(windowsNightDue(new Date('2026-12-13T01:30:00'), { 'nightly-windows': '2026-12-12' })).toBe(true);
+    expect(windowsNightDue(new Date('2026-12-13T06:00:00'), {})).toBe(false);
   });
 });
 

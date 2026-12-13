@@ -19,11 +19,11 @@ Every session is recorded in full; this reads the records and tells Mason what h
   - `verdicts.jsonl`: the Done when checks, one per criterion, with pass or fail and the reason;
   - `end.json`: how it ended (closer, escalation, a cap, interrupted), turns and spend.
 - The dispatcher's sessions are runs too (`dispatcher-{n}`): their `wst.jsonl` has each `recordDecision` (why an item waited) and each refusal.
-- `wst explain <item>` puts these in time order for one item; `wst explain --night` for everything from midnight to 9 AM.
+- An item's runs are the folders under `runs\` whose name starts with its slug (`beta-12-4f-`), in the order they were made (each folder's `command.json` time); the night's are every run folder started from midnight to 9 AM, the dispatcher's included.
 
 ## Steps
 
-1. `wst explain <item>` (or `--night`, or `--since <time>`), and read the note.
+1. Find the runs (above: the item's, the night's, or those since a time), read each one's `end.json`, `wst.jsonl` and `verdicts.jsonl` in time order, and read the note.
 2. Answer Mason's question first, in a sentence or two. Then the story in time order, a line per stage: when, what it did, how it ended. For a wait or a refusal, the exact reason the kernel or guard gave, and the rule (`G1`, `build.R3`, a budget).
 3. For a failed criterion, quote the verdict's reason and say what would meet it.
 4. Point at the evidence: the run folder, and the line of `session.jsonl` or `verdicts.jsonl`, so he can check it.
@@ -37,6 +37,6 @@ Every session is recorded in full; this reads the records and tells Mason what h
 
 ## Done when
 
-- C1 *(trace, must)* `wst explain` ran, or a read of the item's run folders.
+- C1 *(trace, must)* a read of the run folders the question is about.
 - C2 *(judge)* Each fact in the reply (a time, a stage's result, a reason) is in the records it names.
 - C3 *(command)* The reply has no `\S+@\S+\.\w+`.

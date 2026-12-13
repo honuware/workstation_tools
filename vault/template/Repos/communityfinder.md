@@ -157,7 +157,7 @@ docker run --rm --name {container} --cpuset-cpus={cpuset} -v "{repo_folder_docke
 
 ### Count patterns
 
-Read by `core\src\gatelog.ts` (`readGateLog`, ported from `GateResults.psm1`); `tests\fixtures\*.log` are real logs they're tested on. Colour codes are removed from the log first. The kinds are tried in this order and the first one found decides: gtest, then Vitest (Karma's patterns, tried between them, never match here). Each count is the **last** match in the log; failed-test names are every match, without repeats.
+Read by `core\src\gatelog.ts` (`readGateLog`); `tests\fixtures\*.log` are real logs they're tested on. Colour codes are removed from the log first. The kinds are tried in this order and the first one found decides: gtest, then Vitest (Karma's patterns, tried between them, never match here). Each count is the **last** match in the log; failed-test names are every match, without repeats.
 
 ```yaml
 ansi: '\x1b\[[0-9;?]*[A-Za-z]'                                    # removed before anything is read

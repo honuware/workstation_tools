@@ -52,10 +52,16 @@ fields:
         "2": active
         "3": for-you
         "4": waiting-decision
-        "5": blocked
-        "6": completed
-        "7": rejected
-        "8": dropped
+        "5": waiting-options
+        "6": waiting-choice
+        "7": waiting-batch
+        "8": option-ready
+        "9": blocked
+        "10": completed
+        "11": rejected
+        "12": dropped
+        "13": chosen
+        "14": not-chosen
     path: ""
     id: wiSta1
   - name: stage
@@ -64,12 +70,23 @@ fields:
       sourceType: ValuesList
       valuesList:
         "1": build
-        "2": review
-        "3": fix
-        "4": walkthrough
-        "5": tweaks
-        "6": merge
-        "7": restack
+        "2": option
+        "3": review
+        "4": fix
+        "5": walkthrough
+        "6": breakit
+        "7": breakit-fix
+        "8": breakit-review
+        "9": design
+        "10": design-fix
+        "11": tweaks
+        "12": restack
+        "13": merge
+        "14": ci
+        "15": compare
+        "16": choose
+        "17": explore
+        "18": triage
     path: ""
     id: wiStg1
   - name: signed_off
@@ -137,4 +154,4 @@ fieldsOrder:
 ---
 The class of work-item notes (plan D11). `project` and `repo` are drop-downs of the notes in `Projects\` and `Repos\` (the repo list narrowed to the chosen project's); `depends_on` picks other work items. An empty `priority` means the project's.
 
-The dispatcher writes the rest itself: `branch`, `base`, `base_commit`, `slot`, `session`, `session_started`, `stage_state`, `migration`, `packet_base_commit`, `queued`.
+The kernel writes the rest itself (the properties `workflow\state.md` gives to the kernel): `stage_state`, `slot`, `holds`, `branch`, `base`, `session`, the budgets, and the others. The status and stage lists are `state.md`'s and `Workflow.md`'s.

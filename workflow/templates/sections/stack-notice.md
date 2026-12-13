@@ -1,6 +1,6 @@
 # Format: the stack notice
 
-Written by the session that starts a stage on a stacked item (today `Start-ActionStage` via `Get-StackNotice`/`Set-StackNotice`; after the switch, the dispatcher session and the restack stage), at the top of the work-item note, under its `# ` title. It must match this format exactly: the validator compares it against the run record.
+Written by the session that starts a stage on a stacked item (the dispatcher session and the restack stage), at the top of the work-item note, under its `# ` title. It must match this format exactly: the validator compares it against the run record.
 
 ## Rules
 

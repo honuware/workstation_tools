@@ -2,6 +2,5 @@
 *.sh text eol=lf
 /wst text eol=lf
 *.ps1 text eol=crlf
-*.psm1 text eol=crlf
 *.cmd text eol=crlf
 tests/fixtures/*.log -text

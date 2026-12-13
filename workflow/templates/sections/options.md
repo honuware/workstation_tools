@@ -1,12 +1,12 @@
 # Format: Options (the item's `## Options` section)
 
-Written in the work-item note of an item whose build asked Mason to choose by looking (D10's third kind): first by the build stage when it asks for options (today `options.ps1`, `New-DecisionOption`; after the switch, `wst requestOptions`), then, once Mason ticks one in the comparison note, one line is added by whoever carries the choice on (today `Invoke-OptionChoice`; after the switch, the dispatcher session). It must match this format exactly: the validator compares it against the run record.
+Written in the work-item note of an item whose build asked Mason to choose by looking (D10's third kind): first by the build stage when it asks for options (`wst requestOptions`), then, once Mason ticks one in the comparison note, one line is added by whoever carries the choice on (the dispatcher session). It must match this format exactly: the validator compares it against the run record.
 
 ## Rules
 
 1. Place: a section `## Options` directly **above the note's first `## ` section** (above `## What I did and why`), so it's near the top. If the note already has one, it's replaced, never duplicated.
 2. Before the choice, the section is, line for line:
-   1. `## Options`, with **no** blank line after it (today's `Set-NoteSectionText` writes none);
+   1. `## Options`, with **no** blank line after it;
    2. `**Decision (D10):** <question>`;
    3. a blank line;
    4. one line per option, in letter order: `- **Option <letter>:** <what it is> ([[<item> option <letter>]])`;

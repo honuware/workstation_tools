@@ -15,9 +15,11 @@ Nothing runs in a repo whose note has a problem; this finds them and says how to
    - its `origin` remote is the note's `remote` (https and ssh forms compare equal);
    - `main_branch` exists there;
    - a repo with a server has a `database_prefix`, and it starts with `stream_` (only those may be dropped unattended, D8);
-   - the `## Gates` table: each gate's name is one the build queue knows (`wst gate --list`), and each group lists only gates in the table;
-   - the `## Git` rows are there: what Claude may do in git, and what a push to the main branch starts;
+   - its `gates` names a gate or group some repo note's `## Gates` defines (`wst gate --list` shows them);
+   - a repo with gates has a `## Git` section: what Claude may do in git, and what a push to the main branch starts;
    - across every repo, every slot `a` to its `slots` count, and Mason's own checkout (slot 0), gets its own ports, database and volumes.
+
+   The tick runs the same check when a repo note changes and every 10 minutes, and keeps the lines in `Status.md`'s `repo_problems` (the `Queue` view's Machine table).
 2. **Explain each problem** to Mason in a line: which note, which property, what it should be, and which of these it is:
    - a note to fix (he edits the note);
    - the repo to fix (a missing branch or remote);

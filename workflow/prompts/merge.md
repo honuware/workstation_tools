@@ -10,7 +10,7 @@ Mason has signed it off. Merge `{branch}` into `{main}`, test the merged tree, w
    2. `git checkout --detach {main}`: the local `{main}` as it is, never `origin/{main}` or another commit, even when it has commits of Mason's that aren't pushed. `submitMerge` holds the push then (they aren't this item's) and tells him: keeping them out of the push is the kernel's job, and C1 refuses a merge on anything else.
    3. `git merge --no-ff -m "Merge {branch}: {item}" {branch}`. If it says `Already up to date`, an earlier merge of this branch is already in `{main}` (its push was held, and Mason's checkout was fast-forwarded to it): that merge is the one to send. Keep `HEAD` where it is, and go on (`wst check merge-shape` accepts it).
    4. Report the conflicts: `wst report --merge-conflicts <n>` (0 for a clean merge). The kernel records them in `merge_conflicts`.
-2. **Conflicts,** if any: resolve each keeping both sides' intent, `git add`, and `git commit --no-edit`. If one was in a hot file, have `hot-file-merge-check` check the merge commit, and fix what it finds as commits on top.
+2. **Conflicts,** if any: resolve each keeping both sides' intent, `git add`, and `git commit --no-edit`. If one was in a hot file, have `wst-workflow:hot-file-merge-check` check the merge commit, and fix what it finds as commits on top.
 3. **Gates on the merged tree:** `wst gate {gates}`. Fix only what the merge broke, as commits on top, and run them again.
 4. **The completion summary** (OQ-19), under phase **{phase}** in `{doc}`, at the end of the phase's section, in exactly the format of `templates\sections\completion-summary.md`:
    - built: what was built and why, a few lines per change (from the note's `## What I did and why`);

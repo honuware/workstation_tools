@@ -1,6 +1,6 @@
 # Format: the completion summary (in the plan doc)
 
-Written by the merge stage, once the gates have passed on the merged tree, at the end of the item's phase section **in the plan doc** (not the work-item note), from a JSON file with `built`, `choices`, `review`, `tweaks` and `gates` (today `merge_item.ps1 -Summary`, `Get-CompletionSummary`/`Write-CompletionSummary`). It must match this format exactly: the validator compares it against the run record.
+Written by the merge stage, once the gates have passed on the merged tree, at the end of the item's phase section **in the plan doc** (not the work-item note), from a JSON file with `built`, `choices`, `review`, `tweaks` and `gates`. It must match this format exactly: the validator compares it against the run record.
 
 ## Rules
 

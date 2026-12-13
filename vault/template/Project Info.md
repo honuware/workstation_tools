@@ -1,6 +1,6 @@
 # Project Info
 
-Every project and its repos, from the notes in `Projects/` and `Repos/` (plan D16). Edit a project or repo by opening its note; `new_slot.ps1 -Check` (in `workstation_tools`) checks the repo notes against the repos.
+Every project and its repos, from the notes in `Projects/` and `Repos/` (plan D16). Edit a project or repo by opening its note; `wst check repos` checks the repo notes against the repos.
 
 ## Projects
 

@@ -2,7 +2,8 @@
 // cost, it decides whether anything changed (a fingerprint in Status.md) and starts the dispatcher
 // session only then; it moves batches and the credit on, keeps the folders and Work items.md in
 // step with the notes, sends what's due, starts the 9 AM summary, makes the night's explore item,
-// queues the night checks, and once a day clears old media and run records. Each step is written
+// queues the night checks and the nightly Windows run, checks the repo notes, and once a day clears
+// old media and run records. Each step is written
 // so a tick killed part-way leaves every note readable, and the next tick finishes the job.
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -19,13 +20,14 @@ import type { Item } from './items.ts';
 import { newRunFolder, Refusal } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { deliver, isQuiet, queueNotice } from './notify.ts';
-import { displayTime, localDate, localStamp, now, runsDir, stateDir, toolsDir, workflowDir, workVault } from './paths.ts';
+import { displayTime, DRY_RUN_MARK, localDate, localStamp, now, runsDir, stateDir, toolsDir, workflowDir, workVault } from './paths.ts';
+import { repoNoteProblems } from './reponotes.ts';
 import { claudeVersion, sessionState, startSession } from './sessions.ts';
 import { safetyHold } from './safetygate.ts';
 import type { SafetyHold } from './safetygate.ts';
 import { machineStatus } from './state.ts';
 import { createTask } from './tasks.ts';
-import { asBool, asString, linkTarget, ownerAlive, readNote, readText, selfStarted, withLock, writeText } from './vault.ts';
+import { asBool, asList, asString, linkTarget, ownerAlive, readNote, readText, selfStarted, withLock, writeText } from './vault.ts';
 
 const DAY = 24 * 3600_000;
 
@@ -131,7 +133,7 @@ export function syncFolders(at: Date = now(), dry = false): string[] {
     const want = folderFor(item, at);
     const have = path.relative(vault, path.dirname(item.path));
     if (have === want) continue;
-    out.push(`${item.name}: ${have} → ${want}`);
+    out.push(`${dry ? 'would move ' : ''}${item.name}: ${have} → ${want}`);
     if (dry) continue;
     const target = path.join(vault, want, path.basename(item.path));
     if (fs.existsSync(target)) {
@@ -147,7 +149,7 @@ export function syncFolders(at: Date = now(), dry = false): string[] {
       const note = readNote(path.join(forYou, f));
       if (asString(note.props.kind) !== 'comparison' || !asString(note.props.chosen)) continue;
       const target = path.join(vault, 'Completed', String(at.getFullYear()), pad(at.getMonth() + 1), f);
-      out.push(`${note.name}: For you → Completed`);
+      out.push(`${dry ? 'would move ' : ''}${note.name}: For you → Completed`);
       if (dry || fs.existsSync(target)) continue;
       fs.mkdirSync(path.dirname(target), { recursive: true });
       fs.renameSync(path.join(forYou, f), target);
@@ -178,7 +180,7 @@ export function syncMasterList(dry = false): string[] {
   }
   if (text === before && exists) return [];
   if (!dry) writeText(file, text, exists ? before : undefined);
-  return ['Work items.md brought into step.'];
+  return [dry ? 'would bring Work items.md into step' : 'Work items.md brought into step.'];
 }
 
 // ---------------------------------------------------------------- 2a. the night's explore item
@@ -244,7 +246,14 @@ function isLastDays(status: Record<string, unknown>, at: Date): boolean {
 
 // ---------------------------------------------------------------- the tick's own state (outside the vault)
 
-interface TickState { day?: string; collected?: string; nightRuns?: Record<string, string>; summaryTries?: Record<string, number>; summaryRun?: string }
+interface TickState { day?: string; collected?: string; nightRuns?: Record<string, string>; summaryTries?: Record<string, number>; summaryRun?: string; repoNotesKey?: string; repoChecked?: string }
+
+/** What the repo notes are now, cheaply: each note's name, size and time. */
+export function repoNotesKey(vault = workVault()): string {
+  const dir = path.join(vault, 'Repos');
+  if (!fs.existsSync(dir)) return '';
+  return fs.readdirSync(dir).filter((f) => f.endsWith('.md')).sort().map((f) => { const s = fs.statSync(path.join(dir, f)); return `${f}:${s.size}:${s.mtimeMs}`; }).join('|');
+}
 const tickFile = (): string => path.join(stateDir(), 'tick.json');
 
 function readTick(): TickState {
@@ -277,8 +286,17 @@ export function nightChecksDue(at: Date, runs: Record<string, string>): string[]
   return due;
 }
 
-function startDetached(args: string[]): number {
-  const child = spawn(process.execPath, ['--no-warnings', '--experimental-strip-types', path.join(toolsDir(), 'core', 'src', 'wst.ts'), ...args], {
+/**
+ * The nightly Windows run (6e.2) is due once a night, from 1 AM, when the repo notes define its gates
+ * (group `nightly-win`; a scratch world's don't). Its own script queues the gates at priority 5.
+ */
+export function windowsNightDue(at: Date, runs: Record<string, string>): boolean {
+  return at.getHours() >= 1 && at.getHours() < 6 && runs[WINDOWS_NIGHT] !== localDate(at) && loadGates().groups.has('nightly-win');
+}
+const WINDOWS_NIGHT = 'nightly-windows';
+
+function startDetached(args: string[], script = path.join(toolsDir(), 'core', 'src', 'wst.ts')): number {
+  const child = spawn(process.execPath, ['--no-warnings', '--experimental-strip-types', script, ...args], {
     detached: true, stdio: 'ignore', windowsHide: true, env: { ...process.env, WST_ITEM: '', WST_STAGE: '', WST_RUN: '' },
   });
   child.unref();
@@ -385,6 +403,36 @@ export function tickLock(): (() => void) | null {
 
 const noStart = (): boolean => process.env.WST_NO_START === '1';
 
+/**
+ * A dry run's dispatcher works on a copy of the vault (its notes, not .git, .obsidian or media) with a
+ * state folder of its own, both in its run folder. So it sees its own claims fill the slots, as a real
+ * one would, and nothing it does reaches the real notes, slots, sessions or notifications (plan 10.1).
+ */
+export function dryRunWorld(run: string): Record<string, string> {
+  const real = workVault();
+  const vault = path.join(run, 'vault-copy');
+  fs.cpSync(real, vault, { recursive: true, filter: (src) => !/^(\.git|\.obsidian|media)([\\/]|$)/.test(path.relative(real, src)) });
+  fs.writeFileSync(path.join(vault, DRY_RUN_MARK), 'A copy of the work vault for wst tick --dry-run.\n');
+  const state = path.join(run, 'state-copy');
+  fs.mkdirSync(state, { recursive: true });
+  return { WORKSTATION_WORK_VAULT: vault, WORKSTATION_TOOLS_STATE: state };
+}
+
+/** What a dry run's dispatcher would have done, from its calls: each start, refusal and reason. */
+export function dryRunReport(run: string): string[] {
+  const file = path.join(run, 'wst.jsonl');
+  const calls = fs.existsSync(file) ? readText(file).split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l) as { command?: string; args?: string[]; code?: number; out?: string[] }) : [];
+  const first = (c: { out?: string[] }): string => String(c.out?.[0] ?? '').split(/\r?\n/)[0];
+  const out: string[] = [`the dispatcher's dry run (${run}):`];
+  for (const c of calls) {
+    if (c.command === 'dispatchAgent') out.push(c.code === 0 ? `  ${first(c)}` : `  refused ${String(c.args?.[0] ?? '')}: ${first(c)}`);
+    else if (['recordDecision', 'requeue', 'release', 'escalateToHuman'].includes(String(c.command)) && c.code === 0) out.push(`  ${c.command === 'recordDecision' ? 'waits: ' : ''}${first(c)}`);
+  }
+  const close = calls.filter((c) => c.command === 'endDispatch').pop();
+  out.push(close ? (close.code === 0 ? '  closed.' : `  not closed: ${first(close)}`) : '  never closed.');
+  return out;
+}
+
 export async function tick(args: Args): Promise<{ code: number; out: string[] }> {
   const dry = !!args['dry-run'];
   const at = now();
@@ -413,13 +461,29 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
     }
     if (!dry) withLock(() => writeStatus({ last_tick: localStamp(at), last_boot: boot }));
 
+    // The repo notes' problems (state.md `repo_problems`): checked when a note changed, and every 10 minutes
+    // for what changes in the repos themselves. A change is news to the dispatcher.
+    let stored = String(status.fingerprint ?? '');
+    const notesKey = repoNotesKey();
+    if (notesKey !== state.repoNotesKey || !state.repoChecked || at.getTime() - new Date(state.repoChecked).getTime() >= 10 * 60_000) {
+      const problems = repoNoteProblems();
+      const before = asList(status.repo_problems);
+      if (problems.join('\n') !== before.join('\n')) {
+        out.push(problems.length ? `repo notes: ${problems.length} problem(s)` : 'repo notes: no problems now');
+        if (!dry) withLock(() => writeStatus({ repo_problems: problems, fingerprint: '' }));
+        stored = '';
+      }
+      state.repoNotesKey = notesKey;
+      state.repoChecked = localStamp(at);
+      saveTick();
+    }
+
     // 1 and 2: the dispatcher, when something changed.
     const fingerprint = tickFingerprint(at);
     const running = String(status.dispatcher_running ?? '');
     const dispatcherAlive = !!running && sessionState(running, at).state === 'alive';
     // A dispatcher that ended normally cleared dispatcher_running itself (afterDispatch). One still named here
     // died or never started (a tick killed between the two): what it was started for is news again.
-    let stored = String(status.fingerprint ?? '');
     if (running && !dispatcherAlive && !dry) {
       withLock(() => writeStatus({ dispatcher_running: '', fingerprint: '' }));
       stored = '';
@@ -436,8 +500,8 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
           fs.writeFileSync(path.join(run, 'items-at-start.json'), JSON.stringify(stagesNow(), null, 2));
           withLock(() => writeStatus({ dispatcher_running: run, fingerprint }));
         }
-        startSession({ item: null, stage: 'dispatcher', run, cwd: toolsDir(), dryRun: dry, wait: dry });
-        out.push(dry ? `the dispatcher's dry run: ${path.join(run, 'wst.jsonl')}` : `changed; the dispatcher started (${run})`);
+        startSession({ item: null, stage: 'dispatcher', run, cwd: toolsDir(), dryRun: dry, wait: dry, env: dry ? dryRunWorld(run) : undefined });
+        out.push(...(dry ? dryRunReport(run) : [`changed; the dispatcher started (${run})`]));
       }
     }
 
@@ -466,6 +530,14 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
       state.nightRuns[gate] = localDate(at);
       saveTick();
       if (!noStart()) startDetached(['gate', gate, '--priority', '5']);
+    }
+    if (windowsNightDue(at, state.nightRuns)) {
+      out.push(dry ? 'would start the nightly Windows run' : 'the nightly Windows run started');
+      if (!dry) {
+        state.nightRuns[WINDOWS_NIGHT] = localDate(at);
+        saveTick();
+        if (!noStart()) startDetached([], path.join(toolsDir(), 'nightly', 'windows.mts'));
+      }
     }
 
     // 3: folders and the master list.

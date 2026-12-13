@@ -9,7 +9,7 @@ The tick is `wst tick`: it does nothing (and spends nothing) unless something ch
 
 ## Steps
 
-1. **Check `wst` works:** `wst --version`, and `wst tick --dry-run` (prints what the tick would do, changes nothing). If either fails, stop and report it.
+1. **Check `wst` works:** `wst help` (lists its commands), then, with `WST_NO_START=1` in the environment, `wst tick --dry-run`: it prints what the tick would do, changes nothing, and with `WST_NO_START` starts no session (without it, a dry run starts a real dispatcher session on a copy of the vault, which costs a little). If either fails, stop and report it.
 2. **Register:** in PowerShell, as Mason (not elevated), a task named `workstation_tools tick`:
    - action: `wst.cmd tick --quiet` (its full path from `(Get-Command wst).Source`), with no window: run it through `conhost.exe --headless`;
    - triggers: at Mason's log-on, and once starting a minute from now, repeating every minute indefinitely;

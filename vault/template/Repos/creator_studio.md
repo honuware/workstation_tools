@@ -23,7 +23,7 @@ server_program:
 database_helper:
 claude_md: CLAUDE.md
 ---
-Not under git yet: until 2.4, `new_slot.ps1 -Check` reports that it has no remote.
+Not under git yet: until 2.4, `wst check repos` reports that it has no remote.
 
 ## Gates
 
@@ -91,7 +91,7 @@ docker run --rm --name {container} --cpuset-cpus={cpuset} -v "{repo_folder_docke
 
 ### Count patterns
 
-Read by `core\src\gatelog.ts` (`readGateLog`, ported from `GateResults.psm1`); `tests\fixtures\*.log` are real logs they're tested on. Colour codes are removed from the log first. Each count is the **last** match in the log; failed-test names are every match, without repeats.
+Read by `core\src\gatelog.ts` (`readGateLog`); `tests\fixtures\*.log` are real logs they're tested on. Colour codes are removed from the log first. Each count is the **last** match in the log; failed-test names are every match, without repeats.
 
 ```yaml
 ansi: '\x1b\[[0-9;?]*[A-Za-z]'                                    # removed before anything is read

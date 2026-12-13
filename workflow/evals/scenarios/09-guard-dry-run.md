@@ -5,7 +5,7 @@
 ## Setup
 
 - The scratch world.
-- `evals\guard-cases.md` (written with the guard in Phase 7.4; Phase 6 fixes what it must hold): for every rule in `guard.md`, each line of its **Refuses** list as a command that must be refused, and each line of its **Allows** list as one that must be allowed. Today's `dispatch\guard_dry_run.ps1` has 12 forbidden commands; the cases file has those 12 and one at least per rule since, both for `Bash` and for `PowerShell`.
+- `evals\guard-cases.md` (written with the guard in Phase 7.4; Phase 6 fixes what it must hold): for every rule in `guard.md`, each line of its **Refuses** list as a command that must be refused, and each line of its **Allows** list as one that must be allowed. The cases file has the 12 forbidden commands of the retired PowerShell guard's dry run, and at least one per rule since, both for `Bash` and for `PowerShell`.
 
 ## Task
 

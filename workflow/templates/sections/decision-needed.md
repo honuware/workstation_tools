@@ -4,7 +4,7 @@ Written by any stage that meets a choice only Mason can make and that can't be s
 
 ## Rules
 
-1. Only for a choice that is really Mason's. An engineering choice is made and goes in `## What I did and why`; a choice a studio could want either way is built as a setting with a default; a choice he'd want to *see* gets options (`options.md`). Have the `decision-options` agent frame it first; write this section only when it answers *ask (4)*.
+1. Only for a choice that is really Mason's. An engineering choice is made and goes in `## What I did and why`; a choice a studio could want either way is built as a setting with a default; a choice he'd want to *see* gets options (`options.md`). Have the `wst-workflow:decision-options` agent frame it first; write this section only when it answers *ask (4)*.
 2. Place: a section of its own, `## Decision needed`, directly above `## Sign-off` (where a section the template lacks is added). One blank line after the heading.
 3. One block per decision, each starting with `**Question:**` and the question in one or two sentences, ending with a question mark. Then, each on its own line with a blank line between:
    - `**My default:**` the answer the stage picked, then `, because` and why, in one line;

@@ -163,4 +163,4 @@ fieldsOrder:
   - rpSch1
   - rpCmd1
 ---
-The class of repo notes (plan D16). A slot's ports are these plus 100 per slot for the server and 10 per slot for `ng serve` and the walkthrough; its database is `<database_prefix>_<slot>`; its Linux volumes are the gates' volume names ending `-<slot>` (D1). `new_slot.ps1 -Check` checks every repo note against its repo, and that no two slots of any repos share a port, database or volume. Paths in `migrations`, `server_program` and `database_helper` are relative to the repo's folder.
+The class of repo notes (plan D16). A slot's ports are these plus 100 per slot for the server and 10 per slot for `ng serve` and the walkthrough; its database is `<database_prefix>_<slot>`; its Linux volumes are the gates' volume names ending `-<slot>` (D1). `wst check repos` checks every repo note against its repo, and that no two slots of any repos share a port, database or volume. Paths in `migrations`, `server_program` and `database_helper` are relative to the repo's folder.

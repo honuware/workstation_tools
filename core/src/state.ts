@@ -17,7 +17,7 @@ import {
 } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { decideFinding } from './tasks.ts';
-import { displayTime, localStamp, now, runsDir, stateDir, workVault } from './paths.ts';
+import { displayTime, dryRunOnCopy, localStamp, now, runsDir, stateDir, workVault } from './paths.ts';
 import { sessionState, startSession, writeStreamJson } from './sessions.ts';
 import { assertTransitionsMatch } from './transitions.ts';
 import type { TransitionKey } from './transitions.ts';
@@ -337,6 +337,9 @@ export function dispatchAgent(args: Args): string[] {
 
     const folder = slot ? slotPlace(repo, slot).folder : repo.folder;
     if (dryRun) {
+      // A dry run's dispatcher works on a copy of the vault: the claim is written there, so the next
+      // candidate sees this slot and these hot files taken, as it would for real. No slot, run or session.
+      if (dryRunOnCopy()) writeItem(item, values);
       return [`would dispatch ${item.name}: ${plan.stage}${slot ? ` in slot ${slot}` : ''}, holding ${claims.join(', ') || 'nothing'}`];
     }
     if (slot) placeSlot(folder, String(values.branch ?? prop(item, 'branch')), plan.stage, repo.main);
@@ -731,10 +734,11 @@ export function requeue(args: Args): string[] {
   const name = itemName(args);
   const kept = flag(args, 'kept');
   const reason = flag(args, 'reason');
-  if (!kept || !reason) throw new Refusal('requeue needs --kept "<the branch it was renamed to>" and --reason "…".');
   return withLock(() => {
     const item = getItem(name);
     if (prop(item, 'stage_state') === 'running') throw new Refusal(`${name}'s ${prop(item, 'stage')} stage is running; the requeue waits for its closer.`);
+    if (!prop(item, 'branch')) throw new Refusal(`${name} has no branch (it never started, or was requeued already), so it's already queued: record the reason with \`wst recordDecision --item "${name}" --waiting "…"\` instead.`);
+    if (!kept || !reason) throw new Refusal('requeue needs --kept "<the branch it was renamed to>" and --reason "…".');
     const written = writeItem(item, {
       previous_branch: kept, branch: '', base: '', base_commit: '', stage: '', stage_state: '', holds: [], slot: '', status: 'queued', ...STAGE_BUDGETS,
     });

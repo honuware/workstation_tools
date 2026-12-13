@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
-import { lockPath } from './paths.ts';
+import { dryRunOnCopy, lockPath, workVault } from './paths.ts';
 
 export type PropertyValue = string | number | boolean | null | string[];
 export type Properties = Record<string, unknown>;
@@ -139,6 +139,9 @@ export function sleep(ms: number): void {
  * what was read (someone else changed it meanwhile).
  */
 export function writeText(file: string, text: string, expected?: string): void {
+  const rel = path.relative(workVault(), file);
+  const inVault = !rel.startsWith('..') && !path.isAbsolute(rel);
+  if (process.env.WST_DRY_RUN === '1' && inVault && !dryRunOnCopy()) throw new VaultError(`A dry run changes nothing: ${path.basename(file)} is in the real vault, not a dry run's copy.`);
   if (expected !== undefined) {
     const current = fs.existsSync(file) ? readText(file) : undefined;
     if (current !== expected) throw new VaultError(`${path.basename(file)} changed while the kernel was writing it; nothing was written. Try again.`);

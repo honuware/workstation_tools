@@ -24,7 +24,7 @@ claude_md:
 ---
 ## Gates
 
-No gates: `GateJobs.psm1` defines none for this repo, so neither `gate.ps1` nor the build queue builds or tests it.
+No gates: this note defines none, so the build queue never builds or tests it.
 
 ## Git
 

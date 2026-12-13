@@ -1,0 +1,74 @@
+// The repo notes, checked against the repos and each other (D16; `wst check repos`, the
+// check-repo-notes skill). Nothing starts in a repo whose note has a problem: the tick writes these
+// lines into Status.md's `repo_problems`, and dispatchAgent refuses a repo named in one.
+import fs from 'node:fs';
+import path from 'node:path';
+import { loadGates } from './gatedefs.ts';
+import { git } from './git.ts';
+import { listRepos, slotPlace } from './items.ts';
+import type { Repo } from './items.ts';
+import { workVault } from './paths.ts';
+import { asList, asString, readNote } from './vault.ts';
+
+/** https://github.com/a/b.git, git@github.com:a/b.git and https://github.com/a/b compare equal. */
+export function normalRemote(url: string): string {
+  return url.trim().toLowerCase().replace(/\/+$/, '').replace(/\.git$/, '').replace(/^git@([^:]+):/, 'https://$1/').replace(/^ssh:\/\/git@/, 'https://');
+}
+
+interface NoteExtras { remote: string; database: string; volumes: string[]; text: string }
+
+function extras(repo: Repo, vault: string): NoteExtras {
+  const note = readNote(path.join(vault, 'Repos', `${repo.name}.md`));
+  return { remote: asString(note.props.remote), database: asString(note.props.database), volumes: asList(note.props.linux_volumes), text: note.text };
+}
+
+/** One sentence per problem, each starting with the repo's name and a colon; none when all is well. */
+export function repoNoteProblems(vault = workVault()): string[] {
+  const repos = listRepos(vault);
+  const problems: string[] = [];
+  const shortNames = new Map<string, string>();
+  let catalog: ReturnType<typeof loadGates> | null = null;
+  try { catalog = loadGates(vault); } catch (e) { problems.push(`The gates can't be read: ${(e as Error).message}`); }
+
+  for (const r of repos) {
+    const x = extras(r, vault);
+    if (!r.shortName) problems.push(`${r.name}: no short_name.`);
+    else if (shortNames.has(r.shortName)) problems.push(`${r.name}: short_name '${r.shortName}' is also ${shortNames.get(r.shortName)}'s.`);
+    else shortNames.set(r.shortName, r.name);
+    if (r.serverPort && !r.databasePrefix) problems.push(`${r.name}: a server but no database_prefix for its slots' databases.`);
+    if (r.databasePrefix && !r.databasePrefix.startsWith('stream_')) problems.push(`${r.name}: database_prefix must start with stream_ (only those may be dropped unattended, D8), not '${r.databasePrefix}'.`);
+    if (catalog) for (const g of r.gates.split(',').map((s) => s.trim()).filter(Boolean)) {
+      if (!catalog.gates.has(g) && !catalog.groups.has(g)) problems.push(`${r.name}: gates '${g}' is neither a gate nor a group in any repo note's ## Gates.`);
+    }
+    if (r.gates && !/^## Git\s*$/m.test(x.text)) problems.push(`${r.name}: no ## Git section (what Claude may do in git, and what a push to the main branch starts).`);
+    if (!r.folder) { problems.push(`${r.name}: no folder.`); continue; }
+    if (!fs.existsSync(r.folder)) { problems.push(`${r.name}: folder ${r.folder} doesn't exist.`); continue; }
+    // Outside a repo rev-parse fails with "not a git repository" (git config would read the global config instead).
+    const main = git(r.folder, 'rev-parse', '--verify', '--quiet', `refs/heads/${r.main}`);
+    if (/not a git repository/i.test(main.stderr)) { problems.push(`${r.name}: ${r.folder} isn't a git repository.`); continue; }
+    if (main.code !== 0) problems.push(`${r.name}: no branch '${r.main}' in ${r.folder}.`);
+    const remote = git(r.folder, 'config', '--get', 'remote.origin.url');
+    if (remote.code !== 0 || !remote.stdout.trim()) problems.push(`${r.name}: ${r.folder} has no remote 'origin'.`);
+    else if (x.remote && normalRemote(remote.stdout) !== normalRemote(x.remote)) problems.push(`${r.name}: the note says remote ${x.remote}, but ${r.folder} has ${remote.stdout.trim()}.`);
+  }
+
+  // Every slot of every repo, and Mason's own checkout (slot 0), gets its own ports, database and volumes.
+  const seen = new Map<string, string>();
+  for (const r of repos) {
+    const x = extras(r, vault);
+    for (let i = 0; i <= r.slots; i++) {
+      const letter = i ? 'abcdefghij'[i - 1] : '';
+      const where = i ? `${r.name} slot ${letter}` : `${r.name} (your checkout)`;
+      const place = i ? slotPlace(r, letter) : { serverPort: r.serverPort, ngServePort: r.ngServePort, walkthroughPort: r.walkthroughPort, database: x.database };
+      const things = [place.serverPort, place.ngServePort, place.walkthroughPort].filter(Boolean).map((p) => `port ${p}`);
+      if (place.database) things.push(`database ${place.database}`);
+      for (const v of x.volumes) things.push(`volume ${i ? `${v}-${letter}` : v}`);
+      for (const t of things) {
+        const other = seen.get(t);
+        if (other && other !== where) problems.push(`${r.name}: ${t} is both ${other}'s and ${where}'s.`);
+        else seen.set(t, where);
+      }
+    }
+  }
+  return problems;
+}

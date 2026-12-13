@@ -1,6 +1,6 @@
 # Format: the comparison note (D10)
 
-Written once every option of a decision is built and walked through, as a note of its own in the work vault's `For you\` folder (today the dispatcher's `Compare` action: `Get-OptionDecisionLines` and `New-ComparisonNote`/`Get-ComparisonLines`; after the switch, the dispatcher session). Mason ticks one option in it. It must match this format exactly: the validator compares it against the run record.
+Written once every option of a decision is built and walked through, as a note of its own in the work vault's `For you\` folder (by the dispatcher session). Mason ticks one option in it. It must match this format exactly: the validator compares it against the run record.
 
 ## Rules
 

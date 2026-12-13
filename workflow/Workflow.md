@@ -389,7 +389,7 @@ Every minute from Task Scheduler, at log-on and after (`skills\register-tick`). 
 4. **Notifications:** sends what's due, holds in quiet hours; at the first tick from 9 AM, starts the summary session; after a restart or a gap of 30 minutes with work waiting, one "Back after a restart: resumed {n} stage(s)."
 5. **Once a day:** the media clean-up (below), and run records older than 90 days removed (failures kept).
 
-The task runs `wst tick --quiet` through `conhost.exe --headless`, so no window opens (`run_hidden.vbs` is retired). Mason's controls:
+The task runs `wst tick --quiet` through `conhost.exe --headless`, so no window opens. Mason's controls:
 - `wst pause` and `wst resume` set `Status.md`'s `paused` (nothing new starts; running stages finish);
 - `wst tick --dry-run` says what the tick and the dispatcher would do, and changes nothing (the dispatcher session runs with `--dry-run`: `dispatchAgent` and `requeue` answer what they would do without doing it).
 

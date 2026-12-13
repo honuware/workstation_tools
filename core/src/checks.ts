@@ -13,6 +13,7 @@ import type { Item } from './items.ts';
 import { flag, itemName, Refusal } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { workVault } from './paths.ts';
+import { repoNoteProblems } from './reponotes.ts';
 import { getGateResults } from './state.ts';
 import { placeholderValues } from './validator.ts';
 import { asBool, getSection, linkTarget, phaseSection, readText, safeMarkdown, splitNote } from './vault.ts';
@@ -544,6 +545,13 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
         problems.push(`${i.name} (${prop(i, 'status')}) was neither dispatched nor given a waiting reason.`);
       }
       return problems.length ? unmet(...problems) : met(`${d.items.length} unfinished items dealt with.`);
+    },
+  },
+  repos: {
+    what: 'the repo notes match the repos, and every slot has its own ports, databases and volumes',
+    run() {
+      const problems = repoNoteProblems();
+      return problems.length ? unmet(...problems) : met('The repo notes match the repos, and every slot has its own ports, databases and volumes.');
     },
   },
   'slots-used': {
