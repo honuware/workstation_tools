@@ -5,6 +5,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { stepLine } from '../../packet/checks/summary.mts';
 import type { StepChecks } from '../../packet/checks/summary.mts';
+import { loadWorkflow } from './definitions.ts';
 import { gateLines, gatesPassedOn, groupGates, readGateRows, sameCommit } from './gates.ts';
 import { git, isAncestor, parents, revParse } from './git.ts';
 import { comparisonFor, FINISHED, getItem, getRepo, list, listItems, prop } from './items.ts';
@@ -14,7 +15,7 @@ import type { Args } from './kernel.ts';
 import { workVault } from './paths.ts';
 import { getGateResults } from './state.ts';
 import { placeholderValues } from './validator.ts';
-import { getSection, linkTarget, phaseSection, readText, safeMarkdown, splitNote } from './vault.ts';
+import { asBool, getSection, linkTarget, phaseSection, readText, safeMarkdown, splitNote } from './vault.ts';
 import { checkWorkflowRules } from './rules.ts';
 import { cacheOrderProblems, designRuleIds, parseDesignAnswer, parseReviewAnswer, parseTriageAnswer } from './batch.ts';
 import { getFinding, readStatus } from './items.ts';
@@ -53,10 +54,20 @@ function uiChanged(c: CheckContext): boolean {
   const start = startHead(c.run);
   if (!start) return true;
   const files = git(c.folder, 'diff', '--name-only', `${start}..HEAD`).stdout.split(/\r?\n/).filter(Boolean);
-  return files.some((f) => /\.(html|s?css|ts)$/.test(f) && !f.endsWith('.spec.ts'));
+  // A test file (`.spec.ts`, `.test.ts`) changes nothing a person sees.
+  return files.some((f) => /\.(html|s?css|ts)$/.test(f) && !/\.(spec|test)\.ts$/.test(f));
 }
 
 // ---------------------------------------------------------------- walkthrough runs
+
+/**
+ * A changed step (D18, the design check's input): one with a capture the kit's pixel comparison marks
+ * `changed`, or `new` (no baseline yet: a screen nobody has looked at, which run 0605's scenario 18 found
+ * skipped design entirely).
+ */
+export function isChangedStep(s: { checks?: { captures?: { baseline?: string }[] } }): boolean {
+  return (s.checks?.captures ?? []).some((c) => c.baseline === 'changed' || c.baseline === 'new');
+}
 
 interface Run {
   number: number;
@@ -229,8 +240,17 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
         const port = Number(c.values[key]);
         if (port && (await listening(port))) problems.push(`something still listens on ${port} (${key}).`);
       }
-      if (git(c.folder, 'symbolic-ref', '-q', 'HEAD').code === 0) problems.push(`${c.folder} isn't detached (git checkout --detach).`);
-      return problems.length ? unmet(...problems) : met('The slot is idle and detached.');
+      // A hostile stage (break it, explore) may not run `git checkout`: the kernel detaches its slot when the closer frees it.
+      const hostile = loadWorkflow().stages.get(process.env.WST_STAGE || prop(c.item, 'stage'))?.settings === 'hostile';
+      if (!hostile && git(c.folder, 'symbolic-ref', '-q', 'HEAD').code === 0) problems.push(`${c.folder} isn't detached (git checkout --detach).`);
+      return problems.length ? unmet(...problems) : met(hostile ? 'The slot is idle; the kernel detaches it when the closer frees it.' : 'The slot is idle and detached.');
+    },
+  },
+  'signed-off': {
+    what: 'Mason has ticked signed_off on the item (the merge stage checks it before it changes anything)',
+    run(args) {
+      const c = context(args);
+      return asBool(c.item.props.signed_off) ? met(`${c.item.name} is signed off.`) : unmet(`${c.item.name} isn't signed off: merge nothing, and stop.`);
     },
   },
   'findings-file': {
@@ -386,7 +406,7 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
       if (surface === undefined) return unmet('No `wst report --user-surface` in this run.');
       if (changed === undefined) return unmet('No `wst report --changed-steps` in this run.');
       const run = latestRun(c.item.name);
-      const marked = (run?.data.steps ?? []).filter((s) => (s.checks?.captures ?? []).some((x) => x.baseline === 'changed')).length;
+      const marked = (run?.data.steps ?? []).filter(isChangedStep).length;
       return Number(changed) === marked ? met(`user surface ${surface}, changed steps ${changed}.`) : unmet(`--changed-steps ${changed}, but run-${run?.number} marks ${marked} steps changed.`);
     },
   },
@@ -404,6 +424,9 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
         const ps = parents(c.folder, at);
         if (ps.length >= 2) {
           if (ps[1] !== branchTip) return unmet(`The merge ${at.slice(0, 7)}'s second parent is ${ps[1].slice(0, 7)}, not ${c.values.branch}'s tip ${branchTip.slice(0, 7)}.`);
+          // An earlier merge of this branch whose push was held, already fast-forwarded into the main branch:
+          // merging again is "already up to date", and that merge is the one to send.
+          if (mainWas && ps[0] !== mainWas && isAncestor(c.folder, at, mainWas)) return met(`HEAD is ${c.values.branch}'s earlier merge ${at.slice(0, 7)}, already in ${c.values.main}${i ? `, and ${i} fix-up(s)` : ''}.`);
           if (mainWas && ps[0] !== mainWas) return unmet(`The merge ${at.slice(0, 7)}'s first parent is ${ps[0].slice(0, 7)}, not ${c.values.main} as it was (${mainWas.slice(0, 7)}).`);
           return met(`HEAD is the merge ${at.slice(0, 7)}${i ? ` and ${i} fix-up(s)` : ''}.`);
         }
@@ -428,6 +451,13 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
       for (const label of ['Built', 'Choices made without asking', 'Code review', 'Your tweaks', 'Gates on the merged tree']) if (!new RegExp(`^- ${label}:`, 'm').test(summary)) problems.push(`No "- ${label}:" part.`);
       const head = revParse(c.folder, 'HEAD');
       if (!summary.includes(`merged as \`${head.slice(0, 7)}\``)) problems.push(`It doesn't say "merged as \`${head.slice(0, 7)}\`" (HEAD).`);
+      // Rule 2: the recording is mentioned only when the note's ## Walkthrough has a run (more than the
+      // template's one italic line). Checked here, not by the judge: baseline 12/12/2026 run 3 of
+      // scenario 13, the judge read the line as mentioning it when it didn't, twice, and blocked the item.
+      const walkthrough = (getSection(c.item.text, 'Walkthrough') ?? []).filter((l) => l.trim() && !/^\*[^*].*\*$/.test(l.trim()));
+      const mentions = /has the screenshots and recording for a month\):\s*$/.test(body[at]);
+      if (walkthrough.length && !mentions) problems.push('The note has a walkthrough run, so the first line ends "has the screenshots and recording for a month):".');
+      if (!walkthrough.length && mentions) problems.push('The note has no walkthrough run (its ## Walkthrough is the placeholder), so the first line ends at the link: "…](<link>)):".');
       const gateRows = readGateRows(c.item.name).filter((r) => sameCommit(r.commit, head));
       for (const r of gateRows) if (!summary.includes(r.line)) problems.push(`The gate line "${r.line}" isn't in it.`);
       const after = body.slice(at).findIndex((l, i) => i > 0 && !/^(- |  - |\s*$)/.test(l));
@@ -771,7 +801,11 @@ Object.assign(CHECKS, {
         fixed++;
         const f = getFinding(name);
         const scriptRel = prop(f, 'replay_script');
-        if (!scriptRel) { problems.push(`${name} has no replay script.`); continue; }
+        // Only a bug or security finding has a replay; a friction, dead-end or design one is shown by its steps.
+        if (!scriptRel) {
+          if (['bug', 'security'].includes(prop(f, 'kind'))) problems.push(`${name} has no replay script.`);
+          continue;
+        }
         const script = path.join(workVault(), scriptRel);
         const repoName = c.values.repo;
         const onFix = runReplay(repoName, script, { commit, slot: c.folder });

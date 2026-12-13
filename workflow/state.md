@@ -36,7 +36,7 @@ The kernel checks every write against this file's tables: a property not listed,
 | `not_before` | kernel | a time | Not dispatched before (the `ci` stage's next check) |
 | `slot` | kernel | `a`, `b`, or empty | |
 | `holds` | kernel | a list of claims (below) | What the item holds now |
-| `branch`, `base`, `base_commit` | kernel (from `dispatchAgent`) | a `claude/...` branch; a branch; a full commit | D15 |
+| `branch`, `base`, `base_commit` | kernel (from `dispatchAgent`; `submitRestack` moves `base_commit` to where the branch now sits on its base) | a `claude/...` branch; a branch; a full commit | D15 |
 | `honuware_branch` | kernel (from `dispatchAgent`) | a `claude/hw/...` branch, or empty | Co-dev |
 | `previous_branch` | kernel | a branch | Kept from a rejected base |
 | `migration` | kernel (from `claim`) | four digits | D1 |
@@ -47,7 +47,7 @@ The kernel checks every write against this file's tables: a property not listed,
 | `code_changed` | kernel (from `submitRestack`) | `true`, `false` | |
 | `packet_base_commit` | kernel (from `submitWalkthrough`) | a commit | The base the packet was recorded on (D15's staleness flag) |
 | `merge_conflicts` | kernel (from the merge stage's `wst report --merge-conflicts`) | a whole number | |
-| `user_surface`, `changed_steps` | kernel (from the walkthrough's `wst report --user-surface`, `--changed-steps`) | whole numbers | The pages, endpoints and emails the diff changes (0 skips break it), and the steps the kit's pixel comparison marked changed (0 skips design) |
+| `user_surface`, `changed_steps` | kernel (from the walkthrough's `wst report --user-surface`, `--changed-steps`) | whole numbers | The pages, endpoints and emails the diff changes (0 skips break it), and the steps the kit's pixel comparison marked changed or new (0 skips design) |
 | `batches` | kernel | a list of batch ids | The batches this item waits on; empty when none. `Status.md`'s `open_batches` holds the same with what waits on each |
 | `batch_resends` | kernel | a whole number | This stage's; limit in `Workflow.md` § Budgets |
 | `breakit_fix_rounds`, `breakit_review_rounds`, `design_fix_rounds` | kernel | whole numbers | This item's (`Workflow.md` § Budgets) |
@@ -73,14 +73,14 @@ The kernel checks every write against this file's tables: a property not listed,
 | `## Decision needed` | any stage, before `escalateToHuman` | `templates\sections\decision-needed.md` |
 | `## What I did and why` | walkthrough (tweaks adds) | `templates\sections\what-i-did-and-why.md` |
 | `## Anything you'd like different?` | **Mason** writes the lines; the tweaks stage ticks them and writes under each | `templates\sections\tweaks.md` |
-| `## Walkthrough` | walkthrough, tweaks | `templates\sections\walkthrough.md` |
-| `## Gates` | walkthrough, tweaks, merge | `templates\sections\gates.md` |
+| `## Walkthrough` | walkthrough, tweaks, breakit-fix, design-fix (each fix stage when it shows a visible change again) | `templates\sections\walkthrough.md` |
+| `## Gates` | walkthrough, tweaks, merge, breakit-fix, design-fix | `templates\sections\gates.md` |
 | `## Try it yourself` | walkthrough | `templates\sections\try-it-yourself.md` |
 | `## Break it` | breakit (through `submitBreakit --file`, which the kernel copies in); breakit-fix and breakit-review write under each finding; the kernel adds each triage decision; **Mason** may write `Mason-` lines | `templates\sections\break-it.md` |
 | `## Design` | design (through `submitDesign`, from the batch's answer); design-fix writes under each defect; **Mason** ticks suggestions | `templates\sections\design.md` |
 | `## Opportunities for improvement` | walkthrough, tweaks, breakit-fix, design-fix and merge each add their own lines; the kernel adds the sorting's answer under each entry at the merge | `templates\sections\opportunities-for-improvement.md` |
 | `## Sign-off` | createTask (fixed text) | |
-| `## Hand-over` | build, option, fix, restack (each adds its own dated part) | `templates\sections\hand-over.md` |
+| `## Hand-over` | build, option, fix, breakit-fix, design-fix, restack, merge (each adds its own dated part; the merge's says when the repo's own checkout wasn't fast-forwarded, `prompts\merge.md` step 5) | `templates\sections\hand-over.md` |
 | `## Review findings` | review (through `submitReview --findings-file`, which the kernel copies in); fix writes under each | `templates\sections\review-findings.md` |
 | `## CI` | ci | one line per check: time, pipeline, state, and the failing job's first error |
 

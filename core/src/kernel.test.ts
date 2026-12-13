@@ -3,15 +3,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { close } from './closers.ts';
-import { getFinding, getItem, list, num, prop, readStatus } from './items.ts';
-import { parseArgs, Refusal } from './kernel.ts';
+import { close, EFFECTS } from './closers.ts';
+import { getFinding, getItem, list, listItems, num, prop, readStatus } from './items.ts';
+import { parseArgs, Refusal, today } from './kernel.ts';
 import { stopHook } from './hooks.ts';
-import { claim, dispatchAgent, escalateToHuman, sessionEnded } from './state.ts';
-import { createTask, nightOf, recordFinding } from './tasks.ts';
+import { loadWorkflow } from './definitions.ts';
+import { buildPrompt } from './sessions.ts';
+import { claim, dispatchAgent, escalateToHuman, getGateResults, machineStatus, sessionEnded } from './state.ts';
+import { createTask, nightOf, recordFinding, routeOf } from './tasks.ts';
 import { makeWorld } from './testing/world.ts';
 import type { World } from './testing/world.ts';
-import { getSection, setProperties, setSection, withLock, writeText } from './vault.ts';
+import { getSection, linkTarget, readNote, setProperties, setSection, withLock, writeText } from './vault.ts';
+import { applyTriageCalls, batchesDir, replaySlot, writeTriageAnswers } from './batch.ts';
+import type { Answer, BatchRecord } from './batch.ts';
 
 let w: World;
 const args = (...a: string[]): ReturnType<typeof parseArgs> => parseArgs(a);
@@ -55,6 +59,16 @@ describe('createTask', () => {
     expect(() => task('Beta 2')).toThrow(/already a work item/);
     expect(() => task('Beta 3', '--append-only', 'x.cpp')).toThrow(/isn't in --hot-files/);
   });
+
+  it('refuses a flag it does not take, rather than make an item without it', () => {
+    expect(() => task('Beta 4', '--hot-file', 'main.cpp')).toThrow(/doesn't take --hot-file;/);
+    expect(listItems().some((i) => i.name === 'Beta 4')).toBe(false);
+  });
+
+  it("writes triage's --note under the plan line", () => {
+    const name = task('Beta 5', '--note', 'its fix is a design choice: show options (D10) when building');
+    expect(item(name).text).toMatch(/^\*\*Plan:\*\*.*\n\n\*\*Note from triage:\*\* its fix is a design choice: show options \(D10\) when building$/m);
+  });
 });
 
 describe('dispatchAgent and claims', () => {
@@ -70,6 +84,17 @@ describe('dispatchAgent and claims', () => {
     expect(() => dispatchAgent(args('Beta 1'))).toThrow(/already running/);
   });
 
+  it("lists a slot another repo's item holds as taken for every repo: the slots are the machine's", () => {
+    const appNote = path.join(w.vault, 'Repos', 'app.md');
+    fs.writeFileSync(path.join(w.vault, 'Repos', 'lib.md'), fs.readFileSync(appNote, 'utf8').replace('short_name: ky', 'short_name: kl').replace(/^# app$/m, '# lib'));
+    task('A1');
+    dispatchAgent(args('A1'));
+    const m = machineStatus() as { slots: { repo: string; slot: string; holder: string }[]; free: string[] };
+    expect(m.slots).toContainEqual({ repo: 'app', slot: 'a', holder: 'A1' });
+    expect(m.slots).toContainEqual({ repo: 'lib', slot: 'a', holder: 'A1 (app)' });
+    expect(m.free).toEqual(['app b', 'lib b']);
+  });
+
   it('gives each item its own slot, refuses when none is free, and refuses a hot file another item holds', () => {
     for (const n of ['A1', 'A2', 'A3']) task(n);
     task('Hot 1', '--hot-files', 'main.cpp');
@@ -79,6 +104,25 @@ describe('dispatchAgent and claims', () => {
     dispatchAgent(args('A1'));
     expect(prop(item('A1'), 'slot')).toBe('b');
     expect(() => dispatchAgent(args('A2'))).toThrow(/No free slot/);
+    // Both slots full and the hot file held: the hot file is the reason, since it outlasts a slot coming free.
+    expect(() => dispatchAgent(args('Hot 2'))).toThrow(/Hot 1 holds the hot file main\.cpp/);
+  });
+
+  it('puts a fresh slot on the branch for a stage after the build, and refuses over uncommitted work', () => {
+    task('Back 1');
+    const { folder } = startBuild('Back 1');
+    const it = item('Back 1');
+    w.commit(folder, 'built.txt', 'built\n', 'built');
+    // The item comes back to the review in a slot that isn't on its branch (an escalation answered, a restart).
+    w.git(folder, 'checkout', '--quiet', '--detach', 'master');
+    withLock(() => writeText(it.path, setProperties(fs.readFileSync(it.path, 'utf8'), { stage: 'review', stage_state: 'pending', slot: '', holds: [] })));
+    fs.writeFileSync(path.join(folder, 'README.md'), 'not committed\n');
+    w.git(folder, 'add', 'README.md');
+    expect(() => dispatchAgent(args('Back 1', '--no-start'))).toThrow(/has uncommitted changes, so it can't be put on claude\/ky\/back-1/);
+    w.git(folder, 'reset', '--quiet', '--hard');
+    dispatchAgent(args('Back 1', '--no-start'));
+    expect(w.git(folder, 'symbolic-ref', '--short', 'HEAD').trim()).toBe('claude/ky/back-1');
+    expect(fs.existsSync(path.join(folder, 'built.txt'))).toBe(true);
   });
 
   it('lets two items that only add to the same hot file share it', () => {
@@ -124,6 +168,48 @@ describe('a closer', () => {
     const verdicts = fs.readFileSync(path.join(prop(it, 'run'), 'verdicts.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     expect(verdicts.filter((v) => !v.ok)).toEqual([]);
     expect(verdicts.map((v) => v.id)).toContain('C8');
+  });
+
+  it("skips the finished build's criteria when the build closes asking for options", () => {
+    task('Beta 1');
+    const { folder } = startBuild('Beta 1');
+    w.commit(folder, 'greeting.txt', 'hi\n', 'Say hi so far');
+    // No gate has run: a build that stops for options isn't finished, so C4, C7 and C8 (not: options-path) don't apply.
+    expect(() => close('requestOptions', args('--question', 'Where the greeting goes', '--option', 'A=At the top', '--option', 'B=Under the list', '--default', 'A: it is seen first'))).not.toThrow();
+    const verdicts = fs.readFileSync(path.join(prop(item('Beta 1'), 'run'), 'verdicts.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    expect(verdicts.map((v) => v.id)).not.toContain('C4');
+    expect(verdicts.map((v) => v.id)).not.toContain('C7');
+    expect(verdicts.map((v) => v.id)).not.toContain('C8');
+    expect(verdicts.map((v) => v.id)).toContain('C9');
+    expect(prop(item('Beta 1'), 'options_question')).toBe('Where the greeting goes');
+    // Its options start at once: the item is waiting-options for exactly them (run 0240 found them refused as "not built").
+    expect(prop(item('Beta 1'), 'status')).toBe('waiting-options');
+    process.env.WST_ITEM = '';
+    process.env.WST_STAGE = '';
+    expect(dispatchAgent(args('Beta 1 option A')).join(' ')).toMatch(/dispatched Beta 1 option A: option/);
+    // Its prompt reads the question from the item it's an option of (run 0517 refused it as "no value for {question}").
+    const option = item('Beta 1 option A');
+    expect(buildPrompt(loadWorkflow().stages.get('option')!, option, prop(option, 'run'))).toContain('Where the greeting goes');
+  });
+
+  it('gives the slot back when a dispatched session cannot start', () => {
+    task('Beta 1');
+    const { folder } = startBuild('Beta 1');
+    w.commit(folder, 'greeting.txt', 'hi\n', 'Say hi so far');
+    close('requestOptions', args('--question', 'Where the greeting goes', '--option', 'A=At the top', '--option', 'B=Under the list', '--default', 'A: it is seen first'));
+    // A prompt with a hole: option A's {question}, once its parent has none.
+    const parent = item('Beta 1').path;
+    fs.writeFileSync(parent, setProperties(fs.readFileSync(parent, 'utf8'), { options_question: '' }));
+    Object.assign(process.env, { WST_ITEM: '', WST_STAGE: '', WST_NO_START: '' });
+    try {
+      expect(() => dispatchAgent(args('Beta 1 option A'))).toThrow(/has no value for \{question\}/);
+    } finally {
+      process.env.WST_NO_START = '1';
+    }
+    expect(item('Beta 1 option A').props).toMatchObject({ slot: null, stage_state: 'pending' });
+    expect(list(item('Beta 1 option A'), 'holds')).toEqual([]);
+    // So option B gets the slot.
+    expect(dispatchAgent(args('Beta 1 option B')).join(' ')).toMatch(/in slot a/);
   });
 
   it('refuses with the unmet criteria, counts an attempt, and blocks the item after three', () => {
@@ -181,6 +267,36 @@ describe('a closer', () => {
     expect(message).toMatch(/Ownership: `## Review findings` changed, and it isn't the build stage's/);
   });
 
+  it("moves base_commit to the base's tip the restack put the branch on", () => {
+    task('Beta 1');
+    const { folder } = startBuild('Beta 1');
+    w.commit(folder, 'mine.txt', 'mine\n', 'Mine');
+    const moved = w.commit(w.repo, 'theirs.txt', 'theirs\n', 'Master moves on');
+    w.git(folder, 'rebase', '--quiet', 'master');
+    const before = prop(item('Beta 1'), 'base_commit');
+    expect(before).not.toBe(moved);
+    const file = item('Beta 1').path;
+    fs.writeFileSync(file, setProperties(fs.readFileSync(file, 'utf8'), { resume_stage: 'walkthrough' }));
+    const move = EFFECTS.submitRestack(item('Beta 1'), args('--code-changed', 'false'), '');
+    expect(move.values).toMatchObject({ base_commit: moved, stage: 'walkthrough' });
+  });
+
+  it('files the options as chosen and not chosen, and marks the comparison note, when Mason chooses', () => {
+    task('Beta 1');
+    const { folder } = startBuild('Beta 1');
+    w.commit(folder, 'greeting.txt', 'hi\n', 'Say hi so far');
+    close('requestOptions', args('--question', 'Where the greeting goes', '--option', 'A=At the top', '--option', 'B=Under the list', '--default', 'A: it is seen first'));
+    const forYou = path.join(w.vault, 'For you');
+    fs.mkdirSync(forYou, { recursive: true });
+    const note = path.join(forYou, 'Beta 1 options.md');
+    fs.writeFileSync(note, '---\nkind: comparison\nitem: "[[Beta 1]]"\nchosen:\n---\n\n## Which one?\n\n- [ ] Option A\n- [x] Option B\n');
+    const move = EFFECTS.submitChoice(item('Beta 1'), args('--chosen', 'B'), '');
+    expect(move.values).toMatchObject({ status: 'active', stage: 'build', stage_state: 'pending', chosen_option: 'B: Under the list' });
+    expect(item('Beta 1 option A').props).toMatchObject({ status: 'not-chosen', branch: null, completed_on: today() });
+    expect(item('Beta 1 option B').props).toMatchObject({ status: 'chosen', branch: null, completed_on: today() });
+    expect(readNote(note).props).toMatchObject({ chosen: 'B', decided_on: today() });
+  });
+
   it('refuses the wrong stage, and a stage that is not running', () => {
     task('Beta 1');
     startBuild('Beta 1');
@@ -223,6 +339,23 @@ describe("the review's findings in the note", () => {
     expect(review(`${second}\n`)[0]).toMatch(/blocked: the review found problems twice/);
     expect(getSection(item('Beta 1').text, 'Review findings')).toEqual([first, answer, '', expect.stringMatching(/^\*\*Round 2, \d+\/\d+\/\d{4}:\*\*$/), second]);
     expect(item('Beta 1').props).toMatchObject({ status: 'blocked', findings: 1, review_rounds: 2 });
+  });
+});
+
+describe('getGateResults --since-stage-start', () => {
+  it("counts a gate the queue recorded after the stage started, in the queue's own time format", () => {
+    const name = task('Beta 1');
+    const it = item(name);
+    withLock(() => writeText(it.path, setProperties(fs.readFileSync(it.path, 'utf8'), { session_started: '2026-12-12T02:00:03' })));
+    const log = path.join(w.state, 'queue', 'results.log');
+    fs.mkdirSync(path.dirname(log), { recursive: true });
+    const row = (started: string, passed: boolean): string => [started, 'a', 'app-win', passed ? '0' : '1', '1', `app: ${passed ? '7 passed' : '1 failed'}`, 'log.txt', name, 'claude/ky/x', 'abc1234'].join('\t');
+    // The day before, failed; then a minute after the stage started, passed (results.log writes `yyyy-MM-dd HH:mm`).
+    fs.writeFileSync(log, `${row('2026-12-11 23:00', false)}\n${row('2026-12-12 02:01', true)}\n`);
+    const r = getGateResults(args('--item', name, '--since-stage-start', '--passed'));
+    expect(r).toEqual({ code: 0, out: ['app-win: app: 7 passed'] });
+    fs.writeFileSync(log, `${row('2026-12-12 01:59', true)}\n`);
+    expect(getGateResults(args('--item', name, '--since-stage-start', '--passed')).out).toEqual(['No gate has run since the stage started.']);
   });
 });
 
@@ -270,6 +403,14 @@ describe('findings (C6)', () => {
     expect(() => finding('Another page', 'bug', '/my/classes')).not.toThrow();
   });
 
+  it("takes back Git Bash's rewrite of the route, and refuses a page that isn't a route", () => {
+    expect(routeOf('C:/Program Files/Git/about.html', 'C:\\Program Files\\Git')).toBe('/about.html');
+    expect(routeOf('c:/program files/git/', 'C:\\Program Files\\Git')).toBe('/');
+    expect(routeOf('C:/Program Files/Git', 'C:/Program Files/Git')).toBe('/');
+    expect(routeOf('/my/membership', 'C:/Program Files/Git')).toBe('/my/membership');
+    expect(() => finding('No route', 'bug', 'about.html')).toThrow(/starting with \//);
+  });
+
   it('needs a replay script for a bug', () => {
     const body = path.join(w.root, 'b.md');
     fs.writeFileSync(body, 'x');
@@ -281,6 +422,103 @@ describe('findings (C6)', () => {
     const file = getFinding(name).path;
     fs.writeFileSync(file, setProperties(fs.readFileSync(file, 'utf8'), { reproduced: 'reproduced', replays: 1 }));
   }
+
+  it("applies a triage answer's new work item whichever order its calls come in", () => {
+    const name = finding('Pay twice');
+    reproduced(name);
+    // The order the triage prompt's example gives: the decision, then the item.
+    withLock(() => applyTriageCalls(name, { fields: { PRIORITY: '3 Normal', DUPLICATE: 'no' }, problems: [], calls: [`wst recordDecision --finding "${name}" --decision "new work item"`, 'wst createTask --repo app'] }));
+    const f = getFinding(name);
+    expect(f.props).toMatchObject({ status: 'queued', decision: 'new work item' });
+    expect(item(linkTarget(f.props.work_item)).props).toMatchObject({ priority: '3 Normal', finding: `[[${name}]]` });
+  });
+
+  it("writes triage's decision, and why, under the finding in the item's Break it section", () => {
+    const name = task('Beta 1');
+    const body = path.join(w.root, 'flaky.md');
+    const replay = path.join(w.root, 'flaky.mjs');
+    fs.writeFileSync(body, 'What happened: the list was short once.');
+    fs.writeFileSync(replay, '// replay');
+    const saved = { WST_ITEM: process.env.WST_ITEM, WST_STAGE: process.env.WST_STAGE };
+    Object.assign(process.env, { WST_ITEM: name, WST_STAGE: 'breakit' });
+    const listed = withLock(() => recordFinding(args('--kind', 'bug', '--source', 'breakit', '--page', '/', '--element', 'list:values', '--title', 'Short list', '--body-file', body, '--replay', replay)));
+    const unlisted = withLock(() => recordFinding(args('--kind', 'friction', '--source', 'breakit', '--page', '/about', '--title', 'No way back', '--body-file', body)));
+    Object.assign(process.env, saved);
+    for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k];
+    // The break-it report as submitBreakit copies it in lists the first finding; the second it left out.
+    const file = item(name).path;
+    fs.writeFileSync(file, setSection(fs.readFileSync(file, 'utf8'), 'Break it', ['### Persona 2', '', `- **B1.** \`bug\` \`/\` \`list:values\`: [[${listed}]]`]));
+    withLock(() => applyTriageCalls(listed, { fields: { OUTCOME: 'dropped' }, problems: [], calls: [`wst recordDecision --finding "${listed}" --decision "dropped"`] }));
+    withLock(() => applyTriageCalls(unlisted, { fields: { OUTCOME: 'fix in the item', 'PART WHY': 'the about page is the item\'s', 'SIGNIFICANT WHY': 'one link' }, problems: [], calls: [`wst recordDecision --finding "${unlisted}" --decision "fix in the item"`] }));
+    const section = getSection(fs.readFileSync(file, 'utf8'), 'Break it')!.join('\n');
+    expect(section).toContain(`- **B1.** \`bug\` \`/\` \`list:values\`: [[${listed}]]\n  - Decision: dropped: did not reproduce, because the kernel's replay of it on the build didn't fail.`);
+    expect(section).toContain(`- **B2.** \`friction\` \`/about\` \`page\`: [[${unlisted}]]\n  - Decision: fix in the item, because the about page is the item's; one link.`);
+    // A second decision replaces the first, never adds to it.
+    withLock(() => applyTriageCalls(listed, { fields: { OUTCOME: 'dropped' }, problems: [], calls: [`wst recordDecision --finding "${listed}" --decision "dropped"`] }));
+    expect(getSection(fs.readFileSync(file, 'utf8'), 'Break it')!.filter((l) => l.includes('Decision:'))).toHaveLength(2);
+  });
+
+  it("gives the break-it review the fix's commits and the findings it fixed", () => {
+    const name = task('Beta 1');
+    const { folder, run: buildRun } = startBuild('Beta 1');
+    const fixStart = w.commit(folder, 'page.txt', 'page\n', 'The build');
+    const fixed = finding('Wrong number');
+    // The break-it fix's run, as dispatchAgent left it: its start.json names where the fix started.
+    const fixRun = path.join(path.dirname(buildRun), 'beta-1-breakit-fix-1');
+    fs.mkdirSync(fixRun, { recursive: true });
+    fs.writeFileSync(path.join(fixRun, 'start.json'), JSON.stringify({ head: fixStart }));
+    w.commit(folder, 'page.txt', 'page, fixed\n', 'The fix');
+    w.git(folder, 'checkout', '--quiet', '--detach');
+    const file = item(name).path;
+    let text = setSection(fs.readFileSync(file, 'utf8'), 'Break it', [`- **B1.** \`bug\` \`/my/membership\` \`button:Pay\`: [[${fixed}]]`, '  - Decision: fix in the item, because the page is the item\'s.', '  - **Fixed** in `abc1234`: the number. Test: `page.test.ts`.']);
+    text = setProperties(text, { stage: 'breakit-review', stage_state: 'pending', run: fixRun, slot: '', holds: [] });
+    fs.writeFileSync(file, text);
+    Object.assign(process.env, { WST_ITEM: '', WST_STAGE: '' });
+    dispatchAgent(args(name));
+    const review = item(name);
+    const placeholders = JSON.parse(fs.readFileSync(path.join(prop(review, 'run'), 'placeholders.json'), 'utf8'));
+    expect(placeholders).toMatchObject({ fix_base: fixStart, fix_commits: `${fixStart}..HEAD` });
+    const findingFile = fs.readFileSync(placeholders.finding_file, 'utf8');
+    expect(findingFile).toContain(`[[${fixed}]]`);
+    expect(findingFile).toContain('What happened: it broke.');
+    expect(buildPrompt(loadWorkflow().stages.get('breakit-review')!, review, prop(review, 'run'))).toContain(`git diff ${fixStart}..HEAD`);
+  });
+
+  it('refuses a duplicate of a finding that is itself dropped, so two findings never drop each other', () => {
+    const a = finding('Wrong number', 'bug', '/list');
+    const b = finding('Enter does nothing', 'friction', '/list/enter');
+    withLock(() => applyTriageCalls(a, { fields: { OUTCOME: 'duplicate', DUPLICATE: `yes: ${b}` }, problems: [], calls: [`wst recordDecision --finding "${a}" --decision "duplicate"`] }));
+    expect(getFinding(a).props).toMatchObject({ status: 'dropped' });
+    expect(() => withLock(() => applyTriageCalls(b, { fields: { OUTCOME: 'duplicate', DUPLICATE: `yes: [[${a}]]` }, problems: [], calls: [`wst recordDecision --finding "${b}" --decision "duplicate"`] }))).toThrow(/itself dropped/);
+    expect(getFinding(b).props).toMatchObject({ status: 'open' });
+  });
+
+  it('replays a break-it finding in the slot break it ran in, unless another item has taken it since', () => {
+    const name = task('Beta 1');
+    const folder = w.slot('a');
+    const run = path.join(w.root, 'run-breakit');
+    fs.mkdirSync(run, { recursive: true });
+    fs.writeFileSync(path.join(run, 'session.json'), JSON.stringify({ stage: 'breakit', item: name, cwd: folder }));
+    const set = (n: string, v: Record<string, unknown>): void => withLock(() => writeText(item(n).path, setProperties(fs.readFileSync(item(n).path, 'utf8'), v as never)));
+    // Its closer let the slot go (detached where it was): the slot is still at the build it tested.
+    set(name, { run, slot: '', holds: [] });
+    expect(replaySlot(item(name))).toBe(folder);
+    set(task('Beta 2'), { slot: 'a', holds: ['slot:a'] });
+    expect(replaySlot(item(name))).toBe('');
+  });
+
+  it('leaves the finding open, and goes on, when the kernel refuses a triage answer\'s call', () => {
+    // Its replay errored, so `reproduced` is blank: the rules still give "new work item", and createTask refuses.
+    const name = finding('Pay twice');
+    const text = [`FINDING: ${name}`, 'REPRODUCED: reproduced', 'DUPLICATE: no', 'PART OF THE ITEM: not applicable', 'PART WHY: an explore finding', 'SIGNIFICANT: not applicable', 'SIGNIFICANT WHY: an explore finding', 'OUTCOME: new work item', 'PRIORITY: 3 Normal', 'TELL: no', 'CALLS:', 'wst createTask --repo app', `wst recordDecision --finding "${name}" --decision "new work item"`].join('\n');
+    const record = { id: 'batch-refused', requests: [{ custom_id: 'f1', finding: name }] } as unknown as BatchRecord;
+    const answer = { custom_id: 'f1', ok: true, text } as Answer;
+    expect(() => withLock(() => writeTriageAnswers(record, new Map([['f1', answer]])))).not.toThrow();
+    expect(getFinding(name).props).toMatchObject({ status: 'open' });
+    expect(listItems().some((i) => prop(i, 'finding') === `[[${name}]]`)).toBe(false);
+    const log = fs.readFileSync(path.join(batchesDir(), 'batch-refused', 'triage.jsonl'), 'utf8');
+    expect(JSON.parse(log)).toMatchObject({ finding: name, ok: false, why: expect.stringMatching(/counts only once `wst replay` says reproduced/) });
+  });
 
   it("makes a work item at the kind's priority, linked both ways, up to the night cap", () => {
     const name = finding('Pay twice');

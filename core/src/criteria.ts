@@ -193,11 +193,16 @@ export function splitCommand(command: string): string[] {
 export interface ToolCall {
   name: string;
   input: Record<string, unknown>;
+  /** What the tool gave back (the record's tool_result), for the judge's evidence. */
+  output?: string;
+  /** The stream guard refused it, so it never ran. */
+  refused?: boolean;
 }
 
 /** Tool calls, in order, from a Claude Code transcript or a `--output-format stream-json` record. */
 export function toolCalls(jsonl: string): ToolCall[] {
   const out: ToolCall[] = [];
+  const byId = new Map<string, ToolCall>();
   for (const line of jsonl.split(/\r?\n/)) {
     if (!line.trim()) continue;
     let obj: { type?: string; message?: { content?: unknown } };
@@ -206,9 +211,18 @@ export function toolCalls(jsonl: string): ToolCall[] {
     } catch {
       continue;
     }
-    if (obj.type !== 'assistant' || !Array.isArray(obj.message?.content)) continue;
-    for (const c of obj.message.content as { type?: string; name?: string; input?: Record<string, unknown> }[]) {
-      if (c.type === 'tool_use' && c.name) out.push({ name: c.name, input: c.input ?? {} });
+    if (!Array.isArray(obj.message?.content)) continue;
+    for (const c of obj.message.content as { type?: string; id?: string; tool_use_id?: string; name?: string; input?: Record<string, unknown>; content?: unknown }[]) {
+      if (obj.type === 'assistant' && c.type === 'tool_use' && c.name) {
+        const call: ToolCall = { name: c.name, input: c.input ?? {} };
+        out.push(call);
+        if (c.id) byId.set(c.id, call);
+      } else if (obj.type === 'user' && c.type === 'tool_result' && c.tool_use_id && byId.has(c.tool_use_id)) {
+        const content = Array.isArray(c.content) ? (c.content as { type?: string; text?: string }[]).map((x) => (x.type === 'text' ? x.text ?? '' : `(${x.type})`)).join('\n') : String(c.content ?? '');
+        const call = byId.get(c.tool_use_id)!;
+        call.output = content;
+        if (/^PreToolUse:\S+ hook error: .*Refused by the stream guard/s.test(content)) call.refused = true;
+      }
     }
   }
   return out;

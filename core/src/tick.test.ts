@@ -3,6 +3,7 @@
 // readable, and the next tick starts nothing a second time.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { getItem, listItems, prop, readStatus, writeStatus } from './items.ts';
@@ -10,7 +11,10 @@ import { parseArgs } from './kernel.ts';
 import { creditWorld, makeWorld, writeItemNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 import { stateDir } from './paths.ts';
-import { folderFor, maybeExplore, mediaCleanup, nightChecksDue, pruneRuns, syncFolders, tick, tickFingerprint, tickLock } from './tick.ts';
+import { loadWorkflow } from './definitions.ts';
+import { browserSession, buildPrompt } from './sessions.ts';
+import { dispatchAgent } from './state.ts';
+import { afterDispatch, folderFor, maybeExplore, mediaCleanup, nightChecksDue, pruneRuns, stagesNow, syncFolders, tick, tickFingerprint, tickLock } from './tick.ts';
 import { readNote, withLock } from './vault.ts';
 
 const WST = path.join(import.meta.dirname, 'wst.ts');
@@ -85,6 +89,83 @@ describe('the idle check', () => {
     expect(tickFingerprint().split(':')[0]).not.toBe(signed.split(':')[0]);
   });
 
+  it('changes when a closer moves an item on in the slot it holds (review to walkthrough)', () => {
+    const w = makeWorld();
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'review', stage_state: 'pending', slot: 'a', holds: ['slot:a'] }, 'Active');
+    const review = tickFingerprint();
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'walkthrough', stage_state: 'pending', slot: 'a', holds: ['slot:a'] }, 'Active');
+    expect(tickFingerprint().split(':')[0]).not.toBe(review.split(':')[0]);
+  });
+
+  it('notices Mason putting a blocked, signed-off item back as it was when the dispatcher last started', () => {
+    const w = makeWorld();
+    const run = path.join(w.root, 'dispatcher-run');
+    fs.mkdirSync(run, { recursive: true });
+    // The dispatcher starts on a signed-off item (Mason's half: for-you, signed off) and starts its merge.
+    writeItemNote(w, 'Beta 1', { status: 'for-you', stage: 'walkthrough', stage_state: 'done', signed_off: true }, 'Active');
+    const atStart = tickFingerprint();
+    fs.writeFileSync(path.join(run, 'items-at-start.json'), JSON.stringify(stagesNow()));
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'merge', stage_state: 'running', signed_off: true, slot: 'a', holds: ['slot:a'] }, 'Active');
+    withLock(() => writeStatus({ dispatcher_running: run, fingerprint: atStart }));
+    withLock(() => afterDispatch(run));
+    // The merge blocks (the push held), and Mason puts it back exactly as it was: that is news.
+    writeItemNote(w, 'Beta 1', { status: 'blocked', stage: 'merge', stage_state: 'pending', signed_off: true, blocked_reason: 'the push to master was held' }, 'Active');
+    writeItemNote(w, 'Beta 1', { status: 'for-you', stage: 'walkthrough', stage_state: 'done', signed_off: true }, 'Active');
+    expect(tickFingerprint().split(':')[1]).toBe(atStart.split(':')[1]);
+    expect(tickFingerprint()).not.toBe(String(readStatus().fingerprint));
+  });
+
+  it("keeps a stage moved on by another session while the dispatcher ran as news, and takes in the dispatcher's own", () => {
+    const w = makeWorld();
+    const run = path.join(w.root, 'dispatcher-run');
+    fs.mkdirSync(run, { recursive: true });
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'review', stage_state: 'pending', slot: 'a', holds: ['slot:a'] }, 'Active');
+    writeItemNote(w, 'Beta 2', { status: 'queued' });
+    fs.writeFileSync(path.join(run, 'items-at-start.json'), JSON.stringify(stagesNow()));
+    // The dispatcher started Beta 2's build (still running at its end), and Beta 1's review closed meanwhile.
+    writeItemNote(w, 'Beta 2', { status: 'active', stage: 'build', stage_state: 'running', slot: 'b', holds: ['slot:b'] }, 'Active');
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'walkthrough', stage_state: 'pending', slot: 'a', holds: ['slot:a'] }, 'Active');
+    withLock(() => writeStatus({ dispatcher_running: run, fingerprint: 'start:mason' }));
+    withLock(() => afterDispatch(run));
+    expect(String(readStatus().fingerprint)).not.toBe(tickFingerprint().replace(/:.*$/, ':mason'));
+    expect(String(readStatus().fingerprint)).toMatch(/Beta 1/);
+    // Nothing moved behind its back: what it did is no longer news.
+    fs.writeFileSync(path.join(run, 'items-at-start.json'), JSON.stringify(stagesNow()));
+    withLock(() => afterDispatch(run));
+    expect(String(readStatus().fingerprint)).toBe(`${tickFingerprint().split(':')[0]}:mason`);
+  });
+
+  it('keeps a stage whose session ended at once, pending again at the same stage, as news', () => {
+    const w = makeWorld();
+    const run = path.join(w.root, 'dispatcher-run');
+    fs.mkdirSync(run, { recursive: true });
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'review', stage_state: 'pending', slot: 'a', holds: ['slot:a'], attempts: 0 }, 'Active');
+    fs.writeFileSync(path.join(run, 'items-at-start.json'), JSON.stringify(stagesNow()));
+    // The dispatcher started the review; claude exited on start, so sessionEnded counted an attempt and set it pending.
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'review', stage_state: 'pending', slot: 'a', holds: ['slot:a'], attempts: 1 }, 'Active');
+    withLock(() => writeStatus({ dispatcher_running: run, fingerprint: 'start:mason' }));
+    withLock(() => afterDispatch(run));
+    expect(String(readStatus().fingerprint)).toMatch(/moved-during-dispatch_Beta 1/);
+  });
+
+  it("keeps everything as news when the dispatcher's claude failed on start", () => {
+    const w = makeWorld();
+    const run = path.join(w.root, 'dispatcher-run');
+    fs.mkdirSync(run, { recursive: true });
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'breakit', stage_state: 'pending', slot: 'a', holds: ['slot:a'] }, 'Active');
+    fs.writeFileSync(path.join(run, 'items-at-start.json'), JSON.stringify(stagesNow()));
+    withLock(() => writeStatus({ dispatcher_running: run, fingerprint: tickFingerprint() }));
+    fs.writeFileSync(path.join(run, 'end.json'), JSON.stringify({ exit: 1, turns: 0 }));
+    withLock(() => afterDispatch(run));
+    expect(String(readStatus().fingerprint)).not.toBe(tickFingerprint());
+    expect(readStatus().dispatcher_running || '').toBe('');
+    // One that ran (it had turns) takes in what it saw.
+    withLock(() => writeStatus({ dispatcher_running: run }));
+    fs.writeFileSync(path.join(run, 'end.json'), JSON.stringify({ exit: 0, turns: 12 }));
+    withLock(() => afterDispatch(run));
+    expect(String(readStatus().fingerprint)).toBe(tickFingerprint());
+  });
+
   it('starts no dispatcher when nothing changed, and one when something did', async () => {
     const w = makeWorld();
     process.env.WST_NOW = '2026-12-11T14:00:00';
@@ -138,6 +219,33 @@ describe("the night's explore item", () => {
     expect(prop(item, 'persona')).toBe('1');
     expect(String(readStatus().explore_night)).toBe('2026-12-10');
     expect(withLock(() => maybeExplore(new Date('2026-12-11T01:00:00')))).toEqual([]);
+  });
+
+  it("gives each session its own Playwright CLI browser, even two worlds' runs of the same name", () => {
+    const one = browserSession(path.join(os.tmpdir(), 'evals', 'one', 'state', 'runs', '2026-12-12', 'toy-1.14-breakit-1'));
+    const two = browserSession(path.join(os.tmpdir(), 'evals', 'two', 'state', 'runs', '2026-12-12', 'toy-1.14-breakit-1'));
+    expect(one).toMatch(/^toy-1-14-breakit-1-[0-9a-f]{6}$/);
+    expect(two).not.toBe(one);
+    expect(browserSession(path.join(os.tmpdir(), 'evals', 'one', 'state', 'runs', '2026-12-12', 'toy-1.14-breakit-1'))).toBe(one);
+  });
+
+  it('starts with its whole prompt filled in, and its slot on the main branch, detached', () => {
+    const w = creditWorld();
+    exploreOnApp();
+    const night = new Date('2026-12-10T23:00:00');
+    process.env.WST_NOW = night.toISOString();
+    withLock(() => maybeExplore(night));
+    const made = listItems().find((i) => prop(i, 'kind') === 'explore')!;
+    const folder = w.slot('a');
+    w.git(folder, 'checkout', '--quiet', '-b', 'claude/ky/leftover');
+    dispatchAgent(parseArgs([made.name, '--no-start']));
+    const item = getItem(made.name);
+    // An explore item has no plan doc: common.md's {doc} and {phase} read `none`, not a hole.
+    const prompt = buildPrompt(loadWorkflow().stages.get('explore')!, item, prop(item, 'run'));
+    expect(prompt).not.toMatch(/\{(doc|phase|folder|main)\}/);
+    // Its settings deny `git checkout`, so the kernel put the slot on master, detached.
+    expect(w.git(folder, 'rev-parse', 'HEAD').trim()).toBe(w.git(w.repo, 'rev-parse', 'master').trim());
+    expect(() => w.git(folder, 'symbolic-ref', '-q', 'HEAD')).toThrow();
   });
 
   it("isn't made when today's explore allowance is used, and per-item checks still go", () => {

@@ -1,0 +1,10 @@
+{
+  "name": "toy",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "serve": "node serve.mjs",
+    "serve:stream": "node serve.mjs"
+  }
+}

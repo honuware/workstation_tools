@@ -15,7 +15,7 @@ import { runInlineStyleCheck } from '../checks/inline-style.mts';
 import { runThemeCheck, themeFromRoles } from '../checks/theme.mts';
 import { runPhraseCheck } from '../checks/phrases.mts';
 import { runAriaCheck, runKeyboardCheck } from '../checks/keyboard.mts';
-import { runTextZoomCheck } from '../checks/text-size.mts';
+import { runTextZoomCheck, sidewaysFinding } from '../checks/text-size.mts';
 import { compareLocaleText, scanDateText } from '../checks/locale.mts';
 import { startWalkthrough } from '../walkthrough-kit.mjs';
 
@@ -112,6 +112,17 @@ test('text at 200%: a clipped button, a cut-off card and a sideways scroll are f
   if (layoutSource) assert.ok(kinds.has('text-clipped'), `the clipped button: ${JSON.stringify(faults)}`);
   assert.ok(faults.every((f) => f.source === 'text200' && /^at 200% text:/.test(f.detail)));
   assert.deepEqual(await runTextZoomCheck(await open(browser, `${site.origin}/zoom-clean`, phone), { layoutSource }), []);
+}));
+
+test('a page that scrolls sideways is found, naming what runs off the edge, without the repo\'s layout checks; one that fits is not', { skip: missing, timeout: 60000 }, () => withSite(async (_s, _c, browser) => {
+  const page = await (await browser.newContext({ viewport: { width: 320, height: 640 } })).newPage();
+  await page.setContent('<p>Fits.</p><p id="total" style="width: 900px; white-space: nowrap">The values add up to 22.</p>');
+  const found = await sidewaysFinding(page);
+  assert.equal(found.length, 1, JSON.stringify(found));
+  assert.equal(found[0].kind, 'page-scrolls-sideways');
+  assert.match(found[0].detail, /is 9\d\dpx wide in a 320px window; p#total runs off the right edge/);
+  await page.setContent('<p>Fits.</p>');
+  assert.deepEqual(await sidewaysFinding(page), []);
 }));
 
 test('time zone and language: a class time that follows the viewer is found; one in the studio\'s zone, in two locales, is not', { skip: missing, timeout: 60000 }, () => withSite(async (site, _c, browser) => {

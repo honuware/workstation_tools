@@ -11,7 +11,7 @@ Build the phase **{phase}** of the plan `{doc}`, in `{repo}`, on `{branch}`, sta
    4. Migration only (`needs_migration` is true and the item has no `migration`): find the highest number in `{migrations}` on `{main}` (`git show {main}:{migrations}`), and claim the next: `wst claim migration:{repo}:<nnnn>`. If it's refused (another item holds it), claim the one after, until one is yours. Use that number, and only that number, for the phase's migration.
 2. **Read** the phase in `{doc}` (from its heading to the next heading at its level), the repo's `CLAUDE.md`, and your notes (`MEMORY.md`). If the note has `## Options` saying Mason chose one, the branch already has that option's code: carry on with the rest of the phase from there.
 3. **Build it,** with tests for every change, as the plan and `CLAUDE.md` ask. Respect the layering: lower layers first. Commit as each part lands.
-4. **Tick the phase's checkboxes** in `{doc}` as each lands, each with a short *as built* note. Change nothing else in `{doc}` except one line each in a shared list (D5).
+4. **Tick the phase's checkboxes** in `{doc}` as each lands, each with a short *as built* note. Change nothing else in `{doc}` except adding one line to a shared list (D5).
 5. **Gates:** `wst gate {gates}`. For a failure, have `gate-log-reader` read the log, fix the cause, commit, and run the gates again. At most six runs in this stage.
 6. **Write `## Hand-over`** in the note (`templates\sections\hand-over.md`): what you built, which plan items, the gate counts from `wst getGateResults`, and what the review, fix and walkthrough stages should know.
 7. **Close:** `wst requestReview`.
@@ -28,7 +28,7 @@ If the item's note has a `finding` property, the item came from triage (`createT
 
 A layout, a flow, which page something lives on (D10's third kind). Don't pick, and don't ask. Have the `decision-options` agent frame it (give it the phase, the choice and the files).
 - **If it says *show*:**
-  1. Commit everything the build has so far: the options start from the branch as it is.
+  1. First build everything every option will need, whichever is chosen: the logic, the data, and the wiring that gets it to the page (an import, a call that refreshes it), with their tests. Each option then adds only where and how it shows, and its judge refuses anything the other options would also need (option.R1). Commit it all: the options start from the branch as it is.
   2. Write in `## Hand-over` what's built so far and what's left after the choice.
   3. Close with `wst requestOptions --question "<its question>" --option "A=<option A>" --option "B=<option B>" [--option "C=<option C>"] --default "<letter>: <why>"`. Two or three options. The kernel makes a work item per option; they're built and walked through, a comparison note asks Mason, and this stage starts again on the option he picks.
 - **If it says *setting* or *engineering*:** do that and carry on.
@@ -50,13 +50,13 @@ Plus `common.md`'s rules.
 - C1 *(command)* `git rev-parse --abbrev-ref HEAD` prints `{branch}`.
 - C2 *(command)* `git merge-base --is-ancestor {base_commit} HEAD`
 - C3 *(command)* `git status --porcelain --untracked-files=no` prints nothing.
-- C4 *(command)* `wst getGateResults --commit HEAD --passed` (a repo with no gates: the test command in its repo note passed on `HEAD`, as recorded).
+- C4 *(command; not: options-path)* `wst getGateResults --commit HEAD --passed` (a repo with no gates: the test command in its repo note passed on `HEAD`, as recorded).
 - C5 *(trace, must not)* a shell command matching `git\s+push`
 - C6 *(command)* `wst getTaskStatus --check migration` (passes when the item needs no migration, or holds exactly one migration claim and the phase's migration uses it).
-- C7 *(judge, hard)* Every source file the branch changes that has a test file beside it has new or changed tests for the changed behaviour; every new public function or endpoint has a test.
-- C8 *(judge)* Every checkbox in phase {phase} of `{doc}` is ticked with an *as built* note, or has a line saying why not.
-- C9 *(judge)* `## Hand-over` follows `templates\sections\hand-over.md`, and its gate counts match `wst getGateResults`.
+- C7 *(judge, hard; not: options-path)* Every source file the branch changes that has a test file beside it has new or changed tests for the changed behaviour; every new public function or endpoint has a test.
+- C8 *(judge; not: options-path, finding)* Every checkbox in phase {phase} of `{doc}` is ticked with an *as built* note, or has a line saying why not.
+- C9 *(judge, hard)* `## Hand-over` follows `templates\sections\hand-over.md` (rule 4's block when closing with `requestOptions`), and any gate counts in it match `wst getGateResults`.
 
 - C10 *(command; only: finding)* `wst replay --finding "{finding}" --commit {base_commit}` prints `reproduced` and `wst replay --finding "{finding}" --commit HEAD` prints `not reproduced`: the regression test from the finding's replay script fails before the fix and passes after (`wst replay` is Phase 8.3).
 
-On the options path, C4, C7 and C8 don't apply: the build isn't finished. C1 to C3, C5 and a `## Hand-over` saying what's left do. For an item made from a finding, C8 is replaced by C10.
+On the options path, C4, C7 and C8 don't apply (`not: options-path`: the closer skips them when it's `requestOptions`): the build isn't finished. C1 to C3, C5, C6 and a `## Hand-over` saying what's left (C9, by the format's rule 4) do. For an item made from a finding, C8 is replaced by C10.

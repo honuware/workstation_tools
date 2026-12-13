@@ -5,13 +5,14 @@ Written by each stage for the next (D13) under `## Hand-over` in the work-item n
 ## Rules
 
 1. Each stage adds **its own block at the end** of the section and never edits an earlier stage's block. The first block replaces the template's italic placeholder line.
-2. A block starts with a bold lead-in line naming the stage and the date: `**Build, 12/10/2026:**` (stage names: Build, Option A/B/C build, Fix, Walkthrough, Tweaks, Restack, Merge). Then bullets. One blank line between blocks.
+2. A block starts with a bold lead-in line naming the stage and the date: `**Build, 12/10/2026:**` (stage names: Build, Build after the choice of option A/B/C, Option A/B/C build, Fix, Walkthrough, Tweaks, Restack, Merge). Then bullets. One blank line between blocks.
 3. The build stage's block has these bullets, in this order, each starting with its bold label:
    1. `**Built:**` what was built, with the plan items it ticks (`12.4f`) and the commits (7 characters, backticks);
-   2. `**Gates:**` then, nested, each gate's result line exactly as `wst getGateResults` gives it, with `` (on `<commit>`) ``;
+   2. `**Gates:**` then, nested, each gate's result exactly as `wst getGateResults` gives it after the `): ` (for `toy-test passed on bee5526 (2026-12-12 01:19): toy tests: 8 passed`, that's `toy tests: 8 passed`), then `` (on `<commit>`) ``: the same lines `## Gates` gets;
    3. `**For the next stages:**` anything the fix and walkthrough stages must know (a seed the walkthrough needs, a flaky test, a file deliberately left alone), or `nothing`.
-4. A build that asked for options (D10) writes, in place of 3.1: `**Built so far:**` and `**Left after the choice:**`, and adds `**Waiting on:** the options for "<question>"`.
-5. An option's build block has: `**This option changes:**`, `**Files:**` (repo-relative paths in backticks) and `**For the walkthrough:**`.
+4. A build that asked for options (D10) writes, in place of all three of rule 3's bullets, these three, in this order: `**Built so far:**`, `**Left after the choice:**`, and `**Waiting on:** the options for "<question>"`. No **Gates:** (the gates run when the build finishes, after the choice) and no **For the next stages:** (the options' builds read **Left after the choice:**).
+   The build that runs again after Mason's choice (the same item, its branch now the chosen option's tip) finishes the item: its block is rule 3's three bullets, under `**Build, after the choice of option <letter>, <M/d/yyyy>:**`. Rule 5 is never its: that is the option item's own block.
+5. An option's build block (an option item's `option` stage, not the item's build after the choice) has: `**This option changes:**`, `**Files:**` (repo-relative paths in backticks) and `**For the walkthrough:**`.
 6. A later stage writes a block only if the next stage needs something; it says what, in one or two bullets.
 7. Facts only: no opinions on the code's quality (that's the review's), no account of the reasoning that led there (that's `## What I did and why`).
 8. Never anyone's email address; never a raw `<` outside a code span (`\<`). Dates M/d/yyyy.
@@ -55,7 +56,7 @@ An option's build:
 ## Facts it must agree with
 
 - Every commit named is on the item's branch, in the 7-character form.
-- Every gate line under **Gates:** matches a row from `wst getGateResults` for this item, character for character, including its commit.
+- Every gate line under **Gates:** is a `wst getGateResults` row's result (the text after its `): `), character for character, followed by `` (on `<commit>`) `` with that row's commit.
 - Plan items named are in the item's phase.
 - File paths exist on the branch (`git ls-files`).
-- The question under **Waiting on:** is the item's `options_question`, word for word.
+- The question under **Waiting on:** is the `--question` this build gives `requestOptions`, word for word (it becomes the item's `options_question` only when `requestOptions` succeeds).

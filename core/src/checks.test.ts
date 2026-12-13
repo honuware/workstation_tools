@@ -4,11 +4,13 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { stepLine } from '../../packet/checks/summary.mts';
 import type { StepChecks } from '../../packet/checks/summary.mts';
-import { latestRun, runCheck, stepProblems, walkthroughLines } from './checks.ts';
+import { isChangedStep, latestRun, runCheck, stepProblems, walkthroughLines } from './checks.ts';
 import { resetTime, stopFailureHook } from './hooks.ts';
 import { parseArgs } from './kernel.ts';
-import { readStatus } from './items.ts';
+import { getItem, readStatus } from './items.ts';
+import { recordFinding } from './tasks.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
+import { setSection, withLock } from './vault.ts';
 
 type Finding = StepChecks['live'][number];
 const finding = (over: Partial<Finding>): Finding => ({ source: 'errors', kind: 'console-error', severity: 'error', detail: 'TypeError: x is undefined', ...over } as Finding);
@@ -84,6 +86,71 @@ describe('wst check', () => {
     const r = await runCheck('answered', parseArgs(['--item', 'Beta 1', '--section', 'Review findings']));
     expect(r.ok).toBe(false);
     expect(r.lines.join(' ')).toMatch(/Finding 2\.\*\* `b\.cpp:9`.*has 0 answers/);
+  });
+});
+
+describe('wst check, after a break-it fix', () => {
+  it('fix-replays: a fixed friction finding has no replay to run, so it needs none', async () => {
+    const w = makeWorld();
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'breakit-fix' });
+    const body = path.join(w.root, 'friction.md');
+    fs.writeFileSync(body, 'The Add button gives no sign it worked.');
+    const name = withLock(() => recordFinding(parseArgs(['--kind', 'friction', '--source', 'explore', '--page', '/', '--element', 'button:Add', '--title', 'Add says nothing', '--body-file', body])));
+    const file = getItem('Beta 1').path;
+    fs.writeFileSync(file, setSection(fs.readFileSync(file, 'utf8'), 'Break it', [`- [[${name}]]`, '  - **Fixed** in `abc1234`: Add now says what it added. Test: `list.test.ts`.']));
+    // Run 0240's scenario 18 was refused here: "has no replay script", for a kind that never has one.
+    const r = await runCheck('fix-replays', parseArgs(['--item', 'Beta 1']));
+    expect(r.ok).toBe(true);
+  });
+
+  it('packet --if-ui-changed: a changed test file changes nothing a person sees', async () => {
+    const w = makeWorld();
+    const slot = w.slot('a');
+    const start = w.git(slot, 'rev-parse', 'HEAD');
+    const run = path.join(w.root, 'run-fix');
+    fs.mkdirSync(run, { recursive: true });
+    fs.writeFileSync(path.join(run, 'start.json'), JSON.stringify({ head: start }));
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'breakit-fix', slot: 'a', run });
+    w.commit(slot, 'serve.test.ts', "it('serves', () => {});\n", 'A test');
+    const quiet = await runCheck('packet', parseArgs(['--item', 'Beta 1', '--if-ui-changed']));
+    expect(quiet).toMatchObject({ ok: true });
+    expect(quiet.lines.join(' ')).toMatch(/No template, style or page script changed/);
+    w.commit(slot, 'page.html', '<p>Hi</p>\n', 'A page');
+    expect((await runCheck('packet', parseArgs(['--item', 'Beta 1', '--if-ui-changed']))).ok).toBe(false);
+  });
+});
+
+describe('a changed step', () => {
+  it('is one with a capture changed from its baseline, or with no baseline yet', () => {
+    const step = (...b: string[]): { checks: { captures: { baseline: string }[] } } => ({ checks: { captures: b.map((baseline) => ({ baseline })) } });
+    expect(isChangedStep(step('same', 'changed'))).toBe(true);
+    expect(isChangedStep(step('new'))).toBe(true);
+    expect(isChangedStep(step('same', 'same'))).toBe(false);
+    expect(isChangedStep({})).toBe(false);
+  });
+});
+
+describe('wst check merge-shape', () => {
+  it("accepts the branch's earlier merge already in master (its push was held)", async () => {
+    const w = makeWorld();
+    const slot = w.slot('a');
+    w.git(slot, 'checkout', '--quiet', '-b', 'claude/b/beta-1');
+    const tip = w.commit(slot, 'beta.txt', 'beta\n', 'Beta');
+    w.git(slot, 'checkout', '--quiet', '--detach', 'master');
+    w.commit(w.repo, 'mason.txt', 'mine\n', "Mason's own");
+    w.git(slot, 'checkout', '--quiet', '--detach', 'master');
+    w.git(slot, 'merge', '--quiet', '--no-ff', '-m', 'Merge beta', 'claude/b/beta-1');
+    const merge = w.git(slot, 'rev-parse', 'HEAD');
+    // The earlier merge stage fast-forwarded Mason's master to it; the push was held. Now the stage runs again.
+    w.git(w.repo, 'merge', '--quiet', '--ff-only', merge);
+    const run = path.join(w.root, 'run-merge-2');
+    fs.mkdirSync(run, { recursive: true });
+    fs.writeFileSync(path.join(run, 'start.json'), JSON.stringify({ head: merge, main: merge }));
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'merge', slot: 'a', run, branch: 'claude/b/beta-1' });
+    const again = await runCheck('merge-shape', parseArgs(['--item', 'Beta 1']));
+    expect(again.ok).toBe(true);
+    expect(again.lines.join(' ')).toMatch(/earlier merge/);
+    expect(tip).not.toBe(merge);
   });
 });
 

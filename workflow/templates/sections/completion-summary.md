@@ -9,6 +9,7 @@ Written by the merge stage, once the gates have passed on the merged tree, at th
    ``**Completed <M/d/yyyy>** (<item>, merged as `<commit>`; [the work item's note](<obsidian link>) has the screenshots and recording for a month):``
    - the date is the day it's written;
    - `<commit>` is the first 7 characters of the merge commit (`HEAD` in the slot when the summary is written: the merge, or the last fix on top of it);
+   - an item whose note has no walkthrough run (its `## Walkthrough` is the template's placeholder line or empty) ends the parenthesis at the link instead, as no recording backs those words: ``… [the work item's note](<obsidian link>)):``;
    - the link is `obsidian://open?vault=<vault name>&file=<the note's name, without .md>`, both parts URI-escaped (space `%20`). **The name only, no folder:** the note moves to `Completed\yyyy\MM\` after the ci stage, and Obsidian finds a note by its name wherever it is (item names are unique). Today's code puts in the `Active/` path, which breaks once the note moves; the kernel doesn't.
 3. Then exactly five bullets, in this order, with these labels: `Built`, `Choices made without asking`, `Code review`, `Your tweaks`, `Gates on the merged tree`. None may be missing (the summary is refused).
 4. Each bullet:

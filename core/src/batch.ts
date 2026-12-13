@@ -14,7 +14,7 @@ import { spawn } from 'node:child_process';
 import Anthropic from '@anthropic-ai/sdk';
 import { appendSeen, readSeen, seenDecision, today as seenToday } from '../../packet/checks/baselines.mts';
 import type { CaptureResult } from '../../packet/checks/summary.mts';
-import { latestRun, walkthroughLines } from './checks.ts';
+import { isChangedStep, latestRun, walkthroughLines } from './checks.ts';
 import { addSpend, creditSettings, creditView, mayStart } from './credit.ts';
 import { budget, loadWorkflow } from './definitions.ts';
 import { getFinding, getItem, getRepo, list, listFindings, listItems, num, prop, readStatus, slotPlace, writeStatus } from './items.ts';
@@ -351,7 +351,7 @@ export function screenshotPlan(item: Item, step: number): Planned[] {
   const out: Planned[] = [];
   for (const s of run.data.steps ?? []) {
     const captures = (s.checks?.captures ?? []) as CaptureResult[];
-    const stepChanged = captures.some((c) => c.baseline === 'changed');
+    const stepChanged = isChangedStep(s);
     for (const c of captures) {
       if (!seenDecision(c.hash, seen).send) continue;
       if (step >= 2 && !isPhone(c) && !isDesktop(c)) continue;
@@ -387,11 +387,14 @@ function captureValues(runFolder: string, s: { id: string; text: string; expects
 function designPlan(item: Item, step: number): Planned[] {
   const run = latestRun(item.name);
   const def = requestDefs().get('design')!;
-  const steps = (run?.data.steps ?? []).filter((s) => (s.checks?.captures ?? []).some((c) => c.baseline === 'changed'));
+  const steps = (run?.data.steps ?? []).filter(isChangedStep);
   const sheets = steps.map((s) => s.checks?.contactSheet).filter((x): x is string => !!x).map((f) => path.join(run!.folder, f));
+  // The screenshot reviews' findings, and the layout script's (a page that scrolls sideways at 320 px, DR9):
+  // design sees contact sheets of the viewport, where what runs off the edge is simply not there.
   const findings = steps.map((s) => {
-    const review = (s.checks?.captures ?? []).flatMap((c) => c.findings.filter((f) => f.source === 'review'));
-    return `- ${s.id}: ${review.length ? review.map((f) => `${f.kind}: ${f.detail}`).join('; ') : 'nothing found'}`;
+    const captures = s.checks?.captures ?? [];
+    const found = captures.flatMap((c) => c.findings.filter((f) => f.source === 'review' || (f.source === 'layout' && !f.expected)).map((f) => `${f.source === 'layout' ? `layout script at ${c.size}` : 'review'}: ${f.kind}: ${f.detail}`));
+    return `- ${s.id}: ${found.length ? [...new Set(found)].join('; ') : 'nothing found'}`;
   }).join('\n');
   const rules = path.join(workflowDir(), 'Design rules.md');
   const model = step >= 3 ? 'claude-sonnet-5-5' : def.model;
@@ -446,7 +449,7 @@ function sortingPlan(item: Item): Planned[] {
   const read = (f: string): string => (fs.existsSync(f) ? readText(f) : '');
   const values = {
     entries, design_rules: read(path.join(workflowDir(), 'Design rules.md')), house_rules: read(path.join(workflowDir(), 'House rules.md')) || '(none)',
-    proposed_decided: read(path.join(workVault(), 'Proposed rules.md')) || '(none)', item: item.name,
+    proposed_decided: read(path.join(workVault(), 'Proposed rules.md')) || '(none)', item: item.name, phase: prop(item, 'phase'),
   };
   return [{ request: buildRequest(def, 'sorting', values), meta: { custom_id: 'sorting', request: def.name, model: def.model } }];
 }
@@ -517,6 +520,27 @@ function needsReplay(name: string): boolean {
   return ownerAlive(Number(pid), Number(started) || undefined);
 }
 
+/**
+ * The slot a break-it finding replays in: the one the break-it run left at the build it found the bug in.
+ * The item still holds it, or its closer let it go (detached where it was, kernel.ts releaseSlot) and no
+ * other item has taken it since. Otherwise '' (an explore finding too): the repo note's night slot.
+ */
+export function replaySlot(item: Item): string {
+  const repo = getRepo(linkTarget(item.props.repo));
+  if (prop(item, 'slot')) return slotPlace(repo, prop(item, 'slot')).folder;
+  const run = prop(item, 'run');
+  let cwd = '';
+  try {
+    cwd = String(JSON.parse(readText(path.join(run, 'session.json'))).cwd ?? '');
+  } catch {
+    return '';
+  }
+  const letter = 'abcdefghij'.split('').find((l) => path.resolve(slotPlace(repo, l).folder).toLowerCase() === path.resolve(cwd).toLowerCase());
+  if (!letter) return '';
+  const taken = listItems().some((i) => i.name !== item.name && list(i, 'holds').includes(`slot:${letter}`));
+  return taken ? '' : slotPlace(repo, letter).folder;
+}
+
 /** Starts `wst replay <finding>` in the background, once (it queues on the build queue like any gate). */
 function startReplay(name: string): void {
   const mark = replayMark(name);
@@ -527,12 +551,12 @@ function startReplay(name: string): void {
   }
   fs.mkdirSync(path.dirname(mark), { recursive: true });
   fs.writeFileSync(mark, JSON.stringify({ pid: 0, at: localStamp() }));
-  // The item's own slot, which the break-it run left at the build it found the bug in; an explore run's finding replays on the repo note's night slot.
   const slotArgs: string[] = [];
   try {
     const related = linkTarget(getFinding(name).props.related_item);
     const item = related ? getItem(related) : null;
-    if (item && prop(item, 'slot')) slotArgs.push('--slot', slotPlace(getRepo(linkTarget(item.props.repo)), prop(item, 'slot')).folder);
+    const folder = item ? replaySlot(item) : '';
+    if (folder) slotArgs.push('--slot', folder);
   } catch {
     /* no item: the default slot */
   }
@@ -693,6 +717,11 @@ function writeScreenshotAnswers(r: BatchRecord, byId: Map<string, Answer>): void
 
 export interface DesignAnswer { defects: { rule: string; step: string; width: string; what: string }[]; suggestions: { step: string; width: string; what: string; general: boolean }[]; clean: string; problems: string[] }
 
+/** A design line's step: one of the request's changed steps, several (A1, A3), or ll (a DR28 inconsistency is across them). */
+function stepsInRequest(step: string, steps: Set<string>): boolean {
+  return step === 'all' || step.split(/\s*,\s*/).every((s) => steps.has(s));
+}
+
 export function parseDesignAnswer(text: string, ruleIds: Set<string> | null = null, steps: Set<string> | null = null): DesignAnswer {
   const out: DesignAnswer = { defects: [], suggestions: [], clean: '', problems: [] };
   for (const l of text.trim().split(/\r?\n/).map((x) => x.trim()).filter(Boolean)) {
@@ -700,13 +729,13 @@ export function parseDesignAnswer(text: string, ruleIds: Set<string> | null = nu
     if (m) {
       out.defects.push({ rule: m[1], step: m[2], width: m[3], what: m[4] });
       if (ruleIds && !ruleIds.has(m[1])) out.problems.push(`${m[1]} isn't a rule in Design rules.md.`);
-      if (steps && !steps.has(m[2])) out.problems.push(`${m[2]} isn't a changed step in the request.`);
+      if (steps && !stepsInRequest(m[2], steps)) out.problems.push(`${m[2]} isn't a changed step in the request.`);
       continue;
     }
     m = l.match(/^SUGGESTION: ([^|]+?) \| ([^|]+?) \| (.+?) \| general: (yes|no)$/);
     if (m) {
       out.suggestions.push({ step: m[1], width: m[2], what: m[3], general: m[4] === 'yes' });
-      if (steps && !steps.has(m[1])) out.problems.push(`${m[1]} isn't a changed step in the request.`);
+      if (steps && !stepsInRequest(m[1], steps)) out.problems.push(`${m[1]} isn't a changed step in the request.`);
       continue;
     }
     m = l.match(/^CLEAN: (.+)$/);
@@ -823,8 +852,45 @@ export function splitCall(line: string): string[] {
   return out;
 }
 
+/**
+ * A checked triage answer's calls, for the finding. createTask goes first: it records the decision itself,
+ * and it refuses a finding that recordDecision has already moved off open ("new work item" makes it
+ * queued), whichever order the answer gave them in.
+ */
+export function applyTriageCalls(finding: string, parsed: TriageAnswer): void {
+  const ordered = [...parsed.calls].sort((x, y) => Number(/^wst recordDecision /.test(x)) - Number(/^wst recordDecision /.test(y)));
+  // Two findings from one batch each named as the other's duplicate would both be dropped and nothing kept
+  // (run 0517's scenario 14): a duplicate of a finding that is itself dropped is refused, and stays open.
+  if (parsed.fields.OUTCOME === 'duplicate') {
+    const target = (parsed.fields.DUPLICATE ?? '').replace(/^yes:\s*/, '').replace(/^\[\[|\]\]$/g, '').trim();
+    let dropped = false;
+    try {
+      dropped = prop(getFinding(target), 'status') === 'dropped';
+    } catch {
+      /* not a finding: the recordDecision below names it as given */
+    }
+    if (dropped) throw new Refusal(`${finding} is named a duplicate of ${target}, which is itself dropped; nothing would be kept.`);
+  }
+  // The reason the item's `## Break it` gives under the finding (break-it.md rule 4), from the answer's own fields.
+  const f = parsed.fields;
+  const because = f.OUTCOME === 'dropped' ? "the kernel's replay of it on the build didn't fail"
+    : f.OUTCOME === 'fix in the item' ? [f['PART WHY'], f['SIGNIFICANT WHY']].filter(Boolean).join('; ')
+      : f.OUTCOME === 'new work item' ? f['SIGNIFICANT WHY'] || f['PART WHY'] || '' : '';
+  for (const call of ordered) {
+    const argv = splitCall(call).slice(1);
+    const args: Args = parseArgs(argv.slice(1));
+    if (argv[0] === 'recordDecision') {
+      const decision = flag(args, 'decision');
+      const words: Record<string, string> = { dropped: 'dropped: did not reproduce', duplicate: `duplicate of ${(f.DUPLICATE ?? '').replace(/^yes: /, '')}`, 'fix in the item': 'fixed in the item' };
+      recordDecision({ ...args, finding, decision: words[decision] ?? decision, because });
+    } else if (argv[0] === 'createTask') {
+      createTask({ ...args, finding, priority: f.PRIORITY, because });
+    }
+  }
+}
+
 /** submitTriage (the kernel's closer): checks each answer, then runs its calls. A bad answer leaves the finding open, for Mason. */
-function writeTriageAnswers(r: BatchRecord, byId: Map<string, Answer>): void {
+export function writeTriageAnswers(r: BatchRecord, byId: Map<string, Answer>): void {
   const cap = budget(loadWorkflow(), 'findings_items_tonight');
   for (const meta of r.requests) {
     const a = byId.get(meta.custom_id);
@@ -836,25 +902,25 @@ function writeTriageAnswers(r: BatchRecord, byId: Map<string, Answer>): void {
     }
     const facts = { kind: prop(f, 'kind'), source: prop(f, 'source'), reproduced: prop(f, 'reproduced') };
     const parsed = a?.ok ? parseTriageAnswer(a.text, facts, Number(readStatus().findings_items_tonight ?? 0), cap) : { fields: {}, calls: [], problems: [`no answer (${a?.error || 'missing'})`] };
-    if (parsed.problems.length || parsed.fields.FINDING !== f.name) {
-      const why = parsed.problems[0] ?? `it answered for "${parsed.fields.FINDING}"`;
+    const refuse = (why: string): void => {
       appendJsonl(path.join(batchesDir(), r.id, 'triage.jsonl'), { finding: f.name, ok: false, why });
       if (f.props.related_item) {
         const it = getItem(linkTarget(f.props.related_item));
         noteLine(it, `Triage of [[${f.name}]] was refused (${why}); it stays open for you.`);
       }
+    };
+    if (parsed.problems.length || parsed.fields.FINDING !== f.name) {
+      refuse(parsed.problems[0] ?? `it answered for "${parsed.fields.FINDING}"`);
       continue;
     }
-    for (const call of parsed.calls) {
-      const argv = splitCall(call).slice(1);
-      const args: Args = parseArgs(argv.slice(1));
-      if (argv[0] === 'recordDecision') {
-        const decision = flag(args, 'decision');
-        const words: Record<string, string> = { dropped: 'dropped: did not reproduce', duplicate: `duplicate of ${parsed.fields.DUPLICATE.replace(/^yes: /, '')}`, 'fix in the item': 'fixed in the item' };
-        recordDecision({ ...args, finding: f.name, decision: words[decision] ?? decision });
-      } else if (argv[0] === 'createTask') {
-        createTask({ ...args, finding: f.name, priority: parsed.fields.PRIORITY });
-      }
+    // A call the kernel refuses (a work item from a bug no replay reproduced, say) is a bad answer too: it
+    // leaves the finding open for Mason, rather than stopping the tick that collects the batch.
+    try {
+      applyTriageCalls(f.name, parsed);
+    } catch (e) {
+      if (!(e instanceof Refusal)) throw e;
+      refuse(e.message);
+      continue;
     }
     appendJsonl(path.join(batchesDir(), r.id, 'triage.jsonl'), { finding: f.name, ok: true, outcome: parsed.fields.OUTCOME });
   }
@@ -890,7 +956,9 @@ export function advanceWaiting(at: Date, lines: string[]): void {
     if (ids.some((id) => records.get(id)?.state === 'open')) continue;
     const mine = ids.map((id) => records.get(id)).filter((r): r is BatchRecord => !!r);
     if (stage === 'breakit') {
-      if (!mine.some((r) => r.purpose === 'triage')) continue;
+      // A triage the credit couldn't pay for (skipped: the findings stay open for Mason) sends no batch to wait on.
+      const triageSkipped = list(item, 'skipped_checks').includes('breakit') && !dueRequests().some((d) => d.due.item === item.name && d.due.purpose === 'triage');
+      if (!mine.some((r) => r.purpose === 'triage') && !triageSkipped) continue;
       const fixInItem = mine.filter((r) => r.purpose === 'triage').some((r) => fs.existsSync(path.join(batchesDir(), r.id, 'triage.jsonl'))
         && readText(path.join(batchesDir(), r.id, 'triage.jsonl')).includes('"outcome":"fix in the item"'));
       if (fixInItem) moveOn(item, { status: 'active', stage: 'breakit-fix', stage_state: 'pending' }, 'triageInItem', lines);

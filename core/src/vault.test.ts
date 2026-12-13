@@ -38,6 +38,15 @@ describe('properties, a line at a time', () => {
     expect(parseProperties(out)).toMatchObject({ text: 'a: b', link: '[[app]]', yes: 'true' });
   });
 
+  it('writes a value with line breaks in it on one line, so the note stays readable', () => {
+    const reason = "the judge failed: ('claude' is not recognized as an internal or external command,\r\n\r\noperable program or batch file.)";
+    const out = setProperties('---\nx: 1\nblocked_reason:\ny: 2\n---\n', { blocked_reason: reason, notified: [`escalate:${reason}`] });
+    expect(parseProperties(out)).toMatchObject({ x: 1, y: 2, blocked_reason: "the judge failed: ('claude' is not recognized as an internal or external command, operable program or batch file.)" });
+    expect(out.split('\n').filter((l) => l.startsWith('blocked_reason:'))).toHaveLength(1);
+    // Written again over itself, still one property.
+    expect(parseProperties(setProperties(out, { blocked_reason: reason })).y).toBe(2);
+  });
+
   it('refuses properties with merge conflict markers, or that are not YAML', () => {
     expect(() => parseProperties('---\n<<<<<<< ours\nstatus: a\n=======\nstatus: b\n>>>>>>> theirs\n---\n', 'x.md')).toThrow(/conflict markers/);
     expect(() => parseProperties('---\nstatus: [unclosed\n---\n', 'x.md')).toThrow(VaultError);
@@ -91,6 +100,13 @@ describe('sections', () => {
     const parts = bodyParts('---\nx: 1\n---\n# T\n<!-- stack:start -->\nbuilt on A\n<!-- stack:end -->\n## A\none\n## B\ntwo\n');
     expect([...parts.keys()]).toEqual(['(stack notice)', '(top)', 'A', 'B']);
     expect(parts.get('A')).toBe('one');
+  });
+
+  it("reads the same top with the stack notice as without, so a restack adding one hasn't changed it", () => {
+    const without = '---\nx: 1\n---\n# Toy 1.7b\n\n**Plan:** phase 1.7b.\n\n## Sign-off\n';
+    const withNotice = '---\nx: 1\n---\n# Toy 1.7b\n\n<!-- stack:start -->\n> [!info] Built on `claude/toy/toy-1.7a` at `0690b8e`.\n<!-- stack:end -->\n\n**Plan:** phase 1.7b.\n\n## Sign-off\n';
+    expect(bodyParts(withNotice).get('(top)')).toBe(bodyParts(without).get('(top)'));
+    expect(bodyParts(withNotice).get('(stack notice)')).toContain('Built on');
   });
 
   it("finds a plan doc's phase by its id", () => {

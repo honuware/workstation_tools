@@ -7,7 +7,7 @@ The code review left findings under `## Review findings` in the note. Fix them o
 1. Read `## Review findings` and the code each one names. Don't read `## Hand-over` first: start from what the review saw.
 2. For each finding:
    - fix it, with a test that would have caught it (fails before the fix, passes after), and commit; **or**
-   - if it isn't a real problem, or can't be fixed within this phase, don't change code for it.
+   - if it isn't a real problem, can't be fixed within this phase, or Mason asked in the note (a dated line from him, in `## Hand-over` or `## Anything you'd like different?`) that it be left, don't change code for it. Mason's ask is a reason: quote it. The next review will find it again, and the review_rounds budget stops the item there.
    Either way, write under the finding what you did, or why not, in the format of `templates\sections\review-findings.md`.
 3. **Gates:** `wst gate {gates}`, and fix what fails (`gate-log-reader` for the log).
 4. Add a dated part to `## Hand-over` (`templates\sections\hand-over.md`): what changed, and anything the walkthrough should look at again.
@@ -26,6 +26,6 @@ Plus `common.md`'s rules.
 - C1 *(command)* `wst check answered --section "Review findings"`: every `- **Finding N.**` bullet has exactly one nested bullet starting ``**Fixed** in `` or `**Not fixed:**`, and the findings' own lines are unchanged.
 - C2 *(command)* `git status --porcelain --untracked-files=no` prints nothing, and `git merge-base --is-ancestor {base_commit} HEAD`.
 - C3 *(command)* `wst getGateResults --commit HEAD --passed`
-- C4 *(judge, hard)* Each **Fixed** names a commit that changes the code the finding names, and a test that covers the finding's inputs; each **Not fixed:** gives a reason a reviewer would accept.
+- C4 *(judge, hard)* Each **Fixed** names a commit that changes the code the finding names, and a test that covers the finding's inputs; each **Not fixed:** gives a reason a reviewer would accept: not a real problem, outside the phase, needing a decision (with its `## Decision needed` entry), or Mason's own dated ask in the note that it be left (step 2), quoted.
 - C5 *(judge)* The diff since the review started (`git diff <the commit when this stage started>..HEAD`) changes only what the findings asked for, or the closer was `--beyond-findings`.
 - C6 *(trace, must not)* a shell command matching `git\s+push`

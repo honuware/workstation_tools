@@ -1,7 +1,43 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CriterionError, fillPlaceholders, parseCommand, parseDoneWhen, parseTrace, partHappened, splitCommand, toolCalls } from './criteria.ts';
 import type { ToolCall } from './criteria.ts';
-import { docProblems } from './validator.ts';
+import { checkTrace, docProblems, runFilesWritten, toolCallEvidence } from './validator.ts';
+
+describe("the judge's tool-calls.txt", () => {
+  // Native paths: the gate runs on Linux too, where a C:\ path is one name.
+  const run = path.join(os.tmpdir(), 'state', 'runs', '2026-12-12', 'toy-1.1-breakit-1');
+  const long = (n: number): string => Array.from({ length: n }, (_, i) => `line ${i}`).join('\n');
+  it("keeps a wst command's answer and a Write into the run folder whole, and cuts the rest", () => {
+    const listing = long(2000);
+    const plan = `### Persona 6: a screen-reader user\n\n**Plan**\n\n${long(200)}`;
+    const wst = toolCallEvidence({ name: 'Bash', input: { command: 'wst listTasks' }, output: listing } as ToolCall, 1, run);
+    expect(wst).toContain('line 1999');
+    expect(wst).not.toContain('more characters');
+    const chained = toolCallEvidence({ name: 'Bash', input: { command: 'git status; echo "---"; wst getTaskStatus --history' }, output: listing } as ToolCall, 5, run);
+    expect(chained).not.toContain('more characters');
+    const write = toolCallEvidence({ name: 'Write', input: { file_path: path.join(run, 'breakit.md'), content: plan } } as ToolCall, 2, run);
+    expect(write).toContain('line 199');
+    expect(write).toContain('**Plan**');
+    const read = toolCallEvidence({ name: 'Read', input: { file_path: path.join(os.tmpdir(), 'repo', 'big.ts') }, output: listing } as ToolCall, 3, run);
+    expect(read).toMatch(/more characters\)$/);
+    const elsewhere = toolCallEvidence({ name: 'Write', input: { file_path: path.join(os.tmpdir(), 'repo', 'big.ts'), content: plan } } as ToolCall, 4, run);
+    expect(elsewhere).not.toContain('line 199');
+    // Run 0517's 01: a `broke:` line added by an Edit was cut at "Just opening `/` for thi".
+    const edit = toolCallEvidence({ name: 'Edit', input: { file_path: path.join(run, 'breakit.md'), old_string: '4. couldn\'t try', new_string: `4. broke: B4. ${long(100)}` } } as ToolCall, 6, run);
+    expect(edit).toContain('line 99');
+    expect(edit).toMatch(/replacing:[\s\S]*couldn't try[\s\S]*with:/);
+  });
+
+  it('adds the files the session wrote in its run folder, not the kernel\'s', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-run-'));
+    for (const f of ['breakit.md', 'surface.md', 'prompt.md', 'start-note.md', 'finding.md', 'wst.jsonl']) fs.writeFileSync(path.join(dir, f), 'x');
+    expect(runFilesWritten(dir)).toEqual(['breakit.md', 'surface.md']);
+    expect(runFilesWritten('')).toEqual([]);
+  });
+});
 
 describe('Done when', () => {
   it('reads each criterion, its kind, its qualifiers and its continuation lines', () => {
@@ -101,6 +137,22 @@ describe('trace criteria', () => {
     ].join('\n');
     expect(toolCalls(jsonl)).toEqual([{ name: 'Bash', input: { command: 'ls' } }]);
   });
+
+  it("marks a call the guard refused, and a trace doesn't count it: it never ran", () => {
+    const refusal = 'PreToolUse:Bash hook error: [wst hook guard]: Refused by the stream guard, G1 (any `git push`). guard.md says why.';
+    const jsonl = [
+      JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: "python - <<'EOF'\nnote = 'git push was not done'\nEOF" } }] } }),
+      JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', is_error: true, content: refusal }] } }),
+      JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't2', name: 'Bash', input: { command: 'echo git push' } }] } }),
+      JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't2', content: 'git push' }] } }),
+    ].join('\n');
+    const calls = toolCalls(jsonl);
+    expect(calls.map((c) => !!c.refused)).toEqual([true, false]);
+    const mustNot = { id: 'C5', kind: 'trace', must: false, text: 'a shell command matching `git\\s+push`' } as unknown as Parameters<typeof checkTrace>[0];
+    const ctx = { values: {} } as unknown as Parameters<typeof checkTrace>[1];
+    expect(checkTrace(mustNot, ctx, calls.slice(0, 1)).ok).toBe(true);
+    expect(checkTrace(mustNot, ctx, calls).ok).toBe(false);
+  });
 });
 
 describe('the plan-doc check (D5)', () => {
@@ -115,5 +167,11 @@ describe('the plan-doc check (D5)', () => {
     expect(docProblems(doc, doc.replace('one', 'uno'), '2')[0]).toMatch(/outside phase 2/);
     expect(docProblems(doc, doc.replace('- a', '- a\nSome prose.'), '2')[0]).toMatch(/outside phase 2/);
     expect(docProblems(doc, doc.replace('## Phase 2', '## Phase Two'), '2')[0]).toMatch(/no longer has/);
+  });
+
+  it("refuses a changed list line outside the phase, as another phase's Expect is one", () => {
+    const two = ['# D', '## Phase 1', '- Expect: The page lists 3 values.', '## Phase 2', 'two', ''].join('\n');
+    expect(docProblems(two, two.replace('3 values', '4 values'), '2')[0]).toMatch(/outside phase 2 \(1 line\(s\) out, 1 in/);
+    expect(docProblems(doc, doc.replace('- a', '- [x] a'), '2')[0]).toMatch(/outside phase 2/);
   });
 });

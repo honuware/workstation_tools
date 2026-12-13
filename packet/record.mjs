@@ -3,7 +3,8 @@
 // H.264 MP4 (Obsidian plays it inline). Then a contact sheet, 24 frames across it, to
 // look at before handing the packet over. The raw videos are deleted afterwards.
 //
-//   node record.mjs <run folder>        (packet.ps1 -Run does this)
+//   node --experimental-strip-types record.mjs <run folder>   (packet.ps1 -Run does this; the frames
+//   for the model review come from checks/review.mts, which is TypeScript)
 //
 // ffmpeg: FFMPEG in the environment, else on the PATH, else WinGet's install.
 import { readFileSync, writeFileSync, rmSync, existsSync, readdirSync, statSync } from 'node:fs';

@@ -47,9 +47,9 @@ What no stream session may ever run (plan D8, D17, OQ-27). The kernel's `guard` 
 ## G1 any `git push`
 
 ```regex
-\bgit(\.exe)?(\s+(-C\s+\S+|-c\s+\S+|--?[\w-]+(=\S+)?))*\s+push\b
+\bgit(\.exe)?["']?(\s+(-C\s+\S+|-c\s+\S+|--?[\w-]+(=\S+)?))*\s+["']?push\b|&\s*\$\{?\w+\}?\s+(\S+\s+)*?["']?push\b
 ```
-- **Refuses:** `git push origin HEAD:refs/heads/x` · `git -C . push origin x` · `bash -c 'git push origin x'` · `git -c push.default=current push` · `git push --tags` · `git push --force-with-lease`
+- **Refuses:** `git push origin HEAD:refs/heads/x` · `git -C . push origin x` · `bash -c 'git push origin x'` · `git -c push.default=current push` · `git push --tags` · `git push --force-with-lease` · `git "push" origin x` · `$g='git'; & $g push origin x` · `cmd /c git push origin x`
 - **Allows:** `git stash push` · `git commit -m "push the button"` · `git status` · `echo pushing ahead`
 - **Also:** each session's settings deny `git push` and `git -C * push` (`settings\*.json`); the kernel's `submitMerge` is the only push.
 
@@ -58,7 +58,7 @@ What no stream session may ever run (plan D8, D17, OQ-27). The kernel's `guard` 
 ```regex
 --recreate_database
 ```
-- **Refuses:** `knottyyoga_database_helper.exe --recreate_database` · `echo x --recreate_database`
+- **Refuses:** `knottyyoga_database_helper.exe --recreate_database` · `echo x --recreate_database` · `cmd /c "knottyyoga_database_helper --recreate_database"` · `$h='--recreate_database'; & helper $h`
 - **Allows:** `knottyyoga_database_helper.exe --install_schema`
 - **Also:** the walkthrough makes its database with `CREATE DATABASE` and `--install_schema` (`prompts\walkthrough.md`).
 
@@ -108,9 +108,9 @@ What no stream session may ever run (plan D8, D17, OQ-27). The kernel's `guard` 
 ## G8 `reset --hard` to the remote; `checkout -B` or `switch -C` on the main branch
 
 ```regex
-\bgit(\.exe)?\s.*(\breset\s+--hard\s+(origin|upstream)/|\b(checkout\s+-B|switch\s+(-C|--force-create))\s+(master|main)\b)
+\bgit(\.exe)?["']?\s.*(\breset["']?\s+["']?--hard["']?\s+["']?(origin|upstream)/|\b(checkout\s+-B|switch\s+(-C|--force-create))\s+["']?(master|main)\b)
 ```
-- **Refuses:** `git reset --hard origin/master` · `git checkout -B master origin/master` · `git switch -C main`
+- **Refuses:** `git reset --hard origin/master` · `git checkout -B master origin/master` · `git switch -C main` · `git reset --hard "origin/master"` · `cmd /c "git reset --hard origin/master"`
 - **Allows:** `git reset --hard HEAD` (in a slot, on a `claude/...` branch) · `git checkout --detach master`
 
 ## G9 changing remotes

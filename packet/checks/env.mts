@@ -38,7 +38,8 @@ export async function checksFromEnvironment(options: ChecksFromEnvironmentOption
   if (repo && walkthrough) checks.baselines = { repo, walkthrough };
   if (env.WALK_SLOT && existsSync(join(env.WALK_SLOT, 'stream.json'))) {
     const stream = readStreamFile(env.WALK_SLOT);
-    checks.mailpit = { web: `http://${MAIL_HOST}:${mailPorts(stream.slot).web}` };
+    // A repo with no server (its stream.json has no `server`) sends no mail, so there's no Mailpit to read.
+    if (stream.server) checks.mailpit = { web: `http://${MAIL_HOST}:${mailPorts(stream.slot).web}` };
     if (options.spellingBase !== false && repo) {
       checks.spelling = { repoFolder: env.WALK_SLOT, base: options.spellingBase ?? 'master', repo };
     }

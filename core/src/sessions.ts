@@ -6,7 +6,7 @@
 // dispatchAgent return at once; a session whose runner died (a restart) is "interrupted".
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { addSpend, creditSettings, mayStart, shareFor } from './credit.ts';
 import { PLACEHOLDER, separatorAfter } from './criteria.ts';
@@ -41,11 +41,12 @@ export function promptValues(item: Item | null, run: string, extra: Record<strin
     if (repo) {
       const props = repoNoteProps(repo);
       for (const k of ['ui_folder', 'server_program', 'database_helper', 'scheduler_program', 'host', 'lived_in_data']) v[k] = String(props[k] ?? '');
+      for (const k of ['server_program', 'database_helper', 'scheduler_program']) v[k] = v[k] || 'none';
       const slot = prop(item, 'slot');
       if (slot) {
         const place = slotPlace(repo, slot);
         Object.assign(v, {
-          walkthrough_port: String(place.walkthroughPort || ''), mailpit_web_port: String(place.mailpitWebPort || ''),
+          walkthrough_port: String(place.walkthroughPort || ''), mailpit_web_port: String(place.mailpitWebPort || 'none'),
           slot_ports: [place.serverPort, place.ngServePort, place.walkthroughPort, place.mailpitPort, place.mailpitWebPort].filter(Boolean).join('|'),
         });
       } else v.slot = v.slot || '(none: this stage needs no slot)';
@@ -103,20 +104,44 @@ export function personaText(n: string): string {
   return lines.slice(at, end < 0 ? undefined : end).join('\n').trim();
 }
 
+/** The lines of Done when criteria that don't apply to this item (`only: finding` without a finding, `not: option` on an option). */
+export function criteriaNotApplying(text: string, held: Set<string>): Set<number> {
+  const out = new Set<number>();
+  const lines = text.split('\n');
+  for (let n = 0; n < lines.length; n++) {
+    const m = lines[n].match(/^- C\d+ \*\(([^)]*)\)\*/);
+    if (!m) continue;
+    const parts = m[1].split(';').map((p) => p.trim());
+    const only = parts.filter((p) => p.startsWith('only:')).flatMap((p) => p.slice(5).split(',').map((s) => s.trim()));
+    const not = parts.filter((p) => p.startsWith('not:')).flatMap((p) => p.slice(4).split(',').map((s) => s.trim()));
+    // options-path depends on how the stage closes, so it never makes a criterion skippable here.
+    const applies = only.every((c) => c === 'options-path' || held.has(c)) && !not.some((c) => held.has(c));
+    if (applies) continue;
+    out.add(n);
+    for (let k = n + 1; k < lines.length && /^\s{2,}\S/.test(lines[k]); k++) out.add(k);
+  }
+  return out;
+}
+
 /** The prompt as sent: the stage's prompt, then (for a stage of an item) the rules for every stage. A placeholder with no value refuses. */
 export function buildPrompt(def: StageDef, item: Item | null, run: string, extra: Record<string, string> = {}): string {
   const values = promptValues(item, run, extra);
   let text = readText(path.join(workflowDir(), 'prompts', `${def.prompt}.md`)).trimEnd();
   if (item) text += '\n\n' + readText(path.join(workflowDir(), 'prompts', 'common.md')).trimEnd();
   const missing = new Set<string>();
-  const filled = text.replace(PLACEHOLDER, (whole, k: string, backslash: string | undefined) => {
+  const held = new Set<string>();
+  if (item && prop(item, 'finding')) held.add('finding');
+  if (item && prop(item, 'option_of')) held.add('option');
+  const skipped = criteriaNotApplying(text, held);
+  const filled = text.split('\n').map((line, n) => line.replace(PLACEHOLDER, (whole, k: string, backslash: string | undefined) => {
     const value = values[k];
     if (value === undefined || (value === '' && !MAY_BE_EMPTY.has(k))) {
-      missing.add(k);
+      // A criterion for another kind of item (`only: finding` on an item made from no finding) keeps its placeholder.
+      if (!skipped.has(n)) missing.add(k);
       return whole;
     }
     return value + separatorAfter(backslash);
-  });
+  })).join('\n');
   if (missing.size) throw new Refusal(`The ${def.name} prompt has no value for ${[...missing].map((m) => `{${m}}`).join(', ')}${item ? ` (item ${item.name})` : ''}; a prompt never runs with a hole in it.`);
   return filled + '\n';
 }
@@ -138,6 +163,8 @@ export function modelAndEffort(def: StageDef, item: Item | null): { model: strin
     }
   }
   if (item && def.name === 'merge' && num(item, 'merge_conflicts') > 0) effort = 'high';
+  // `wst eval --model <id>`: every session of a scenario on the model being tried (Phase 9).
+  if (process.env.WST_EVAL_MODEL) model = process.env.WST_EVAL_MODEL;
   return { model, effort };
 }
 
@@ -169,6 +196,9 @@ export function sessionArgs(def: StageDef, run: string, model: string, effort: s
     '--max-turns', String(def.maxTurns), '--max-budget-usd', String(def.maxSpend),
     '--output-format', 'stream-json', '--verbose',
     '--settings', path.join(workflowDir(), 'settings', `${def.settings}.json`),
+    // Without it, -p refuses every shell command ("requires approval": nobody is there to approve). The settings'
+    // deny rules still hold in this mode, and the guard hook sees every shell command (found by Phase 9's scenarios).
+    '--permission-mode', 'bypassPermissions',
     '--plugin-dir', workflowDir(),
     // Only what a stage needs (6.5): no user settings, skills or MCP servers of Mason's.
     '--setting-sources', 'local', '--strict-mcp-config', '--mcp-config', mcp,
@@ -295,7 +325,7 @@ export interface SessionRecord {
 }
 
 let versionCache = '';
-function claudeVersion(): string {
+export function claudeVersion(): string {
   if (versionCache) return versionCache;
   const c = claudeProgram();
   const r = spawnSync(c.program, [...c.prefix, '--version'], { encoding: 'utf8', windowsHide: true, timeout: 30_000 });
@@ -384,6 +414,16 @@ export function sessionResult(run: string, from = 0): SessionResult | null {
 }
 
 /**
+ * The session's own Playwright CLI browser (PLAYWRIGHT_CLI_SESSION): without it every session on the
+ * machine shares the CLI's `default` browser, so two slots' walkthroughs or break-it runs drive each
+ * other's pages. The run's name, and a hash of its folder so two worlds' `toy-1.1-breakit-1` differ.
+ */
+export function browserSession(run: string): string {
+  const name = path.basename(run).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return `${name}-${createHash('sha256').update(path.resolve(run).toLowerCase()).digest('hex').slice(0, 6)}`;
+}
+
+/**
  * The runner (`wst runSession <run>`): runs claude with the prompt on stdin and its stream-json in
  * session.jsonl, then writes end.json, counts a credit session's spend, and tells the kernel the
  * session ended (sessionEnded counts an attempt if the closer never ran; a usage-limit stop leaves
@@ -398,6 +438,7 @@ export function runSession(run: string): void {
   const base: NodeJS.ProcessEnv = {
     ...process.env, WST_ITEM: record.item, WST_STAGE: record.item ? record.stage : '', WST_RUN: run,
     PATH: `${toolsDir()}${path.delimiter}${process.env.PATH ?? ''}`,
+    PLAYWRIGHT_CLI_SESSION: browserSession(run),
   };
   if (record.dryRun) base.WST_DRY_RUN = '1';
   // The dispatcher, judge and summary fall back to the plan when the credit can't pay; a stage that pays with it doesn't start.
@@ -444,7 +485,7 @@ export function runSession(run: string): void {
     if (!usageLimit) endedWithoutCloser(record.item, run, reason);
   } else if (record.stage === 'dispatcher' && !record.dryRun) {
     withLock(() => {
-      if (String(readStatus().dispatcher_running ?? '') === run) afterDispatch();
+      if (String(readStatus().dispatcher_running ?? '') === run) afterDispatch(run);
     });
   }
 }

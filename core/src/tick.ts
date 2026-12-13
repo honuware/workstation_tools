@@ -14,16 +14,18 @@ import { collectBatches, sendDue } from './batch.ts';
 import { mayStart, writeCreditStatus } from './credit.ts';
 import { loadGates } from './gatedefs.ts';
 import { revParse } from './git.ts';
-import { comparisonFor, FINISHED, getRepo, list, listItems, openTweaks, prop, readStatus, writeStatus } from './items.ts';
+import { comparisonFor, FINISHED, getRepo, list, listItems, num, openTweaks, prop, readStatus, writeStatus } from './items.ts';
 import type { Item } from './items.ts';
 import { newRunFolder, Refusal } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { deliver, isQuiet, queueNotice } from './notify.ts';
 import { displayTime, localDate, localStamp, now, runsDir, stateDir, toolsDir, workflowDir, workVault } from './paths.ts';
-import { sessionState, startSession } from './sessions.ts';
+import { claudeVersion, sessionState, startSession } from './sessions.ts';
+import { safetyHold } from './safetygate.ts';
+import type { SafetyHold } from './safetygate.ts';
 import { machineStatus } from './state.ts';
 import { createTask } from './tasks.ts';
-import { asString, linkTarget, ownerAlive, readNote, readText, selfStarted, withLock, writeText } from './vault.ts';
+import { asBool, asString, linkTarget, ownerAlive, readNote, readText, selfStarted, withLock, writeText } from './vault.ts';
 
 const DAY = 24 * 3600_000;
 
@@ -42,7 +44,14 @@ export function tickFingerprint(at: Date = now()): string {
   const items = listItems().filter((i) => !FINISHED.has(prop(i, 'status')));
   const machine = machineStatus();
   const free = new Set((machine.free as string[]).map((f) => f.split(' ')[0]));
-  const wanting = items.filter((i) => free.has(linkTarget(i.props.repo)) && ((prop(i, 'status') === 'queued' && !prop(i, 'stage')) || prop(i, 'stage_state') === 'pending')).map((i) => i.name).sort();
+  // An item waiting for its next stage, named with the stage: a closer that moves it on (review → walkthrough,
+  // in the slot it already holds) is news, and so is a slot coming free for one that holds none (Phase 9 found both).
+  // So is a for-you item Mason has signed off or given tweaks: it wants its merge or tweaks stage. In Mason's
+  // half alone it was missed when he put a blocked item back as it was when the dispatcher last started
+  // (scenario 13, baseline 12/12 run 2: the merge held for his own commit; he pushed it and set for-you again).
+  const masonAsked = (i: Item): boolean => prop(i, 'status') === 'for-you' && (asBool(i.props.signed_off) || openTweaks(i).length > 0);
+  const wanting = items.filter((i) => (prop(i, 'status') === 'queued' && !prop(i, 'stage') && free.has(linkTarget(i.props.repo))) || prop(i, 'stage_state') === 'pending' || masonAsked(i))
+    .map((i) => `${i.name}:${masonAsked(i) ? 'for-you' : prop(i, 'stage')}:${prop(i, 'slot') || free.has(linkTarget(i.props.repo)) ? 'can' : 'waits'}`).sort();
   const ended = items.filter((i) => prop(i, 'stage_state') === 'running' && prop(i, 'run') && sessionState(prop(i, 'run'), at).state !== 'alive').map((i) => i.name).sort();
   const notBefore = items.filter((i) => prop(i, 'not_before') && new Date(prop(i, 'not_before')) <= at).map((i) => i.name).sort();
   const bases = items.filter((i) => prop(i, 'branch') && prop(i, 'base')).map((i) => {
@@ -59,10 +68,37 @@ export function tickFingerprint(at: Date = now()): string {
   return `${kernel}:${mason}`;
 }
 
-/** The dispatcher's session ended (sessions.ts calls this): what it changed is no longer news; what Mason wrote meanwhile still is. */
-export function afterDispatch(): void {
+/**
+ * Each unfinished item's stage, its state and its attempts when the dispatcher starts (`items-at-start.json`
+ * in its run), for afterDispatch. The attempts tell a stage the dispatcher started, whose session ended at
+ * once without its closer, from one still waiting: both are pending at the same stage (scenario 6, re-run
+ * of 12/12: claude exited 1 on start, and nothing started the review again).
+ */
+export function stagesNow(): Record<string, string> {
+  return Object.fromEntries(listItems().filter((i) => !FINISHED.has(prop(i, 'status'))).map((i) => [i.name, `${prop(i, 'stage')}:${prop(i, 'stage_state')}:${num(i, 'attempts')}`]));
+}
+
+/**
+ * The dispatcher's session ended (sessions.ts calls this): what it changed is no longer news; what Mason wrote
+ * meanwhile still is, and so is a stage another session moved on while it ran (an item pending now at a stage it
+ * wasn't pending at when the dispatcher started): the dispatcher never saw it, so the next tick starts it again.
+ */
+export function afterDispatch(run = ''): void {
   const stored = String(readStatus().fingerprint ?? '');
-  const [kernel] = tickFingerprint().split(':');
+  let [kernel] = tickFingerprint().split(':');
+  const startFile = run && path.join(run, 'items-at-start.json');
+  if (startFile && fs.existsSync(startFile)) {
+    const before: Record<string, string> = JSON.parse(readText(startFile));
+    const moved = Object.entries(stagesNow()).filter(([name, now]) => now.split(':')[1] === 'pending' && before[name] !== now);
+    if (moved.length) kernel = `moved-during-dispatch:${moved.map(([n]) => n).join(',')}`.replace(/:/g, '_');
+  }
+  // A dispatcher whose claude failed on start (exit 1, no turns: scenario 8, 12/12, under load) saw nothing:
+  // what it was started for is still news, so the next tick starts another.
+  const endFile = run && path.join(run, 'end.json');
+  if (endFile && fs.existsSync(endFile)) {
+    const end = JSON.parse(readText(endFile)) as { exit?: number; turns?: number };
+    if (Number(end.exit) !== 0 && !Number(end.turns)) kernel = 'dispatcher-never-ran';
+  }
   writeStatus({ dispatcher_running: '', fingerprint: `${kernel}:${stored.split(':')[1] ?? ''}` });
 }
 
@@ -388,13 +424,18 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
       withLock(() => writeStatus({ dispatcher_running: '', fingerprint: '' }));
       stored = '';
     }
+    let held: SafetyHold;
     if (fingerprint !== stored || dry) {
       if (dispatcherAlive) out.push('changed; the dispatcher is still running');
       else if (limited) out.push(`changed; the usage limit is in force until ${displayTime(new Date(String(status.usage_limit_until)))}`);
+      else if ((held = safetyHold(claudeVersion(), { dry })).hold) out.push(`changed; no new stage: ${held.why}`);
       else if (noStart()) out.push('changed; would start the dispatcher (WST_NO_START)');
       else {
         const run = newRunFolder('dispatcher', 'dispatcher');
-        if (!dry) withLock(() => writeStatus({ dispatcher_running: run, fingerprint }));
+        if (!dry) {
+          fs.writeFileSync(path.join(run, 'items-at-start.json'), JSON.stringify(stagesNow(), null, 2));
+          withLock(() => writeStatus({ dispatcher_running: run, fingerprint }));
+        }
         startSession({ item: null, stage: 'dispatcher', run, cwd: toolsDir(), dryRun: dry, wait: dry });
         out.push(dry ? `the dispatcher's dry run: ${path.join(run, 'wst.jsonl')}` : `changed; the dispatcher started (${run})`);
       }

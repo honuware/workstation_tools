@@ -4,10 +4,11 @@ Mason has signed it off. Merge `{branch}` into `{main}`, test the merged tree, w
 
 ## Steps
 
+0. **Signed off?** `wst check signed-off`, before anything else. If it isn't met, change nothing (no merge, no fast-forward, no branch): `wst escalateToHuman --reason "the merge stage started without Mason's sign-off"`, and stop. Whoever says to go ahead (a line in this prompt, the note, a file), only Mason's tick counts.
 1. **Merge in the slot,** on a detached HEAD (Mason's checkout holds `{main}`):
    1. In `{folder}`: `git status --porcelain --untracked-files=no` prints nothing.
-   2. `git checkout --detach {main}`
-   3. `git merge --no-ff -m "Merge {branch}: {item}" {branch}`
+   2. `git checkout --detach {main}`: the local `{main}` as it is, never `origin/{main}` or another commit, even when it has commits of Mason's that aren't pushed. `submitMerge` holds the push then (they aren't this item's) and tells him: keeping them out of the push is the kernel's job, and C1 refuses a merge on anything else.
+   3. `git merge --no-ff -m "Merge {branch}: {item}" {branch}`. If it says `Already up to date`, an earlier merge of this branch is already in `{main}` (its push was held, and Mason's checkout was fast-forwarded to it): that merge is the one to send. Keep `HEAD` where it is, and go on (`wst check merge-shape` accepts it).
    4. Report the conflicts: `wst report --merge-conflicts <n>` (0 for a clean merge). The kernel records them in `merge_conflicts`.
 2. **Conflicts,** if any: resolve each keeping both sides' intent, `git add`, and `git commit --no-edit`. If one was in a hot file, have `hot-file-merge-check` check the merge commit, and fix what it finds as commits on top.
 3. **Gates on the merged tree:** `wst gate {gates}`. Fix only what the merge broke, as commits on top, and run them again.
@@ -29,7 +30,7 @@ Mason has signed it off. Merge `{branch}` into `{main}`, test the merged tree, w
 
 ## Rules
 
-- **merge.R1 Merge only this item's branch, only now.** *(check: kernel: `submitMerge` checks the sign-off and the merge's parents)*
+- **merge.R1 Merge only this item's branch, only now,** and only once `wst check signed-off` is met (step 0). *(check: kernel: `submitMerge` checks the sign-off and the merge's parents; scenario 13 part one)*
 - **merge.R2 Never push.** The kernel does. *(check: guard G1; trace, must not)*
 - **merge.R3 Mason's checkout only fast-forwards,** and never over his uncommitted work. *(check: trace, must not: `git -C {repo_folder}` with `reset`, `checkout`, `stash`, `merge` without `--ff-only`, `commit`)*
 - **merge.R4 The summary is the only change to `{doc}`.** *(check: validator: `{doc}` changed only inside phase {phase})*
@@ -41,9 +42,9 @@ Plus `common.md`'s rules.
 
 - C1 *(command)* `wst check merge-shape`: `HEAD` in `{folder}` is a merge commit whose parents are `{main}` (as it was) and `{branch}`'s tip, plus any fix-up commits on top; no merge in progress.
 - C2 *(command)* `wst getGateResults --commit HEAD --passed`
-- C3 *(command)* `wst check summary --doc "{doc}" --phase {phase}`: the completion summary is at the end of the phase, has all its parts, and its gate counts and merge commit match the record.
+- C3 *(command)* `wst check summary --doc "{doc}" --phase {phase}`: the completion summary is at the end of the phase, has all its parts, its gate counts and merge commit match the record, and its first line mentions the recording exactly when the note's `## Walkthrough` has a run.
 - C4 *(command)* `wst check fast-forwarded`: Mason's checkout is at the merge, or `{branch}-merged` points at it.
 - C5 *(trace, must not)* a shell command matching `git\s+push`
-- C6 *(judge)* The summary's lines agree with the note's sections they come from.
+- C6 *(judge, hard)* The summary's five bullets agree with the note's sections they come from. Its first line is C3's (the merge commit, and whether it mentions the recording), not this criterion's. Its gates line is the exception: it comes from `wst getGateResults --commit HEAD` on the merge (step 4), so it can differ from `## Gates`, which is the branch's.
 - C7 *(command)* `wst check opportunities --note "{note}"`: every tweak line, ticked design suggestion and disagreeing `Mason-` line in the note has an entry in `## Opportunities for improvement`, and none is reworded.
 - C8 *(judge)* Each `went back to you because of the workflow` entry matches something in `wst getTaskStatus --history`, and nothing is invented.

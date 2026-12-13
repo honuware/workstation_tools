@@ -60,6 +60,11 @@ export function slug(text) {
   return String(text).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 }
 
+/** A step's words as the caption shows them: the plan's Markdown marks (**Add**, *note*, `code`) taken out. */
+export function captionText(text) {
+  return String(text).replace(/\*\*(.+?)\*\*/g, '$1').replace(/(^|[^\w*])\*([^*\n]+)\*(?![\w*])/g, '$1$2').replace(/`([^`\n]+)`/g, '$1');
+}
+
 /** 03-A2-get-started.png: the order, the step, then what it shows. */
 export function shotName(index, stepId, name) {
   const parts = [String(index).padStart(2, '0'), slug(stepId), slug(name)].filter(Boolean);
@@ -327,7 +332,7 @@ export async function startWalkthrough({
 
     /** Replaces the caption (a second line for what the video can't show, like the tab's title). */
     async caption(page, text) {
-      await page.evaluate((t) => window.__setCaption?.(t), text).catch(() => {});
+      await page.evaluate((t) => window.__setCaption?.(t), captionText(text)).catch(() => {});
       await page.waitForTimeout(900);
     },
 

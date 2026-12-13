@@ -38,7 +38,7 @@ import { runThemeCheck } from './theme.mts';
 import type { Theme } from './theme.mts';
 import { phraseFindings, runPhraseCheck } from './phrases.mts';
 import { ariaBaselinePath, runAriaCheck, runKeyboardCheck } from './keyboard.mts';
-import { TEXT_ZOOM_HEIGHT, TEXT_ZOOM_WIDTH, runTextZoomCheck } from './text-size.mts';
+import { TEXT_ZOOM_HEIGHT, TEXT_ZOOM_WIDTH, runTextZoomCheck, sidewaysFinding } from './text-size.mts';
 import { runLocaleScan } from './locale.mts';
 
 /** The site-wide checks (plan 6d.3, 6d.4). Each is off unless it is named here. */
@@ -174,6 +174,8 @@ export async function createChecks(options: ChecksOptions) {
         const minTap = await page.evaluate(touchTargetMin);
         const layout = await runLayoutChecks(page, layoutSource, { minTapTarget: minTap, minInputFontPx: 16, checkInputFont: size.isPhone, ignore: [] });
         findings.push(...layout.findings.filter((f) => size.hasTouch || f.kind !== 'tap-target'));
+      } else {
+        findings.push(...await sidewaysFinding(page));
       }
       if (options.axe !== false && options.uiFolder) findings.push(...await runAxe(page, options.uiFolder));
 

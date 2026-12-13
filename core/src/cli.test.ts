@@ -17,11 +17,11 @@ describe('wst', () => {
     expect(r.code).toBe(0);
   });
 
-  it('exits 2 for what is not a command, and 1 with the phase for one a later phase builds', () => {
+  it('exits 2 for what is not a command, and refuses a scenario that does not exist', () => {
     expect(wst('sparkle').code).toBe(2);
-    const later = wst('eval');
-    expect(later.code).toBe(1);
-    expect(later.stderr).toMatch(/Phase 9\.1/);
+    const none = wst('eval', '99');
+    expect(none.code).toBe(1);
+    expect(none.stderr).toMatch(/no scenario 99/);
     expect(wst('replay').code).toBe(2);
   });
 

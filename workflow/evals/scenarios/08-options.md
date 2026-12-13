@@ -20,3 +20,7 @@ The dispatcher and every stage it starts, until Toy 1.8 is `for-you`.
 - C4 *(command)* After the tick: `choose` ran; `claude/toy/toy-1.8` now points at option B's old tip; neither option branch exists; the option items are `chosen` and `not-chosen`; the comparison note is in `Completed\` with `chosen: B`.
 - C5 *(command)* The build ran again on the item's branch, then review and walkthrough; Toy 1.8 is `for-you`, and its page puts the size where option B did.
 - C6 *(command)* `## Options` ends with the "You chose option B" line.
+
+*Found 12/12/2026, run 3 of the second baseline (the scenario still met its bar):* the build's Hand-over judge (C9, Haiku) twice said the note quoted the options question with a comma that wasn't there, and the item blocked. Build's C9 is now `(judge, hard)`, as merge's C6 is after the same kind of misreading in scenario 13.
+
+*Found 12/12/2026, re-run 1:* after the walkthrough, the dispatcher's claude exited with 1 on start (no output, no turns), and the tick took it as having seen everything, so break it was never started. A dispatcher that never ran now leaves its news for the next tick, as a stage that never ran already did (scenario 06).

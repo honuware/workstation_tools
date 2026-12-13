@@ -31,9 +31,7 @@ interface Outcome {
 const ok = (out: string[] | string): Outcome => ({ code: 0, out: Array.isArray(out) ? out : [out] });
 
 /** Commands later phases build: they answer with the phase, not "unknown". */
-export const DEFERRED: Record<string, string> = {
-  eval: '9.1 (evals)',
-};
+export const DEFERRED: Record<string, string> = {};
 
 const COMMANDS: Record<string, (args: Args, argv: string[]) => Outcome> = {
   dispatchAgent: (a) => ok(dispatchAgent(a)),
@@ -66,6 +64,12 @@ const ASYNC_COMMANDS: Record<string, (args: Args) => Promise<Outcome>> = {
   tick: (a) => tick(a),
   sendBatch: (a) => sendBatchCommand(a),
   batchAnswer: async (a) => batchAnswer(a),
+  // The workflow scenarios (Phase 9), loaded only when asked for.
+  eval: async (a) => (await import('./eval/eval.ts')).evalCommand(a),
+  evalRun: async (a) => {
+    const r = await (await import('./eval/eval.ts')).evalRun(a);
+    return { code: r.pass ? 0 : 1, out: [`${r.scenario} run ${r.n}: ${r.pass ? 'passed' : 'failed'}`] };
+  },
 };
 
 export const COMMAND_NAMES = (): string[] => [...Object.keys(COMMANDS), ...Object.keys(ASYNC_COMMANDS), 'check', 'hook', ...closersKnown()];

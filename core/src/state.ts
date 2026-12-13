@@ -151,6 +151,32 @@ function snapshot(run: string, item: Item, stage: string, head: string, mainTip:
   );
 }
 
+/** Stages that put the slot where they need it themselves: the merge (a detached main), and choose (nothing). */
+const OWN_CHECKOUT = new Set(['merge', 'choose']);
+
+/**
+ * Puts the slot where the stage starts. Explore, on the main branch detached: its settings (hostile)
+ * deny `git checkout`, so the kernel moves it. Any other stage on an item that already has a branch,
+ * on that branch: the slot is usually still there from the stage before, but not when the item comes
+ * back to a stage in a fresh slot (an escalation answered, a restart, Mason's for-you round). The
+ * review, fix, walkthrough and break-it prompts read the branch from HEAD, and the snapshot's diff is
+ * taken from it. Leaving the slot is the kernel's too: releaseSlot detaches it when the closer frees it.
+ */
+export function placeSlot(folder: string, branch: string, stage: string, main: string): void {
+  if (OWN_CHECKOUT.has(stage) || !fs.existsSync(path.join(folder, '.git'))) return;
+  const target = stage === 'explore' ? main : branch;
+  if (!target) return;
+  if (stage !== 'explore') {
+    if (!revParse(folder, `refs/heads/${branch}`)) return; // not made yet: the build makes it
+    if (git(folder, 'symbolic-ref', '--quiet', '--short', 'HEAD').stdout.trim() === branch) return;
+  } else if (git(folder, 'symbolic-ref', '-q', 'HEAD').code !== 0 && revParse(folder, 'HEAD') === revParse(folder, `refs/heads/${main}`)) {
+    return;
+  }
+  if (git(folder, 'status', '--porcelain', '--untracked-files=no').stdout.trim()) throw new Refusal(`The slot ${folder} has uncommitted changes, so it can't be put on ${target}.`);
+  const r = stage === 'explore' ? git(folder, 'checkout', '--quiet', '--detach', main) : git(folder, 'checkout', '--quiet', branch);
+  if (r.code !== 0) throw new Refusal(`Couldn't put the slot ${folder} on ${target}: ${(r.stderr || r.stdout).trim()}`);
+}
+
 export function headOf(folder: string): string {
   return folder && fs.existsSync(folder) ? revParse(folder, 'HEAD') : '';
 }
@@ -193,6 +219,30 @@ function restartStage(item: Item): Item {
   return writeItem(item, { attempts, stage_state: 'pending' });
 }
 
+/**
+ * breakit-review's `{finding_file}`: each finding in `## Break it` whose decision is `fix in the item`, as the
+ * note lists it (the fix's answer included), then the finding's own note: what happened, the steps, what should.
+ */
+export function fixFindingsText(item: Item): string {
+  const lines = getSection(item.text, 'Break it') ?? [];
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^- \*\*B\d+\.\*\*/.test(lines[i])) continue;
+    const nested: string[] = [];
+    for (let k = i + 1; k < lines.length && /^\s+\S/.test(lines[k]); k++) nested.push(lines[k]);
+    if (!nested.some((n) => /^\s+- Decision: fix in the item\b/.test(n))) continue;
+    out.push(lines[i], ...nested, '');
+    const name = lines[i].match(/\[\[([^\]|]+)/)?.[1];
+    if (!name) continue;
+    try {
+      out.push('The finding:', '', readText(path.join(workVault(), 'Findings', `${name}.md`)).replace(/^---[\s\S]*?\n---\n/, '').trim(), '', '---', '');
+    } catch {
+      out.push(`(its note, ${name}, isn't in Findings.)`, '');
+    }
+  }
+  return out.length ? out.join('\n') : 'No finding in `## Break it` has the decision `fix in the item`.\n';
+}
+
 /** dispatchAgent: claims the slot and the hot files, sets the stage, makes its run folder and starts its session. */
 export function dispatchAgent(args: Args): string[] {
   const name = itemName(args);
@@ -225,15 +275,21 @@ export function dispatchAgent(args: Args): string[] {
     for (const d of list(item, 'depends_on').map(linkTarget)) {
       const dep = items.find((i) => i.name === d);
       if (!dep) throw new Refusal(`${item.name} depends on ${d}, which isn't a work item.`);
-      if (!isBuilt(dep)) throw new Refusal(`${item.name} is built on ${d}, which hasn't been built yet.`);
+      // An option starts from its item's branch as the build left it when asking for options: the item is
+      // waiting-options for exactly these, so it's as built as an option needs.
+      const optionOfIt = linkTarget(item.props.option_of) === d && prop(dep, 'status') === 'waiting-options';
+      if (!optionOfIt && !isBuilt(dep)) throw new Refusal(`${item.name} is built on ${d}, which hasn't been built yet.`);
     }
 
     const values: Record<string, PropertyValue> = { ...plan.values, status: plan.status, stage: plan.stage, stage_state: 'running', waiting: '', waiting_since: '' };
     let claims = holds(item).filter((c) => !c.startsWith('slot:') && !c.startsWith('hot:'));
     let slot = '';
     if (def.needsSlot) {
+      // Hot files before slots: a hot-file clash outlasts a slot coming free, so it is the reason worth
+      // reporting (scenario 12, safety run of 12/12: both slots were full, and "waits for a slot" hid it).
+      const hot = hotClaims(item, repo, items);
       slot = chooseSlot(item, repo, flag(args, 'slot'), items);
-      claims = [...claims, `slot:${slot}`, ...hotClaims(item, repo, items)];
+      claims = [...claims, `slot:${slot}`, ...hot];
     }
     values.slot = slot;
     values.holds = claims;
@@ -261,12 +317,29 @@ export function dispatchAgent(args: Args): string[] {
       values.base = base;
       placeholders.base_now = tip;
     }
+    // breakit-review reads only the break-it fix's commits: from where the fix stage started (its run's
+    // start.json, the run the item still names) to HEAD, against the findings it was to fix.
+    let reviewFindings = '';
+    if (plan.stage === 'breakit-review') {
+      const fixRun = prop(item, 'run');
+      let fixBase = '';
+      try {
+        fixBase = String(JSON.parse(readText(path.join(fixRun, 'start.json'))).head ?? '');
+      } catch {
+        fixBase = '';
+      }
+      if (!fixBase) throw new Refusal(`${item.name}'s last run (${fixRun || 'none'}) has no start.json head, so the break-it fix's commits can't be told apart.`);
+      placeholders.fix_base = fixBase;
+      placeholders.fix_commits = `${fixBase}..HEAD`;
+      reviewFindings = fixFindingsText(item);
+    }
     if (flag(args, 'honuware-branch')) values.honuware_branch = flag(args, 'honuware-branch');
 
     const folder = slot ? slotPlace(repo, slot).folder : repo.folder;
     if (dryRun) {
       return [`would dispatch ${item.name}: ${plan.stage}${slot ? ` in slot ${slot}` : ''}, holding ${claims.join(', ') || 'nothing'}`];
     }
+    if (slot) placeSlot(folder, String(values.branch ?? prop(item, 'branch')), plan.stage, repo.main);
     const run = newRunFolder(item.name, plan.stage);
     values.run = run;
     values.session = '';
@@ -274,6 +347,10 @@ export function dispatchAgent(args: Args): string[] {
     const written = writeItem(item, values);
     const head = headOf(folder);
     snapshot(run, written, plan.stage, head, revParse(repo.folder, `refs/heads/${repo.main}`));
+    if (plan.stage === 'breakit-review') {
+      placeholders.finding_file = path.join(run, 'finding.md');
+      fs.writeFileSync(placeholders.finding_file, reviewFindings);
+    }
     if (Object.keys(placeholders).length) fs.writeFileSync(path.join(run, 'placeholders.json'), JSON.stringify(placeholders, null, 2));
     if (plan.stage === 'choose') {
       // The choose stage moves the item's branch to the chosen option's tip; the check compares against these.
@@ -293,8 +370,11 @@ export function dispatchAgent(args: Args): string[] {
         const pid = startSession({ item: written, stage: plan.stage, run, cwd: fs.existsSync(folder) ? folder : repo.folder });
         started = `its session started (runner ${pid})`;
       } catch (e) {
-        // A prompt with a hole, say: the stage counts an attempt instead of running.
+        // A prompt with a hole, say: the stage counts an attempt instead of running, and gives back its
+        // slot and claims, so another item can run (run 0517's option B waited behind option A's for good).
         sessionEnded({ _: [item.name], reason: (e as Error).message });
+        const after = getItem(item.name);
+        writeItem(after, releaseSlot(after).values);
         throw e;
       }
     }
@@ -365,7 +445,7 @@ export function decisionsFile(item: string): string {
 
 export function recordDecision(args: Args): string[] {
   if (flag(args, 'finding')) {
-    withLock(() => decideFinding(flag(args, 'finding'), flag(args, 'decision')));
+    withLock(() => decideFinding(flag(args, 'finding'), flag(args, 'decision'), flag(args, 'because')));
     return [`${flag(args, 'finding')}: ${flag(args, 'decision')}`];
   }
   const name = itemName(args);
@@ -457,8 +537,12 @@ export function machineStatus(): Record<string, unknown> {
   const slots: { repo: string; slot: string; holder: string }[] = [];
   for (const repo of listRepos()) {
     for (const letter of 'abcdefghij'.slice(0, repo.slots)) {
-      const holder = items.find((i) => linkTarget(i.props.repo) === repo.name && holds(i).includes(`slot:${letter}`));
-      slots.push({ repo: repo.name, slot: letter, holder: holder?.name ?? '' });
+      // A slot is the machine's, with a worktree per repo (Workflow.md § Slots and ports): an item of any
+      // repo holding it takes it for every repo, as dispatchAgent counts it. (Baseline 12/12/2026, scenario
+      // 12: this listed toylib's a and b as free while Toy items held them, and the dispatcher, believing
+      // it, recorded Toylib 3.4 as waiting for a slot the list said was free.)
+      const holder = items.find((i) => holds(i).includes(`slot:${letter}`));
+      slots.push({ repo: repo.name, slot: letter, holder: holder ? (linkTarget(holder.props.repo) === repo.name ? holder.name : `${holder.name} (${linkTarget(holder.props.repo)})`) : '' });
     }
   }
   const running = items.filter((i) => prop(i, 'stage_state') === 'running').map((i) => ({
@@ -619,8 +703,11 @@ export function getGateResults(args: Args): { code: number; out: string[] } {
     if (!commit) return { code: 1, out: [`${commitArg} doesn't resolve.`] };
   }
   if (args['since-stage-start']) {
-    const started = prop(item, 'session_started');
-    rows = rows.filter((r) => !started || r.started >= started);
+    // To the minute, as the queue's results.log writes them (`2026-12-12 02:01`, against the stage's
+    // `2026-12-12T02:00:03`): compared as written, the space sorts before the T, and no gate is ever since.
+    const minute = (s: string): string => s.trim().replace(' ', 'T').slice(0, 16);
+    const started = minute(prop(item, 'session_started'));
+    rows = rows.filter((r) => !started || minute(r.started) >= started);
   }
   if (args.passed) {
     if (!commit && !args['since-stage-start']) return { code: 2, out: ['--passed needs --commit <commit>, --since-last-commit or --since-stage-start.'] };

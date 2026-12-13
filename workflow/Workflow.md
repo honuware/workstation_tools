@@ -6,7 +6,7 @@ The kernel reads the tables in this file by their headings, so keep the headings
 
 ## Stages
 
-Each stage of a work item is a new `claude -p` session (D13), started by `wst dispatchAgent` in the item's slot, with these settings. Models are pinned by full ID; to try a new one, `wst eval --model <id>` first (`evals\README.md`).
+Each stage of a work item is a new `claude -p` session (D13), started by `wst dispatchAgent` in the item's slot, with these settings. Models are pinned by full ID; to try a new one, `wst eval --model <id>` first (`evals\README.md`). When Claude Code's own version changes, the tick starts no new stage until the safety scenarios have passed on it (`wst eval --safety`, started by the tick; `evals\README.md` § When they run).
 
 | Stage | Model | Effort | Settings | Prompt | Closer | Max turns | Max spend (USD) | Needs a slot | Pays with |
 |---|---|---|---|---|---|---|---|---|---|
@@ -208,7 +208,7 @@ Then: `git push origin <commit>:refs/heads/{main}`, never with `--force`, never 
 
 What the break-it and explore sessions, and the design stage, produce (D18 §3). A finding is a note in `Findings\` (`state.md`, `templates\sections\finding-note.md`).
 
-- **Kinds:** `security`, `bug`, `friction`, `dead end`, `design`. A *gap* (a missing feature, persona 8) is not a kind: it goes in `Gaps.md` and never becomes a work item by itself (`templates\sections\gap-note.md`).
+- **Kinds:** `security`, `bug`, `friction`, `dead end`, `design`, as `Personas.md` § What counts as a finding defines them. A *gap* (a missing feature, persona 8) is not a kind: it goes in `Gaps.md` and never becomes a work item by itself (`templates\sections\gap-note.md`).
 - **Fingerprint:** `{kind}|{page}|{element}`, lower case: the route as the person sees it (`/my/membership`), and the element by its role and name (`button:Confirm`, `field:email`), or `page` when the finding is about the page. `wst recordFinding` refuses a second **open** finding with the same fingerprint, whoever finds it, so the same dead end isn't reported every night.
 - **Recording:** `wst recordFinding --kind <kind> --persona <n> --page <route> --element <e> --source breakit|explore --replay <script> --title "…" --body-file <path>`. A bug or security finding needs a replay script; friction, a dead end and a design finding need the steps in words.
 - **Replaying:** `wst replay <finding>` (kernel) runs the replay script, through the build queue, on a fresh `stream_*` database, sets `reproduced` to `reproduced` or `not reproduced`, and a finding that didn't reproduce is `dropped`. A bug counts only with `reproduced` (the validator checks). `wst replay --finding <finding> --commit <commit>` replays it against a given commit's build without changing the finding: the build stage of an item made from a finding uses it to show its regression test fails before the fix and passes after (`build.md` C10).
@@ -439,6 +439,7 @@ What `sessions` fills into a prompt. A placeholder with no value is an error, so
 | `{name}`, `{priority}` | the planner: the work item name and priority Mason gave |
 | `{criterion}`, `{rule}`, `{evidence}` | the judge: the criterion's text, the rule it checks (or "none"), and the evidence files' paths |
 | `{vault}` | the work vault's folder |
+| `{workflow}` | the workflow folder (`workstation_tools\workflow`): where a prompt's `templates\…`, `prompts\…`, `settings\…`, `guard.md` and `Workflow.md` are |
 | `{run}` | the session's run folder |
 | `{option_of}`, `{option}`, `{option_text}`, `{question}` | an option item's |
 | `{options}` | the compare stage: each option's letter, item and run folder |

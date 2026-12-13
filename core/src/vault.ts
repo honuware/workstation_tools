@@ -68,7 +68,10 @@ export function parseProperties(text: string, where = 'the note'): Properties {
 }
 
 function scalarText(value: string | number | boolean): string {
-  return YAML.stringify(value, { lineWidth: 0 }).replace(/\n$/, '');
+  // A property is one line: a value with line breaks in it (a command's error, say) is folded onto
+  // lines at column 0 that the note's frontmatter doesn't keep together, and the note can't be read.
+  const one = typeof value === 'string' ? value.replace(/\s*[\r\n]+\s*/g, ' ').trim() : value;
+  return YAML.stringify(one, { lineWidth: 0 }).replace(/\n$/, '');
 }
 
 /** A property's lines, as Metadata Menu writes them: `key: value`, `key:` when empty, a block list. */
@@ -357,7 +360,9 @@ export function bodyParts(text: string): Map<string, string> {
   const body = splitNote(text).body;
   const parts = new Map<string, string>();
   const stack = body.match(/^.*stack:start[\s\S]*?stack:end.*$/m);
-  const rest = stack ? body.replace(stack[0], '') : body;
+  // Out with the blank lines around it, so (top) reads the same with the notice as without
+  // ("# title", one blank line, "**Plan:**"): a restack that adds the notice hasn't changed (top).
+  const rest = stack ? `${body.slice(0, stack.index).replace(/\s*$/, '')}\n\n${body.slice(stack.index! + stack[0].length).replace(/^\s*/, '')}` : body;
   if (stack) parts.set('(stack notice)', stack[0].trim());
   let key = '(top)';
   let buffer: string[] = [];

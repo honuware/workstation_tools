@@ -4,13 +4,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { appendSeen } from '../../packet/checks/baselines.mts';
-import { allRecords, buildRequest, cacheOrderProblems, collectBatches, dueRequests, promptParts, readRecord, requestCost, requestDefs, screenshotPlan, seenFile, sendBatch, sendDue, sendingMark } from './batch.ts';
-import { getItem, list, prop } from './items.ts';
+import { allRecords, buildRequest, cacheOrderProblems, parseDesignAnswer, collectBatches, dueRequests, promptParts, queueDue, readRecord, requestCost, requestDefs, screenshotPlan, seenFile, sendBatch, sendDue, sendingMark } from './batch.ts';
+import { getFinding, getItem, list, prop } from './items.ts';
+import { parseArgs } from './kernel.ts';
+import { recordFinding } from './tasks.ts';
 import type { Item } from './items.ts';
 import { workflowDir } from './paths.ts';
 import { creditWorld, writeItemNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
-import { readText } from './vault.ts';
+import { readText, withLock } from './vault.ts';
 
 const ITEM = 'Beta 1';
 const AT = new Date('2026-12-10T12:00:00');
@@ -67,6 +69,33 @@ function answer(id: string, text: string, texts: Record<string, string> = {}): v
 
 const [H1, H2, H3] = ['a', 'b', 'c'].map((c) => c.repeat(64));
 const OK = 'VERDICT: ok\nCHECKS:\n- the card fits\nFINDINGS:\n- none\n';
+
+describe('the sorting request', () => {
+  it("is sent with the item's phase (run 0827 held it back for a hole in {phase})", async () => {
+    const file = writeItemNote(w, ITEM, { status: 'active', stage: 'merge', stage_state: 'done', phase: '7.9' }, 'Active');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/## Opportunities for improvement\s*\n[^#]*/, '## Opportunities for improvement\n\n- **O1** A sticky header would help on long pages.\n\n'));
+    queueDue('sorting', ITEM);
+    const lines = await sendDue(later(1));
+    expect(lines.join('\n')).not.toMatch(/has no value/);
+    const sorting = allRecords().find((r) => r.purpose === 'sorting')!;
+    expect(fs.readFileSync(sorting.file, 'utf8')).toContain(`${ITEM}, phase 7.9`);
+  });
+});
+
+describe("the design answer's form", () => {
+  it('takes a step, several, or all (a DR28 inconsistency is across steps), and refuses a step not in the request', () => {
+    const steps = new Set(['A1', 'A2', 'A3']);
+    const rules = new Set(['DR9', 'DR28']);
+    const ok = parseDesignAnswer([
+      'DEFECT: DR9 | A1 | phone | The total line runs off the right edge.',
+      'DEFECT: DR28 | all | webkit vs chromium | Remove looks different by engine.',
+      'SUGGESTION: A1, A3 | all | Set the total apart from the form. | general: no',
+    ].join('\n'), rules, steps);
+    expect(ok.problems).toEqual([]);
+    expect(ok.defects.map((d) => d.step)).toEqual(['A1', 'all']);
+    expect(parseDesignAnswer('DEFECT: DR9 | B7 | phone | Off the edge.', rules, steps).problems).toEqual(["B7 isn't a changed step in the request."]);
+  });
+});
 
 describe('a request', () => {
   it('sends the fixed instructions first, marked for caching, and never the Done when', () => {
@@ -186,6 +215,8 @@ describe('a design stage waiting on batches', () => {
     await collectBatches(later(1));
     await sendDue(later(2));
     const design = allRecords().find((r) => r.purpose === 'design')!;
+    // It's told what the layout script found, which a viewport's contact sheet can't show (run 0654's scenario 18).
+    expect(fs.readFileSync(design.file, 'utf8')).toContain('A1: layout script at desktop: overflow: .card is wider than the screen');
     answer(design.id, 'DEFECT: DR1 | A1 | 390 | The card runs off the right edge.\n');
     await collectBatches(later(15));
     expect(getItem(ITEM).props).toMatchObject({ status: 'active', stage: 'design-fix', stage_state: 'pending' });
@@ -223,5 +254,21 @@ describe('with the credit spent (P6)', () => {
     expect(it.props).toMatchObject({ status: 'for-you', stage_state: 'done' });
     expect(list(it, 'skipped_checks')).toEqual(['design']);
     expect(it.text).toMatch(/## Design\s+\*\*Skipped:\*\* the month's 100 USD is spent; it renews 2027-01-01\./);
+  });
+
+  it('skips triage: the item goes on from break it, its findings left open for Mason', async () => {
+    writeItemNote(w, ITEM, { status: 'waiting-batch', stage: 'breakit', stage_state: 'done', user_surface: 1, waiting: 'waits for triage of 1 finding(s)' }, 'Active');
+    const body = path.join(w.root, 'friction.md');
+    fs.writeFileSync(body, 'The Add button gives no sign it worked.');
+    const finding = withLock(() => recordFinding(parseArgs(['--kind', 'friction', '--source', 'explore', '--page', '/', '--element', 'button:Add', '--title', 'Add says nothing', '--body-file', body])));
+    queueDue('triage', ITEM, { findings: [finding] });
+    fs.writeFileSync(path.join(w.state, 'credit.jsonl'), JSON.stringify({ at: '2026-12-05T10:00:00', share: 'items', usd: 100, what: 'test', item: '' }) + '\n');
+    const lines = await sendDue(later(2));
+    expect(lines.join('\n')).toMatch(/triage for Beta 1 not sent: the month's 100 USD is spent/);
+    const it = getItem(ITEM);
+    // Run 0240's scenario 1 stayed waiting-batch here for good: a skipped triage sends nothing to wait on.
+    expect(it.props).toMatchObject({ status: 'for-you', stage_state: 'done' });
+    expect(list(it, 'skipped_checks')).toContain('breakit');
+    expect(getFinding(finding).props).toMatchObject({ status: 'open' });
   });
 });

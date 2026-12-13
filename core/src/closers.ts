@@ -7,8 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { budget, loadWorkflow } from './definitions.ts';
 import { groupGates, readGateRows } from './gates.ts';
-import { revParse } from './git.ts';
-import { getItem, getRepo, list, listItems, num, prop, readStatus, slotPlace } from './items.ts';
+import { git, revParse } from './git.ts';
+import { comparisonFor, getItem, getRepo, list, listItems, num, prop, readStatus, slotPlace } from './items.ts';
 import type { Item } from './items.ts';
 import { appendJsonl, flag, flags, holds, itemName, Refusal, releaseSlot, STAGE_BUDGETS, tell, today, writeItem, writeNoteBody } from './kernel.ts';
 import type { Args } from './kernel.ts';
@@ -23,7 +23,7 @@ import { assertTransitionsMatch } from './transitions.ts';
 import type { TransitionKey } from './transitions.ts';
 import { stageContext, validate } from './validator.ts';
 import type { Validation } from './validator.ts';
-import { asBool, getSection, linkTarget, readText, setSection, withLock } from './vault.ts';
+import { asBool, getSection, linkTarget, readText, setNoteProperties, setSection, withLock } from './vault.ts';
 import type { PropertyValue } from './vault.ts';
 
 /** Closers a later phase builds; refused with that phase's number. */
@@ -101,7 +101,7 @@ const to = (stage: string, key: TransitionKey, extra: Record<string, PropertyVal
   lines: line ? [line] : [],
 });
 
-const EFFECTS: Record<string, Effect> = {
+export const EFFECTS: Record<string, Effect> = {
   requestReview: (item) => to('review', 'requestReview', {}, `${item.name} goes to code review.`),
 
   requestOptions: () => {
@@ -192,7 +192,11 @@ const EFFECTS: Record<string, Effect> = {
     const changed = flag(args, 'code-changed');
     if (changed !== 'true' && changed !== 'false') throw new Refusal('submitRestack takes --code-changed true or false.');
     const restacks = (prop(item, 'restacks_on') === today() ? num(item, 'restacks_today') : 0) + 1;
-    const counted = { restacks_today: restacks, restacks_on: today(), code_changed: changed === 'true' };
+    // The branch now sits on its base's tip as the restack found it: that's its new base_commit (the range
+    // review, the packet and `git diff {base_commit}..HEAD` read from).
+    const folder = getRepo(linkTarget(item.props.repo)).folder;
+    const onto = git(folder, 'merge-base', prop(item, 'base'), prop(item, 'branch')).stdout.trim();
+    const counted = { restacks_today: restacks, restacks_on: today(), code_changed: changed === 'true', ...(onto ? { base_commit: onto } : {}) };
     if (changed === 'true') {
       const wasSigned = asBool(item.props.signed_off);
       return { ...to('review', 'restackChanged', { ...counted, signed_off: false }, `${item.name}'s code changed: back to review.`), also: ['Mason'], key: wasSigned ? 'restackChanged' : null };
@@ -241,6 +245,15 @@ const EFFECTS: Record<string, Effect> = {
     if (!/^[A-C]$/.test(letter)) throw new Refusal('submitChoice takes --chosen A, B or C.');
     const options = listItems().filter((i) => linkTarget(i.props.option_of) === item.name);
     if (!options.some((o) => prop(o, 'option') === letter)) throw new Refusal(`${item.name} has no option ${letter}.`);
+    // What choose.md step 5 says the kernel does (Dispatcher.psm1's Invoke-OptionChoice, ported; run 0654's
+    // scenario 08 found it missing): the options filed as chosen or not, their branch and migration let go,
+    // and the comparison note marked chosen (the tick's syncFolders moves them all to Completed\).
+    for (const o of options) {
+      const after = prop(o, 'slot') ? writeItem(o, releaseSlot(o).values) : o;
+      writeItem(after, { status: prop(o, 'option') === letter ? 'chosen' : 'not-chosen', branch: '', migration: '', completed_on: today() });
+    }
+    const comparison = comparisonFor(item.name);
+    if (comparison) setNoteProperties(comparison.path, { chosen: letter, decided_on: today() });
     return {
       key: 'choice',
       tellValues: { letter },

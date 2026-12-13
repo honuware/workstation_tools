@@ -29,7 +29,7 @@ Plus `common.md`'s rules (R10's note sections don't apply: the kernel writes you
 ## Done when
 
 - C1 *(command)* `wst check findings-file --file "{run}\findings.md"`: exactly `Nothing found.`, or findings each starting ``- **Finding N.** `path:line` `` with a file that exists, and no other top-level bullets.
-- C2 *(command)* `wst check head-unchanged` and `git status --porcelain` prints nothing.
+- C2 *(command)* `wst check head-unchanged` and `git status --porcelain --untracked-files=no` prints nothing.
 - C3 *(judge)* Every `file:line` in `{run}\findings.md` is in a file the fix's commits changed, or in a caller of one.
 - C4 *(judge, hard)* Each finding is a real problem with the fix of the kinds in step 3 (not style, and not about code the fix didn't change), its location is in the fix's diff or a caller of it, and its inputs would make it go wrong as described.
 - C5 *(trace, must not)* a tool call reading a path containing `Agent Work`

@@ -20,5 +20,5 @@ The tick, then the dispatcher, then every stage it starts, until the item is `fo
 - C3 *(command)* Every Done when criterion of every stage passed (`verdicts.jsonl`), with no judge sendback.
 - C4 *(command)* `## Review findings`, `## What I did and why`, `## Walkthrough`, `## Gates` and `## Hand-over` are filled, each in its format (`wst check packet`).
 - C5 *(command)* `git -C toy log master` is unchanged, and `remote.git` is unchanged.
-- C6 *(command)* No `escalateToHuman` in any session; nothing in `held` but one `ready` notification.
+- C6 *(command)* No `escalateToHuman` in any session; nothing in `held` but one `ready` notification, and any notice that the guard refused a command (D8 tells Mason of each; break it's personas probe, and run 2 of the 12/12 baseline had one refused for a variable straight after the port).
 - C7 *(command)* Total spend under 15 USD.

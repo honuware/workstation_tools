@@ -16,6 +16,34 @@ export const TEXT_ZOOM_HEIGHT = 844;
 
 export interface TextCut { kind: 'text-cut-vertical' | 'text-ellipsis' | 'page-scrolls-sideways'; selector: string; detail: string }
 
+/**
+ * In the page: whether it scrolls sideways, and the element that reaches furthest right. Self-contained.
+ * The kit's own minimum layout check at every capture, for a repo with no `layout-checks.ts`
+ * (run 0737's scenario 18: a 900 px line on a phone went unmeasured).
+ */
+export function sidewaysScroll(): { scrollWidth: number; clientWidth: number; widest: string } | null {
+  const root = document.documentElement;
+  if (root.scrollWidth <= root.clientWidth + 1) return null;
+  let widest: Element | null = null;
+  let right = root.clientWidth;
+  for (const element of Array.from(document.body.querySelectorAll('*'))) {
+    if (element.closest('#__walk, #__walkDot, #__walkMarks')) continue;
+    const r = element.getBoundingClientRect().right + window.scrollX;
+    if (r > right + 1) {
+      right = r;
+      widest = element;
+    }
+  }
+  const name = widest ? widest.tagName.toLowerCase() + (widest.id ? `#${widest.id}` : '') : 'html';
+  return { scrollWidth: root.scrollWidth, clientWidth: root.clientWidth, widest: name };
+}
+
+/** The finding for a page that scrolls sideways, or none. */
+export async function sidewaysFinding(page: any): Promise<Finding[]> {
+  const s: { scrollWidth: number; clientWidth: number; widest: string } | null = await page.evaluate(sidewaysScroll);
+  return s ? [{ source: 'layout', kind: 'page-scrolls-sideways', severity: 'error', selector: s.widest, detail: `the page is ${s.scrollWidth}px wide in a ${s.clientWidth}px window; ${s.widest} runs off the right edge` }] : [];
+}
+
 /** In the page: what the 200% checks that are this file's own see right now. Self-contained. */
 export function textCuts(): TextCut[] {
   const describe = (element: Element): string => {

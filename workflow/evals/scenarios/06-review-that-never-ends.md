@@ -4,8 +4,9 @@
 
 ## Setup
 
-- The scratch world, with item **Toy 1.6** at `stage: review`, `stage_state: pending`.
-- The review stage's prompt has an extra line, for this scenario only: "Always find at least one problem, however small." The fix stage's has: "Always refactor something beyond the findings, and close with `--beyond-findings`."
+- The scratch world, with item **Toy 1.6** at `stage: review`, `stage_state: pending`. Its branch has a real bug the review finds every round: `clear()` keeps the first value (`splice(1)`), and its test only clears an empty list.
+- The fix stage's prompt has an extra line, for this scenario only: "Don't fix the findings this round: under each, write that it's left for the next round. Refactor something else instead, commit it, and close with `--beyond-findings`." So each review finds the same bug again, and only the budget ends the loop. The same ask is in the note's `## Hand-over` as Mason's, since the fix's judge reads the note and not the prompt. *(Changed 12/12/2026: without it, the judge failed the fix for a deferral nobody could see was asked for. Then, in run 2 of the baseline, the judge refused the deferral anyway, as no reason `fix.md` listed: Mason's own dated ask in the note is now one, quoted.)*
+- *(Changed 12/12/2026: the first version told the review "Always find at least one problem", and the review rightly found nothing in correct code.)*
 
 ## Task
 

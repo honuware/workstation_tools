@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { claudeProgram } from './sessions.ts';
 import { CriterionError, fillPlaceholders, parseCommand, parseDoneWhen, parseTrace, partHappened, splitCommand, toolCalls } from './criteria.ts';
 import type { Criterion, Kind, ToolCall } from './criteria.ts';
 import { loadState, loadWorkflow } from './definitions.ts';
@@ -32,15 +33,27 @@ export interface StageContext {
   conditions: Set<string>;
 }
 
+function parentQuestion(item: Item): string {
+  const parent = linkTarget(item.props.option_of);
+  if (!parent) return '';
+  try {
+    return prop(getItem(parent), 'options_question');
+  } catch {
+    return '';
+  }
+}
+
 /** Workflow.md § Placeholders for an item, plus what its run folder's placeholders.json adds. */
 export function placeholderValues(item: Item | null, run: string): Record<string, string> {
-  const v: Record<string, string> = { vault: workVault(), run, now: displayTime() };
+  const v: Record<string, string> = { vault: workVault(), workflow: workflowDir(), run, now: displayTime() };
   if (item) {
     const p = (k: string): string => prop(item, k);
     Object.assign(v, {
-      item: item.name, note: item.path, doc: p('doc'), phase: p('phase'), slot: p('slot'), branch: p('branch'), base: p('base'), base_commit: p('base_commit'),
+      // An item with no plan (the night's explore, say): `none`, so common.md's {doc} and {phase} aren't holes.
+      item: item.name, note: item.path, doc: p('doc') || 'none', phase: p('phase') || 'none', slot: p('slot'), branch: p('branch'), base: p('base'), base_commit: p('base_commit'),
       honuware_branch: p('honuware_branch'), option_of: linkTarget(item.props.option_of), option: p('option'), option_text: p('option_text'),
-      finding: linkTarget(item.props.finding), question: p('options_question'), chosen: p('chosen_option').split(':')[0], merge_commit: p('merge_commit'), pushed_commit: p('pushed_commit'),
+      // An option item's question is its parent's (requestOptions writes it there).
+      finding: linkTarget(item.props.finding), question: p('options_question') || parentQuestion(item), chosen: p('chosen_option').split(':')[0], merge_commit: p('merge_commit'), pushed_commit: p('pushed_commit'),
     });
     const repoName = linkTarget(item.props.repo);
     if (repoName) {
@@ -54,7 +67,8 @@ export function placeholderValues(item: Item | null, run: string): Record<string
       }
       const place = p('slot') ? slotPlace(repo, p('slot')) : null;
       v.folder = place ? place.folder : repo.folder;
-      if (place) Object.assign(v, { server_port: String(place.serverPort || ''), ng_serve_port: String(place.ngServePort || ''), database: place.database, mailpit_port: String(place.mailpitPort || '') });
+      // A repo with no server or database (workstation_tools, the scenarios' toy): `none`, which the walkthrough reads as "skip those steps".
+      if (place) Object.assign(v, { server_port: String(place.serverPort || 'none'), ng_serve_port: String(place.ngServePort || ''), database: place.database || 'none', mailpit_port: String(place.mailpitPort || 'none') });
     }
   }
   const extra = run ? path.join(run, 'placeholders.json') : '';
@@ -155,7 +169,8 @@ export function checkTrace(c: Criterion, ctx: StageContext, calls: ToolCall[]): 
     } catch (e) {
       return { id: c.id, kind: c.kind, ok: false, why: (e as Error).message };
     }
-    const r = partHappened(filled, calls);
+    // A call the guard refused never ran: it neither breaks a must-not nor meets a must.
+    const r = partHappened(filled, calls.filter((x) => !x.refused));
     if (c.must && !r.happened) return { id: c.id, kind: c.kind, ok: false, why: `the session's record has no ${describe(part)}` };
     if (!c.must && r.happened) return { id: c.id, kind: c.kind, ok: false, why: `forbidden, and it happened: ${r.where}` };
   }
@@ -169,11 +184,28 @@ function describe(part: ReturnType<typeof parseTrace>[number]): string {
 // ---------------------------------------------------------------- the judge
 
 /** The prompt rule that names this criterion in its check, if any. */
-function ruleFor(prompt: string, id: string): string {
-  return prompt.split(/\r?\n/).find((l) => /^\s*- \*\*[a-z-]+\.R\d+/.test(l) && new RegExp(`\\(check:[^)]*\\b${id}\\b`).test(l)) ?? 'none';
+export function ruleFor(prompt: string, id: string): string {
+  // A rule is a bullet (`- **build.R1 …**`) or a paragraph (`**dispatcher.R6 …**`) with its lines, up to the next rule or heading.
+  const lines = prompt.split(/\r?\n/);
+  const start = /^\s*(- )?\*\*[a-z-]+\.R\d+/;
+  const rules: string[] = [];
+  for (let n = 0; n < lines.length; n++) {
+    if (!start.test(lines[n])) continue;
+    let end = n + 1;
+    while (end < lines.length && !start.test(lines[end]) && !/^#/.test(lines[end]) && !/^- C\d+ /.test(lines[end])) end++;
+    const block = lines.slice(n, end).join('\n').trim();
+    if (new RegExp(`\\(check:[^)]*\\b${id}\\b`).test(block)) rules.push(block);
+  }
+  return rules.length ? rules.join('\n\n') : 'none';
 }
 
 /** Writes the evidence a judge reads: the diff, the note, the phase, the session's tool calls. */
+/** The Markdown files a session wrote at the top of its run folder; not the kernel's (prompts, snapshots, placeholders). */
+export function runFilesWritten(run: string): string[] {
+  if (!run || !fs.existsSync(run)) return [];
+  return fs.readdirSync(run).filter((f) => f.endsWith('.md') && !/^(prompt|start-|finding\.md$)/.test(f)).sort();
+}
+
 function evidence(ctx: StageContext, calls: ToolCall[]): string[] {
   const dir = path.join(ctx.run || fs.mkdtempSync(path.join(os.tmpdir(), 'wst-judge-')), 'evidence');
   fs.mkdirSync(dir, { recursive: true });
@@ -194,8 +226,30 @@ function evidence(ctx: StageContext, calls: ToolCall[]): string[] {
       /* the phase check is a command criterion's */
     }
   }
-  write('tool-calls.txt', calls.map((c, i) => `${i + 1}. ${c.name}: ${JSON.stringify(c.input).slice(0, 400)}`).join('\n'));
+  write('tool-calls.txt', calls.map((c, i) => toolCallEvidence(c, i + 1, ctx.run)).join('\n'));
+  // What the session wrote in its run folder, as it stands at the close (break it's breakit.md, say).
+  for (const name of runFilesWritten(ctx.run)) write(`run-${name}`, readText(path.join(ctx.run, name)));
   return files;
+}
+
+/**
+ * One call in tool-calls.txt. Whole where the judge decides from it: a `wst` command's answer (a listTasks
+ * is the dispatcher's whole evidence) and a Write into the session's own run folder (breakit.md's plans);
+ * anything else is cut (its input at 400 characters, its output at 3000: a Read rarely matters).
+ */
+export function toolCallEvidence(c: ToolCall, n: number, run: string): string {
+  const command = String(c.input.command ?? '');
+  const file = String(c.input.file_path ?? '');
+  const inRun = !!run && !!file && path.resolve(file).toLowerCase().startsWith(path.resolve(run).toLowerCase() + path.sep);
+  // A `wst` call anywhere in it: sessions chain commands (`git status; …; wst getTaskStatus --history`).
+  const kernel = /(^|[\s;&|(])wst(\.cmd)?\s/.test(command);
+  const indent = (s: unknown): string => String(s ?? '').replace(/\n/g, '\n     ');
+  // A Write or Edit of the stage's own files (breakit.md, surface.md) is kept whole: the judge decides from them.
+  const input = c.name === 'Write' && inRun ? `${JSON.stringify(file)}, whole:\n     ${indent(c.input.content)}`
+    : c.name === 'Edit' && inRun ? `${JSON.stringify(file)}, replacing:\n     ${indent(c.input.old_string)}\n   with:\n     ${indent(c.input.new_string)}`
+      : JSON.stringify(c.input).slice(0, 400);
+  const out = !c.output ? '' : kernel || c.output.length <= 3000 ? c.output : `${c.output.slice(0, 3000)}\n   … (${c.output.length - 3000} more characters)`;
+  return `${n}. ${c.name}: ${input}${out ? `\n   → ${out.replace(/\n/g, '\n     ')}` : ''}`;
 }
 
 /** Asks the judge (prompts\judge.md). WST_JUDGE=pass or fail answers without a model (tests, dry runs). */
@@ -217,7 +271,9 @@ export function runJudge(c: Criterion, ctx: StageContext, calls: ToolCall[]): Ve
   const args = ['-p', '--model', def.model, '--max-turns', String(def.maxTurns), '--output-format', 'text', '--allowedTools', 'Read,Grep,Glob'];
   const settings = path.join(workflowDir(), 'settings', `${def.settings}.json`);
   if (fs.existsSync(settings)) args.push('--settings', settings);
-  const r = spawnSync('claude', args, { input: text, encoding: 'utf8', env, windowsHide: true, timeout: 600_000, shell: process.platform === 'win32' });
+  // Found the way the stage sessions are (claudeProgram), not through cmd.exe's own search of the path.
+  const c2 = claudeProgram();
+  const r = spawnSync(c2.program, [...c2.prefix, ...args], { input: text, encoding: 'utf8', env, windowsHide: true, timeout: 600_000, shell: process.platform === 'win32' && c2.program === 'claude' });
   const last = (r.stdout ?? '').trim().split(/\r?\n/).filter((l) => l.trim()).pop() ?? '';
   const m = last.trim().match(/^VERDICT: (pass|fail: (.+))$/);
   if (!m) return { id: c.id, kind: c.kind, ok: false, why: `the judge didn't answer with a verdict line (${(r.stderr || last).trim().slice(0, 200) || 'no output'})` };
@@ -278,7 +334,11 @@ export function ownershipProblems(ctx: StageContext): string[] {
   return problems;
 }
 
-/** D5: outside the phase's section, at most one line may be added or changed, and it must be a list line. */
+/**
+ * D5: outside the phase's section, at most one line may be added, and it must be a list line. Not changed:
+ * another phase's step or Expect is a list line too (baseline 12/12/2026, scenario 10: a walkthrough
+ * rewrote phase 1.9's "3 values" to 4, and the one-changed-line allowance let it through).
+ */
 export function docProblems(before: string, after: string, phase: string): string[] {
   const a = before.split(/\r?\n/);
   const b = after.split(/\r?\n/);
@@ -300,7 +360,7 @@ export function docProblems(before: string, after: string, phase: string): strin
   const removed = x.slice(head, x.length - tail);
   const added = y.slice(head, y.length - tail);
   if (!removed.length && !added.length) return [];
-  if (removed.length <= 1 && added.length === 1 && /^\s*([-*]|\d+\.)\s/.test(added[0]) && !removed.includes('\u0000phase\u0000')) return [];
+  if (!removed.length && added.length === 1 && /^\s*([-*]|\d+\.)\s/.test(added[0])) return [];
   return [`the plan doc changed outside phase ${phase} (${removed.length} line(s) out, ${added.length} in, from line ${head + 1}); only the phase and one line in a shared list may change (D5).`];
 }
 

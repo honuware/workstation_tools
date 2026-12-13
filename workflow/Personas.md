@@ -21,7 +21,7 @@ A finding has a **kind**, and a bug or security finding is **replayed by a scrip
 - **Security:** a person sees, changes, cancels or pays for something that isn't theirs or that they aren't allowed; pays a price other than the shown one; gets in without the permission; a script or HTML pasted into a field runs or shows. Also another studio's data on this studio's site.
 - **Bug:** something doesn't do what its page or its plan says, an error the person shouldn't see, a wrong total, a state that doesn't update, a server error, a console error.
 - **Friction:** the person can get there, but it takes more steps, more guessing or more care than it should: a confusing label, a decision with no hint, a correct action that looks wrong.
-- **Dead end:** the person can't go on, or can't get back: a page with no way forward or back, a blank list with no next step, an error with no way to retry.
+- **Dead end:** the person can't go on, or can't get back: a page with no way forward or back, a blank list with no next step, an error with no way to retry. The browser's own Back button and a typed address don't count as a way: a page whose only way back is the browser's is a dead end, not friction.
 - **Design:** a page that breaks a rule in `Design rules.md`, or looks wrong. (Mostly the design stage's; a persona reports one only when it blocks what they're doing.)
 
 **Not a finding:**

@@ -2,14 +2,15 @@
 // the option items of requestOptions, and recordFinding (D17, D18).
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { checkWrite, loadState, loadWorkflow } from './definitions.ts';
 import { gitOut } from './git.ts';
 import { blocksFingerprint, findingCounts, findingsDir, getFinding, getItem, getProject, getRepo, listFindings, listItems, prop, readStatus, writeStatus } from './items.ts';
 import type { Item } from './items.ts';
-import { flag, flags, itemName, Refusal, tell, writeItem, ctx, appendJsonl, runFolder } from './kernel.ts';
+import { flag, flags, itemName, Refusal, tell, writeItem, writeNoteBody, ctx, appendJsonl, runFolder } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { displayTime, localDate, localStamp, now, workflowDir, workVault } from './paths.ts';
-import { asList, linkTarget, phaseSection, propertyLines, readText, safeMarkdown, setProperties, writeText } from './vault.ts';
+import { asList, getSection, linkTarget, phaseSection, propertyLines, readText, safeMarkdown, setProperties, setSection, writeText } from './vault.ts';
 import type { PropertyValue } from './vault.ts';
 
 const PRIORITY_NAMES = ['', 'Urgent', 'High', 'Normal', 'Low', 'Someday'];
@@ -68,8 +69,13 @@ function fillTemplate(values: Record<string, string>): string {
   return template.replace(/\{\{([a-z_]+)\}\}/g, (_, k: string) => values[k] ?? '');
 }
 
+const CREATE_TASK_FLAGS = new Set(['name', 'project', 'repo', 'doc', 'phase', 'depends-on', 'hot-files', 'append-only', 'priority', 'touches', 'needs-migration', 'finding', 'kind', 'persona', 'start-data', 'note', 'because']);
+
 /** createTask: makes a work item note in Queued\ from the template, and returns its name. */
 export function createTask(args: Args): string {
+  // A misspelt flag (`--hot-file`) would otherwise make an item without what it asked for (Phase 9 found the planner's prompt doing it).
+  const unknown = Object.keys(args).filter((k) => k !== '_' && !CREATE_TASK_FLAGS.has(k));
+  if (unknown.length) throw new Refusal(`createTask doesn't take --${unknown.join(', --')}; it takes --${[...CREATE_TASK_FLAGS].join(', --')}.`);
   const items = listItems();
   const findingName = flag(args, 'finding');
   const kind = flag(args, 'kind');
@@ -152,6 +158,9 @@ export function createTask(args: Args): string {
   });
   if (finding) text = text.replace(/^\*\*Plan:\*\*.*$/m, `**Plan:** the finding [[${finding.name}]]: it has no plan doc, so the finding is the plan and its replay is the regression test.`);
   if (kind === 'explore') text = text.replace(/^\*\*Plan:\*\*.*$/m, `**Plan:** play persona ${flag(args, 'persona')} against \`${repo.main}\` (\`prompts\\explore.md\`).`);
+  // Triage's --note (triage.R8: "its fix is a design choice: show options (D10) when building") goes under the plan line, for the build to read.
+  const note = flag(args, 'note').trim();
+  if (note) text = text.replace(/^(\*\*Plan:\*\*.*)$/m, (plan) => `${plan}\n\n**Note from triage:** ${safeMarkdown(note)}`);
 
   const values: Record<string, PropertyValue> = {
     fileClass: 'Work item',
@@ -178,7 +187,7 @@ export function createTask(args: Args): string {
   writeText(file, setProperties(text, values));
 
   if (finding) {
-    writeFinding(finding, { work_item: `[[${name}]]`, status: 'queued', decision: 'new work item', triaged_date: displayTime().split(' ')[0] }, `made [[${name}]]`);
+    writeFinding(finding, { work_item: `[[${name}]]`, status: 'queued', decision: 'new work item', triaged_date: displayTime().split(' ')[0] }, `made [[${name}]]`, flag(args, 'because'));
     if (prop(finding, 'kind') !== 'security') {
       const status = readStatus();
       const night = nightOf();
@@ -247,7 +256,7 @@ export function optionsSectionLines(item: string, question: string, options: [st
 
 // ---------------------------------------------------------------- findings (D18)
 
-export function writeFinding(finding: Item, values: Record<string, PropertyValue>, event: string): void {
+export function writeFinding(finding: Item, values: Record<string, PropertyValue>, event: string, because = ''): void {
   checkWrite(loadState().finding, values, 'kernel', ctx().stages);
   const current = readText(finding.path);
   let text = setProperties(current, values);
@@ -256,6 +265,71 @@ export function writeFinding(finding: Item, values: Record<string, PropertyValue
     text = /^## What became of it\s*$/m.test(text) ? text.trimEnd() + '\n' + line + '\n' : text.trimEnd() + '\n\n## What became of it\n' + line + '\n';
   }
   writeText(finding.path, text, current);
+  if (typeof values.decision === 'string' && values.decision) noteDecision(getFinding(finding.name), because);
+}
+
+/**
+ * The finding's decision under its line in the related item's `## Break it` (templates\sections\break-it.md
+ * rule 4): `- Decision: <outcome>[ because <why>]`, replacing an earlier one. Nothing when the item's note
+ * has no line for it (an explore finding, or a report not copied in).
+ */
+export function noteDecision(finding: Item, because = ''): void {
+  const related = linkTarget(finding.props.related_item);
+  if (!related) return;
+  let item: Item;
+  try {
+    item = getItem(related);
+  } catch {
+    return;
+  }
+  const decision = prop(finding, 'decision');
+  const workItem = linkTarget(finding.props.work_item);
+  const words = decision === 'new work item' && workItem ? `new work item [[${workItem}]] at ${prop(getItem(workItem), 'priority') || 'its project\'s priority'}`
+    : decision.startsWith('duplicate of ') ? `duplicate of [[${decision.slice('duplicate of '.length).replace(/^\[\[|\]\]$/g, '')}]]`
+      : decision === 'fixed in the item' ? 'fix in the item' : decision;
+  const told = prop(finding, 'kind') === 'security' ? ' Told at once.' : '';
+  const line = `  - Decision: ${words}${because ? `, because ${because.replace(/\.\s*$/, '')}` : ''}.${told}`;
+  writeNoteBody(item, (text) => {
+    const section = getSection(text, 'Break it');
+    if (!section) return text;
+    // The template's italic placeholder goes once the section has a finding in it.
+    const lines = section.filter((l) => !/^\*Written by[\s\S]*\*$/.test(l.trim()));
+    let at = lines.findIndex((l) => /^- \*\*B\d+\.\*\*/.test(l) && l.includes(`[[${finding.name}]]`));
+    if (at < 0) {
+      // The report didn't list it (or not as rule 4 lays it out): the kernel adds its line, numbered next.
+      const n = lines.filter((l) => /^- \*\*B\d+\.\*\*/.test(l)).length + 1;
+      while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+      if (lines.length) lines.push('');
+      const element = prop(finding, 'fingerprint').split('|').slice(2).join('|') || 'page';
+      lines.push(`- **B${n}.** \`${prop(finding, 'kind')}\` \`${prop(finding, 'page')}\` \`${element}\`: [[${finding.name}]]`);
+      at = lines.length - 1;
+    }
+    if (/^\s+- Decision: /.test(lines[at + 1] ?? '')) lines[at + 1] = line;
+    else lines.splice(at + 1, 0, line);
+    return setSection(text, 'Break it', lines);
+  });
+}
+
+/**
+ * A route as recordFinding was given it. Git Bash, where a session's Bash commands run on Windows,
+ * turns an argument like `/about.html` into a path under its own install folder
+ * (`C:/Program Files/Git/about.html`) before `wst` sees it; this takes it back. `gitRoot` is that folder.
+ */
+export function routeOf(page: string, gitRoot = gitInstallRoot()): string {
+  const p = page.trim().replaceAll('\\', '/');
+  const root = gitRoot.replaceAll('\\', '/').replace(/\/+$/, '');
+  if (root && p.toLowerCase().startsWith(root.toLowerCase() + '/')) return p.slice(root.length) || '/';
+  if (root && p.toLowerCase() === root.toLowerCase()) return '/';
+  return p;
+}
+
+let gitRootCache: string | undefined;
+/** Git for Windows' install folder (where Git Bash's `/` is), from `git --exec-path`; '' elsewhere. */
+function gitInstallRoot(): string {
+  if (gitRootCache !== undefined) return gitRootCache;
+  const exec = process.platform === 'win32' ? spawnSync('git', ['--exec-path'], { encoding: 'utf8', windowsHide: true }).stdout ?? '' : '';
+  gitRootCache = exec.trim().replaceAll('\\', '/').replace(/\/(mingw64|mingw32|clangarm64|usr)\/.*$/i, '');
+  return gitRootCache;
 }
 
 /** recordFinding: a Finding note, refused when an open finding already has its fingerprint. Returns the note's name. */
@@ -265,10 +339,11 @@ export function recordFinding(args: Args): string {
   if (!workflow.findingPriority.has(kind)) throw new Refusal(`--kind is one of ${[...workflow.findingPriority.keys()].join(', ')}, not '${kind}'.`);
   const source = flag(args, 'source');
   if (!['breakit', 'explore', 'design'].includes(source)) throw new Refusal(`--source is breakit, explore or design, not '${source}'.`);
-  const page = flag(args, 'page');
+  const page = routeOf(flag(args, 'page'));
   const element = flag(args, 'element') || 'page';
   const title = flag(args, 'title').trim();
   if (!page || !title) throw new Refusal('recordFinding needs --page and --title.');
+  if (!page.startsWith('/')) throw new Refusal(`--page is the route as a person sees it, starting with / (/my/membership, / for the home page), not '${page}'.`);
   if (NAME_BAD.test(title) || title.length >= 80) throw new Refusal(`A finding's title is one line under 80 characters with none of \\ / : * ? " < > |: '${title}'.`);
   const fingerprint = `${kind}|${page}|${element}`.toLowerCase();
   const same = listFindings().find((f) => prop(f, 'fingerprint') === fingerprint && blocksFingerprint(f));
@@ -334,11 +409,11 @@ export function recordFinding(args: Args): string {
 }
 
 /** recordDecision on a finding (triage): its decision, and the status that goes with it. */
-export function decideFinding(findingName: string, decision: string): void {
+export function decideFinding(findingName: string, decision: string, because = ''): void {
   const finding = getFinding(findingName);
   const status = decision.startsWith('dropped') || decision.startsWith('duplicate of') ? 'dropped'
     : decision === 'new work item' ? 'queued'
       : decision === 'waiting for the night cap' ? 'waiting-night-cap'
         : 'open';
-  writeFinding(finding, { decision, status, triaged_date: displayTime().split(' ')[0] }, `triaged: ${decision}`);
+  writeFinding(finding, { decision, status, triaged_date: displayTime().split(' ')[0] }, `triaged: ${decision}`, because);
 }

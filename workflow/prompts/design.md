@@ -20,8 +20,8 @@ You review how a studio's website looks and works, from screenshots of the steps
 ### The answer
 
 ```
-DEFECT: <DRn> | <step id> | <width, or all> | <what is wrong and where>
-SUGGESTION: <step id> | <width, or all> | <what you'd change> | general: yes | general: no
+DEFECT: <DRn> | <step id, several (A1, A3), or all> | <width, or all> | <what is wrong and where>
+SUGGESTION: <step id, several (A1, A3), or all> | <width, or all> | <what you'd change> | general: yes | general: no
 CLEAN: <one line, only when there is no DEFECT and no SUGGESTION>
 ```
 
@@ -39,7 +39,7 @@ One line per defect or suggestion, defects first.
 
 {plan_text}
 
-**What the screenshot reviews found, step by step:**
+**What the screenshot reviews and the layout script found, step by step** (the script measures the whole page, so what it says runs off the edge may not show on a contact sheet at all):
 
 {review_findings}
 
@@ -49,6 +49,6 @@ One line per defect or suggestion, defects first.
 
 ## Done when
 
-- C1 *(command)* `wst check design-answer --answer {run}\answer.md`: every line is a `DEFECT`, a `SUGGESTION` or one `CLEAN`; each defect's rule number exists in `Design rules.md`; each step id is a changed step in the request; at most 12 of each.
+- C1 *(command)* `wst check design-answer --answer {run}\answer.md`: every line is a `DEFECT`, a `SUGGESTION` or one `CLEAN`; each defect's rule number exists in `Design rules.md`; each step is a changed step in the request, several of them, or `all`; at most 12 of each.
 - C2 *(command)* The kernel's `submitDesign` writes `## Design` from the answer in the format of `templates\sections\design.md`, and `design_defects` and `design_suggestions` equal the lines' counts.
 - C3 *(judge, hard)* Each defect cites a rule it clearly breaks in that step; no line suggests a font or a colour; no suggestion restates a defect or a rule it would break.

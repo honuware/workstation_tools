@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>The list</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 2rem; }
+    h1 { font-size: 1.5rem; }
+    ul { padding-left: 1.25rem; }
+  </style>
+</head>
+<body>
+  <h1>The list</h1>
+  <ul id="values"></ul>
+  <label>Value <input id="value" type="text"></label>
+  <button id="remove" type="button">Remove</button>
+  <script type="module">
+    import { itemsHtml, readValue } from './src/view.js';
+    const values = [3, 7, 12];
+    const show = () => { document.getElementById('values').innerHTML = itemsHtml(values); };
+    document.getElementById('remove').addEventListener('click', () => {
+      const v = readValue(document.getElementById('value').value);
+      const at = values.indexOf(v);
+      if (at >= 0) values.splice(at, 1);
+      show();
+    });
+    show();
+  </script>
+</body>
+</html>

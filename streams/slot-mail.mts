@@ -76,7 +76,7 @@ export function containerMailSecrets(slot: string): Record<string, string> {
   return { ...mailSecrets(slot), mail_server_name: containerName(slot), mail_server_port: String(MAIL_CONTAINER_SMTP) };
 }
 
-export interface StreamFile { slot: string; env?: Record<string, string>; repo?: string }
+export interface StreamFile { slot: string; env?: Record<string, string>; repo?: string; server?: { port?: number } }
 
 export function readStreamFile(folder: string): StreamFile {
   const path = join(folder, 'stream.json');

@@ -128,7 +128,7 @@ export function guardCommand(g: GuardContext, rules?: GuardRule[], ports?: SlotP
     }
     if (!pattern.test(g.command)) continue;
     if (rule.id === 'G12' && liveSiteAllows(g, (pages ?? livePages)())) continue;
-    return { allow: false, rule: rule.id, reason: `Refused by the stream guard, ${rule.id} (${rule.title}). guard.md says why; a session never runs this. If the work needs it, say so in the note and call \`wst escalateToHuman\`.` };
+    return { allow: false, rule: rule.id, reason: `Refused by the stream guard, ${rule.id} (${rule.title}). guard.md says why; a session never runs this. If the work needs it, say so in the note and call \`wst escalateToHuman\`. If it was only text you were writing (a note, a commit message), write it with the Edit or Write tool: the guard reads a shell command whole, a heredoc's text too.` };
   }
   return { allow: true, rule: '', reason: '' };
 }

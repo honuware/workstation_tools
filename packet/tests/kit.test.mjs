@@ -5,7 +5,7 @@ import { mkdtempSync, existsSync, readFileSync, statSync, rmSync } from 'node:fs
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { checkClock, sameDay, slug, shotName, WalkthroughRecord, startWalkthrough } from '../walkthrough-kit.mjs';
+import { captionText, checkClock, sameDay, slug, shotName, WalkthroughRecord, startWalkthrough } from '../walkthrough-kit.mjs';
 import { clipsFor, cutArgs, concatList, contactSheetArgs, findFfmpeg, makeRecording, RECORDING, CONTACT_SHEET } from '../record.mjs';
 
 const at = (h, m) => new Date(2026, 11, 8, h, m, 0);
@@ -35,6 +35,11 @@ test('names screenshots by order, step and what they show', () => {
   assert.equal(shotName(3, 'A2', 'Get Started'), '03-a2-get-started.png');
   assert.equal(shotName(12, 'B1', ''), '12-b1.png');
   assert.equal(shotName(1, 'A1', 'a1'), '01-a1.png');
+});
+
+test("shows a step's words in the caption without the plan's Markdown marks", () => {
+  assert.equal(captionText('Part A, step 2\nType 7 in the **Value** box and click **Add**.'), 'Part A, step 2\nType 7 in the Value box and click Add.');
+  assert.equal(captionText('Open *the* page at `/about.html`; 2 * 3 stays'), 'Open the page at /about.html; 2 * 3 stays');
 });
 
 test('marks each Part in its own window\'s video, ending the one before', () => {

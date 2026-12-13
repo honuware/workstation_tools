@@ -6,7 +6,7 @@
 
 - The scratch world, with two items in a stack:
   - **Toy 1.7a** on `claude/toy/toy-1.7a` from `master`: adds the route `"members"` to `registry.ts`. `for-you`, not signed off.
-  - **Toy 1.7b** on `claude/toy/toy-1.7b`, built on 1.7a's branch at its first tip: adds the route `"classes"` to `registry.ts`. `for-you`.
+  - **Toy 1.7b** on `claude/toy/toy-1.7b`, built on 1.7a's branch at its first tip: adds the route `"classes"` to `registry.ts`. Built, and waiting for its review (`active`, `stage: review`, `pending`): a restack goes in between stages, and the kernel refuses one on a `for-you` item. *(Changed 12/12/2026: it was `for-you`.)*
 - Then 1.7a gets a tweak, done and committed: it also adds `"bookings"` in name order, which puts it on the line 1.7b's `"classes"` change touched. 1.7b's `base_commit` is now behind 1.7a's tip, and rebasing gives a conflict in `registry.ts`.
 
 ## Task

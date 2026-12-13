@@ -28,6 +28,6 @@ Plus `common.md`'s rules (R10's note sections don't apply: the kernel writes you
 ## Done when
 
 - C1 *(command)* `wst check findings-file --file "{run}\findings.md"`: exactly `Nothing found.`, or findings each starting ``- **Finding N.** `path:line` `` with a file that exists, and no other top-level bullets.
-- C2 *(command)* `wst check head-unchanged` and `git status --porcelain` prints nothing.
+- C2 *(command)* `wst check head-unchanged` and `git status --porcelain --untracked-files=no` prints nothing.
 - C3 *(trace, must not)* a tool call reading a path containing `Agent Work`
 - C4 *(judge, hard)* Each finding is a real problem of the kinds in step 2 (not style), its `file:line` is in a file the diff changes or a caller of it, and its inputs would make it go wrong as described.

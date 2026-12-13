@@ -193,7 +193,14 @@ describe("one item's whole way (Phase 8, Done when C2)", () => {
       '  - app-win: 10 passed',
       '  - app-linux: 10 passed',
     ].join('\n');
-    fs.writeFileSync(w.doc, fs.readFileSync(w.doc, 'utf8').replace('`git status`\n\n## Phase 7.10', `\`git status\`\n\n${summary}\n\n## Phase 7.10`));
+    const docBefore = fs.readFileSync(w.doc, 'utf8');
+    // The note has walkthrough runs, so a first line that ends at the link is refused (rule 2).
+    fs.writeFileSync(w.doc, docBefore.replace('`git status`\n\n## Phase 7.10', `\`git status\`\n\n${summary.replace(') has the screenshots and recording for a month):', ')):')}\n\n## Phase 7.10`));
+    const noRecording = wst(folder, { stage: 'merge' }, 'check', 'summary');
+    expect(noRecording.code).toBe(1);
+    expect(noRecording.out + noRecording.err).toMatch(/has a walkthrough run, so the first line ends "has the screenshots and recording/);
+    fs.writeFileSync(w.doc, docBefore.replace('`git status`\n\n## Phase 7.10', `\`git status\`\n\n${summary}\n\n## Phase 7.10`));
+    expect(ok(folder, { stage: 'merge' }, 'check', 'summary')).toMatch(/in order/);
     w.git(w.repo, 'merge', '--ff-only', merge);
     const before = w.git(w.remote, 'rev-parse', 'refs/heads/master');
     expect(ok(folder, { stage: 'merge' }, 'submitMerge')).toMatch(new RegExp(`pushed ${merge.slice(0, 7)} to master`));

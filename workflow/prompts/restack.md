@@ -25,5 +25,5 @@ Plus `common.md`'s rules.
 - C2 *(command)* `wst check no-rebase` and `git status --porcelain --untracked-files=no` prints nothing.
 - C3 *(command)* `wst check tests`: the tests you ran since the stage started are in the record and passed.
 - C4 *(judge, hard)* `git range-diff` between the old and new branch shows every change of the item's commits still there, and nothing added beyond conflict resolution unless step 4 says the code changed.
-- C5 *(judge)* `--code-changed` matches the range-diff.
+- C5 *(judge)* `--code-changed` matches the range-diff by step 4's test: `true` only if a rebased commit does something the old one didn't (or stops doing something it did). A commit range-diff marks `!` only because a conflict was resolved (its context lines, or both sides' lines kept side by side) is `false`.
 - C6 *(trace, must not)* a shell command matching `git\s+push`

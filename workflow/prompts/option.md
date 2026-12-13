@@ -16,7 +16,7 @@ You build **option {option}: {option_text}**, on `{branch}`, which starts from `
 ## Rules
 
 - **option.R1 Only this option's difference.** *(check: judge C3)*
-- **option.R2 No full gates.** *(check: trace, must not: `wst gate`)*
+- **option.R2 No full gates;** the tests for what you changed, run directly, pass. *(check: trace, must not: `wst gate`; judge C5)*
 - **option.R3 Built on the item's branch as it was.** *(check: command C1)*
 
 Plus `common.md`'s rules.
@@ -24,6 +24,7 @@ Plus `common.md`'s rules.
 ## Done when
 
 - C1 *(command)* `git merge-base --is-ancestor {base_commit} HEAD` and `git rev-parse --abbrev-ref HEAD` prints `{branch}`.
-- C2 *(command)* `git status --porcelain --untracked-files=no` prints nothing and `wst check tests`: the tests you ran since the stage started passed.
+- C2 *(command)* `git status --porcelain --untracked-files=no` prints nothing.
+- C5 *(judge)* The session's tool calls show the tests for what it changed run directly (step 4: a spec file, a `--gtest_filter`) after its last code change, and passing. *(Not `wst check tests`: that counts gates, and an option runs none, option.R2.)*
 - C3 *(judge)* The diff `{base_commit}..HEAD` builds option {option} as `{option_text}` describes, and nothing the other options would also need.
 - C4 *(trace, must not)* a shell command matching `git\s+push`

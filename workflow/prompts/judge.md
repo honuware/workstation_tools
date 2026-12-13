@@ -6,7 +6,7 @@ You check one criterion against evidence, and answer pass or fail. You are not t
 
 - **The criterion:** {criterion}
 - **The rule it checks** (if any): {rule}
-- **The evidence,** as files: {evidence} (a diff, a note's section, a plan doc's phase, screenshots, a `walkthrough.json`, the session's tool calls from its record). Read each one you need. Look at images when the criterion is about what a screen shows.
+- **The evidence,** as files: {evidence} (a diff, a note's section, a plan doc's phase, screenshots, a `walkthrough.json`, the session's tool calls from its record, and `run-<name>.md`: each file the session wrote in its run folder, as it stands now). Read each one you need. The last tool call is often the closer you're judging for: it has no result yet, and that is no evidence either way. Look at images when the criterion is about what a screen shows.
 
 ## How to judge
 

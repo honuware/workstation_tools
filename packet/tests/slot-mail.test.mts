@@ -65,7 +65,7 @@ test('finds a slot\'s stream.json and the app\'s test helper beside its server',
 
 test('a walkthrough script gets its checks from packet.ps1\'s environment: the ui folder, the baselines, Mailpit\'s page and API, spelling', async () => {
   const slot = mkdtempSync(join(tmpdir(), 'slot-'));
-  writeFileSync(join(slot, 'stream.json'), JSON.stringify({ slot: 'b' }));
+  writeFileSync(join(slot, 'stream.json'), JSON.stringify({ slot: 'b', server: { port: 18280 } }));
   const env = { WALK_PLAYWRIGHT: 'file:///C:/wt/ky/b/ui/node_modules/playwright/index.mjs', WALK_SLOT: slot, WALK_REPO: 'knottyyoga', WALK_ITEM: 'Beta 13.2' };
   const checks: any = await checksFromEnvironment({ env, walkthrough: 'site-tour' });
   assert.equal(checks.uiFolder.replace(/\\/g, '/'), 'C:/wt/ky/b/ui');
@@ -75,6 +75,9 @@ test('a walkthrough script gets its checks from packet.ps1\'s environment: the u
   assert.equal(((await checksFromEnvironment({ env, spellingBase: false })) as any).spelling, undefined);
   assert.equal(((await checksFromEnvironment({ env: { ...env, WALK_ITEM: 'Beta 13.2' } })) as any).baselines.walkthrough, 'Beta 13.2');
   await assert.rejects(() => checksFromEnvironment({ env: {} }), /WALK_PLAYWRIGHT/);
+  // A repo with no server (no `server` in stream.json) has no Mailpit, so no mail check.
+  writeFileSync(join(slot, 'stream.json'), JSON.stringify({ slot: 'b' }));
+  assert.equal(((await checksFromEnvironment({ env })) as any).mailpit, undefined);
 });
 
 // ---- a real Mailpit, when Docker is there. Uses slot j's ports (22025, 29025) so a running slot is left alone.
