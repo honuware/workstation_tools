@@ -176,6 +176,24 @@ describe('the idle check', () => {
     expect((await tick(parseArgs([]))).out).toContain('changed; would start the dispatcher (WST_NO_START)');
   });
 
+  it("works the credit out again when Workflow.md's credit table changes, not only at a new day", async () => {
+    creditWorld();
+    const file = path.join(process.env.WST_WORKFLOW_DIR!, 'Workflow.md');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/^\| Renewal day \|.*\|$/m, '| Renewal day | |'));
+    process.env.WST_NOW = '2026-12-14T00:01:00';
+    withLock(() => writeStatus({ last_summary: '12/14/2026', last_cleanup: '2026-12-14' }));
+    expect((await tick(parseArgs([]))).out).toContain('a new day: the credit worked out');
+    expect(String(readStatus().credit_state)).toBe('none');
+    // Noon, the same day: the renewal day is set. The next tick shows the credit, without waiting for midnight.
+    process.env.WST_NOW = '2026-12-14T12:00:00';
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/^\| Renewal day \|.*\|$/m, '| Renewal day | 12 |'));
+    expect((await tick(parseArgs([]))).out).toContain("Workflow.md's credit changed: the credit worked out again");
+    expect(String(readStatus().credit_state)).toBe('ok');
+    expect(String(readStatus().credit_renews)).toMatch(/2027-01-12/);
+    // Nothing changed: not worked out again.
+    expect((await tick(parseArgs([]))).out.join('\n')).not.toMatch(/credit/);
+  });
+
   it('holds the dispatcher while the usage limit is in force', async () => {
     const w = makeWorld();
     process.env.WST_NOW = '2026-12-11T14:00:00';

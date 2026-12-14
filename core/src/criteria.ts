@@ -49,10 +49,18 @@ export type TracePart =
 
 export class CriterionError extends Error {}
 
+/**
+ * A line that opens a Done when block: a `## Done when` heading or a `**Done when**` line, either
+ * one followed by an optional note in parentheses (`**Done when** (agentic development plan, D17)`).
+ */
+export function isDoneWhenLine(line: string): boolean {
+  return /^#{1,6}\s+Done when(\s+\([^)]*\))?\s*$/.test(line) || /^\*\*Done when\*\*(\s+\([^)]*\))?\s*$/.test(line.trim());
+}
+
 /** The criteria under a `## Done when` heading or a `**Done when**` line, up to the next heading. */
 export function parseDoneWhen(markdown: string): Criterion[] {
   const lines = markdown.split(/\r?\n/);
-  const start = lines.findIndex((l) => /^#{1,6}\s+Done when\s*$/.test(l) || /^\*\*Done when\*\*\s*$/.test(l.trim()));
+  const start = lines.findIndex(isDoneWhenLine);
   if (start < 0) return [];
   const out: Criterion[] = [];
   let inFence = false;

@@ -60,6 +60,17 @@ describe('createTask', () => {
     expect(() => task('Beta 3', '--append-only', 'x.cpp')).toThrow(/isn't in --hot-files/);
   });
 
+  it('takes a Done when line with a note after it, and still refuses a phase with none', () => {
+    fs.appendFileSync(w.doc, [
+      '', '#### 12.4f A refused signup gets a code', '', '**Touches:** repos: app · hot files: none · migration: none · depends on: nothing', '',
+      '**Done when** (agentic development plan, D17)', '- C1 *(command)* `git status` prints nothing.', '',
+      '#### 12.4g No Done when', '', '**Touches:** repos: app · hot files: none · migration: none · depends on: nothing', '',
+      'Tests only.', '',
+    ].join('\n'));
+    expect(prop(item(task('Beta 12.4f', '--phase', '12.4f')), 'phase')).toBe('12.4f');
+    expect(() => task('Beta 12.4g', '--phase', '12.4g')).toThrow(/has no \*\*Done when\*\* block/);
+  });
+
   it('refuses a flag it does not take, rather than make an item without it', () => {
     expect(() => task('Beta 4', '--hot-file', 'main.cpp')).toThrow(/doesn't take --hot-file;/);
     expect(listItems().some((i) => i.name === 'Beta 4')).toBe(false);

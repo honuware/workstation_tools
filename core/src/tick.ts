@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { addMasterListLine } from '../../nightly/work-item.mts';
 import { collectBatches, sendDue } from './batch.ts';
-import { mayStart, writeCreditStatus } from './credit.ts';
+import { creditSettings, mayStart, writeCreditStatus } from './credit.ts';
 import { loadGates } from './gatedefs.ts';
 import { revParse } from './git.ts';
 import { comparisonFor, FINISHED, getRepo, list, listItems, num, openTweaks, prop, readStatus, writeStatus } from './items.ts';
@@ -246,7 +246,7 @@ function isLastDays(status: Record<string, unknown>, at: Date): boolean {
 
 // ---------------------------------------------------------------- the tick's own state (outside the vault)
 
-interface TickState { day?: string; collected?: string; nightRuns?: Record<string, string>; summaryTries?: Record<string, number>; summaryRun?: string; repoNotesKey?: string; repoChecked?: string }
+interface TickState { day?: string; creditKey?: string; collected?: string; nightRuns?: Record<string, string>; summaryTries?: Record<string, number>; summaryRun?: string; repoNotesKey?: string; repoChecked?: string }
 
 /** What the repo notes are now, cheaply: each note's name, size and time. */
 export function repoNotesKey(vault = workVault()): string {
@@ -507,10 +507,14 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
 
     // 2a: batches and the credit.
     if (!dry) {
-      if (state.day !== localDate(at)) {
+      // At the day's first tick, and whenever Workflow.md's credit table changes (a renewal day set
+      // at noon would otherwise show as "none" in Status.md until midnight).
+      const creditKey = JSON.stringify(creditSettings());
+      if (state.day !== localDate(at) || state.creditKey !== creditKey) {
         withLock(() => writeCreditStatus(at));
+        out.push(state.day !== localDate(at) ? 'a new day: the credit worked out' : "Workflow.md's credit changed: the credit worked out again");
         state.day = localDate(at);
-        out.push('a new day: the credit worked out');
+        state.creditKey = creditKey;
       }
       out.push(...(await sendDue(at)));
       if (!state.collected || at.getTime() - new Date(state.collected).getTime() >= 10 * 60_000) {

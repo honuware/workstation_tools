@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { isDoneWhenLine } from './criteria.ts';
 import { checkWrite, loadState, loadWorkflow } from './definitions.ts';
 import { gitOut } from './git.ts';
 import { blocksFingerprint, findingCounts, findingsDir, getFinding, getItem, getProject, getRepo, listFindings, listItems, prop, readStatus, writeStatus } from './items.ts';
@@ -117,7 +118,7 @@ export function createTask(args: Args): string {
     } catch {
       throw new Refusal(`${path.basename(doc)} has no heading for phase ${phase}.`);
     }
-    if (!lines.slice(section.start, section.end).some((l) => /^\**Done when\**\s*$/.test(l.trim()) || /^#+\s+Done when/.test(l))) {
+    if (!lines.slice(section.start, section.end).some(isDoneWhenLine)) {
       throw new Refusal(`Phase ${phase} in ${path.basename(doc)} has no **Done when** block, so nothing could tell when it's done. Add one first.`);
     }
   }

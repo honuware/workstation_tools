@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CriterionError, fillPlaceholders, parseCommand, parseDoneWhen, parseTrace, partHappened, splitCommand, toolCalls } from './criteria.ts';
+import { CriterionError, fillPlaceholders, isDoneWhenLine, parseCommand, parseDoneWhen, parseTrace, partHappened, splitCommand, toolCalls } from './criteria.ts';
 import type { ToolCall } from './criteria.ts';
 import { checkTrace, docProblems, runFilesWritten, toolCallEvidence } from './validator.ts';
 
@@ -61,6 +61,17 @@ describe('Done when', () => {
       ['C5', 'judge', true, false, [], ['option', 'options-path']],
     ]);
     expect(c[2].text).toBe('Every test is new.');
+  });
+
+  it("reads a Done when line with a note in parentheses after it, as the plan docs write it", () => {
+    const c = parseDoneWhen('#### 12.4f A phase\n\n**Done when** (agentic development plan, D17)\n- C1 *(command)* `git status` prints nothing.\n');
+    expect(c.map((x) => x.id)).toEqual(['C1']);
+    expect(parseDoneWhen('### Done when (D17)\n- C1 *(command)* `git status`').map((x) => x.id)).toEqual(['C1']);
+    expect(isDoneWhenLine('**Done when** (agentic development plan, D17)')).toBe(true);
+    expect(isDoneWhenLine('**Done when**')).toBe(true);
+    // Prose that only starts with the words isn't a block.
+    expect(isDoneWhenLine('**Done when** the tests pass.')).toBe(false);
+    expect(isDoneWhenLine('## Done when it ships')).toBe(false);
   });
 
   it('refuses an unknown kind, a trace without must, and an unknown condition', () => {
