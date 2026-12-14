@@ -239,7 +239,10 @@ finding. `wst.cmd` is the shim for PowerShell and cmd, `wst` for Git Bash.
 ### Turning it on (your steps)
 
 The `register-tick` skill registers the tick with Task Scheduler (task `workstation_tools tick`,
-every minute and at log-on, no window) and checks the machine. Your part:
+every minute and at log-on, no window) and checks the machine. Your part, all in a **normal
+(not admin) console**: sign-ins and the token are saved for the account that runs them, and an
+admin console can save them where the tick never looks. (`autologon64.exe` asks for admin rights
+itself.)
 
 1. **Autologon** (Sysinternals): `autologon64.exe`, enter your password once; it's stored
    encrypted. The tick runs at log-on, since Docker and your Claude sign-in need it.
