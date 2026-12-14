@@ -14,7 +14,7 @@ import { appendJsonl, parseArgs, Refusal } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { localStamp } from './paths.ts';
 import { gateCommand, holdQueue, normalizeGateArgs, replayCommand } from './queue.ts';
-import { creditKey, runSession } from './sessions.ts';
+import { creditKey, runSession, saveClaudeToken } from './sessions.ts';
 import {
   claim, dispatchAgent, escalateToHuman, getGateResults, getTaskStatus, listTasks, pause, recordDecision, release, report, requeue, sessionEnded,
 } from './state.ts';
@@ -62,6 +62,7 @@ const COMMANDS: Record<string, (args: Args, argv: string[]) => Outcome> = {
 /** The commands that wait on the network or a child (the tick, batches). */
 const ASYNC_COMMANDS: Record<string, (args: Args) => Promise<Outcome>> = {
   tick: (a) => tick(a),
+  saveClaudeToken: async (a) => ok(await saveClaudeToken(a._[0])),
   sendBatch: (a) => sendBatchCommand(a),
   batchAnswer: async (a) => batchAnswer(a),
   // The workflow scenarios (Phase 9), loaded only when asked for.

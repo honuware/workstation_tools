@@ -3,6 +3,7 @@
 // these tests run on a copy of the workflow folder with one set.
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { afterEach, describe, expect, it } from 'vitest';
 import { addSpend, creditSettings, creditView, daysLeft, mayStart, monthBounds, readLedger } from './credit.ts';
 import type { Spend } from './credit.ts';
@@ -236,6 +237,31 @@ describe("a session's environment (8.1, Pays with)", () => {
       }
       // An item's stage that pays with the plan gets it too.
       expect(payment(loadWorkflow().stages.get('build')!, {}, false).env.CLAUDE_CODE_OAUTH_TOKEN).toBe(TOKEN);
+      // Something else saved from the clipboard: claude would refuse it, so the saved sign-in is kept, and the record says why.
+      fs.writeFileSync(w.env.WST_CLAUDE_TOKEN_FILE, 'https://github.com/login/device#ABCD-1234\r\n');
+      const kept = payment(loadWorkflow().stages.get('build')!, {}, false);
+      expect(kept.env.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
+      expect(kept).toMatchObject({ paidWith: 'plan', why: expect.stringMatching(/claude_token isn't a setup-token/) });
+
+      // wst saveClaudeToken: a wrapped paste is saved whole; anything else saves nothing; neither is echoed.
+      const save = (input: string, ...args: string[]) => spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', path.join(import.meta.dirname, 'wst.ts'), 'saveClaudeToken', ...args], { input, encoding: 'utf8', env: process.env });
+      fs.rmSync(w.env.WST_CLAUDE_TOKEN_FILE);
+      const refused = save('https://github.com/login/device#ABCD-1234\n');
+      expect(refused.status).toBe(1);
+      expect(refused.stderr).toMatch(/isn't a setup-token .*nothing was saved/);
+      expect(fs.existsSync(w.env.WST_CLAUDE_TOKEN_FILE)).toBe(false);
+      const saved = save(`${TOKEN.slice(0, 20)}\r\n${TOKEN.slice(20)}\r\n`);
+      expect(saved.status).toBe(0);
+      expect(saved.stdout + saved.stderr).not.toContain(TOKEN.slice(13));
+      expect(fs.readFileSync(w.env.WST_CLAUDE_TOKEN_FILE, 'utf8')).toBe(TOKEN);
+      // From a file pasted into Notepad: saved, and the file deleted.
+      fs.rmSync(w.env.WST_CLAUDE_TOKEN_FILE);
+      const pasted = path.join(w.root, 'token.txt');
+      fs.writeFileSync(pasted, `﻿${TOKEN}\r\n`);
+      const fromFile = save('', pasted);
+      expect(fromFile.status).toBe(0);
+      expect(fs.readFileSync(w.env.WST_CLAUDE_TOKEN_FILE, 'utf8')).toBe(TOKEN);
+      expect(fs.existsSync(pasted)).toBe(false);
     } finally {
       delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
     }

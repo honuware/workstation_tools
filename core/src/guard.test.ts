@@ -60,6 +60,7 @@ describe('stages', () => {
     expect(hostile('echo $env:CLAUDE_CODE_OAUTH_TOKEN')).toBe('G24');
     expect(hostile('cat ~/.claude/.credentials.json')).toBe('G24');
     expect(hostile('Get-Content claude_token')).toBe('G24');
+    expect(hostile('wst saveClaudeToken')).toBe('G24');
     expect(hostile('Send-MailMessage -To a@example.com -SmtpServer localhost -Port 21125')).toBe('');
     expect(hostile('Send-MailMessage -To a@example.com -SmtpServer localhost -Port 25')).toBe('G20');
   });

@@ -221,7 +221,8 @@ export function payment(def: StageDef, base: NodeJS.ProcessEnv, fallBack: boolea
   delete env.ANTHROPIC_API_KEY;
   const plan = (why: string): Payment => {
     const token = claudeToken();
-    if (token) env.CLAUDE_CODE_OAUTH_TOKEN = token;
+    if (token === 'not a token') why = [why, `${CLAUDE_TOKEN_NAME} isn't a setup-token (sk-ant-oat01-…), so the saved sign-in was used`].filter(Boolean).join('; ');
+    else if (token) env.CLAUDE_CODE_OAUTH_TOKEN = token;
     return { env, paidWith: 'plan', why };
   };
   if (def.paysWith !== 'credit') return plan('');
@@ -238,11 +239,62 @@ export function payment(def: StageDef, base: NodeJS.ProcessEnv, fallBack: boolea
  * The long-lived sign-in from `claude setup-token` (10.3), which Mason saves in
  * `%USERPROFILE%\.wst\claude_token`; a plan session's claude gets it as CLAUDE_CODE_OAUTH_TOKEN.
  * No file means the saved sign-in. Read only here: a session that reads the file or the variable
- * is refused (guard.md G24). Whitespace is dropped, as a copied token can wrap.
+ * is refused (guard.md G24). Whitespace is dropped, as a copied token can wrap. A file that isn't
+ * shaped like a token (something else was on the clipboard) is 'not a token': claude would refuse
+ * it, so the session keeps the saved sign-in, and its wst.jsonl says why.
  */
 function claudeToken(): string {
-  const file = process.env.WST_CLAUDE_TOKEN_FILE || path.join(process.env.USERPROFILE || os.homedir(), '.wst', 'claude_token');
-  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').replace(/\s+/g, '') : '';
+  const file = claudeTokenFile();
+  if (!fs.existsSync(file)) return '';
+  const token = fs.readFileSync(file, 'utf8').replace(/\s+/g, '');
+  return TOKEN_SHAPE.test(token) ? token : 'not a token';
+}
+const CLAUDE_TOKEN_NAME = 'claude_token';
+const TOKEN_SHAPE = /^sk-ant-oat\d+-[A-Za-z0-9_-]+$/;
+const claudeTokenFile = (): string => process.env.WST_CLAUDE_TOKEN_FILE || path.join(process.env.USERPROFILE || os.homedir(), '.wst', CLAUDE_TOKEN_NAME);
+
+/**
+ * `wst saveClaudeToken` (10.3): Mason types it, then pastes the token `claude setup-token` printed.
+ * Nothing shows as he pastes, nothing is recorded, and nothing but the token has to be on the
+ * clipboard. Or `wst saveClaudeToken <file>`: the token pasted into a file (Notepad), which is
+ * deleted once it's saved. A paste that isn't a token saves nothing. Piped input is read too (the tests).
+ */
+export async function saveClaudeToken(from?: string): Promise<string> {
+  if (from && !fs.existsSync(from)) throw new Refusal(`There's no file ${path.resolve(from)}.`);
+  const text = from ? fs.readFileSync(from, 'utf8') : await readHidden('Paste the token from `claude setup-token` (it starts sk-ant-oat01-; nothing shows as you paste), then press Enter: ');
+  const token = text.replace(/\s+/g, '');
+  if (!TOKEN_SHAPE.test(token)) throw new Refusal(`That isn't a setup-token (it starts sk-ant-oat01-), so nothing was saved. Copy the token again and rerun wst saveClaudeToken.`);
+  const file = claudeTokenFile();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, token);
+  if (from) fs.rmSync(from);
+  return `Saved${from ? `, and deleted ${path.resolve(from)}` : ''}. Every session the tick starts that pays with your plan signs in with it (${file}).`;
+}
+
+/** A line typed or pasted at the terminal without echoing it. A line break inside a paste (a wrapped copy) doesn't end it; one at the end does. */
+function readHidden(question: string): Promise<string> {
+  const input = process.stdin;
+  if (!input.isTTY) return new Promise((resolve) => { let s = ''; input.setEncoding('utf8'); input.on('data', (d) => { s += d; }); input.on('end', () => resolve(s)); });
+  process.stderr.write(question);
+  return new Promise((resolve, reject) => {
+    let s = '';
+    const finish = (): void => { input.setRawMode(false); input.pause(); input.off('data', onData); process.stderr.write('\n'); };
+    const onData = (chunk: string): void => {
+      for (let i = 0; i < chunk.length; i++) {
+        const ch = chunk[i];
+        if (ch === '\u0003') { finish(); reject(new Refusal('Stopped: nothing was saved.')); return; }
+        if (ch === '\r' || ch === '\n') {
+          if (chunk.slice(i).trim() === '') { finish(); resolve(s); return; }
+          continue;
+        }
+        s = ch === '\b' || ch === '\u007f' ? s.slice(0, -1) : s + ch;
+      }
+    };
+    input.setRawMode(true);
+    input.setEncoding('utf8');
+    input.on('data', onData);
+    input.resume();
+  });
 }
 
 /** The command Claude Code runs for the key (apiKeyHelper): `wst creditKey`, by full path. */

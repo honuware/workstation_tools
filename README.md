@@ -247,11 +247,11 @@ every minute and at log-on, no window) and checks the machine. Your part:
    "After power failure") set to "Power on".
 3. Windows Update's **active hours** to cover the night, so it doesn't restart mid-gate.
 4. **A long-lived Claude sign-in** for unattended runs: `claude setup-token`. An ordinary
-   sign-in lapses after a few weeks, and the stages would stop with it. Copy the token it prints
-   (never paste it into a chat), then in PowerShell, which saves the clipboard to the file without
-   showing it or keeping it in your history:
-   `New-Item -ItemType Directory -Force "$HOME\.wst" | Out-Null; Get-Clipboard | Set-Content -NoNewline "$HOME\.wst\claude_token"`
-   The token lasts a year; run it again then.
+   sign-in lapses after a few weeks, and the stages would stop with it. Save the token it prints
+   (never paste it into a chat) with `wst saveClaudeToken`, then paste it when asked: nothing shows,
+   and anything that isn't a token is refused. Or paste it into a file and run
+   `wst saveClaudeToken <file>`, which deletes the file once it's saved. The token lasts a year;
+   do this again then.
 5. **Phone notifications** (optional): the ntfy app, and `notify.json` (above).
 
 ## Tests
