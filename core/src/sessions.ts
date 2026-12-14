@@ -5,6 +5,7 @@
 // spend, and what the end means for the item. Sessions are started detached, so the tick and
 // dispatchAgent return at once; a session whose runner died (a restart) is "interrupted".
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
@@ -218,13 +219,30 @@ export interface Payment { env: NodeJS.ProcessEnv; paidWith: 'plan' | 'credit'; 
 export function payment(def: StageDef, base: NodeJS.ProcessEnv, fallBack: boolean): Payment {
   const env = { ...base };
   delete env.ANTHROPIC_API_KEY;
-  if (def.paysWith !== 'credit') return { env, paidWith: 'plan', why: '' };
+  const plan = (why: string): Payment => {
+    const token = claudeToken();
+    if (token) env.CLAUDE_CODE_OAUTH_TOKEN = token;
+    return { env, paidWith: 'plan', why };
+  };
+  if (def.paysWith !== 'credit') return plan('');
   const verdict = mayStart(shareFor(def.name), def.maxSpend);
   if (!verdict.ok) {
-    if (fallBack) return { env, paidWith: 'plan', why: verdict.why };
+    if (fallBack) return plan(verdict.why);
     throw new Refusal(`The ${def.name} session pays with the credit, which can't start it: ${verdict.why}.`);
   }
+  delete env.CLAUDE_CODE_OAUTH_TOKEN;
   return { env, paidWith: 'credit', why: '' };
+}
+
+/**
+ * The long-lived sign-in from `claude setup-token` (10.3), which Mason saves in
+ * `%USERPROFILE%\.wst\claude_token`; a plan session's claude gets it as CLAUDE_CODE_OAUTH_TOKEN.
+ * No file means the saved sign-in. Read only here: a session that reads the file or the variable
+ * is refused (guard.md G24). Whitespace is dropped, as a copied token can wrap.
+ */
+function claudeToken(): string {
+  const file = process.env.WST_CLAUDE_TOKEN_FILE || path.join(process.env.USERPROFILE || os.homedir(), '.wst', 'claude_token');
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').replace(/\s+/g, '') : '';
 }
 
 /** The command Claude Code runs for the key (apiKeyHelper): `wst creditKey`, by full path. */

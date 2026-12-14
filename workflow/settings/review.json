@@ -21,7 +21,8 @@
       "Bash(git stash:*)",
       "Bash(aws:*)",
       "Bash(ssh:*)",
-      "Read(//c/Users/mason/.wst/**)"
+      "Read(//c/Users/mason/.wst/**)",
+      "Read(//c/Users/mason/.claude/.credentials.json)"
     ]
   }
 }

@@ -15,7 +15,8 @@
       "Bash(aws:*)",
       "Bash(ssh:*)",
       "Bash(scp:*)",
-      "Read(//c/Users/mason/.wst/**)"
+      "Read(//c/Users/mason/.wst/**)",
+      "Read(//c/Users/mason/.claude/.credentials.json)"
     ]
   }
 }

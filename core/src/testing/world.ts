@@ -145,6 +145,7 @@ export function makeWorld(options: { gates?: string } = {}): World {
     WST_QUEUE_QUIET: '1',
     WST_SAFETY_GATE: 'off',
     WST_CREDIT_KEY_FILE: path.join(root, 'credit_key'),
+    WST_CLAUDE_TOKEN_FILE: path.join(root, 'claude_token'),
     WST_NOTIFY_LOG: path.join(root, 'notified.jsonl'),
     ...GIT_ENV,
   };

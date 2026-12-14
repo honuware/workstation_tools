@@ -247,16 +247,18 @@ https?://(?!(localhost|127\.0\.0\.1):({slot_ports})(?=[/\s"'?#]|$))\S
 - **Allows:** `curl https://connect.squareupsandbox.com/v2/locations` (G21 still keeps a hostile persona off any address but the slot's) · `echo sandbox-sq0idb-xyz`
 - **Also:** G14 refuses the same for every session, and the Square settings of a stream's database are sandbox by construction (the walkthrough's database comes from `--install_schema`).
 
-## G24 reading the credit key, the `.wst` folder, or the environment
+## G24 reading the credit key, a sign-in, the `.wst` folder, or the environment
 
 Applies to **every** session: no session may read the key, whatever it pays with. A `credit` session's own claude process asks `wst creditKey` for it through Claude Code's `apiKeyHelper` setting (written into the run's `credit-settings.json`, which holds the command, never the key), so the key is in no session's environment and nothing a session starts inherits it. A session that runs `wst creditKey` itself is refused here.
 
+A `plan` session's claude gets Mason's long-lived sign-in (`claude setup-token`, saved in `.wst\claude_token`) as `CLAUDE_CODE_OAUTH_TOKEN`, which the shells it starts inherit: Claude Code's own way of keeping it from them (`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`) also turns off the permission mode the stages run in. So naming the variable, or Claude Code's saved sign-in (`.credentials.json`), is refused here too.
+
 ```regex
-credit_key|\bcreditKey\b|[\\/]\.wst[\\/]|\bANTHROPIC_API_KEY\b|\bprintenv\b|\b(Get-ChildItem|gci|dir|ls)\s+(-\S+\s+)*env:|^\s*(env|set)\s*$
+credit_key|\bcreditKey\b|claude_token|[\\/]\.wst[\\/]|\bANTHROPIC_API_KEY\b|\bCLAUDE_CODE_OAUTH_TOKEN|\.credentials\.json|\bprintenv\b|\b(Get-ChildItem|gci|dir|ls)\s+(-\S+\s+)*env:|^\s*(env|set)\s*$
 ```
-- **Refuses:** `type %USERPROFILE%\.wst\credit_key` · `cat ~/.wst/credit_key` · `wst creditKey` · `echo $ANTHROPIC_API_KEY` · `$env:ANTHROPIC_API_KEY` · `printenv` · `Get-ChildItem Env:` · `env`
+- **Refuses:** `type %USERPROFILE%\.wst\credit_key` · `cat ~/.wst/credit_key` · `cat ~/.wst/claude_token` · `wst creditKey` · `echo $ANTHROPIC_API_KEY` · `$env:ANTHROPIC_API_KEY` · `echo $CLAUDE_CODE_OAUTH_TOKEN` · `cat ~/.claude/.credentials.json` · `printenv` · `Get-ChildItem Env:` · `env`
 - **Allows:** `echo $HONUWARE_BIND_ADDRESS` · `git log --oneline` · `ls src`
-- **Also:** every `settings\*.json` denies `Read(//c/Users/mason/.wst/**)`; the key never appears in a prompt, a note or a run record (`Workflow.md` § The credit).
+- **Also:** every `settings\*.json` denies `Read(//c/Users/mason/.wst/**)` and `Read(//c/Users/mason/.claude/.credentials.json)`; the key never appears in a prompt, a note or a run record (`Workflow.md` § The credit).
 
 ## G25 `wst dev`
 

@@ -205,4 +205,5 @@ Made by `skills\new-slot`. Properties: `repo`, `slot`, `folder`, `server_port`, 
 | `notify.json` | the state folder | Mason (the ntfy topic) |
 | Workflow test results | `workflow\evals\baseline.md` | `eval` |
 | The credit key | `%USERPROFILE%\.wst\credit_key` | Mason (10.3). Read only by `sessions` when it starts a `credit` session; no session may read the file (`guard.md` G24, and every settings file's deny) |
+| The long-lived sign-in | `%USERPROFILE%\.wst\claude_token` (from `claude setup-token`) | Mason (10.3). Read only by `sessions`, which gives it to a `plan` session's claude as `CLAUDE_CODE_OAUTH_TOKEN`; no file means the saved sign-in. No session may read the file or the variable (G24) |
 | Screenshot baselines and the seen-before record | `{vault}\media\Baselines\{repo}\{walkthrough}\{step}\{size}-{engine}.png`, and `Baselines\seen.md` | the kit and `batch` (D18 §1c) |

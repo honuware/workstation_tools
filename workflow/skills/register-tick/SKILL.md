@@ -22,7 +22,8 @@ The tick is `wst tick`: it does nothing (and spends nothing) unless something ch
    - sleep on AC is never: `powercfg /query SCHEME_CURRENT SUB_SLEEP STANDBYIDLE` shows AC `0x00000000`;
    - after a restart, Windows signs Mason in (Sysinternals Autologon), or the tick runs only once he signs in;
    - the BIOS's "Restore on AC power loss" is "Power on" (he checks this; it can't be read from Windows);
-   - `glab auth status` and `gh auth status` are signed in (the ci stage reads pipelines).
+   - `glab auth status` and `gh auth status` are signed in (the ci stage reads pipelines);
+   - the long-lived sign-in is saved: `Test-Path "$HOME\.wst\claude_token"` is True and the file isn't empty (`(Get-Item …).Length`). Check only that it's there: never open, print or copy the file (guard G24), and never ask Mason for the token.
 
 ## Rules
 

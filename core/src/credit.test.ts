@@ -160,7 +160,7 @@ describe("a session's environment (8.1, Pays with)", () => {
       "const settings = JSON.parse(fs.readFileSync(args[args.indexOf('--settings') + 1], 'utf8'));",
       "const helperKey = settings.apiKeyHelper ? execSync(settings.apiKeyHelper, { encoding: 'utf8' }).trim() : null;",
       "const child = execSync(`\"${process.execPath}\" -e \"process.stdout.write(process.env.ANTHROPIC_API_KEY ?? 'none')\"`, { encoding: 'utf8' });",
-      "fs.appendFileSync(out, JSON.stringify({ key: process.env.ANTHROPIC_API_KEY ?? null, helperKey, child, args, stage: process.env.WST_STAGE ?? '' }) + '\\n');",
+      "fs.appendFileSync(out, JSON.stringify({ key: process.env.ANTHROPIC_API_KEY ?? null, token: process.env.CLAUDE_CODE_OAUTH_TOKEN ?? null, helperKey, child, args, stage: process.env.WST_STAGE ?? '' }) + '\\n');",
       "if (process.env.FAKE_LIMIT) fs.writeFileSync(process.env.WST_RUN + '/usage-limit.json', JSON.stringify({ until: '2026-12-10T15:00:00' }));",
       "if (!process.env.FAKE_NO_RESULT) process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', num_turns: 1, total_cost_usd: 0.05, result: 'done' }) + '\\n');",
     ].join('\n'));
@@ -208,8 +208,36 @@ describe("a session's environment (8.1, Pays with)", () => {
       expect(JSON.parse(fs.readFileSync(path.join(summary, 'end.json'), 'utf8'))).toMatchObject({ paidWith: 'credit', spend: 0.05 });
       expect(JSON.parse(fs.readFileSync(path.join(dispatcher, 'end.json'), 'utf8'))).toMatchObject({ paidWith: 'plan' });
       expect(readLedger()).toEqual([expect.objectContaining({ share: 'daily', usd: 0.05, what: 'summary session' })]);
+      // No token file: the plan session keeps whatever sign-in it had.
+      expect(calls[1].token).toBe(process.env.CLAUDE_CODE_OAUTH_TOKEN ?? null);
     } finally {
       delete process.env.ANTHROPIC_API_KEY;
+    }
+  });
+
+  it("gives a plan session the saved setup-token, and a credit session none (10.3)", () => {
+    const w = creditWorld();
+    process.env.WST_NOW = '2026-12-10T12:00:00';
+    const out = fakeClaude(w);
+    const TOKEN = 'sk-ant-oat01-test-token-0123456789';
+    // As copied from a narrow terminal: wrapped, with a trailing newline.
+    fs.writeFileSync(w.env.WST_CLAUDE_TOKEN_FILE, `${TOKEN.slice(0, 15)}\r\n${TOKEN.slice(15)}\r\n`);
+    process.env.CLAUDE_CODE_OAUTH_TOKEN = 'from-masons-shell';
+    try {
+      const summary = newRunFolder('summary', 'summary');
+      startSession({ item: null, stage: 'summary', run: summary, cwd: w.root, wait: true });
+      const dispatcher = newRunFolder('dispatcher', 'dispatcher');
+      startSession({ item: null, stage: 'dispatcher', run: dispatcher, cwd: w.root, wait: true, dryRun: true });
+      const calls = fs.readFileSync(out, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+      expect(calls[0].token).toBeNull();
+      expect(calls[1].token).toBe(TOKEN);
+      for (const run of [summary, dispatcher]) {
+        for (const f of fs.readdirSync(run)) expect(fs.readFileSync(path.join(run, f), 'utf8'), f).not.toContain(TOKEN);
+      }
+      // An item's stage that pays with the plan gets it too.
+      expect(payment(loadWorkflow().stages.get('build')!, {}, false).env.CLAUDE_CODE_OAUTH_TOKEN).toBe(TOKEN);
+    } finally {
+      delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
     }
   });
 
