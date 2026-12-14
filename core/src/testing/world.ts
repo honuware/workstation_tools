@@ -178,17 +178,28 @@ export function makeWorld(options: { gates?: string } = {}): World {
 
 export const TEST_CREDIT_KEY = 'sk-ant-test-not-a-real-key';
 
+/** The credit the tests' numbers were worked out for, whatever Mason sets in the real Workflow.md. */
+const TEST_CREDIT: [RegExp, string][] = [
+  [/^\| Monthly amount \(USD\) \|.*\|$/m, '| Monthly amount (USD) | 100 |'],
+  [/^\| per-item checks \| \d+ \|/m, '| per-item checks | 60 |'],
+  [/^\| explore \| \d+ \|/m, '| explore | 30 |'],
+  [/^\| daily \| \d+ \|/m, '| daily | 5 |'],
+  [/^\| kept back \| \d+ \|/m, '| kept back | 5 |'],
+];
+
 /**
  * A world with the credit set up: a copy of the workflow folder whose Workflow.md has a renewal day
- * (the real one is empty until Mason links the Console organization), and a credit key file. The
- * caller deletes WST_WORKFLOW_DIR afterwards.
+ * and the 100 USD credit the tests expect, and a credit key file. The caller deletes
+ * WST_WORKFLOW_DIR afterwards.
  */
 export function creditWorld(renewalDay = 1, options: { gates?: string } = {}): World {
   const w = makeWorld(options);
   const dir = path.join(w.root, 'workflow');
   fs.cpSync(path.join(import.meta.dirname, '..', '..', '..', 'workflow'), dir, { recursive: true });
   const file = path.join(dir, 'Workflow.md');
-  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/^\| Renewal day \|.*\|$/m, `| Renewal day | ${renewalDay} |`));
+  let text = fs.readFileSync(file, 'utf8').replace(/^\| Renewal day \|.*\|$/m, `| Renewal day | ${renewalDay} |`);
+  for (const [from, to] of TEST_CREDIT) text = text.replace(from, to);
+  fs.writeFileSync(file, text);
   process.env.WST_WORKFLOW_DIR = dir;
   w.env.WST_WORKFLOW_DIR = dir;
   fs.writeFileSync(path.join(w.root, 'credit_key'), TEST_CREDIT_KEY + '\n');

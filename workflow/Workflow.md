@@ -252,19 +252,19 @@ The plan's API credit (D18, *Paying for it*; OQ-31, OQ-38, OQ-39). Settings, the
 
 | Setting | Value |
 |---|---|
-| Monthly amount (USD) | 100 |
+| Monthly amount (USD) | 200 |
 | Renewal day | *(empty until Mason has linked the Console organization, Phase 10.3; empty means no credit session or batch starts, and every session uses the plan)* |
 | Key file | `%USERPROFILE%\.wst\credit_key` (`prompts` and notes never name its contents; `guard.md` G24) |
 | Last days | 7 |
 
-**The shares** (USD of the month's 100):
+**The shares** (USD of the month's 200; 12/14 doubled from the 100 they were planned at, when the plan's credit turned out to be 200):
 
 | Share | USD | Pays for |
 |---|---|---|
-| per-item checks | 60 | the screenshot reviews, frames and words, design (and its recheck), triage, *Opportunities for improvement*: about 1 USD an item, about 60 items |
-| explore | 30 | the explore runs: about one a night at up to 1.50 USD |
-| daily | 5 | the 9 AM summary, the night report, and the judge |
-| kept back | 5 | a batch resend, and a month with more items than expected |
+| per-item checks | 120 | the screenshot reviews, frames and words, design (and its recheck), triage, *Opportunities for improvement*: about 1 USD an item, about 120 items |
+| explore | 60 | the explore runs: up to 1.50 USD a run, about 2 USD a day |
+| daily | 10 | the 9 AM summary, the night report, and the judge |
+| kept back | 10 | a batch resend, and a month with more items than expected |
 
 **Batch prices** (USD per million tokens, half the standard price; a cache write is 1.25 times the input price, a cache read a tenth; from the API reference of 12/11/2026). P1 counts a batch's cost from its usage at these:
 

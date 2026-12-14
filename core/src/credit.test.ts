@@ -22,6 +22,14 @@ afterEach(() => {
 const at = (s: string): Date => new Date(s);
 const spend = (when: string, share: Spend['share'], usd: number, item = ''): Spend => ({ at: when, share, usd, what: 'test', item });
 
+describe('the real Workflow.md', () => {
+  it("shares out exactly the month's amount", () => {
+    const s = creditSettings(path.join(import.meta.dirname, '..', '..', 'workflow'));
+    expect(s.amount).toBeGreaterThan(0);
+    expect(Object.values(s.shares).reduce((a, b) => a + b, 0)).toBe(s.amount);
+  });
+});
+
 describe('the month', () => {
   it('runs from the renewal day to the next, and counts today among the days left', () => {
     const { start, renews } = monthBounds(at('2026-12-10T12:00:00'), 1);
