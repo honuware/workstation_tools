@@ -253,9 +253,11 @@ The plan's API credit (D18, *Paying for it*; OQ-31, OQ-38, OQ-39). Settings, the
 | Setting | Value |
 |---|---|
 | Monthly amount (USD) | 200 |
-| Renewal day | *(empty until Mason has linked the Console organization, Phase 10.3; empty means no credit session or batch starts, and every session uses the plan)* |
+| Renewal day | 12 |
 | Key file | `%USERPROFILE%\.wst\credit_key` (`prompts` and notes never name its contents; `guard.md` G24) |
 | Last days | 7 |
+
+The renewal day is the plan's billing day (Mason's renews on the 12th, 12/14). An empty renewal day means no credit session or batch starts, and every session uses the plan.
 
 **The shares** (USD of the month's 200; 12/14 doubled from the 100 they were planned at, when the plan's credit turned out to be 200):
 
