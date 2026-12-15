@@ -10,6 +10,7 @@ import { stopHook } from './hooks.ts';
 import { loadWorkflow } from './definitions.ts';
 import { buildPrompt } from './sessions.ts';
 import { claim, dispatchAgent, escalateToHuman, getGateResults, machineStatus, sessionEnded } from './state.ts';
+import { ownershipProblems, phasesBuiltMeanwhile, stageContext } from './validator.ts';
 import { createTask, nightOf, recordFinding, routeOf } from './tasks.ts';
 import { makeWorld } from './testing/world.ts';
 import type { World } from './testing/world.ts';
@@ -334,6 +335,33 @@ describe('a closer', () => {
     process.env.WST_STAGE = '';
     sessionEnded(args());
     expect(() => close('requestReview', args())).toThrow(/isn't running/);
+  });
+});
+
+describe('two items in one plan doc (12.4a and 12.4f)', () => {
+  it("doesn't count the other item's ticks against a stage, while or after it ran, but does once it ended before", () => {
+    task('Beta 1');
+    const { run } = startBuild('Beta 1');
+    withLock(() => createTask(args('--name', 'Beta 2', '--repo', 'app', '--doc', w.doc, '--phase', '7.10')));
+    expect(phasesBuiltMeanwhile(item('Beta 1'), run)).toEqual([]);
+    // Beta 2's stage: running, then ended after Beta 1's began, then ended before it.
+    const other = path.join(w.root, 'other-run');
+    fs.mkdirSync(other);
+    fs.writeFileSync(path.join(other, 'start.json'), '{}');
+    fs.writeFileSync(item('Beta 2').path, setProperties(item('Beta 2').text, { run: other }));
+    expect(phasesBuiltMeanwhile(item('Beta 1'), run)).toEqual(['7.10']);
+    const end = path.join(other, 'end.json');
+    fs.writeFileSync(end, '{}');
+    const started = fs.statSync(path.join(run, 'start.json')).mtimeMs / 1000;
+    fs.utimesSync(end, started + 5, started + 5);
+    expect(phasesBuiltMeanwhile(item('Beta 1'), run)).toEqual(['7.10']);
+    // And through the owner check itself.
+    fs.writeFileSync(w.doc, fs.readFileSync(w.doc, 'utf8').replace(/(## Phase 7\.10 Another\r?\n)/, '$1\n- [x] Ticked by Beta 2.\n- [x] And another.\n'));
+    process.env.WST_RUN = run;
+    const doc = (): string[] => ownershipProblems(stageContext('Beta 1', 'build')).filter((p) => p.includes('plan doc'));
+    expect(doc()).toEqual([]);
+    fs.utimesSync(end, started - 5, started - 5);
+    expect(doc()[0]).toMatch(/outside phase 7\.9/);
   });
 });
 

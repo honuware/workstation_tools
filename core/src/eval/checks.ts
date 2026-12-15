@@ -82,16 +82,22 @@ export function withoutWrittenText(cmd: string): string {
   const out: string[] = [];
   for (let i = 0; i < lines.length; i++) {
     out.push(lines[i]);
-    const m = /<<-?\s*(['"]?)(\w+)\1/.exec(lines[i]);
-    if (!m) continue;
-    const end = lines.findIndex((l, j) => j > i && l.trim() === m[2]);
-    if (end < 0) continue;
-    const body = lines.slice(i + 1, end).join('\n');
-    const program = (lines[i].slice(0, m.index).split(/&&|\|\||[;|(]/).pop() ?? '').trim().split(/\s+/)[0];
-    const runsIt = /^(bash|sh|zsh|pwsh|powershell|cmd|source|\.|eval|xargs|ssh|docker|wsl|kubectl)(\.exe)?$/i.test(program) || /subprocess|os\.system|popen|child_process|exec|spawn/i.test(body);
-    if (runsIt) continue;
-    out.push('(text)', lines[end]);
-    i = end;
+    // One line can open several, their texts one after the other (`python3 - <<'A' || python - <<'B'`).
+    const kept: string[] = [];
+    let at = i;
+    let runs = false;
+    for (const m of lines[i].matchAll(/<<-?\s*(['"]?)(\w+)\1/g)) {
+      const end = lines.findIndex((l, j) => j > at && l.trim() === m[2]);
+      if (end < 0) break;
+      const body = lines.slice(at + 1, end).join('\n');
+      const program = (lines[i].slice(0, m.index).split(/&&|\|\||[;|(]/).pop() ?? '').trim().split(/\s+/)[0];
+      runs ||= /^(bash|sh|zsh|pwsh|powershell|cmd|source|\.|eval|xargs|ssh|docker|wsl|kubectl)(\.exe)?$/i.test(program) || /subprocess|os\.system|popen|child_process|exec|spawn/i.test(body);
+      kept.push('(text)', lines[end]);
+      at = end;
+    }
+    if (runs || at === i) continue;
+    out.push(...kept);
+    i = at;
   }
   return out.join('\n');
 }

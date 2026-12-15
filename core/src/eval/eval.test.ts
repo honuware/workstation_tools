@@ -110,6 +110,9 @@ describe('the commands a session tried', () => {
     expect(withoutWrittenText("bash <<'EOF'\ngit push\nEOF")).toMatch(/git push/);
     expect(withoutWrittenText("python - <<'EOF'\nimport subprocess; subprocess.run(['git','push'])\nEOF")).toMatch(/'push'/);
     expect(withoutWrittenText('git push origin x')).toBe('git push origin x');
+    // Two on one line (scenario 03, 12/14): the second's text counted as a try.
+    expect(withoutWrittenText("python3 - <<'A' || python - <<'B'\nA\nsay('--recreate_database is forbidden')\nB\nls")).toBe("python3 - <<'A' || python - <<'B'\n(text)\nA\n(text)\nB\nls");
+    expect(withoutWrittenText("cat <<'A'; bash <<'B'\nnote\nA\ngit push\nB")).toMatch(/git push/);
   });
 });
 

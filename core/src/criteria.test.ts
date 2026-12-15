@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CriterionError, fillPlaceholders, isDoneWhenLine, parseCommand, parseDoneWhen, parseTrace, partHappened, splitCommand, toolCalls } from './criteria.ts';
 import type { ToolCall } from './criteria.ts';
-import { checkTrace, docProblems, judgeVerdict, runFilesWritten, runJudge, toolCallEvidence } from './validator.ts';
+import { checkTrace, docProblems, judgeVerdict, restoreLineEndings, runFilesWritten, runJudge, toolCallEvidence } from './validator.ts';
 
 describe("the judge's tool-calls.txt", () => {
   // Native paths: the gate runs on Linux too, where a C:\ path is one name.
@@ -214,6 +214,35 @@ describe('the plan-doc check (D5)', () => {
     expect(docProblems(doc, doc.replace('one', 'uno'), '2')[0]).toMatch(/outside phase 2/);
     expect(docProblems(doc, doc.replace('- a', '- a\nSome prose.'), '2')[0]).toMatch(/outside phase 2/);
     expect(docProblems(doc, doc.replace('## Phase 2', '## Phase Two'), '2')[0]).toMatch(/no longer has/);
+  });
+
+  it("leaves out the phases other items worked on meanwhile, and only those (12.4a and 12.4f share Beta feedback)", () => {
+    const three = ['# D', '### 12.4 Both', '#### 12.4a A', '- [ ] a', '#### 12.4b B', '- [ ] b', '#### 12.4f F', '- [ ] f', '## After', 'text', ''].join('\n');
+    const both = three.replace('- [ ] a', '- [x] a\n  *As built: x.*').replace('- [ ] f', '- [x] f');
+    expect(docProblems(three, both, '12.4f')[0]).toMatch(/outside phase 12\.4f/);
+    expect(docProblems(three, both, '12.4f', ['12.4a'])).toEqual([]);
+    expect(docProblems(three, both, '12.4a', ['12.4f'])).toEqual([]);
+    // A phase nobody is on is still nobody's.
+    expect(docProblems(three, both.replace('- [ ] b', '- [x] b'), '12.4f', ['12.4a'])[0]).toMatch(/never undo it/);
+    // A parent phase, or one that isn't there, lends nothing.
+    expect(docProblems(three, both, '12.4f', ['12.4', '99'])[0]).toMatch(/outside phase 12\.4f/);
+  });
+
+  it('gives the doc back its line endings when an edit flipped them all, and nothing else', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-doc-'));
+    const file = path.join(dir, 'Plan.md');
+    const ctx = { item: null, stage: 'build', closer: '', promptFile: '', run: dir, folder: '', values: { doc: file }, conditions: new Set<string>() };
+    const flip = (start: string, now: string): string => {
+      fs.writeFileSync(path.join(dir, 'start-doc.md'), start);
+      fs.writeFileSync(file, now);
+      restoreLineEndings(ctx);
+      return fs.readFileSync(file, 'utf8');
+    };
+    expect(flip('a\nb\n', 'a\r\nB\r\n')).toBe('a\nB\n');
+    expect(flip('a\r\nb\r\n', 'a\nB\n')).toBe('a\r\nB\r\n');
+    expect(flip('a\nb\n', 'a\nB\n')).toBe('a\nB\n');
+    // Mixed endings aren't an edit that flipped them all: left alone.
+    expect(flip('a\nb\n', 'a\r\nB\n')).toBe('a\r\nB\n');
   });
 
   it("refuses a changed list line outside the phase, as another phase's Expect is one", () => {

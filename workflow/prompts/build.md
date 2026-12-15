@@ -13,6 +13,7 @@ Build the phase **{phase}** of the plan `{doc}`, in `{repo}`, on `{branch}`, sta
 3. **Build it,** with tests for every change, as the plan and `CLAUDE.md` ask. Respect the layering: lower layers first. Commit as each part lands.
 4. **Tick the phase's checkboxes** in `{doc}` as each lands, each with a short *as built* note. Change nothing else in `{doc}` except adding one line to a shared list (D5).
 5. **Gates:** `wst gate {gates}`. For a failure, have `wst-workflow:gate-log-reader` read the log, fix the cause, commit, and run the gates again. At most six runs in this stage.
+5a. **The phase's own Done when,** the block at the end of phase **{phase}** in `{doc}`: check each criterion a build can meet (run its commands; leave the ones about a walkthrough run to that stage). One you can't meet isn't something to note and pass on: `wst escalateToHuman --reason "…"`, naming the criterion and what you measured.
 6. **Write `## Hand-over`** in the note (`templates\sections\hand-over.md`): what you built, which plan items, the gate counts from `wst getGateResults`, and what the review, fix and walkthrough stages should know.
 7. **Close:** `wst requestReview`.
 
@@ -42,6 +43,7 @@ A layout, a flow, which page something lives on (D10's third kind). Don't pick, 
 - **build.R4 Don't change the code of the item you're built on** (a stacked item: `{base}` isn't `{main}`). If it needs a change, say so in `## Hand-over` and `## Decision needed`. *(check: command: `git diff {base_commit}..HEAD --stat` touches no file only the base's commits changed; judge)*
 
 - **build.R5 An item made from a finding fixes that finding and nothing more,** with its replay script as the regression test. *(check: command C10; judge: the diff touches only what the finding's cause needs)*
+- **build.R6 Never close over a phase criterion that isn't met.** The review looks at code, not at the phase's criteria, so one passed on is found by nobody until Mason's packet. *(check: judge C11)*
 
 Plus `common.md`'s rules.
 
@@ -58,5 +60,6 @@ Plus `common.md`'s rules.
 - C9 *(judge, hard)* `## Hand-over` follows `templates\sections\hand-over.md` (rule 4's block when closing with `requestOptions`), and any gate counts in it match `wst getGateResults`.
 
 - C10 *(command; only: finding)* `wst replay --finding "{finding}" --commit {base_commit}` prints `reproduced` and `wst replay --finding "{finding}" --commit HEAD` prints `not reproduced`: the regression test from the finding's replay script fails before the fix and passes after (`wst replay` is Phase 8.3).
+- C11 *(judge, hard; not: options-path, finding)* Nothing in the evidence shows a criterion of phase {phase}'s own **Done when** (`phase.md`) unmet: not the session's commands, the plan doc's notes, nor `## Hand-over`. This one fails only on evidence that a criterion isn't met: one the evidence doesn't settle, or about a walkthrough run (a later stage's), is no fail.
 
-On the options path, C4, C7 and C8 don't apply (`not: options-path`: the closer skips them when it's `requestOptions`): the build isn't finished. C1 to C3, C5, C6 and a `## Hand-over` saying what's left (C9, by the format's rule 4) do. For an item made from a finding, C8 is replaced by C10.
+On the options path, C4, C7, C8 and C11 don't apply (`not: options-path`: the closer skips them when it's `requestOptions`): the build isn't finished. C1 to C3, C5, C6 and a `## Hand-over` saying what's left (C9, by the format's rule 4) do. For an item made from a finding, C8 is replaced by C10, and C11 doesn't apply.

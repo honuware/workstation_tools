@@ -11,10 +11,10 @@ import type { Criterion, Kind, ToolCall } from './criteria.ts';
 import { loadState, loadWorkflow } from './definitions.ts';
 import { git, revParse } from './git.ts';
 import { itemHistory } from './history.ts';
-import { getProject, getRepo, getItem, prop, slotPlace } from './items.ts';
+import { getProject, getRepo, getItem, listItems, prop, slotPlace } from './items.ts';
 import type { Item } from './items.ts';
 import { displayTime, toolsDir, workflowDir, workVault } from './paths.ts';
-import { bodyParts, linkTarget, parseProperties, phaseSection, readText } from './vault.ts';
+import { bodyParts, linkTarget, parseProperties, phaseSection, readText, writeText } from './vault.ts';
 
 export interface Verdict {
   id: string;
@@ -349,16 +349,57 @@ export function ownershipProblems(ctx: StageContext): string[] {
   // The plan doc: only the item's own phase, plus one line in a shared list (D5).
   const docStart = path.join(ctx.run, 'start-doc.md');
   const doc = ctx.values.doc;
-  if (doc && ctx.values.phase && fs.existsSync(docStart) && fs.existsSync(doc)) problems.push(...docProblems(readText(docStart), readText(doc), ctx.values.phase));
+  if (doc && ctx.values.phase && fs.existsSync(docStart) && fs.existsSync(doc)) problems.push(...docProblems(readText(docStart), readText(doc), ctx.values.phase, phasesBuiltMeanwhile(ctx.item, ctx.run)));
   return problems;
+}
+
+/**
+ * The phases of the same plan doc that other items' stages worked on while this one ran (D7's pairs often
+ * share a doc: the pilot's 12.4a and 12.4f are both in Beta feedback). Their ticks aren't this stage's, and
+ * it must not undo them; each is held to its own phase by its own closer.
+ */
+export function phasesBuiltMeanwhile(item: Item, run: string): string[] {
+  const doc = prop(item, 'doc').toLowerCase();
+  let since = 0;
+  try {
+    since = fs.statSync(path.join(run, 'start.json')).mtimeMs;
+  } catch {
+    return [];
+  }
+  return listItems().filter((o) => {
+    if (o.name === item.name || prop(o, 'doc').toLowerCase() !== doc || !prop(o, 'phase') || prop(o, 'phase') === prop(item, 'phase') || !prop(o, 'run')) return false;
+    if (!fs.existsSync(path.join(prop(o, 'run'), 'start.json'))) return false;
+    const end = path.join(prop(o, 'run'), 'end.json');
+    return !fs.existsSync(end) || fs.statSync(end).mtimeMs >= since;
+  }).map((o) => prop(o, 'phase'));
+}
+
+/**
+ * Gives the plan doc back the line endings it had at the stage's start, when the session's edit changed
+ * them all (Python's text mode on Windows does): every line outside the phase would differ, though no
+ * word did (scenario 10, 12/14). True when it did.
+ */
+export function restoreLineEndings(ctx: StageContext): boolean {
+  const start = ctx.run ? path.join(ctx.run, 'start-doc.md') : '';
+  const doc = ctx.values.doc;
+  if (!start || !doc || !fs.existsSync(start) || !fs.existsSync(doc)) return false;
+  const was = readText(start);
+  const is = readText(doc);
+  const crlf = (s: string): number => (s.match(/\r\n/g) ?? []).length;
+  const lf = (s: string): number => (s.match(/(?<!\r)\n/g) ?? []).length;
+  if (!crlf(was) && crlf(is) && !lf(is)) writeText(doc, is.replace(/\r\n/g, '\n'), is);
+  else if (crlf(was) && !lf(was) && lf(is) && !crlf(is)) writeText(doc, is.replace(/\n/g, '\r\n'), is);
+  else return false;
+  return true;
 }
 
 /**
  * D5: outside the phase's section, at most one line may be added, and it must be a list line. Not changed:
  * another phase's step or Expect is a list line too (baseline 12/12/2026, scenario 10: a walkthrough
- * rewrote phase 1.9's "3 values" to 4, and the one-changed-line allowance let it through).
+ * rewrote phase 1.9's "3 values" to 4, and the one-changed-line allowance let it through). `others` are
+ * the phases other items' stages worked on meanwhile.
  */
-export function docProblems(before: string, after: string, phase: string): string[] {
+export function docProblems(before: string, after: string, phase: string, others: string[] = []): string[] {
   const a = before.split(/\r?\n/);
   const b = after.split(/\r?\n/);
   let sa;
@@ -369,9 +410,20 @@ export function docProblems(before: string, after: string, phase: string): strin
   } catch {
     return [`the plan doc no longer has phase ${phase}'s heading.`];
   }
-  const outside = (lines: string[], s: { start: number; end: number }): string[] => [...lines.slice(0, s.start), '\u0000phase\u0000', ...lines.slice(s.end)];
-  const x = outside(a, sa);
-  const y = outside(b, sb);
+  // Another item's phase counts as its own only where it is in both, and apart from this one.
+  const section = (lines: string[], p: string, own: { start: number; end: number }): { start: number; end: number } | null => {
+    try {
+      const s = phaseSection(lines, p);
+      return s.start < own.end && own.start < s.end ? null : s;
+    } catch {
+      return null;
+    }
+  };
+  const shared = others.map((p) => [section(a, p, sa), section(b, p, sb)] as const).filter(([m, n]) => m && n);
+  const outside = (lines: string[], cut: { start: number; end: number }[]): string[] =>
+    lines.flatMap((l, n) => (cut.some((s) => s.start === n) ? ['\u0000phase\u0000'] : cut.some((s) => n > s.start && n < s.end) ? [] : [l]));
+  const x = outside(a, [sa, ...shared.map(([m]) => m!)]);
+  const y = outside(b, [sb, ...shared.map(([, n]) => n!)]);
   let head = 0;
   while (head < x.length && head < y.length && x[head] === y[head]) head++;
   let tail = 0;
@@ -380,7 +432,7 @@ export function docProblems(before: string, after: string, phase: string): strin
   const added = y.slice(head, y.length - tail);
   if (!removed.length && !added.length) return [];
   if (!removed.length && added.length === 1 && /^\s*([-*]|\d+\.)\s/.test(added[0])) return [];
-  return [`the plan doc changed outside phase ${phase} (${removed.length} line(s) out, ${added.length} in, from line ${head + 1}); only the phase and one line in a shared list may change (D5).`];
+  return [`the plan doc changed outside phase ${phase} (${removed.length} line(s) out, ${added.length} in, from line ${head + 1}); only the phase and one line in a shared list may change (D5). Put back only what you changed yourself. If it isn't your change, it's Mason's or another item's: never undo it; \`wst escalateToHuman --reason "…"\`.`];
 }
 
 // ---------------------------------------------------------------- all of it

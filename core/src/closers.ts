@@ -21,7 +21,7 @@ import { blockItem } from './state.ts';
 import { createOptionItems, optionsSectionLines } from './tasks.ts';
 import { assertTransitionsMatch } from './transitions.ts';
 import type { TransitionKey } from './transitions.ts';
-import { stageContext, validate } from './validator.ts';
+import { restoreLineEndings, stageContext, validate } from './validator.ts';
 import type { Validation } from './validator.ts';
 import { asBool, getSection, linkTarget, readText, setNoteProperties, setSection, withLock } from './vault.ts';
 import type { PropertyValue } from './vault.ts';
@@ -289,6 +289,7 @@ export function close(closer: string, args: Args): string[] {
   if (prop(item, 'stage_state') !== 'running') throw new Refusal(`${name}'s ${stage} stage isn't running (${prop(item, 'stage_state') || 'no state'}); nothing to close.`);
 
   const ctx = stageContext(name, stage, closer, closer === 'submitCi' && flag(args, 'state') === 'green' ? ['green'] : []);
+  restoreLineEndings(ctx);
   const v = validate(ctx, { judges: true });
   const run = ctx.run;
   for (const verdict of v.verdicts) appendJsonl(run && path.join(run, 'verdicts.jsonl'), { at: localStamp(), closer, ...verdict });
