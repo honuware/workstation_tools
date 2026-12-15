@@ -163,7 +163,11 @@ export function withoutKey(base: NodeJS.ProcessEnv = process.env): NodeJS.Proces
   return env;
 }
 
-/** Runs a script with all its output in the log; returns its exit code. */
+/** How long one job may run (Workflow.md § Build queue): the longest gate on record took 31 minutes. */
+const jobMinutes = (): number => Number(process.env.WST_GATE_MINUTES) || 120;
+export const STOPPED_AT_LIMIT = 124;
+
+/** Runs a script with all its output in the log, and a time limit (limited.ts); returns its exit code. */
 export function runScript(script: string, lang: 'bat' | 'sh', log: string): number {
   const dir = path.join(queueDir(), 'scripts');
   fs.mkdirSync(dir, { recursive: true });
@@ -171,9 +175,7 @@ export function runScript(script: string, lang: 'bat' | 'sh', log: string): numb
   fs.writeFileSync(file, lang === 'bat' ? script.split(/\r?\n/).join('\r\n') + '\r\n' : script + '\n');
   const out = fs.openSync(log, 'a');
   try {
-    const r = lang === 'bat'
-      ? spawnSync('cmd.exe', ['/d', '/s', '/c', `"${file}"`], { stdio: ['ignore', out, out], windowsHide: true, windowsVerbatimArguments: true, env: withoutKey() })
-      : spawnSync('bash', [file], { stdio: ['ignore', out, out], env: withoutKey() });
+    const r = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', path.join(import.meta.dirname, 'limited.ts'), String(jobMinutes()), file], { stdio: ['ignore', out, out], windowsHide: true, env: withoutKey() });
     return r.status ?? 1;
   } finally {
     fs.closeSync(out);
@@ -280,7 +282,7 @@ export function runGates(names: string[], o: { stream?: string; filter?: string;
     const script = fillScript(catalog, gate, settings, { filter: o.filter, running });
     print(`[${displayTime().split(' ').slice(1).join(' ')}] ${gate.label} for ${settings.name}: queued, priority ${priorityName(priority)}`);
     const run = runQueuedJob(name, script, gate.lang, { stream: settings.name, priority, noWait: o.noWait, minFreeGB: o.minFreeGB, say: (l) => print(l) });
-    const line = formatGateResult(gate.label, readGateLog(readText(run.log), gate.patterns), run.exitCode);
+    const line = run.exitCode === STOPPED_AT_LIMIT ? `${gate.label}: FAILED: stopped after ${jobMinutes()} minutes, the limit for one gate` : formatGateResult(gate.label, readGateLog(readText(run.log), gate.patterns), run.exitCode);
     const minutes = Math.round((run.ended.getTime() - run.started.getTime()) / 6000) / 10;
     fs.mkdirSync(path.dirname(resultsLog()), { recursive: true });
     fs.appendFileSync(resultsLog(), [localStamp(run.started).replace('T', ' ').slice(0, 16), settings.name, name, run.exitCode, minutes, line, run.log, item, settings.branch, commit].join('\t') + '\n', 'utf8');

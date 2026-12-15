@@ -145,6 +145,26 @@ describe('wst gate', () => {
     expect(fs.existsSync(path.join(w.state, 'queue', 'running.json'))).toBe(false);
   }, 60_000);
 
+  it('stops a gate that hangs, with what it started, and lets the next one in (12/14: one hung for 8 hours)', async () => {
+    const w = makeWorld();
+    addGates(w);
+    process.env.WST_GATE_MINUTES = '0.02';
+    let r;
+    try {
+      r = await wst(['gate', 'app-slow'], w.root);
+    } finally {
+      delete process.env.WST_GATE_MINUTES;
+    }
+    expect(r.code).not.toBe(0);
+    expect(r.out).toContain('app slow: FAILED: stopped after 0.02 minutes');
+    expect(fs.existsSync(path.join(w.state, 'queue', 'running.json'))).toBe(false);
+    // The script itself was stopped: it never reached its last line.
+    await new Promise((done) => setTimeout(done, 3000));
+    expect(fs.readFileSync(path.join(w.root, 'order.txt'), 'utf8').trim()).toBe('start');
+    const next = await wst(['gate', 'app-win'], w.root);
+    expect(next.out, next.out).toContain('app Windows: 3 passed');
+  }, 60_000);
+
   it('refuses an unknown gate', async () => {
     const w = makeWorld();
     addGates(w);

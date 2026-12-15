@@ -7,6 +7,7 @@ import { budget } from './definitions.ts';
 import { mayStart, shareFor } from './credit.ts';
 import { gatesPassedOn, groupGates, latestPerGate, readGateRows, sameCommit } from './gates.ts';
 import { git, gitOut, revParse } from './git.ts';
+import { itemHistory } from './history.ts';
 import {
   comparisonFor, FINISHED, getItem, getProject, getRepo, itemSlug, list, listItems, listProjects, listRepos, num, openTweaks, prop, readStatus, slotPlace, writeStatus,
 } from './items.ts';
@@ -17,7 +18,7 @@ import {
 } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { decideFinding } from './tasks.ts';
-import { displayTime, dryRunOnCopy, localStamp, now, runsDir, stateDir, workVault } from './paths.ts';
+import { displayTime, dryRunOnCopy, localStamp, now, stateDir, workVault } from './paths.ts';
 import { sessionState, startSession, writeStreamJson } from './sessions.ts';
 import { assertTransitionsMatch } from './transitions.ts';
 import type { TransitionKey } from './transitions.ts';
@@ -584,7 +585,7 @@ export function getTaskStatus(args: Args): { code: number; out: string[] } {
     return { code: 0, out: [`${item.name} holds ${migrations[0]} and the branch uses it.`] };
   }
   if (check) throw new Refusal(`getTaskStatus --check takes migration, not ${check}.`);
-  if (args.history) return { code: 0, out: history(item.name) };
+  if (args.history) return { code: 0, out: itemHistory(item.name) };
   if (args.decisions) {
     const file = decisionsFile(item.name);
     return { code: 0, out: fs.existsSync(file) ? readText(file).trim().split(/\r?\n/) : ['No decisions recorded.'] };
@@ -602,36 +603,6 @@ export function getTaskStatus(args: Args): { code: number; out: string[] } {
       ...(p('run') ? [`run folder: ${p('run')}`] : []),
     ],
   };
-}
-
-/** Every wst command recorded for the item, from its run folders, oldest first. */
-function history(name: string): string[] {
-  const out: string[] = [];
-  const stem = `${itemSlug(name)}-`;
-  if (!fs.existsSync(runsDir())) return ['No runs recorded.'];
-  for (const day of fs.readdirSync(runsDir()).sort()) {
-    const dir = path.join(runsDir(), day);
-    if (!fs.statSync(dir).isDirectory()) continue;
-    // In the order the stages started (their names sort build, ci, fix, merge…).
-    const started = (run: string): number => {
-      const file = path.join(dir, run, 'start.json');
-      return fs.existsSync(file) ? fs.statSync(file).mtimeMs : fs.statSync(path.join(dir, run)).birthtimeMs;
-    };
-    const runs = fs.readdirSync(dir).filter((r) => r.startsWith(stem)).map((r) => ({ r, at: started(r) })).sort((a, b) => a.at - b.at || a.r.localeCompare(b.r)).map((x) => x.r);
-    for (const run of runs) {
-      const file = path.join(dir, run, 'wst.jsonl');
-      if (!fs.existsSync(file)) continue;
-      for (const line of readText(file).trim().split(/\r?\n/)) {
-        try {
-          const r = JSON.parse(line);
-          out.push(`${r.at} ${run}: wst ${r.command} ${(r.args ?? []).join(' ')} -> ${r.code ?? 0}${r.out?.length ? `: ${r.out[0]}` : ''}`);
-        } catch {
-          /* a line cut short by a crash */
-        }
-      }
-    }
-  }
-  return out.length ? out : ['No runs recorded.'];
 }
 
 export function listTasks(args: Args): string[] {

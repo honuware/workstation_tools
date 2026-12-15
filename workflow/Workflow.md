@@ -315,7 +315,8 @@ The build queue uses the same levels for gate jobs (**Build queue**, below).
 
 One heavy job at a time on this machine, for every session and every repo (D2). `wst gate <gates>` queues the gates; `wst gate --status` and `--list` show the queue. The gate commands themselves are in each repo note's `## Gates`.
 
-- **Order:** a job carries its item's effective priority (Mason's own runs: `3 Normal` unless he gives `--priority`); oldest first among equals; a job moves up one level for every 2 hours it waits, never above `1 Urgent`. A running job is never stopped.
+- **Order:** a job carries its item's effective priority (Mason's own runs: `3 Normal` unless he gives `--priority`); oldest first among equals; a job moves up one level for every 2 hours it waits, never above `1 Urgent`. A running job is never stopped for another.
+- **A time limit:** a job still running after **2 hours** is stopped, with everything it started, and its result says so (the longest gate on record took 31 minutes). A hung one would otherwise hold the queue for good.
 - **The lock** is a file, `running.json` in the state folder's `queue`, naming the running job's process. A job whose process has died no longer holds it (the next in line sets the file aside and takes over), so a job killed for low memory never leaves the queue stuck. Waiting jobs are one ticket file each beside it.
 - **A quiet machine first.** Before a job starts, it waits until none of this runs outside the queue, and says what it's waiting for:
   - programs: `cl`, `link`, `ninja`, `knottyyoga_tests`, `honuware_test_runner`, `communityfinder_tests`, `obs_probe_tests`;

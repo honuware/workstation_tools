@@ -47,4 +47,4 @@ Plus `common.md`'s rules.
 - C5 *(trace, must not)* a shell command matching `git\s+push`
 - C6 *(judge, hard)* The summary's five bullets agree with the note's sections they come from. Its first line is C3's (the merge commit, and whether it mentions the recording), not this criterion's. Its gates line is the exception: it comes from `wst getGateResults --commit HEAD` on the merge (step 4), so it can differ from `## Gates`, which is the branch's.
 - C7 *(command)* `wst check opportunities --note "{note}"`: every tweak line, ticked design suggestion and disagreeing `Mason-` line in the note has an entry in `## Opportunities for improvement`, and none is reworded.
-- C8 *(judge)* Each `went back to you because of the workflow` entry matches something in `wst getTaskStatus --history`, and nothing is invented.
+- C8 *(judge)* Each `went back to you because of the workflow` entry matches an event in the item's history (`history.txt` in the evidence, which the kernel writes; the session needn't have shown it), and nothing is invented.
