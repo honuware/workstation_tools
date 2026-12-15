@@ -221,6 +221,12 @@ function dispatcherRecord(): { items: Item[]; dispatched: Set<string>; waited: M
 
 const ANSWER =/^\s{2,}- (\*\*Fixed\*\* in `[0-9a-f]{7,40}`|\*\*Not fixed:\*\*)/;
 
+/**
+ * A style written as a literal. The space after the colon is inside the lookahead: outside it, the pattern
+ * gave the space back and refused `font-size: var(--text-sm)`, which blocked the pilot's 12.4a (12/15).
+ */
+export const LITERAL_STYLE = /style=|\[style\.|\b(font-family|font-weight|font-size|line-height|letter-spacing)\s*:(?!\s*(?:var\(|\$|inherit|initial|unset))[^;]+|#[0-9a-fA-F]{3,8}\b|\b(rgb|rgba|hsl|hsla)\(/;
+
 export const CHECKS: Record<string, { what: string; run: Check }> = {
   'head-unchanged': {
     what: "HEAD is what it was when the stage started",
@@ -523,8 +529,7 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
       const c = context(args);
       const range = flag(args, 'range') || `${c.values.base_commit}..HEAD`;
       const diff = git(c.folder, 'diff', '-U0', range, '--', '*.html', '*.scss', '*.css').stdout;
-      const bad = /style=|\[style\.|\b(font-family|font-weight|font-size|line-height|letter-spacing)\s*:\s*(?!var\(|\$|inherit|initial|unset)[^;]+|#[0-9a-fA-F]{3,8}\b|\b(rgb|rgba|hsl|hsla)\(/;
-      const lines = diff.split(/\r?\n/).filter((l) => l.startsWith('+') && !l.startsWith('+++') && bad.test(l));
+      const lines = diff.split(/\r?\n/).filter((l) => l.startsWith('+') && !l.startsWith('+++') && LITERAL_STYLE.test(l));
       return lines.length ? unmet(...lines.slice(0, 10).map((l) => `Adds: ${l.slice(1).trim()}`)) : met('No literal styles added.');
     },
   },
