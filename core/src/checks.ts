@@ -15,7 +15,7 @@ import type { Args } from './kernel.ts';
 import { workVault } from './paths.ts';
 import { repoNoteProblems } from './reponotes.ts';
 import { getGateResults } from './state.ts';
-import { placeholderValues } from './validator.ts';
+import { placeholderValues, stageMarkdown } from './validator.ts';
 import { asBool, getSection, linkTarget, phaseSection, readText, safeMarkdown, splitNote } from './vault.ts';
 import { checkWorkflowRules } from './rules.ts';
 import { cacheOrderProblems, designRuleIds, parseDesignAnswer, parseReviewAnswer, parseTriageAnswer } from './batch.ts';
@@ -521,6 +521,13 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
       const repo = getRepo(c.values.repo);
       const v = gatesPassedOn(readGateRows(c.item.name), head, groupGates(repo.name, repo.gates));
       return v.ok ? met(v.why) : unmet(v.why);
+    },
+  },
+  markdown: {
+    what: 'what the stage wrote in the note and the plan doc is Markdown that Obsidian can show (common.R19; every closer runs it)',
+    run(args) {
+      const problems = stageMarkdown(context(args));
+      return problems.length ? unmet(...problems) : met('The Markdown is fine.');
     },
   },
   'no-literal-styles': {

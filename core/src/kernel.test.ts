@@ -5,13 +5,13 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { close, EFFECTS } from './closers.ts';
 import { getFinding, getItem, list, listItems, num, prop, readStatus } from './items.ts';
-import { parseArgs, Refusal, today, writeItem } from './kernel.ts';
+import { parseArgs, Refusal, today, writeItem, writeNoteBody } from './kernel.ts';
 import { stopHook } from './hooks.ts';
 import { loadWorkflow } from './definitions.ts';
 import { buildPrompt } from './sessions.ts';
 import { clearPutBack, claim, dispatchAgent, escalateToHuman, getGateResults, machineStatus, nextTime, recordDecision, sessionEnded } from './state.ts';
 import { tickFingerprint } from './tick.ts';
-import { ownershipProblems, phasesBuiltMeanwhile, stageContext } from './validator.ts';
+import { ownershipProblems, phasesBuiltMeanwhile, stageContext, stageMarkdown, validate } from './validator.ts';
 import { createTask, nightOf, recordFinding, routeOf } from './tasks.ts';
 import { makeWorld } from './testing/world.ts';
 import type { World } from './testing/world.ts';
@@ -81,6 +81,24 @@ describe('createTask', () => {
   it("writes triage's --note under the plan line", () => {
     const name = task('Beta 5', '--note', 'its fix is a design choice: show options (D10) when building');
     expect(item(name).text).toMatch(/^\*\*Plan:\*\*.*\n\n\*\*Note from triage:\*\* its fix is a design choice: show options \(D10\) when building$/m);
+  });
+});
+
+describe('Markdown Obsidian can show (common.R19)', () => {
+  it('is escaped in whatever the kernel writes, and asked of what a stage wrote itself', () => {
+    task('Beta 1');
+    startBuild('Beta 1');
+    const note = item('Beta 1').path;
+    // The kernel's own writing: a reason with a raw tag (the pilot's first review note, 12/15).
+    withLock(() => writeNoteBody(item('Beta 1'), (t) => setSection(t, 'Break it', ['- Decision: fix in the item, because POST /api/pay/<id>.'])));
+    expect(fs.readFileSync(note, 'utf8')).toContain('/api/pay/\\<id>.');
+    const problems = (): string[] => stageMarkdown(stageContext('Beta 1', 'build', 'requestReview'));
+    expect(problems()).toEqual([]);
+    // The stage's, written with its own tools.
+    fs.writeFileSync(note, setSection(fs.readFileSync(note, 'utf8'), 'Hand-over', ['- **Built:** GET /api/x/<id>']));
+    expect(problems()).toEqual([expect.stringMatching(/^the note, line \d+: a raw <id> is an HTML tag/)]);
+    const v = validate(stageContext('Beta 1', 'build', 'requestReview'), { judges: false });
+    expect(v.verdicts.find((x) => x.id === 'common.R19')).toMatchObject({ ok: false });
   });
 });
 

@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
+import { escapeTags } from './markdown.ts';
 import { dryRunOnCopy, lockPath, workVault } from './paths.ts';
 
 export type PropertyValue = string | number | boolean | null | string[];
@@ -148,7 +149,8 @@ export function writeText(file: string, text: string, expected?: string): void {
   }
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const temp = `${file}.partial`;
-  fs.writeFileSync(temp, text, 'utf8');
+  // Whatever the text came from (a model's answer, a finding, a reason), Obsidian has to be able to show it.
+  fs.writeFileSync(temp, inVault && file.endsWith('.md') ? escapeTags(text) : text, 'utf8');
   // Obsidian or a virus scanner can hold the file for a moment.
   for (let attempt = 0; ; attempt++) {
     try {

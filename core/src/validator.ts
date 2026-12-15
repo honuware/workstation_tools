@@ -13,6 +13,7 @@ import { git, revParse } from './git.ts';
 import { itemHistory, runHistory } from './history.ts';
 import { getProject, getRepo, getItem, listItems, prop, slotPlace } from './items.ts';
 import type { Item } from './items.ts';
+import { markdownProblems } from './markdown.ts';
 import { displayTime, toolsDir, workflowDir, workVault } from './paths.ts';
 import { bodyParts, linkTarget, parseProperties, phaseSection, readText, writeText } from './vault.ts';
 
@@ -456,6 +457,18 @@ export interface Validation {
   judgesPending: Criterion[];
 }
 
+/** What the stage wrote that Obsidian would show wrongly, in the note and the plan doc: lines that were there before aren't its. */
+export function stageMarkdown(ctx: Pick<StageContext, 'item' | 'run' | 'values'>): string[] {
+  if (!ctx.item || !ctx.run) return [];
+  const out: string[] = [];
+  for (const [file, start, label] of [[ctx.item.path, 'start-note.md', 'the note'], [ctx.values.doc, 'start-doc.md', 'the plan doc']]) {
+    const before = path.join(ctx.run, start);
+    if (!file || !fs.existsSync(file) || !fs.existsSync(before)) continue;
+    out.push(...markdownProblems(readText(file), readText(before)).map((p) => `${label}, ${p}`));
+  }
+  return out.slice(0, 10);
+}
+
 /** Runs the stage's Done when: command and trace checks, the ownership checks, then (if asked, and all those pass) the judge. */
 export function validate(ctx: StageContext, options: { judges: boolean; transcriptPath?: string }): Validation {
   const prompt = readText(ctx.promptFile);
@@ -471,6 +484,8 @@ export function validate(ctx: StageContext, options: { judges: boolean; transcri
     if (c.kind === 'command') verdicts.push(checkCommand(c, ctx));
     else if (c.kind === 'trace') verdicts.push(checkTrace(c, ctx, calls));
   }
+  const markdown = stageMarkdown(ctx);
+  if (markdown.length) verdicts.push({ id: 'common.R19', kind: 'command', ok: false, why: `Markdown that Obsidian can't show: ${markdown.join(' / ')}` });
   const ownership = ownershipProblems(ctx);
   const judges = criteria.filter((c) => c.kind === 'judge');
   if (!options.judges || verdicts.some((v) => !v.ok) || ownership.length) return { verdicts, ownership, judgesPending: judges };
