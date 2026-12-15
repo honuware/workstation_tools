@@ -428,6 +428,12 @@ export interface StartOptions {
   wait?: boolean;
 }
 
+/** What dispatchAgent wrote about the attempt before this one, if there was one. */
+function lastAttemptNote(run: string): string {
+  const file = path.join(run, 'last-attempt.md');
+  return fs.existsSync(file) ? '\n' + readText(file) : '';
+}
+
 /** Writes the run's prompt.md, command.json and session.json, then starts the runner. Returns its process id. */
 export function startSession(o: StartOptions): number {
   const workflow = loadWorkflow();
@@ -439,7 +445,7 @@ export function startSession(o: StartOptions): number {
   const { model, effort } = modelAndEffort(def, o.item);
   const prompt = o.resume
     ? 'You were interrupted (a restart, a low-memory stop or the usage limit) and are resumed now. Follow common.R16 before anything else: run `git status` and `wst getTaskStatus`, then carry on with your stage and end with its closer.\n'
-    : buildPrompt(def, o.item, o.run, o.extra) + (o.dryRun ? DRY_RUN_NOTE : '');
+    : buildPrompt(def, o.item, o.run, o.extra) + lastAttemptNote(o.run) + (o.dryRun ? DRY_RUN_NOTE : '');
   fs.writeFileSync(path.join(o.run, o.resume ? `prompt-resume-${Date.now()}.md` : 'prompt.md'), prompt);
   const c = claudeProgram();
   const args = [...c.prefix, ...sessionArgs(def, o.run, model, effort, { sessionId, resume: !!o.resume })];

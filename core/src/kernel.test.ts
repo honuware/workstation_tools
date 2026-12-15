@@ -9,7 +9,7 @@ import { parseArgs, Refusal, today, writeItem } from './kernel.ts';
 import { stopHook } from './hooks.ts';
 import { loadWorkflow } from './definitions.ts';
 import { buildPrompt } from './sessions.ts';
-import { claim, dispatchAgent, escalateToHuman, getGateResults, machineStatus, nextTime, recordDecision, sessionEnded } from './state.ts';
+import { clearPutBack, claim, dispatchAgent, escalateToHuman, getGateResults, machineStatus, nextTime, recordDecision, sessionEnded } from './state.ts';
 import { tickFingerprint } from './tick.ts';
 import { ownershipProblems, phasesBuiltMeanwhile, stageContext } from './validator.ts';
 import { createTask, nightOf, recordFinding, routeOf } from './tasks.ts';
@@ -621,6 +621,45 @@ describe('findings (C6)', () => {
     expect(findingFile).toContain(`[[${fixed}]]`);
     expect(findingFile).toContain('What happened: it broke.');
     expect(buildPrompt(loadWorkflow().stages.get('breakit-review')!, review, prop(review, 'run'))).toContain(`git diff ${fixStart}..HEAD`);
+  });
+
+  it('a new attempt carries the stage on: from where the stage started, told what is done and what is not (the pilot, 12/15)', () => {
+    const name = task('Beta 1');
+    const { folder, run: first } = startBuild(name);
+    const started = JSON.parse(fs.readFileSync(path.join(first, 'start.json'), 'utf8')).head;
+    const work = w.commit(folder, 'page.txt', 'page\n', 'The work');
+    fs.writeFileSync(path.join(first, 'end.json'), JSON.stringify({ reason: 'its turn cap' }));
+    fs.writeFileSync(path.join(first, 'hooks.jsonl'), [
+      JSON.stringify({ hook: 'stop', allow: false, unmet: ['C1 (command): nothing yet'] }),
+      JSON.stringify({ hook: 'stop', allow: false, unmet: ['C6 (command): run-5 started before the last commit.'] }),
+      JSON.stringify({ hook: 'guard', tool: 'Bash', allow: true }),
+    ].join('\n') + '\n');
+    Object.assign(process.env, { WST_ITEM: '', WST_STAGE: '' });
+    const file = item(name).path;
+    const set = (v: Record<string, unknown>): void => fs.writeFileSync(file, setProperties(fs.readFileSync(file, 'utf8'), v as never));
+    set({ stage_state: 'pending', attempts: 1 });
+    dispatchAgent(args(name));
+    const second = prop(item(name), 'run');
+    expect(second).not.toBe(first);
+    expect(JSON.parse(fs.readFileSync(path.join(second, 'start.json'), 'utf8')).head).toBe(started);
+    const told = fs.readFileSync(path.join(second, 'last-attempt.md'), 'utf8');
+    expect(told).toContain('(its turn cap)');
+    expect(told).toContain(`${started.slice(0, 9)}..HEAD`);
+    expect(told).toContain('C6 (command): run-5 started before the last commit.');
+    expect(told).not.toContain('C1 (command)');
+    expect(told).toContain(`none has passed on \`${work.slice(0, 9)}\``);
+    // Blocked and put back by Mason, whose budgets start at 0: still the same stage, still carried on.
+    set({ stage_state: 'pending', attempts: 3, blocked_reason: 'the build stage ended 3 times' });
+    expect(clearPutBack()).toEqual([name]);
+    expect(prop(item(name), 'attempts')).toBe('0');
+    dispatchAgent(args(name));
+    expect(JSON.parse(fs.readFileSync(path.join(prop(item(name), 'run'), 'start.json'), 'utf8')).head).toBe(started);
+    // The next stage starts where it is.
+    set({ stage: 'review', stage_state: 'pending', attempts: 0 });
+    dispatchAgent(args(name));
+    const review = prop(item(name), 'run');
+    expect(JSON.parse(fs.readFileSync(path.join(review, 'start.json'), 'utf8')).head).toBe(work);
+    expect(fs.existsSync(path.join(review, 'last-attempt.md'))).toBe(false);
   });
 
   it("replaces a finding filed as the wrong kind, and sends an earlier run's undecided ones to triage too (the pilot's 12.4a, 12/15)", () => {

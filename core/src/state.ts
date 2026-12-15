@@ -6,7 +6,7 @@ import path from 'node:path';
 import { budget } from './definitions.ts';
 import { mayStart, shareFor } from './credit.ts';
 import { gatesPassedOn, groupGates, latestPerGate, readGateRows, sameCommit } from './gates.ts';
-import { git, gitOut, revParse } from './git.ts';
+import { git, gitOut, isAncestor, revParse } from './git.ts';
 import { itemHistory } from './history.ts';
 import {
   comparisonFor, FINISHED, getItem, getProject, getRepo, itemSlug, list, listItems, listProjects, listRepos, num, openTweaks, prop, readStatus, slotPlace, writeStatus,
@@ -206,6 +206,51 @@ function resumeStage(item: Item, args: Args): string[] {
   return [`resumed ${item.name}'s ${prop(item, 'stage')} (resume ${resumes} of ${limit})`, `run folder: ${run}`];
 }
 
+interface LastAttempt { run: string; head: string; ended: string; unmet: string[] }
+
+/**
+ * The attempt before this one, when it was at the same stage: where the stage started, why it ended, and what its
+ * Stop hook last found unmet. Without the stage's start, the break-it review of a restarted fix read no commits at
+ * all, and the checks that ask "did a page change?" saw none (the pilot, 12/15).
+ */
+export function lastAttempt(run: string, stage: string, folder: string, head: string): LastAttempt | null {
+  const json = (name: string): Record<string, unknown> => {
+    try {
+      return JSON.parse(readText(path.join(run, name))) as Record<string, unknown>;
+    } catch {
+      return {};
+    }
+  };
+  if (!run || json('start.json').stage !== stage) return null;
+  const started = String(json('start.json').head ?? '');
+  const hooks = path.join(run, 'hooks.jsonl');
+  const stops = fs.existsSync(hooks) ? readText(hooks).split(/\r?\n/).filter((l) => l.includes('"hook":"stop"')) : [];
+  let unmet: string[] = [];
+  try {
+    const stop = JSON.parse(stops.pop() ?? '{}') as { allow?: boolean; unmet?: string[] };
+    unmet = stop.allow ? [] : stop.unmet ?? [];
+  } catch {
+    /* half a line: the runner was stopped while writing it */
+  }
+  // A branch that was rebased since no longer holds the old start.
+  return { run, head: started && isAncestor(folder, started, head) ? started : '', ended: String(json('end.json').reason ?? ''), unmet };
+}
+
+/** What a new attempt is told first, so it carries on and doesn't do the stage over. */
+function lastAttemptText(item: Item, last: LastAttempt, head: string): string {
+  const passed = latestPerGate(readGateRows(item.name).filter((r) => sameCommit(r.commit, head))).filter((r) => r.passed);
+  return [
+    '## What the last attempt left', '',
+    `An earlier attempt at this stage ended${last.ended ? ` (${last.ended})` : ''} before its closer ran. Its commits are on the branch and its writing is in the note. **Carry on from there: check what's done, and do only what's left.**`, '',
+    `- **The stage's commits:** \`git log --oneline ${(last.head || head).slice(0, 9)}..HEAD\`. The stage's starting commit is \`${(last.head || head).slice(0, 9)}\`, not today's \`HEAD\`.`,
+    passed.length
+      ? `- **Gates already passed on \`${head.slice(0, 9)}\`:** ${passed.map((r) => `${r.gate} (${r.line})`).join('; ')}. Don't run them again unless you commit something.`
+      : `- **Gates:** none has passed on \`${head.slice(0, 9)}\` yet.`,
+    ...(last.unmet.length ? ['- **Unmet when it last tried to finish** (some may be done since; check each):', ...last.unmet.map((u) => `  - ${u.replace(/\s+/g, ' ').slice(0, 700)}`)] : []),
+    '',
+  ].join('\n');
+}
+
 /** --restart: an ended or too-old stage counts one attempt and starts again from its prompt. */
 function restartStage(item: Item): Item {
   if (prop(item, 'stage_state') !== 'running') return item;
@@ -254,6 +299,9 @@ const isPutBack = (item: Item): boolean => ['active', 'queued'].includes(prop(it
  */
 export function clearPutBack(): string[] {
   return withLock(() => listItems().filter(isPutBack).map((item) => {
+    // For dispatchAgent, once the properties no longer say it: the next run carries this one on.
+    const run = prop(item, 'run');
+    if (run && fs.existsSync(run)) fs.writeFileSync(path.join(run, 'put-back.json'), JSON.stringify({ at: localStamp() }));
     writeItem(item, { ...STAGE_BUDGETS, blocked_reason: '', waiting: '', waiting_since: '' });
     return item.name;
   }));
@@ -369,7 +417,11 @@ export function dispatchAgent(args: Args): string[] {
     values.session_started = localStamp();
     const written = writeItem(item, values);
     const head = headOf(folder);
-    snapshot(run, written, plan.stage, head, revParse(repo.folder, `refs/heads/${repo.main}`));
+    // A new attempt at the same stage: its work starts where the stage did, not where the last attempt stopped.
+    const again = putBack || num(item, 'attempts') > 0 || (!!prop(item, 'run') && fs.existsSync(path.join(prop(item, 'run'), 'put-back.json')));
+    const last = again ? lastAttempt(prop(item, 'run'), plan.stage, folder, head) : null;
+    snapshot(run, written, plan.stage, last?.head || head, revParse(repo.folder, `refs/heads/${repo.main}`));
+    if (last) fs.writeFileSync(path.join(run, 'last-attempt.md'), lastAttemptText(item, last, head));
     if (plan.stage === 'breakit-review') {
       placeholders.finding_file = path.join(run, 'finding.md');
       fs.writeFileSync(placeholders.finding_file, reviewFindings);
