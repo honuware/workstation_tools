@@ -268,15 +268,30 @@ export function runJudge(c: Criterion, ctx: StageContext, calls: ToolCall[]): Ve
     .replace('{evidence}', () => evidence(ctx, calls).map((f) => `\`${f}\``).join(', '));
   const env = { ...process.env };
   delete env.ANTHROPIC_API_KEY;
-  const args = ['-p', '--model', def.model, '--max-turns', String(def.maxTurns), '--output-format', 'text', '--allowedTools', 'Read,Grep,Glob'];
+  // `--setting-sources local`, as every stage session: Mason's own ~\.claude\settings.json (its hooks, its
+  // allow rules, and 2.1.347's warnings about them) has no say in a verdict.
+  const args = ['-p', '--model', def.model, '--max-turns', String(def.maxTurns), '--output-format', 'text', '--allowedTools', 'Read,Grep,Glob', '--setting-sources', 'local'];
   const settings = path.join(workflowDir(), 'settings', `${def.settings}.json`);
   if (fs.existsSync(settings)) args.push('--settings', settings);
   // Found the way the stage sessions are (claudeProgram), not through cmd.exe's own search of the path.
   const c2 = claudeProgram();
   const r = spawnSync(c2.program, [...c2.prefix, ...args], { input: text, encoding: 'utf8', env, windowsHide: true, timeout: 600_000, shell: process.platform === 'win32' && c2.program === 'claude' });
-  const last = (r.stdout ?? '').trim().split(/\r?\n/).filter((l) => l.trim()).pop() ?? '';
-  const m = last.trim().match(/^VERDICT: (pass|fail: (.+))$/);
-  if (!m) return { id: c.id, kind: c.kind, ok: false, why: `the judge didn't answer with a verdict line (${(r.stderr || last).trim().slice(0, 200) || 'no output'})` };
+  return judgeVerdict(c, r.stdout ?? '', r.stderr ?? '');
+}
+
+/**
+ * The verdict in a judge's answer: its last line, `VERDICT: pass` or `VERDICT: fail: <why>`, also
+ * when the model set it in bold. Without one, the refusal quotes that last line (what the judge did
+ * say) before anything on stderr, which a warning from Claude Code can fill.
+ */
+export function judgeVerdict(c: Criterion, stdout: string, stderr: string): Verdict {
+  const last = (stdout.trim().split(/\r?\n/).filter((l) => l.trim()).pop() ?? '').trim();
+  const bare = last.replace(/^(\*\*|__)(.*)\1$/, '$2').trim();
+  const m = bare.match(/^VERDICT: (pass|fail: (.+))$/);
+  if (!m) {
+    const said = [last && `its last line: ${last.slice(0, 200)}`, stderr.trim() && `stderr: ${stderr.trim().slice(0, 200)}`].filter(Boolean).join('; ');
+    return { id: c.id, kind: c.kind, ok: false, why: `the judge didn't answer with a verdict line (${said || 'no output'})` };
+  }
   return { id: c.id, kind: c.kind, ok: m[1] === 'pass', why: m[2] ?? '' };
 }
 

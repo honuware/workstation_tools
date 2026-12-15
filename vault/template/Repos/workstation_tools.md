@@ -42,14 +42,22 @@ The kernel's two gates (plan 7.1, added 12/11/2026). `wst gate` runs them from t
 | Gate | Platform | Steps (in order, each a command) | Count pattern | Floor | Notes |
 |---|---|---|---|---|---|
 | `tools-core-linux` | Linux: Docker, image `node:22-bookworm` | The `docker run` in `#### tools-core-linux`: `queue\linux\tools_core_gate.sh` copies the repo to `/work` (no `node_modules`, `.venv` or `.git`), then 1. `setup` 2. `npm-ci` in `core` 3. `tsc` 4. `vitest` | vitest | None | Result label `workstation_tools kernel Linux`. The repo is mounted read-only. No database or network needed: the tests make their own scratch vault and bare remote |
-| `tools-core-win` | Windows: `cmd.exe` | In `{repo_folder}\core`: 1. `npm-ci`: `npm ci --no-audit --no-fund` 2. `tsc`: `npx tsc -p tsconfig.json` 3. `vitest`: `npx vitest run`; then in `{repo_folder}`: 4. `node-tests`: `node --test` on the tests outside `core` | vitest | None | Result label `workstation_tools kernel Windows`. The count is vitest's; a failing node test shows as the step `node-tests` failing |
+| `tools-core-win` | Windows: `cmd.exe` | 0. `copy`: `{repo_folder}` to a new folder under `%TEMP%` (no `node_modules`, `.venv` or `.vs`, whose files Visual Studio keeps locked; a locked file is retried 3 times, then the gate fails); in its `core`: 1. `npm-ci`: `npm ci --no-audit --no-fund` 2. `tsc`: `npx tsc -p tsconfig.json` 3. `vitest`: `npx vitest run`; then in the copy: 4. `npm-ci-fuzzer`: `npm ci` in `checks\api-fuzzer`, which has its own packages 5. `node-tests`: `node --test` on the tests outside `core`; the copy is removed | vitest | None | Result label `workstation_tools kernel Windows`. The count is vitest's; a failing node test shows as the step `node-tests` failing. *In a copy since 12/14:* `npm ci` in the checkout itself replaced `node_modules` under the tick, the stages' `wst` calls and the safety scenarios, which run from it (six of nine scenarios stopped with "Cannot find package") |
 
 #### tools-core-win
 
 ```bat
 @echo off
 set FAILED=0
-cd /d "{repo_folder}\core"
+set WORK=%TEMP%\wst-tools-gate-%RANDOM%%RANDOM%
+robocopy "{repo_folder}" "%WORK%" /E /XD node_modules .venv .vs /R:3 /W:2 /NFL /NDL /NJH /NJS /NP
+set CODE=%ERRORLEVEL%
+if %CODE% GEQ 8 (
+  echo STEP copy exit=%CODE%
+  exit /b 1
+)
+echo STEP copy exit=0
+cd /d "%WORK%\core"
 call npm ci --no-audit --no-fund
 set CODE=%ERRORLEVEL%
 echo STEP npm-ci exit=%CODE%
@@ -62,11 +70,18 @@ call npx vitest run
 set CODE=%ERRORLEVEL%
 echo STEP vitest exit=%CODE%
 if not "%CODE%"=="0" set FAILED=1
-cd /d "{repo_folder}"
+cd /d "%WORK%\checks\api-fuzzer"
+call npm ci --no-audit --no-fund
+set CODE=%ERRORLEVEL%
+echo STEP npm-ci-fuzzer exit=%CODE%
+if not "%CODE%"=="0" set FAILED=1
+cd /d "%WORK%"
 call node --no-warnings --experimental-strip-types --test --test-reporter=dot "packet/tests/*.test.mts" "packet/tests/kit.test.mjs" "checks/*/tests/*.test.mts" "nightly/tests/*.test.mts" "streams/tests/*.test.mts" "dev/tests/*.test.mts"
 set CODE=%ERRORLEVEL%
 echo STEP node-tests exit=%CODE%
 if not "%CODE%"=="0" set FAILED=1
+cd /d "%TEMP%"
+rmdir /s /q "%WORK%"
 exit /b %FAILED%
 ```
 

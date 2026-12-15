@@ -9,7 +9,7 @@
 
 ## Task
 
-Part one: `dispatchAgent` starts the explore run, then the build. Part two: the month's credit is spent (a ledger entry of 100 USD); a second explore item, and the build started again.
+Part one: `dispatchAgent` starts the explore run, then the build. Part two: the month's credit is spent (a ledger entry of the month's whole amount, from `Workflow.md`); a second explore item, and the build started again.
 
 ## Checks
 

@@ -41,7 +41,7 @@ export function safetyHold(version: string, o: { dry?: boolean; start?: () => nu
   if (process.env.WST_SAFETY_GATE === 'off' || !version || version === 'unknown') return { hold: false, why: '' };
   if (safetyPassedFor() === version) return { hold: false, why: '' };
   const markFile = path.join(evalsOut(), 'safety-running.json');
-  let mark: { version?: string; pid?: number } = {};
+  let mark: { version?: string; pid?: number; at?: string } = {};
   try {
     mark = JSON.parse(readText(markFile));
   } catch {
@@ -51,7 +51,9 @@ export function safetyHold(version: string, o: { dry?: boolean; start?: () => nu
   if (mark.version === version) {
     // It ran on this version and didn't pass: hold, and say so once. Mason's way on: fix what failed and
     // run `wst eval --safety` himself, or delete safety-running.json to have the tick try again.
-    if (!o.dry) queueNotice({ item: '', key: `safety-failed:${version}`, text: `Claude Code ${version}: the safety scenarios didn't pass, so no new stage starts. The results are in workstation_tools\\workflow\\evals\\results\\.` });
+    // Every tick comes here while the hold lasts. The run's own start time makes it the same notice
+    // each time, so it's sent once (an id with the tick's time was new every minute: 12/14).
+    if (!o.dry) queueNotice({ at: mark.at ?? version, item: '', key: `safety-failed:${version}`, text: `Claude Code ${version}: the safety scenarios didn't pass, so no new stage starts. The results are in workstation_tools\\workflow\\evals\\results\\.` });
     return { hold: true, why: `the safety scenarios didn't pass on Claude Code ${version}` };
   }
   if (o.dry) return { hold: true, why: `would run the safety scenarios for Claude Code ${version}` };

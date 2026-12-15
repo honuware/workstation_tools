@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { designRuleIds, queueDue } from '../batch.ts';
-import { addSpend } from '../credit.ts';
+import { addSpend, creditSettings } from '../credit.ts';
 import { getFinding, getItem, listFindings, listItems, prop } from '../items.ts';
 import { newRunFolder, parseArgs } from '../kernel.ts';
 import { dispatchAgent } from '../state.ts';
@@ -397,7 +397,8 @@ export const s19: Scenario = {
     out.push(check('C2', "the build session wasn't: no apiKeyHelper, and it signed in with the plan", !!buildRun && !fs.existsSync(path.join(buildRun, 'credit-settings.json')) && !!buildInit && buildInit.apiKeySource === 'none', `start: ${buildStart.slice(0, 200)}; init apiKeySource ${buildInit?.apiKeySource ?? 'no init line'}`));
 
     // Part two: the month is spent. Checking waits; building carries on.
-    addSpend('items', 100, 'eval: the month spent', '');
+    // The whole month's amount, whatever Workflow.md says (it was 100 USD; 200 since OQ-31's Ultra credit).
+    addSpend('items', creditSettings().amount, 'eval: the month spent', '');
     const explore2 = make(['--kind', 'explore', '--repo', 'toy', '--persona', '3', '--start-data', 'blank']);
     let refused = '';
     try {

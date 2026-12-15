@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CriterionError, fillPlaceholders, isDoneWhenLine, parseCommand, parseDoneWhen, parseTrace, partHappened, splitCommand, toolCalls } from './criteria.ts';
 import type { ToolCall } from './criteria.ts';
-import { checkTrace, docProblems, runFilesWritten, toolCallEvidence } from './validator.ts';
+import { checkTrace, docProblems, judgeVerdict, runFilesWritten, runJudge, toolCallEvidence } from './validator.ts';
 
 describe("the judge's tool-calls.txt", () => {
   // Native paths: the gate runs on Linux too, where a C:\ path is one name.
@@ -78,6 +78,42 @@ describe('Done when', () => {
     expect(() => parseDoneWhen('## Done when\n- C1 *(guess)* x')).toThrow(CriterionError);
     expect(() => parseDoneWhen('## Done when\n- C1 *(trace)* x')).toThrow(/must/);
     expect(() => parseDoneWhen('## Done when\n- C1 *(command; only: tuesday)* x')).toThrow(/tuesday/);
+  });
+});
+
+describe("the judge's verdict", () => {
+  const criterion = parseDoneWhen('## Done when\n- C9 *(judge)* The note is tidy.')[0];
+
+  it('reads the last line, plain or in bold, pass or fail with its reason', () => {
+    expect(judgeVerdict(criterion, 'I read the note.\nVERDICT: pass\n', '')).toMatchObject({ ok: true, why: '' });
+    expect(judgeVerdict(criterion, 'I read the note.\n**VERDICT: pass**', '')).toMatchObject({ ok: true });
+    expect(judgeVerdict(criterion, 'VERDICT: fail: the Hand-over explains its reasoning (rule 7)', '')).toMatchObject({ ok: false, why: 'the Hand-over explains its reasoning (rule 7)' });
+  });
+
+  it("without one, quotes what the judge said before a warning on stderr (2.1.347's settings warning hid it)", () => {
+    const v = judgeVerdict(criterion, 'The note looks fine to me.', 'Permission allow rule (settings.json): Write(//**) is not matched');
+    expect(v.ok).toBe(false);
+    expect(v.why).toMatch(/its last line: The note looks fine to me\.; stderr: Permission allow rule/);
+    expect(judgeVerdict(criterion, 'VERDICT: pass\nand one more thought', '').ok).toBe(false);
+    expect(judgeVerdict(criterion, '', '').why).toMatch(/no output/);
+  });
+
+  it("runs with --setting-sources local, like every stage session, so Mason's own settings have no say", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-judge-'));
+    const seen = path.join(dir, 'argv.json');
+    const fake = path.join(dir, 'fake-claude.mjs');
+    fs.writeFileSync(fake, `import fs from 'node:fs';\nfs.writeFileSync(${JSON.stringify(seen)}, JSON.stringify(process.argv.slice(2)));\nprocess.stdout.write('Checked.\\n**VERDICT: pass**\\n');\n`);
+    const prompt = path.join(dir, 'prompt.md');
+    fs.writeFileSync(prompt, '# A stage\n');
+    process.env.WST_CLAUDE = fake;
+    try {
+      const v = runJudge(criterion, { item: null, stage: 'build', closer: 'requestReview', promptFile: prompt, run: dir, folder: '', values: {}, conditions: new Set() }, []);
+      expect(v.ok).toBe(true);
+      const argv: string[] = JSON.parse(fs.readFileSync(seen, 'utf8'));
+      expect(argv[argv.indexOf('--setting-sources') + 1]).toBe('local');
+    } finally {
+      delete process.env.WST_CLAUDE;
+    }
   });
 });
 
