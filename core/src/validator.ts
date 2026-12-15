@@ -231,6 +231,9 @@ function evidence(ctx: StageContext, calls: ToolCall[]): string[] {
       /* the phase check is a command criterion's */
     }
   }
+  // What the session was told to do, whole. With only the rules its criterion names, a judge refused a dispatcher
+  // for recording the kernel's refusal, as another part of the prompt says to (scenario 12, 12/15).
+  if (ctx.promptFile && fs.existsSync(ctx.promptFile)) write('instructions.md', readText(ctx.promptFile));
   // The kernel's own record, in a file of its own. A judge asked about the item's history had to find it in
   // tool-calls.txt, and twice said an event there wasn't (scenario 13, 12/14): a good merge was blocked.
   if (ctx.item) write('history.txt', itemHistory(ctx.item.name, { events: true }).join('\n'));

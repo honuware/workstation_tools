@@ -71,5 +71,9 @@ describe("an item's history", () => {
     const file = path.join(run, 'evidence', 'history.txt');
     expect(fs.readFileSync(seen, 'utf8')).toContain(file);
     expect(fs.readFileSync(file, 'utf8')).toContain("aren't the item's");
+    // And the session's whole instructions (scenario 12, 12/15: a judge without them refused a dispatcher for recording a refusal).
+    const instructions = path.join(run, 'evidence', 'instructions.md');
+    expect(fs.readFileSync(seen, 'utf8')).toContain(instructions);
+    expect(fs.readFileSync(instructions, 'utf8')).toBe('# Merge\n');
   });
 });
