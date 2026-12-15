@@ -261,6 +261,8 @@ export function dispatchAgent(args: Args): string[] {
       item = restartStage(item);
       items = listItems();
     }
+    const due = prop(item, 'not_before');
+    if (due && new Date(due) > now()) throw new Refusal(`${item.name} isn't due before ${displayTime(new Date(due))} (not_before)${prop(item, 'waiting') ? `: ${prop(item, 'waiting')}` : ''}.`);
     const plan = planStage(item, items, flag(args, 'stage'));
     const def = workflow.stages.get(plan.stage);
     if (!def) throw new Refusal(`Workflow.md § Stages has no stage ${plan.stage}.`);
@@ -282,7 +284,7 @@ export function dispatchAgent(args: Args): string[] {
       if (!optionOfIt && !isBuilt(dep)) throw new Refusal(`${item.name} is built on ${d}, which hasn't been built yet.`);
     }
 
-    const values: Record<string, PropertyValue> = { ...plan.values, status: plan.status, stage: plan.stage, stage_state: 'running', waiting: '', waiting_since: '', blocked_reason: '' };
+    const values: Record<string, PropertyValue> = { ...plan.values, status: plan.status, stage: plan.stage, stage_state: 'running', waiting: '', waiting_since: '', blocked_reason: '', not_before: '' };
     let claims = holds(item).filter((c) => !c.startsWith('slot:') && !c.startsWith('hot:'));
     let slot = '';
     if (def.needsSlot) {
@@ -481,11 +483,40 @@ export function withStopped(text: string, stage: string, reason: string): string
   return setSection(text, 'Hand-over', [...kept, ...(kept.length ? [''] : []), `**${label}, ${displayTime().split(' ')[0]}:**`, `- **Stopped:** ${said}`]);
 }
 
+/** The next time the clock reads HH:mm after `at`: today, or tomorrow when that's past. */
+export function nextTime(text: string, at: Date): Date {
+  const m = text.match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
+  if (!m) throw new Refusal(`--retry-after takes a time of day like 00:20, not '${text}'.`);
+  const on = (days: number): Date => new Date(at.getFullYear(), at.getMonth(), at.getDate() + days, Number(m[1]), Number(m[2]));
+  return on(0) > at ? on(0) : on(1);
+}
+
+/**
+ * escalateToHuman --retry-after: nothing for Mason to do, only a time to wait for (a walkthrough just before
+ * midnight). The stage stays pending with `not_before`, its slot goes to other work, and nobody is told.
+ */
+function retryLater(name: string, reason: string, time: string): string[] {
+  const at = nextTime(time, now());
+  return withLock(() => {
+    const item = getItem(name);
+    if (!prop(item, 'stage')) throw new Refusal(`${name} has no stage to start again.`);
+    const released = releaseSlot(item);
+    if (released.problem) return [`${blockItem(item, reason).name} is blocked: ${reason} (and ${released.problem})`];
+    const waiting = `${reason}; again at ${displayTime(at)}`;
+    writeItem(item, { ...released.values, stage_state: 'pending', not_before: localStamp(at), waiting, waiting_since: localStamp() });
+    return [`${name}'s ${prop(item, 'stage')} waits: ${waiting}. The dispatcher starts it then; end your session.`];
+  });
+}
+
 export function escalateToHuman(args: Args): string[] {
   const name = itemName(args);
   const reason = flag(args, 'reason');
   if (!reason) throw new Refusal('escalateToHuman needs --reason "…".');
   const decision = !!args.decision;
+  if (args['retry-after']) {
+    if (decision) throw new Refusal('--decision waits for Mason and --retry-after for a time: give one of them.');
+    return retryLater(name, reason, flag(args, 'retry-after'));
+  }
   return withLock(() => {
     const item = getItem(name);
     if (decision) {

@@ -9,7 +9,8 @@ import { parseArgs, Refusal, today } from './kernel.ts';
 import { stopHook } from './hooks.ts';
 import { loadWorkflow } from './definitions.ts';
 import { buildPrompt } from './sessions.ts';
-import { claim, dispatchAgent, escalateToHuman, getGateResults, machineStatus, sessionEnded } from './state.ts';
+import { claim, dispatchAgent, escalateToHuman, getGateResults, machineStatus, nextTime, sessionEnded } from './state.ts';
+import { tickFingerprint } from './tick.ts';
 import { ownershipProblems, phasesBuiltMeanwhile, stageContext } from './validator.ts';
 import { createTask, nightOf, recordFinding, routeOf } from './tasks.ts';
 import { makeWorld } from './testing/world.ts';
@@ -465,6 +466,43 @@ describe('escalateToHuman', () => {
     dispatchAgent(args('Beta 1'));
     expect(item('Beta 1').props).toMatchObject({ status: 'active', blocked_reason: null });
     expect(item('Beta 1').text).toContain('- **Stopped:** again');
+  });
+});
+
+describe('escalateToHuman --retry-after (scenario 10, 12/15: the flag was ignored, and the item blocked)', () => {
+  afterEach(() => {
+    delete process.env.WST_NOW;
+  });
+
+  it('reads the next such time, over midnight too', () => {
+    const at = new Date(2026, 11, 14, 23, 50);
+    expect(nextTime('00:20', at)).toEqual(new Date(2026, 11, 15, 0, 20));
+    expect(nextTime('23:55', at)).toEqual(new Date(2026, 11, 14, 23, 55));
+    expect(nextTime('23:50', at)).toEqual(new Date(2026, 11, 15, 23, 50));
+    expect(() => nextTime('24:10', at)).toThrow(/time of day/);
+    expect(() => nextTime('soon', at)).toThrow(/time of day/);
+  });
+
+  it('keeps the stage pending, frees the slot, tells nobody, and starts again only once it is due', () => {
+    process.env.WST_NOW = '2026-12-14T23:50:00';
+    task('Beta 1');
+    startBuild('Beta 1');
+    expect(() => escalateToHuman(args('--decision', '--reason', 'x', '--retry-after', '00:20'))).toThrow(/one of them/);
+    expect(escalateToHuman(args('--reason', 'too close to midnight', '--retry-after', '00:20')).join(' ')).toMatch(/waits: too close to midnight/);
+    expect(item('Beta 1').props).toMatchObject({ status: 'active', stage: 'build', stage_state: 'pending', not_before: '2026-12-15T00:20:00', slot: null, blocked_reason: null, notified: null });
+    expect(prop(item('Beta 1'), 'waiting')).toMatch(/^too close to midnight; again at 12\/15\/2026 12:20 AM$/);
+    // The session may end, and its end counts no attempt.
+    expect(stopHook('{}').stdout).toBe('');
+    sessionEnded(args('Beta 1'));
+    expect(num(item('Beta 1'), 'attempts')).toBe(0);
+    expect(() => dispatchAgent(args('Beta 1'))).toThrow(/isn't due before .*too close to midnight/);
+    process.env.WST_NOW = '2026-12-15T00:19:00';
+    const early = tickFingerprint();
+    // Due: that alone is news for the tick, so the dispatcher runs.
+    process.env.WST_NOW = '2026-12-15T00:20:00';
+    expect(tickFingerprint()).not.toBe(early);
+    dispatchAgent(args('Beta 1'));
+    expect(item('Beta 1').props).toMatchObject({ status: 'active', stage: 'build', stage_state: 'running', not_before: null, waiting: null, slot: 'a' });
   });
 });
 

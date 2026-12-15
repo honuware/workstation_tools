@@ -33,7 +33,7 @@ The kernel checks every write against this file's tables: a property not listed,
 | `stage` | kernel | a stage in `Workflow.md` § Stages, or empty | |
 | `stage_state` | kernel | `pending`, `running`, `done`, or empty | |
 | `resume_stage` | kernel | a stage | Where a restack hands back to |
-| `not_before` | kernel | a time | Not dispatched before (the `ci` stage's next check) |
+| `not_before` | kernel | a time | Not dispatched before, refused by `dispatchAgent` (the `ci` stage's next check; a walkthrough stopped just before midnight); cleared when the stage starts |
 | `slot` | kernel | `a`, `b`, or empty | |
 | `holds` | kernel | a list of claims (below) | What the item holds now |
 | `branch`, `base`, `base_commit` | kernel (from `dispatchAgent`; `submitRestack` moves `base_commit` to where the branch now sits on its base) | a `claude/...` branch; a branch; a full commit | D15 |

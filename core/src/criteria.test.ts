@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CriterionError, fillPlaceholders, isDoneWhenLine, parseCommand, parseDoneWhen, parseTrace, partHappened, splitCommand, toolCalls } from './criteria.ts';
 import type { ToolCall } from './criteria.ts';
-import { checkTrace, docProblems, judgeVerdict, restoreLineEndings, runFilesWritten, runJudge, toolCallEvidence } from './validator.ts';
+import { checkTrace, docProblems, judgeVerdict, restoreLineEndings, runFilesWritten, runJudge, ruleFor, toolCallEvidence } from './validator.ts';
 
 describe("the judge's tool-calls.txt", () => {
   // Native paths: the gate runs on Linux too, where a C:\ path is one name.
@@ -29,6 +29,31 @@ describe("the judge's tool-calls.txt", () => {
     const edit = toolCallEvidence({ name: 'Edit', input: { file_path: path.join(run, 'breakit.md'), old_string: '4. couldn\'t try', new_string: `4. broke: B4. ${long(100)}` } } as ToolCall, 6, run);
     expect(edit).toContain('line 99');
     expect(edit).toMatch(/replacing:[\s\S]*couldn't try[\s\S]*with:/);
+  });
+
+  it('keeps a command with wst in it whole, and says where anything is cut', () => {
+    // Scenario 13, 12/15: the merge's summary and its closer in one command, cut at "Your tweaks: ".
+    const summary = `cat >> plan.md <<'EOF'\n${long(300)}\n- Your tweaks: none.\nEOF\n`;
+    const closed = toolCallEvidence({ name: 'Bash', input: { command: `${summary}wst submitMerge` } } as ToolCall, 1, run);
+    expect(closed).toContain('Your tweaks: none.');
+    expect(closed).not.toContain('more characters');
+    expect(toolCallEvidence({ name: 'Bash', input: { command: `cat <<'EOF'\n${long(100)}\nEOF` } } as ToolCall, 2, run)).toContain('line 99');
+    expect(toolCallEvidence({ name: 'Bash', input: { command: long(2000) } } as ToolCall, 3, run)).toMatch(/more characters\)$/);
+    expect(toolCallEvidence({ name: 'Write', input: { file_path: 'big.ts', content: long(300) } } as ToolCall, 4, run)).toMatch(/more characters\)$/);
+  });
+
+  it("gives the judge the rules that name its criterion, and the ones the criterion names", () => {
+    const prompt = '**x.R1 One** (D1):\n- a\n*(check: judge C3)*\n\n**x.R4 Four:** b *(check: judge C3)*\n\n**x.R6 Six:** c *(check: judge C4)*\n\n**x.R14 Other:** d *(check: kernel)*\n\n## Done when\n- C4 *(judge)* e';
+    expect(ruleFor(prompt, 'C4')).toBe('**x.R6 Six:** c *(check: judge C4)*');
+    const both = ruleFor(prompt, 'C4', "The candidates are the ones R4 makes ready; common.R1 isn't this prompt's.");
+    expect(both).toContain('x.R4 Four');
+    expect(both).toContain('x.R6 Six');
+    expect(both).not.toMatch(/x\.R1 |x\.R14/);
+    expect(ruleFor(prompt, 'C9', 'nothing named')).toBe('none');
+    // The dispatcher's own C4 speaks of R4, whose check is C3.
+    const dispatcher = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', 'dispatcher.md'), 'utf8');
+    const c4 = parseDoneWhen(dispatcher).find((c) => c.id === 'C4')!;
+    for (const r of ['R4 What each item needs', 'R6 Priority', 'R7 Filling']) expect(ruleFor(dispatcher, 'C4', c4.text)).toContain(`dispatcher.${r}`);
   });
 
   it('adds the files the session wrote in its run folder, not the kernel\'s', () => {

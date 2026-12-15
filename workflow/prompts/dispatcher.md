@@ -34,7 +34,7 @@ A restack goes before the item's next stage, and only at a stage boundary (never
 
 **dispatcher.R4 What each item needs next** (`Workflow.md` § Transitions):
 - `queued` with no stage: skip it if its project is `paused`, or it's `waiting-decision` or `blocked`. Then its dependencies: each must be `completed`, or have a branch and be past its build (`stage` isn't empty, and not `build` with `stage_state` other than `done`); a `rejected` or `dropped` one blocks it ("<dep> was rejected"); a missing one blocks it ("depends on '<dep>', which isn't a work item"); one still building makes it wait ("waits for <dep> to build"). Ready: **build** (an option item: **option**).
-- `stage_state: pending`: that stage.
+- `stage_state: pending`: that stage, once its `not_before` (if it has one) has passed. Until then it waits: record its `waiting` again as the reason.
 - `for-you`: open tweaks → **tweaks**; else signed off → **merge**; else nothing (it waits for Mason, holding no slot).
 - a **merge** waits while anything in its `depends_on` hasn't completed ("signed off; merges after <dep>").
 - `waiting-options`: when every option item is `option-ready` (two or more) and there's no comparison yet → **compare** (no slot). Otherwise "its options are being built (A ready, B building)".
@@ -59,8 +59,8 @@ Pass the base with `--base <branch>`; the kernel records the commit. *(check: ke
 
 **dispatcher.R7 Filling the slots** (D14):
 - stages that need no slot (`ci`, `compare`, `choose`) start whenever they're due;
-- the free slots are those no running stage holds; go down the ordered candidates and `wst dispatchAgent <item> --stage <stage> [--slot <s>]` until the free slots are used. An item already holding a slot continues in it;
-- **a refusal is that item's reason;** go on to the next candidate;
+- the free slots are those no running stage holds; go down the ordered candidates with `wst dispatchAgent <item> --stage <stage> [--slot <s>]`. An item already holding a slot continues in it;
+- **try every candidate R4 makes ready, in R6's order,** also one you expect to be refused (a hot-file clash, no slot left): the kernel's refusal, not your guess, **is that item's reason.** Then go on to the next candidate;
 - **at a stage boundary, a lower-priority item gives its slot to higher-priority work** that's ready and couldn't otherwise start: `wst release <item>` (its next stage waits, `pending`), then start the higher one. Nothing is stopped mid-stage;
 - an item waiting for Mason holds no slot.
 *(check: command C2; judge C4)*

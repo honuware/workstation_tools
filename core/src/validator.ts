@@ -184,8 +184,11 @@ function describe(part: ReturnType<typeof parseTrace>[number]): string {
 
 // ---------------------------------------------------------------- the judge
 
-/** The prompt rule that names this criterion in its check, if any. */
-export function ruleFor(prompt: string, id: string): string {
+/**
+ * The prompt's rules this criterion is judged by: those that name it in their check, and those its own text
+ * names (dispatcher C4 speaks of R4, whose check is C3: two judges said they couldn't tell without it, 12/15).
+ */
+export function ruleFor(prompt: string, id: string, criterion = ''): string {
   // A rule is a bullet (`- **build.R1 …**`) or a paragraph (`**dispatcher.R6 …**`) with its lines, up to the next rule or heading.
   const lines = prompt.split(/\r?\n/);
   const start = /^\s*(- )?\*\*[a-z-]+\.R\d+/;
@@ -195,7 +198,8 @@ export function ruleFor(prompt: string, id: string): string {
     let end = n + 1;
     while (end < lines.length && !start.test(lines[end]) && !/^#/.test(lines[end]) && !/^- C\d+ /.test(lines[end])) end++;
     const block = lines.slice(n, end).join('\n').trim();
-    if (new RegExp(`\\(check:[^)]*\\b${id}\\b`).test(block)) rules.push(block);
+    const own = block.match(/\.(R\d+)/)![1];
+    if (new RegExp(`\\(check:[^)]*\\b${id}\\b`).test(block) || new RegExp(`(?<![\\w.-])${own}\\b`).test(criterion)) rules.push(block);
   }
   return rules.length ? rules.join('\n\n') : 'none';
 }
@@ -236,10 +240,14 @@ function evidence(ctx: StageContext, calls: ToolCall[]): string[] {
   return files;
 }
 
+const cut = (s: string, limit: number): string => (s.length <= limit ? s : `${s.slice(0, limit)}\n   … (${s.length - limit} more characters)`);
+
 /**
  * One call in tool-calls.txt. Whole where the judge decides from it: a `wst` command's answer (a listTasks
- * is the dispatcher's whole evidence) and a Write into the session's own run folder (breakit.md's plans);
- * anything else is cut (its input at 400 characters, its output at 3000: a Read rarely matters).
+ * is the dispatcher's whole evidence), the command it's in, and a Write into the session's own run folder
+ * (breakit.md's plans). Anything else is cut, and says so: a command and any output at 3000 characters, another
+ * tool's input at 400 (a Read rarely matters). A merge's summary, written and closed in one command, was cut
+ * at 400 without a word, and a good merge was blocked (scenario 13, 12/15).
  */
 export function toolCallEvidence(c: ToolCall, n: number, run: string): string {
   const command = String(c.input.command ?? '');
@@ -251,8 +259,8 @@ export function toolCallEvidence(c: ToolCall, n: number, run: string): string {
   // A Write or Edit of the stage's own files (breakit.md, surface.md) is kept whole: the judge decides from them.
   const input = c.name === 'Write' && inRun ? `${JSON.stringify(file)}, whole:\n     ${indent(c.input.content)}`
     : c.name === 'Edit' && inRun ? `${JSON.stringify(file)}, replacing:\n     ${indent(c.input.old_string)}\n   with:\n     ${indent(c.input.new_string)}`
-      : JSON.stringify(c.input).slice(0, 400);
-  const out = !c.output ? '' : kernel || c.output.length <= 3000 ? c.output : `${c.output.slice(0, 3000)}\n   … (${c.output.length - 3000} more characters)`;
+      : cut(JSON.stringify(c.input), kernel ? Infinity : command ? 3000 : 400);
+  const out = cut(c.output ?? '', kernel ? Infinity : 3000);
   return `${n}. ${c.name}: ${input}${out ? `\n   → ${out.replace(/\n/g, '\n     ')}` : ''}`;
 }
 
@@ -268,7 +276,7 @@ export function runJudge(c: Criterion, ctx: StageContext, calls: ToolCall[]): Ve
   const criterion = fillPlaceholders(`${c.id} ${c.text}`, ctx.values, false).text;
   const text = template
     .replace('{criterion}', () => criterion)
-    .replace('{rule}', () => ruleFor(prompt, c.id))
+    .replace('{rule}', () => ruleFor(prompt, c.id, c.text))
     .replace('{evidence}', () => evidence(ctx, calls).map((f) => `\`${f}\``).join(', '));
   const env = { ...process.env };
   delete env.ANTHROPIC_API_KEY;

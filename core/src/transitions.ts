@@ -55,6 +55,7 @@ export const T = {
   choice: ['waiting-choice / choose', 'submitChoice', 'active / build (`stage_state: pending`)'],
   escalateDecision: ['any / any', 'escalateToHuman, a decision', 'waiting-decision / same'],
   escalateBlocked: ['any / any', 'escalateToHuman, anything else; a budget runs out', 'blocked / same'],
+  escalateRetry: ['any / any', 'escalateToHuman `--retry-after <HH:mm>`', 'unchanged, pending again from that time'],
   guardRefused: ['any / any', 'the guard refuses a command', 'unchanged'],
   masonUnblocks: ['waiting-decision or blocked / any', 'Mason sets `status` back to `active` (or `queued`)', 'that'],
   masonRejects: ['any unfinished / any', 'Mason sets `status: rejected` or `dropped`', 'rejected or dropped / same'],
