@@ -827,7 +827,10 @@ export function parseTriageAnswer(text: string, finding?: { kind: string; source
   if (calls.some((c) => !/^wst (recordDecision|createTask) /.test(c))) problems.push('A call that is neither recordDecision nor createTask.');
   if (finding && !problems.length) {
     const want = expectedTriage(fields, finding, nightCount, nightCap);
-    for (const k of ['OUTCOME', 'PRIORITY', 'TELL'] as const) if (fields[k] !== want[k]) problems.push(`${k} is "${fields[k]}", but the rules give "${want[k]}".`);
+    if (fields.OUTCOME !== want.OUTCOME) problems.push(`OUTCOME is "${fields.OUTCOME}", but the rules give "${want.OUTCOME}".`);
+    // These two follow from the outcome and the kind alone: the rules' value is used, never a reason to lose the answer
+    // (the pilot, 12/15: "fix in the item" with a work item's priority left a confirmed bug undecided).
+    else Object.assign(fields, { PRIORITY: want.PRIORITY, TELL: want.TELL });
   }
   return { fields, calls, problems };
 }
@@ -889,9 +892,14 @@ export function applyTriageCalls(finding: string, parsed: TriageAnswer): void {
   }
 }
 
-/** submitTriage (the kernel's closer): checks each answer, then runs its calls. A bad answer leaves the finding open, for Mason. */
+/**
+ * submitTriage (the kernel's closer): checks each answer, then runs its calls. A bad answer (cut off, out of form,
+ * or two findings each the other's duplicate) is asked for once more; a second one leaves the finding open, for Mason.
+ */
 export function writeTriageAnswers(r: BatchRecord, byId: Map<string, Answer>): void {
   const cap = budget(loadWorkflow(), 'findings_items_tonight');
+  const askedBefore = new Set(allRecords().filter((x) => x.purpose === 'triage' && x.id !== r.id).flatMap((x) => x.requests.map((q) => q.finding)));
+  const again: string[] = [];
   for (const meta of r.requests) {
     const a = byId.get(meta.custom_id);
     let f: Item;
@@ -903,7 +911,12 @@ export function writeTriageAnswers(r: BatchRecord, byId: Map<string, Answer>): v
     const facts = { kind: prop(f, 'kind'), source: prop(f, 'source'), reproduced: prop(f, 'reproduced') };
     const parsed = a?.ok ? parseTriageAnswer(a.text, facts, Number(readStatus().findings_items_tonight ?? 0), cap) : { fields: {}, calls: [], problems: [`no answer (${a?.error || 'missing'})`] };
     const refuse = (why: string): void => {
-      appendJsonl(path.join(batchesDir(), r.id, 'triage.jsonl'), { finding: f.name, ok: false, why });
+      const retry = !askedBefore.has(f.name);
+      appendJsonl(path.join(batchesDir(), r.id, 'triage.jsonl'), { finding: f.name, ok: false, why, again: retry });
+      if (retry) {
+        again.push(f.name);
+        return;
+      }
       if (f.props.related_item) {
         const it = getItem(linkTarget(f.props.related_item));
         noteLine(it, `Triage of [[${f.name}]] was refused (${why}); it stays open for you.`);
@@ -924,6 +937,7 @@ export function writeTriageAnswers(r: BatchRecord, byId: Map<string, Answer>): v
     }
     appendJsonl(path.join(batchesDir(), r.id, 'triage.jsonl'), { finding: f.name, ok: true, outcome: parsed.fields.OUTCOME });
   }
+  if (again.length) queueDue('triage', r.item, { findings: again });
 }
 
 const flag = (a: Args, k: string): string => (typeof a[k] === 'string' ? (a[k] as string) : '');
@@ -956,6 +970,8 @@ export function advanceWaiting(at: Date, lines: string[]): void {
     if (ids.some((id) => records.get(id)?.state === 'open')) continue;
     const mine = ids.map((id) => records.get(id)).filter((r): r is BatchRecord => !!r);
     if (stage === 'breakit') {
+      // Not sent yet: its replays are running, or a bad answer is to be asked for again.
+      if (dueRequests().some((d) => d.due.item === item.name && d.due.purpose === 'triage')) continue;
       // A triage the credit couldn't pay for (skipped: the findings stay open for Mason) sends no batch to wait on.
       const triageSkipped = list(item, 'skipped_checks').includes('breakit') && !dueRequests().some((d) => d.due.item === item.name && d.due.purpose === 'triage');
       if (!mine.some((r) => r.purpose === 'triage') && !triageSkipped) continue;

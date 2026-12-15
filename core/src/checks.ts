@@ -282,7 +282,9 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
       const startFile = path.join(c.run, 'start-note.md');
       const before = fs.existsSync(startFile) ? entries(getSection(readText(startFile), section) ?? [], lead).map((e) => e.line) : null;
       const problems: string[] = [];
-      if (before && before.join('\n') !== now.map((e) => e.line).join('\n')) problems.push(`The ${section} lines themselves changed; only answers under them may be added.`);
+      // The kernel may add a finding's line while the stage runs (a triage answer asked for again).
+      const kept = now.map((e) => e.line).filter((l) => before?.includes(l));
+      if (before && before.join('\n') !== kept.join('\n')) problems.push(`The ${section} lines themselves changed; only answers under them may be added.`);
       for (const e of now) {
         if (section === 'Break it' && !e.nested.some((n) => /^\s+- Decision: fix in the item\b/.test(n))) continue;
         const answers = e.nested.filter((n) => ANSWER.test(n));

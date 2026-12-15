@@ -58,7 +58,7 @@ One question in, one answer out, no tools, and nothing waits on it this minute (
 | recording frames | claude-haiku-5-5 | low | frames | the same closers: the frames after each click of a step | the step's result line | 600 |
 | the words | claude-haiku-5-5 | low | words | the same closers: the visible text of each page the item changed, and its emails | the `## Walkthrough` section's text line | 800 |
 | design | claude-opus-5-5 | medium | design | the kernel, when `breakit` is done (or skipped) and every screenshot batch is in | `## Design` (through `submitDesign`) | 4000 |
-| triage | claude-sonnet-5-5 | high | triage | `submitBreakit`, `submitExplore`: one request per finding | the finding's decision and, for a work item, `createTask` (through `submitTriage`) | 800 |
+| triage | claude-sonnet-5-5 | high | triage | `submitBreakit`, `submitExplore`: one request per finding | the finding's decision and, for a work item, `createTask` (through `submitTriage`) | 4000 |
 | sorting your tweaks | claude-sonnet-5-5 | medium | opportunities | `submitMerge`: the item's *Opportunities for improvement* | `Proposed rules.md` | 3000 |
 | platform text | claude-haiku-5-5 | low | platform-text | the 6d.4 run, after the walkthrough has run as both studios | a finding for each flagged text | 1500 |
 

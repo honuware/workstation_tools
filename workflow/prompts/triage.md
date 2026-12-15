@@ -62,5 +62,5 @@ The `createTask` line is there only when `OUTCOME` is `new work item`. Use `not 
 ## Done when
 
 - C1 *(command)* `wst check triage-answer --answer {run}\answer.md`: the answer has exactly the fields above in order, each with a value its list allows, and a `createTask` line only for `new work item`.
-- C2 *(command)* The kernel recomputes `OUTCOME`, `PRIORITY` and `TELL` from the fields above them by rules R1 to R7, and they agree.
+- C2 *(command)* The kernel recomputes `OUTCOME` from the fields above it by rules R1 to R6, and they agree. (`PRIORITY` and `TELL` it sets itself, by R7.)
 - C3 *(judge)* Each `PART WHY` and `SIGNIFICANT WHY` names the surface line, open finding or need that decided it, and it really is in the request; a call the evidence doesn't support is a fail.

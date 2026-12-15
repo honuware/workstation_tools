@@ -16,7 +16,7 @@ import { createTask, nightOf, recordFinding, routeOf } from './tasks.ts';
 import { makeWorld } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 import { getSection, linkTarget, readNote, setProperties, setSection, withLock, writeText } from './vault.ts';
-import { applyTriageCalls, batchesDir, replaySlot, writeTriageAnswers } from './batch.ts';
+import { advanceWaiting, applyTriageCalls, batchesDir, dueRequests, replaySlot, writeTriageAnswers } from './batch.ts';
 import type { Answer, BatchRecord } from './batch.ts';
 
 let w: World;
@@ -692,6 +692,40 @@ describe('findings (C6)', () => {
     expect(listItems().some((i) => prop(i, 'finding') === `[[${name}]]`)).toBe(false);
     const log = fs.readFileSync(path.join(batchesDir(), 'batch-refused', 'triage.jsonl'), 'utf8');
     expect(JSON.parse(log)).toMatchObject({ finding: name, ok: false, why: expect.stringMatching(/counts only once `wst replay` says reproduced/) });
+  });
+
+  it('asks once more for a triage answer that was cut off, sets the priority itself, and holds the item meanwhile (the pilot, 12/15)', () => {
+    const name = task('Beta 1');
+    const body = path.join(w.root, 'saved.md');
+    fs.writeFileSync(body, 'What happened: it said saved.');
+    Object.assign(process.env, { WST_ITEM: name, WST_STAGE: 'breakit' });
+    const record = (title: string): string => withLock(() => recordFinding(args('--kind', 'friction', '--source', 'breakit', '--page', `/${title}`, '--title', title, '--body-file', body)));
+    const good = record('good');
+    const cut = record('cut');
+    Object.assign(process.env, { WST_ITEM: '', WST_STAGE: '' });
+    const text = (f: string): string => [`FINDING: ${f}`, 'REPRODUCED: not applicable', 'DUPLICATE: no', 'PART OF THE ITEM: yes', 'PART WHY: the page is listed', 'SIGNIFICANT: no', 'SIGNIFICANT WHY: one line', 'OUTCOME: fix in the item', 'PRIORITY: 4 Low', 'TELL: no', 'CALLS:', `wst recordDecision --finding "${f}" --decision "fix in the item"`].join('\n');
+    const batch = (id: string, findings: string[], answers: string[]): void => {
+      const rec = { id, purpose: 'triage', item: name, state: 'in', sent: '2026-12-15T07:26:23', resends: 0, requests: findings.map((finding, i) => ({ custom_id: `t${i}`, finding })) } as unknown as BatchRecord;
+      fs.mkdirSync(batchesDir(), { recursive: true });
+      fs.writeFileSync(path.join(batchesDir(), `${id}.json`), JSON.stringify(rec));
+      withLock(() => writeTriageAnswers(rec, new Map(answers.map((t, i) => [`t${i}`, { custom_id: `t${i}`, ok: true, text: t } as Answer]))));
+    };
+    batch('msgbatch_one', [good, cut], [text(good), text(cut).slice(0, 150)]);
+    // A work item's priority on a fix in the item is put right, not refused.
+    expect(prop(getFinding(good), 'decision')).toBe('fixed in the item');
+    expect(prop(getFinding(cut), 'decision')).toBe('');
+    expect(dueRequests().map((d) => d.due)).toMatchObject([{ purpose: 'triage', item: name, findings: [cut] }]);
+    const file = item(name).path;
+    fs.writeFileSync(file, setProperties(fs.readFileSync(file, 'utf8'), { status: 'waiting-batch', stage: 'breakit', stage_state: 'done', batches: ['msgbatch_one'] }));
+    withLock(() => advanceWaiting(new Date(), []));
+    expect(prop(item(name), 'status')).toBe('waiting-batch');
+    // The second bad answer is the last: it stays open for Mason, and the item goes on.
+    for (const d of dueRequests()) fs.rmSync(d.file);
+    batch('msgbatch_two', [cut], ['FINDING: cut']);
+    expect(dueRequests()).toEqual([]);
+    expect(fs.readFileSync(file, 'utf8')).toContain(`Triage of [[${cut}]] was refused`);
+    withLock(() => advanceWaiting(new Date(), []));
+    expect(item(name).props).toMatchObject({ status: 'active', stage: 'breakit-fix', stage_state: 'pending' });
   });
 
   it("makes a work item at the kind's priority, linked both ways, up to the night cap", () => {
