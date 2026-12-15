@@ -8,7 +8,7 @@ import path from 'node:path';
 import { budget, loadWorkflow } from './definitions.ts';
 import { groupGates, readGateRows } from './gates.ts';
 import { git, revParse } from './git.ts';
-import { comparisonFor, getItem, getRepo, list, listItems, num, prop, readStatus, slotPlace } from './items.ts';
+import { comparisonFor, getItem, getRepo, list, listFindings, listItems, num, prop, readStatus, slotPlace } from './items.ts';
 import type { Item } from './items.ts';
 import { appendJsonl, flag, flags, holds, itemName, Refusal, releaseSlot, STAGE_BUDGETS, tell, today, writeItem, writeNoteBody } from './kernel.ts';
 import type { Args } from './kernel.ts';
@@ -50,11 +50,20 @@ interface Move {
 
 const keep = (item: Item): string[] => holds(item).filter((c) => !c.startsWith('slot:') && !c.startsWith('hot:'));
 
-/** The findings this run recorded (`wst recordFinding` writes each to the run's findings.jsonl). */
-function recordedFindings(run: string): string[] {
+/**
+ * The findings to triage: those this run recorded (`wst recordFinding` writes each to the run's findings.jsonl)
+ * and, for an item, those an earlier run of its break-it stage did before it was blocked or stopped (recordFinding
+ * refuses them a second time). One already decided, or replaced by another, has had its triage.
+ */
+function recordedFindings(run: string, item = ''): string[] {
   const file = path.join(run, 'findings.jsonl');
-  if (!fs.existsSync(file)) return [];
-  return readText(file).trim().split(/\r?\n/).filter(Boolean).map((l) => String(JSON.parse(l).name));
+  const here = fs.existsSync(file) ? readText(file).trim().split(/\r?\n/).filter(Boolean).map((l) => String(JSON.parse(l).name)) : [];
+  const findings = listFindings();
+  const earlier = item ? findings.filter((f) => prop(f, 'source') === 'breakit' && linkTarget(f.props.related_item) === item).map((f) => f.name) : [];
+  return [...new Set([...here, ...earlier])].filter((name) => {
+    const f = findings.find((x) => x.name === name);
+    return !!f && prop(f, 'status') === 'open' && !prop(f, 'decision');
+  });
 }
 
 function countFindings(text: string, lead: RegExp): number {
@@ -148,7 +157,7 @@ export const EFFECTS: Record<string, Effect> = {
 
   submitBreakit: (item, args, run) => {
     const text = readFileArg(args, 'file', run);
-    const recorded = recordedFindings(run);
+    const recorded = recordedFindings(run, item.name);
     const move: Move = recorded.length
       ? { key: 'breakitFound', due: [{ purpose: 'triage', findings: recorded }], values: { status: 'waiting-batch', stage: 'breakit', stage_state: 'done', waiting: `waits for triage of ${recorded.length} finding(s)`, waiting_since: localStamp() }, lines: [`${recorded.length} finding(s) recorded: ${item.name} waits for triage.`] }
       : nextCheck(item);

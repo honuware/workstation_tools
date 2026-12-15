@@ -257,7 +257,7 @@ export function optionsSectionLines(item: string, question: string, options: [st
 
 // ---------------------------------------------------------------- findings (D18)
 
-export function writeFinding(finding: Item, values: Record<string, PropertyValue>, event: string, because = ''): void {
+export function writeFinding(finding: Item, values: Record<string, PropertyValue>, event: string, because = '', inItem = true): void {
   checkWrite(loadState().finding, values, 'kernel', ctx().stages);
   const current = readText(finding.path);
   let text = setProperties(current, values);
@@ -266,7 +266,7 @@ export function writeFinding(finding: Item, values: Record<string, PropertyValue
     text = /^## What became of it\s*$/m.test(text) ? text.trimEnd() + '\n' + line + '\n' : text.trimEnd() + '\n\n## What became of it\n' + line + '\n';
   }
   writeText(finding.path, text, current);
-  if (typeof values.decision === 'string' && values.decision) noteDecision(getFinding(finding.name), because);
+  if (inItem && typeof values.decision === 'string' && values.decision) noteDecision(getFinding(finding.name), because);
 }
 
 /**
@@ -347,12 +347,17 @@ export function recordFinding(args: Args): string {
   if (!page.startsWith('/')) throw new Refusal(`--page is the route as a person sees it, starting with / (/my/membership, / for the home page), not '${page}'.`);
   if (NAME_BAD.test(title) || title.length >= 80) throw new Refusal(`A finding's title is one line under 80 characters with none of \\ / : * ? " < > |: '${title}'.`);
   const fingerprint = `${kind}|${page}|${element}`.toLowerCase();
-  const same = listFindings().find((f) => prop(f, 'fingerprint') === fingerprint && blocksFingerprint(f));
+  const item = source === 'breakit' ? itemName(args) : '';
+  // One this session filed wrongly (the judge: "that's a bug, not friction") is replaced, never left beside the new
+  // one: with no way to take it back, the pilot's 12.4a was blocked over the leftover (12/15).
+  const replaced = flag(args, 'replaces') ? getFinding(flag(args, 'replaces')) : null;
+  if (replaced && (prop(replaced, 'source') !== source || linkTarget(replaced.props.related_item) !== item)) throw new Refusal(`--replaces is for a finding this stage recorded; ${replaced.name} isn't.`);
+  if (replaced && (prop(replaced, 'status') !== 'open' || prop(replaced, 'decision'))) throw new Refusal(`${replaced.name} is already decided (${prop(replaced, 'decision') || prop(replaced, 'status')}): it can't be replaced.`);
+  const same = listFindings().find((f) => f.name !== replaced?.name && prop(f, 'fingerprint') === fingerprint && blocksFingerprint(f));
   if (same) throw new Refusal(`Already recorded: [[${same.name}]] has the fingerprint ${fingerprint} and is ${prop(same, 'status')}. Not recorded again.`);
 
   const bodyFile = flag(args, 'body-file');
   if (!bodyFile || !fs.existsSync(bodyFile)) throw new Refusal('recordFinding needs --body-file: the finding in words (What happened, Steps, What should happen, What the fix would touch).');
-  const item = source === 'breakit' ? itemName(args) : '';
   const replay = flag(args, 'replay');
   let replayScript = '';
   if (kind === 'bug' || kind === 'security') {
@@ -399,8 +404,9 @@ export function recordFinding(args: Args): string {
   const text = setProperties(`# ${title}\n\n${body}\n\n## Replay\n${replaySection}\n\n## What became of it\n${events.join('\n')}\n`, values);
   writeText(path.join(findingsDir(), `${name}.md`), text);
 
+  if (replaced) writeFinding(replaced, { decision: `duplicate of ${name}`, status: 'dropped', triaged_date: displayTime().split(' ')[0] }, `replaced by [[${name}]]`, '', false);
   if (kind === 'security') tell(item ? getItem(item) : null, 'security', { page, title }, fingerprint);
-  if (item) {
+  if (item && !replaced) {
     const it = getItem(item);
     writeItem(it, { breakit_open: Number(prop(it, 'breakit_open') || 0) + 1 });
   }

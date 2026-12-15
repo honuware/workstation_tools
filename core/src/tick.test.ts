@@ -15,7 +15,7 @@ import { loadWorkflow } from './definitions.ts';
 import { browserSession, buildPrompt } from './sessions.ts';
 import { dispatchAgent } from './state.ts';
 import { afterDispatch, folderFor, maybeExplore, mediaCleanup, nightChecksDue, pruneRuns, stagesNow, syncFolders, tick, tickFingerprint, tickLock, windowsNightDue } from './tick.ts';
-import { readNote, withLock } from './vault.ts';
+import { readNote, setProperties, withLock } from './vault.ts';
 
 const WST = path.join(import.meta.dirname, 'wst.ts');
 const WIN = process.platform === 'win32';
@@ -192,6 +192,24 @@ describe('the idle check', () => {
     expect(String(readStatus().credit_renews)).toMatch(/2027-01-12/);
     // Nothing changed: not worked out again.
     expect((await tick(parseArgs([]))).out.join('\n')).not.toMatch(/credit/);
+  });
+
+  it('clears what a block left on an item Mason puts back, and starts the dispatcher for it (the pilot\'s 12.4a, 12/15)', async () => {
+    const w = makeWorld();
+    process.env.WST_NOW = '2026-12-11T14:00:00';
+    const name = 'Beta 1';
+    writeItemNote(w, name, {});
+    const set = (values: Record<string, string | number>): void => fs.writeFileSync(getItem(name).path, setProperties(fs.readFileSync(getItem(name).path, 'utf8'), values));
+    const left = { stage: 'breakit', stage_state: 'pending', attempts: 1, judge_sendbacks: 2, blocked_reason: 'the judge failed the breakit stage twice', waiting: 'blocked: waits for Mason' };
+    set({ status: 'blocked', ...left });
+    await tick(parseArgs([]));
+    expect(getItem(name).props).toMatchObject({ status: 'blocked', blocked_reason: left.blocked_reason, waiting: left.waiting, judge_sendbacks: 2 });
+    set({ status: 'active' });
+    const out = (await tick(parseArgs([]))).out.join('\n');
+    expect(out).toMatch(/put back: Beta 1/);
+    expect(out).toMatch(/changed;/);
+    expect(getItem(name).props).toMatchObject({ status: 'active', stage: 'breakit', stage_state: 'pending', attempts: 0, judge_sendbacks: 0, blocked_reason: null, waiting: null });
+    expect((await tick(parseArgs([]))).out.join('\n')).not.toMatch(/put back/);
   });
 
   it('holds the dispatcher while the usage limit is in force', async () => {

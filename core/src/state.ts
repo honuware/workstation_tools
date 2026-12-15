@@ -244,6 +244,21 @@ export function fixFindingsText(item: Item): string {
   return out.length ? out.join('\n') : 'No finding in `## Break it` has the decision `fix in the item`.\n';
 }
 
+/** Mason put a blocked item back: its `status` is `active` or `queued` again, with why it was blocked still on it. */
+const isPutBack = (item: Item): boolean => ['active', 'queued'].includes(prop(item, 'status')) && prop(item, 'stage_state') !== 'running' && !!prop(item, 'blocked_reason');
+
+/**
+ * The tick's part of that: clears what the block left behind, and starts the stage's budgets again. The
+ * dispatcher read the pilot's 12.4a as still blocked from its `waiting` ("waits for Mason") and
+ * `blocked_reason`, though its status was active (12/15). Returns the items it cleared.
+ */
+export function clearPutBack(): string[] {
+  return withLock(() => listItems().filter(isPutBack).map((item) => {
+    writeItem(item, { ...STAGE_BUDGETS, blocked_reason: '', waiting: '', waiting_since: '' });
+    return item.name;
+  }));
+}
+
 /** dispatchAgent: claims the slot and the hot files, sets the stage, makes its run folder and starts its session. */
 export function dispatchAgent(args: Args): string[] {
   const name = itemName(args);
@@ -267,7 +282,9 @@ export function dispatchAgent(args: Args): string[] {
     const def = workflow.stages.get(plan.stage);
     if (!def) throw new Refusal(`Workflow.md § Stages has no stage ${plan.stage}.`);
     if (def.settings.startsWith('(none')) throw new Refusal(`${plan.stage} is a batch request: the tick sends it, not dispatchAgent.`);
-    if (num(item, 'attempts') >= budget(workflow, 'attempts')) throw new Refusal(`${item.name}'s ${plan.stage} stage has used its ${budget(workflow, 'attempts')} attempts.`);
+    // Put back since the last tick: its stage's budgets start again, or what blocked it would block it again.
+    const putBack = isPutBack(item);
+    if (!putBack && num(item, 'attempts') >= budget(workflow, 'attempts')) throw new Refusal(`${item.name}'s ${plan.stage} stage has used its ${budget(workflow, 'attempts')} attempts.`);
     if (def.paysWith === 'credit') {
       const verdict = mayStart(shareFor(plan.stage), def.maxSpend);
       if (!verdict.ok) throw new Refusal(`${item.name}'s ${plan.stage} stage pays with the credit, which can't start it now: ${verdict.why}.`);
@@ -284,7 +301,7 @@ export function dispatchAgent(args: Args): string[] {
       if (!optionOfIt && !isBuilt(dep)) throw new Refusal(`${item.name} is built on ${d}, which hasn't been built yet.`);
     }
 
-    const values: Record<string, PropertyValue> = { ...plan.values, status: plan.status, stage: plan.stage, stage_state: 'running', waiting: '', waiting_since: '', blocked_reason: '', not_before: '' };
+    const values: Record<string, PropertyValue> = { ...(putBack ? STAGE_BUDGETS : {}), ...plan.values, status: plan.status, stage: plan.stage, stage_state: 'running', waiting: '', waiting_since: '', blocked_reason: '', not_before: '' };
     let claims = holds(item).filter((c) => !c.startsWith('slot:') && !c.startsWith('hot:'));
     let slot = '';
     if (def.needsSlot) {

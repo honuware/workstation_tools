@@ -5,7 +5,7 @@ Written under `## Break it` in the work-item note (plan D18 §3). The break-it s
 ## Rules
 
 1. Top to bottom, one blank line between blocks:
-   1. The italic header line: `*Break it, <M/d/yyyy h:mm AM/PM>: personas <n, n and n>, <attempts> attempts, <findings> findings, <gaps> gaps.*` The numbers are counts of the plan items, the `wst recordFinding` calls that were accepted, and the entries under `### Gaps`. A refused duplicate isn't counted.
+   1. The italic header line: `*Break it, <M/d/yyyy h:mm AM/PM>: personas <n, n and n>, <attempts> attempts, <findings> findings, <gaps> gaps.*` The numbers are counts of the plan items, the `wst recordFinding` calls that were accepted, and the entries under `### Gaps`. A refused duplicate isn't counted, unless an earlier run of this stage recorded it (it's listed); nor is one replaced with `--replaces`.
    2. `**Surface:**` and a bullet each for `page <route>`, `endpoint <method> <path>` and `email <template>` from `surface.md`, or `none` after a group with nothing. Nothing at all changed a user can reach: the whole section is the one line `Nothing a user can reach changed.`
    3. One `### Persona <n>: <name>` block for each persona played, in numeric order. Under it, `**Plan**` then a numbered list, then `**Result**` then a numbered list with the same numbers.
    4. `### Findings`, a list of the findings recorded (below).

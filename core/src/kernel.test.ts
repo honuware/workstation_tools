@@ -623,6 +623,41 @@ describe('findings (C6)', () => {
     expect(buildPrompt(loadWorkflow().stages.get('breakit-review')!, review, prop(review, 'run'))).toContain(`git diff ${fixStart}..HEAD`);
   });
 
+  it("replaces a finding filed as the wrong kind, and sends an earlier run's undecided ones to triage too (the pilot's 12.4a, 12/15)", () => {
+    const name = task('Beta 1');
+    const { run } = startBuild(name);
+    const body = path.join(w.root, 'arrow.md');
+    const replay = path.join(w.root, 'arrow.mjs');
+    fs.writeFileSync(body, 'What happened: an arrow key saved.');
+    fs.writeFileSync(replay, '// replay');
+    process.env.WST_STAGE = 'breakit';
+    const record = (kind: string, title: string, ...more: string[]): string => withLock(() => recordFinding(args('--kind', kind, '--source', 'breakit', '--page', '/manage/events', '--element', 'field:status', '--title', title, '--body-file', body, '--replay', replay, ...more)));
+    const wrong = record('friction', 'Arrowing saves');
+    const right = record('bug', 'One arrow saves', '--replaces', wrong);
+    expect(getFinding(wrong).props).toMatchObject({ status: 'dropped', decision: `duplicate of ${right}` });
+    expect(getFinding(right).props).toMatchObject({ status: 'open', kind: 'bug' });
+    expect(num(item(name), 'breakit_open')).toBe(1);
+    expect(() => record('security', 'Again', '--replaces', wrong)).toThrow(/already decided/);
+    // Blocked, then run again: the same finding is refused as already recorded, and still goes to triage.
+    expect(() => record('bug', 'One arrow saves, again')).toThrow(/Already recorded/);
+    const again = path.join(path.dirname(run), 'beta-1-breakit-2');
+    fs.mkdirSync(again);
+    fs.writeFileSync(path.join(again, 'breakit.md'), 'Nothing a user can reach changed.');
+    const effect = EFFECTS.submitBreakit(item(name), args('--file', path.join(again, 'breakit.md')), again);
+    expect(effect.due).toEqual([{ purpose: 'triage', findings: [right] }]);
+  });
+
+  it("starts a stage's budgets again when Mason puts a blocked item back", () => {
+    const name = task('Beta 1');
+    const file = item(name).path;
+    fs.writeFileSync(file, setProperties(fs.readFileSync(file, 'utf8'), { status: 'active', stage: 'build', stage_state: 'pending', attempts: 3, judge_sendbacks: 2, gate_runs: 6 }));
+    w.slot('a');
+    expect(() => dispatchAgent(args(name))).toThrow(/used its 3 attempts/);
+    fs.writeFileSync(file, setProperties(fs.readFileSync(file, 'utf8'), { blocked_reason: 'the judge failed the build stage twice' }));
+    dispatchAgent(args(name));
+    expect(item(name).props).toMatchObject({ stage_state: 'running', attempts: 0, judge_sendbacks: 0, gate_runs: 0, blocked_reason: null });
+  });
+
   it('refuses a duplicate of a finding that is itself dropped, so two findings never drop each other', () => {
     const a = finding('Wrong number', 'bug', '/list');
     const b = finding('Enter does nothing', 'friction', '/list/enter');

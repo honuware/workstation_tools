@@ -25,7 +25,7 @@ import { repoNoteProblems } from './reponotes.ts';
 import { claudeVersion, sessionState, startSession } from './sessions.ts';
 import { safetyHold } from './safetygate.ts';
 import type { SafetyHold } from './safetygate.ts';
-import { machineStatus } from './state.ts';
+import { clearPutBack, machineStatus } from './state.ts';
 import { createTask } from './tasks.ts';
 import { asBool, asList, asString, linkTarget, ownerAlive, readNote, readText, selfStarted, withLock, writeText } from './vault.ts';
 
@@ -476,6 +476,14 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
       state.repoNotesKey = notesKey;
       state.repoChecked = localStamp(at);
       saveTick();
+    }
+
+    // An item Mason put back since the last tick: what its block left on the note goes, and it's news.
+    const back = dry ? [] : clearPutBack();
+    if (back.length) {
+      out.push(`put back: ${back.join(', ')}`);
+      withLock(() => writeStatus({ fingerprint: '' }));
+      stored = '';
     }
 
     // 1 and 2: the dispatcher, when something changed.
