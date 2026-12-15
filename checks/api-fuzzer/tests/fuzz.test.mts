@@ -5,13 +5,14 @@ import { test } from 'node:test';
 import { Client } from '../../shared/client.mts';
 import { fuzzAll, fuzzRoute, uniqueFindings } from '../fuzz.mts';
 import { concreteUrl, parseRoutes } from '../routes.mts';
+import { listenLocal } from '../../shared/listen.mts';
 
 // A test double of a server: /api/good answers anything with 4xx, /api/empty_body_500 is the
 // plant for Phase 6d's C3 (a route that returns 500 on an empty body), /api/hang never answers
 // the body '{}', /api/crash drops the connection on a body that starts with '[', and everything
 // else is a 404.
 function plantedServer(): Promise<{ server: Server; baseUrl: string }> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const server = createServer((request, response) => {
       const chunks: Buffer[] = [];
       request.on('data', (chunk) => chunks.push(chunk));
@@ -25,7 +26,8 @@ function plantedServer(): Promise<{ server: Server; baseUrl: string }> {
         if (url.startsWith('/api/crash')) { if (body.startsWith('[')) { request.socket.destroy(); return; } response.statusCode = 400; response.end(); return; }
         response.statusCode = 404; response.end();
       });
-    }).listen(0, '127.0.0.1', () => resolve({ server, baseUrl: `http://127.0.0.1:${(server.address() as { port: number }).port}` }));
+    });
+    listenLocal(server).then((port) => resolve({ server, baseUrl: `http://127.0.0.1:${port}` }), reject);
   });
 }
 

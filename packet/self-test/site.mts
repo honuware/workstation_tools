@@ -10,6 +10,7 @@
 //             (a `{placeholder}` left in one, a dead link in another)
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { listenLocal } from '../../checks/shared/listen.mts';
 
 export const CLEAN_PAGE = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -305,9 +306,7 @@ export async function startSelfTestSite(options: { slowMs?: number } = {}): Prom
     }
     send(404, 'text/html', '<!doctype html><title>Not found</title><p>Not found.</p>');
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address() as { port: number };
-  const origin = `http://127.0.0.1:${address.port}`;
+  const origin = `http://127.0.0.1:${await listenLocal(server)}`;
 
   return {
     origin,

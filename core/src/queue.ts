@@ -163,19 +163,29 @@ export function withoutKey(base: NodeJS.ProcessEnv = process.env): NodeJS.Proces
   return env;
 }
 
-/** How long one job may run (Workflow.md § Build queue): the longest gate on record took 31 minutes. */
-const jobMinutes = (): number => Number(process.env.WST_GATE_MINUTES) || 120;
+/**
+ * How many minutes one gate may run (Workflow.md § Build queue): four times its longest passing run on record,
+ * never under 20 or over 120; 120 with no record. On 12/15 a 90-second gate hung, and the 2 hours every gate had
+ * would have held the pilot's gates behind it all that time.
+ */
+export function jobMinutes(gate: string, file = resultsLog()): number {
+  const set = Number(process.env.WST_GATE_MINUTES);
+  if (set) return set;
+  if (!fs.existsSync(file)) return 120;
+  const passed = readText(file).split(/\r?\n/).map((l) => l.split('\t')).filter((f) => f[2] === gate && f[3] === '0').map((f) => Number(f[4]) || 0);
+  return passed.length ? Math.min(120, Math.max(20, Math.ceil(4 * Math.max(...passed)))) : 120;
+}
 export const STOPPED_AT_LIMIT = 124;
 
 /** Runs a script with all its output in the log, and a time limit (limited.ts); returns its exit code. */
-export function runScript(script: string, lang: 'bat' | 'sh', log: string): number {
+export function runScript(script: string, lang: 'bat' | 'sh', log: string, minutes: number): number {
   const dir = path.join(queueDir(), 'scripts');
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${path.basename(log, '.log')}-${process.pid}.${lang === 'bat' ? 'cmd' : 'sh'}`);
   fs.writeFileSync(file, lang === 'bat' ? script.split(/\r?\n/).join('\r\n') + '\r\n' : script + '\n');
   const out = fs.openSync(log, 'a');
   try {
-    const r = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', path.join(import.meta.dirname, 'limited.ts'), String(jobMinutes()), file], { stdio: ['ignore', out, out], windowsHide: true, env: withoutKey() });
+    const r = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', path.join(import.meta.dirname, 'limited.ts'), String(minutes), file], { stdio: ['ignore', out, out], windowsHide: true, env: withoutKey() });
     return r.status ?? 1;
   } finally {
     fs.closeSync(out);
@@ -211,7 +221,7 @@ export function runQueuedJob(job: string, script: string, lang: 'bat' | 'sh', o:
     waitQuiet({ minFreeGB: o.minFreeGB, noWait: o.noWait, say: o.say });
     const started = new Date();
     fs.writeFileSync(log, '');
-    const exitCode = runScript(script, lang, log);
+    const exitCode = runScript(script, lang, log, jobMinutes(job));
     return { exitCode, log, started, ended: new Date() };
   } finally {
     exitQueue(handle);
@@ -281,8 +291,9 @@ export function runGates(names: string[], o: { stream?: string; filter?: string;
     const running = process.platform === 'win32' && gate.lang === 'bat' && gate.script.includes(':programs') ? runningFromBuild(catalog, gate, settings) : [];
     const script = fillScript(catalog, gate, settings, { filter: o.filter, running });
     print(`[${displayTime().split(' ').slice(1).join(' ')}] ${gate.label} for ${settings.name}: queued, priority ${priorityName(priority)}`);
+    const limit = jobMinutes(name);
     const run = runQueuedJob(name, script, gate.lang, { stream: settings.name, priority, noWait: o.noWait, minFreeGB: o.minFreeGB, say: (l) => print(l) });
-    const line = run.exitCode === STOPPED_AT_LIMIT ? `${gate.label}: FAILED: stopped after ${jobMinutes()} minutes, the limit for one gate` : formatGateResult(gate.label, readGateLog(readText(run.log), gate.patterns), run.exitCode);
+    const line = run.exitCode === STOPPED_AT_LIMIT ? `${gate.label}: FAILED: stopped after ${limit} minutes, the limit for one gate` : formatGateResult(gate.label, readGateLog(readText(run.log), gate.patterns), run.exitCode);
     const minutes = Math.round((run.ended.getTime() - run.started.getTime()) / 6000) / 10;
     fs.mkdirSync(path.dirname(resultsLog()), { recursive: true });
     fs.appendFileSync(resultsLog(), [localStamp(run.started).replace('T', ' ').slice(0, 16), settings.name, name, run.exitCode, minutes, line, run.log, item, settings.branch, commit].join('\t') + '\n', 'utf8');

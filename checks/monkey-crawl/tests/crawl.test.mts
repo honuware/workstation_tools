@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 import { badInput, chaosFor, crawl, isExpectedUnauthorized, describeReport, isBlank, isChaosNoise, isDeadEnd, sameSiteLinks, seededRandom } from '../crawl.mts';
+import { listenLocal } from '../../shared/listen.mts';
 
 const PLAYWRIGHT_FROM = 'C:\\Users\\mason\\wt\\ky\\b\\ui\\package.json';
 
@@ -64,9 +65,8 @@ test('a crawl finds each planted fault once, and nothing on the good page', asyn
     if (path in PAGES) { response.setHeader('Content-Type', 'text/html'); response.end(PAGES[path]); return; }
     response.statusCode = 404; response.end('');
   });
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', () => done()));
+  const url = `http://127.0.0.1:${await listenLocal(server)}`;
   try {
-    const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
     const report = await crawl(playwright, { persona: 'signed out', baseUrl: url, seed: 1, maxPages: 20, maxClicksPerPage: 5, budgetMs: 60000, chaos: false, start: ['/'] });
     const kinds = (kind: string) => report.findings.filter((finding) => finding.kind === kind);
     assert.equal(report.pages.length, 7);

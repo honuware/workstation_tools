@@ -150,6 +150,7 @@ test('in the kit: the site-wide checks run at each step, reach the step\'s line,
   const { chromium } = await import(pathToFileURL(playwrightFile).href);
   const site = await startSelfTestSite();
   const out = mkdtempSync(join(tmpdir(), 'platform-kit-'));
+  let open: { finish(): Promise<number> } | null = null;
   try {
     const desktop = (await loadSizes(ui)).filter((s) => s.name === 'desktop');
     const walk = await startWalkthrough({
@@ -161,6 +162,7 @@ test('in the kit: the site-wide checks run at each step, reach the step\'s line,
         platform: { inlineStyle: true, theme, phrases: SELF_TEST_PHRASES, keyboard: true, text200: true, locale: 'en-GB' },
       },
     });
+    open = walk;
     const page = await walk.newWindow('you');
     walk.part(page, 'A', 'The second studio');
     await walk.step(page, 'S1', 'Open the second studio\'s page.');
@@ -169,6 +171,7 @@ test('in the kit: the site-wide checks run at each step, reach the step\'s line,
     await walk.step(page, 'S2', 'Open the page with the platform faults.');
     await page.goto(`${site.origin}/platform-faults`);
     await walk.shot(page, 'faults');
+    open = null;
     await walk.finish();
 
     const record = JSON.parse(readFileSync(join(out, 'walkthrough.json'), 'utf8'));
@@ -180,6 +183,8 @@ test('in the kit: the site-wide checks run at each step, reach the step\'s line,
     assert.ok(existsSync(join(out, faults.aria[0].file)));
     assert.ok(existsSync(join(out, faults.text)));
   } finally {
+    // A step that failed leaves the kit's browser open, and an open browser keeps this process running.
+    await open?.finish().catch(() => undefined);
     await site.close();
     rmSync(out, { recursive: true, force: true });
   }

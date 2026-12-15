@@ -7,6 +7,7 @@ import { appendNightResult, clockTime, formatNightEntry, nightDate, nightLine, r
 import { firstErrorLine, resultFromLog, summarizeGtest, summarizeKarma } from '../record-night.mts';
 import { Client } from '../client.mts';
 import { assertScratch } from '../slot.mts';
+import { listenLocal } from '../listen.mts';
 
 const base = { check: 'clock edges', repo: 'knottyyoga', commit: '4be07a1abc', status: 'passed' as const, summary: '15 tests, none failed' };
 
@@ -99,10 +100,10 @@ test('the client keeps cookies and echoes the csrf token on writes', async () =>
     seen.push({ ...request.headers });
     response.setHeader('Set-Cookie', ['csrft=tok%3D; Path=/', 'session_token=abc; Path=/; HttpOnly']);
     response.end('{"ok":true}');
-  }).listen(0);
+  });
+  const port = await listenLocal(server);
   try {
-    const address = server.address() as { port: number };
-    const client = new Client(`http://127.0.0.1:${address.port}`);
+    const client = new Client(`http://127.0.0.1:${port}`);
     await client.get('/first');
     const reply = await client.post('/second', { a: 1 });
     assert.equal(reply.status, 200);

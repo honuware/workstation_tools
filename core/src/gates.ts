@@ -42,6 +42,13 @@ export function latestPerGate(rows: GateRow[]): GateRow[] {
 /** Short and full commit ids name the same commit. */
 export const sameCommit = (a: string, b: string): boolean => !!a && !!b && (a.startsWith(b) || b.startsWith(a));
 
+/**
+ * The gates in a Groups row's second cell: those before any note after a colon ("`ky-linux`, `ky-ui-linux`: an
+ * item's gates (this note's `gates`)"). The queue and the closers' check both read it here: the check once took the
+ * note's `gates` for a gate that never ran, so no item could close its build (the pilot, 12/15).
+ */
+export const groupMembers = (cell: string): string[] => codeWords(cell.split(/:\s/)[0]);
+
 /** The gates a repo note's group runs, from its `## Gates` → `### Groups` table; [] when it has none. */
 export function groupGates(repoName: string, group: string, vault = workVault()): string[] {
   if (!group) return [];
@@ -54,7 +61,7 @@ export function groupGates(repoName: string, group: string, vault = workVault())
     return [];
   }
   const row = rows.find((r) => codeWords(r.cells.Group)[0] === group);
-  return row ? codeWords(row.cells['Gates, in order']) : [];
+  return row ? groupMembers(row.cells['Gates, in order']) : [];
 }
 
 /**

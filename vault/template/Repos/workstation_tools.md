@@ -76,7 +76,7 @@ set CODE=%ERRORLEVEL%
 echo STEP npm-ci-fuzzer exit=%CODE%
 if not "%CODE%"=="0" set FAILED=1
 cd /d "%WORK%"
-call node --no-warnings --experimental-strip-types --test --test-reporter=dot "packet/tests/*.test.mts" "packet/tests/kit.test.mjs" "checks/*/tests/*.test.mts" "nightly/tests/*.test.mts" "streams/tests/*.test.mts" "dev/tests/*.test.mts"
+call node --no-warnings --experimental-strip-types --test --test-force-exit --test-reporter=dot "packet/tests/*.test.mts" "packet/tests/kit.test.mjs" "checks/*/tests/*.test.mts" "nightly/tests/*.test.mts" "streams/tests/*.test.mts" "dev/tests/*.test.mts"
 set CODE=%ERRORLEVEL%
 echo STEP node-tests exit=%CODE%
 if not "%CODE%"=="0" set FAILED=1

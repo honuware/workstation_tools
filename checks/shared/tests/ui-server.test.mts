@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { isServerAddress, resolveInside, serveUi } from '../ui-server.mts';
+import { listenLocal } from '../listen.mts';
 
 test('the server owns /api, the sitemap and robots; everything else is the app', () => {
   assert.equal(isServerAddress('/api/health'), true);
@@ -25,8 +26,7 @@ test('files are served, unknown pages fall back to index.html, and /api passes t
   writeFileSync(join(root, 'index.html'), '<html>app</html>');
   writeFileSync(join(root, 'assets', 'a.css'), 'body{}');
   const api = createServer((request, response) => { response.setHeader('Set-Cookie', 'x=1'); response.end(`api ${request.method} ${request.url}`); });
-  await new Promise<void>((done) => api.listen(0, '127.0.0.1', () => done()));
-  const ui = await serveUi(root, `http://127.0.0.1:${(api.address() as { port: number }).port}`);
+  const ui = await serveUi(root, `http://127.0.0.1:${await listenLocal(api)}`);
   try {
     const css = await fetch(`${ui.url}/assets/a.css`);
     assert.equal(css.headers.get('content-type'), 'text/css');

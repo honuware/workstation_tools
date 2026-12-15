@@ -12,6 +12,7 @@ import {
   DEFAULT_CONFIG, DEFAULT_UI, certificateProblem, daysUntil, isBrowserRequestAllowed, isExpectedResponse, isOwnRequestAllowed, readConfig, runLiveSite, summarize, validateSitemap,
 } from '../live-site.mts';
 import type { LiveSiteConfig } from '../live-site.mts';
+import { listenLocal } from '../../shared/listen.mts';
 
 const config = (over: Partial<LiveSiteConfig> = {}): LiveSiteConfig => ({
   origin: 'https://example.test', pages: ['/', '/about'], sitemap: '/sitemap.xml', robots: '/robots.txt', certificateWarnDays: 21, timeoutMs: 5000, ...over,
@@ -122,8 +123,7 @@ test('against a local site: pages up, a console error found, a down page found, 
     if (path === '/robots.txt') return send(200, 'text/plain', `Sitemap: ${origin}/sitemap.xml\n`);
     send(404, 'text/plain', 'no');
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  origin = `http://127.0.0.1:${await listenLocal(server)}`;
   try {
     const clean = await runLiveSite(config({ origin, pages: ['/'] }), { chromium });
     assert.equal(clean.ok, true, clean.line);

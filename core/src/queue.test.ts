@@ -5,9 +5,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { fillScript, loadGates, resolveGates, streamSettings } from './gatedefs.ts';
+import { gatesPassedOn, groupGates } from './gates.ts';
+import type { GateRow } from './gates.ts';
 import { getFinding, prop } from './items.ts';
 import { parseArgs } from './kernel.ts';
-import { effectivePriority, normalizeGateArgs, queueOrder } from './queue.ts';
+import { effectivePriority, jobMinutes, normalizeGateArgs, queueOrder } from './queue.ts';
 import { ownerAlive, selfStarted } from './vault.ts';
 import type { Ticket } from './queue.ts';
 import { makeWorld } from './testing/world.ts';
@@ -130,6 +132,33 @@ describe('the gates, from the repo notes', () => {
   });
 });
 
+describe("a closer's gates check", () => {
+  const row = (gate: string, passed = true): GateRow => ({ started: '2026-12-15 02:05', stream: 'b', gate, passed, line: '', log: '', item: 'Beta 12.4f', branch: '', commit: 'de36afc' });
+
+  it("asks for the gates the queue runs, in every repo note's groups (the pilot, 12/15: it asked for one called `gates`)", () => {
+    const w = makeWorld();
+    const template = path.join(import.meta.dirname, '..', '..', 'vault', 'template', 'Repos');
+    let item = 0;
+    for (const file of fs.readdirSync(template).filter((x) => x.endsWith('.md'))) {
+      fs.copyFileSync(path.join(template, file), path.join(w.vault, 'Repos', file));
+    }
+    const catalog = loadGates();
+    for (const file of fs.readdirSync(template).filter((x) => x.endsWith('.md'))) {
+      const gates = fs.readFileSync(path.join(template, file), 'utf8').match(/^gates: *(\S+)\s*$/m)?.[1] ?? '';
+      if (!catalog.groups.has(gates)) continue;
+      const required = groupGates(path.basename(file, '.md'), gates);
+      expect(required, file).toEqual(resolveGates(catalog, [gates]));
+      expect(required.length, file).toBeGreaterThan(0);
+      if (gates.endsWith('-item')) item++;
+    }
+    expect(item).toBeGreaterThan(2);
+    const ky = groupGates('knottyyoga', 'ky-item');
+    expect(gatesPassedOn([row('ky-linux'), row('ky-ui-linux')], 'de36afcc', ky).ok).toBe(true);
+    expect(gatesPassedOn([row('ky-linux')], 'de36afcc', ky)).toEqual({ ok: false, why: 'not run on de36afc: ky-ui-linux' });
+    expect(gatesPassedOn([row('ky-linux'), row('ky-ui-linux', false)], 'de36afcc', ky).ok).toBe(false);
+  });
+});
+
 describe('wst gate', () => {
   it('runs two gates started at once one after the other, and records each', async () => {
     const w = makeWorld();
@@ -164,6 +193,15 @@ describe('wst gate', () => {
     const next = await wst(['gate', 'app-win'], w.root);
     expect(next.out, next.out).toContain('app Windows: 3 passed');
   }, 60_000);
+
+  it("limits a gate by its own record: four times its longest pass, from 20 minutes to 2 hours", () => {
+    const w = makeWorld();
+    const file = path.join(w.root, 'results.log');
+    const row = (gate: string, code: number, minutes: number): string => ['2026-12-15 03:00', 'a', gate, code, minutes, '', '', '', '', ''].join('\t');
+    expect(jobMinutes('quick', file)).toBe(120);
+    fs.writeFileSync(file, [row('quick', 0, 1.4), row('quick', 1, 18.7), row('usual', 0, 5.1), row('usual', 0, 13.3), row('long', 0, 37), row('never', 1, 3)].join('\n') + '\n');
+    expect(['quick', 'usual', 'long', 'never', 'new'].map((g) => jobMinutes(g, file))).toEqual([20, 54, 120, 120, 120]);
+  });
 
   it('refuses an unknown gate', async () => {
     const w = makeWorld();

@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 
-const minutes = Number(process.argv[2]);
+const minutes = Number(process.argv[2]) || 120;
 const file = process.argv[3];
 const windows = process.platform === 'win32';
 const child = windows

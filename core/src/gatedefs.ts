@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { listRepos } from './items.ts';
 import type { Repo } from './items.ts';
+import { groupMembers } from './gates.ts';
 import { parsePatterns } from './gatelog.ts';
 import type { Patterns } from './gatelog.ts';
 import { toolsDir, workVault, worktreeRoot } from './paths.ts';
@@ -130,8 +131,7 @@ export function loadGates(vault = workVault()): Catalog {
     for (const t of tables(lines, 'Group')) {
       for (const r of t.rows) {
         const [group] = codeWords(r[0]);
-        // The gates come before any note after a colon ("`ky-linux`, `ky-ui-linux`: an item's gates (this note's `gates`)").
-        const members = codeWords((r[1] ?? '').split(/:\s/)[0]);
+        const members = groupMembers(r[1] ?? '');
         const before = catalog.groups.get(group);
         if (before && before.join(',') !== members.join(',')) throw new VaultError(`${where}: the group ${group} is ${members.join(', ')} here and ${before.join(', ')} in another note.`);
         catalog.groups.set(group, members);
