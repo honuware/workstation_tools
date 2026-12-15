@@ -74,9 +74,9 @@ describe('state.md', () => {
 });
 
 describe('guard.md', () => {
-  it('has G1 to G26 with patterns and examples, and E1', () => {
+  it('has G1 to G27 with patterns and examples, and E1', () => {
     const rules = loadGuardRules();
-    expect(rules.filter((r) => r.id.startsWith('G')).map((r) => r.id)).toEqual(Array.from({ length: 26 }, (_, i) => `G${i + 1}`));
+    expect(rules.filter((r) => r.id.startsWith('G')).map((r) => r.id)).toEqual(Array.from({ length: 27 }, (_, i) => `G${i + 1}`));
     for (const r of rules.filter((x) => x.id.startsWith('G'))) {
       expect(r.pattern, r.id).not.toBe('');
       expect(r.refuses.length, `${r.id} has refusal examples`).toBeGreaterThan(0);

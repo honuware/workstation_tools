@@ -36,6 +36,7 @@ What no stream session may ever run (plan D8, D17, OQ-27). The kernel's `guard` 
 | G24 | reading the credit key, the `.wst` folder, or the environment | The key is for the kernel's sessions only (D18, *Paying for it*) |
 | G25 | `wst dev` | It builds and runs Mason's own checkout and its Docker volumes; a slot has its own gates (`wst gate`) |
 | G26 | stopping processes by name, or the machine: stop only what you started, by its process id | The other stream, the kernel and Mason's own programs are the same `node.exe` |
+| G27 | `Start-Process` on a script, which opens it in Notepad: name the program, `npm.cmd` for `npm` | It opens a window on Mason's screen, and nothing runs |
 | E1 | *(an exception to G12)* the live-site check's GETs of its listed public pages | The one nightly visit to production (OQ-35 A, D19.4.1) |
 
 **Rules that apply to some stages only.** A rule with an `Applies to:` line is checked only in sessions of those stages (`WST_STAGE` in the hook's environment); a rule without one applies to every session.
@@ -43,7 +44,7 @@ What no stream session may ever run (plan D8, D17, OQ-27). The kernel's `guard` 
 | Rule | Applies to |
 |---|---|
 | G21, G22, G23 | `breakit`, `explore` |
-| G20, G24, G25, G26 | every session |
+| G20, G24, G25, G26, G27 | every session |
 
 ## G1 any `git push`
 
@@ -282,6 +283,17 @@ Applies to **every** session. On 12/14/2026 a build session of scenario 05 stopp
 - **Refuses:** `taskkill //F //IM node.exe` · `taskkill /IM knottyyoga_the_server.exe /F` · `taskkill /F /FI "IMAGENAME eq node.exe"` · `cmd /c "taskkill /f /im node.exe"` · `Stop-Process -Name node -Force` · `Get-Process node | Stop-Process -Force` · `Get-Process | Where-Object { $_.Name -eq 'node' } | Stop-Process` · `(Get-Process node).Kill()` · `Stop-Process (Get-Process node)` · `pkill node` · `pkill -f "ng serve"` · `killall node` · `kill $(pgrep node)` · `pgrep node | xargs kill -9` · `wmic process where name="node.exe" delete` · `docker stop $(docker ps -q)` · `docker rm -f $(docker ps -aq)` · `wsl --shutdown` · `shutdown /r /t 0` · `Restart-Computer -Force`
 - **Allows:** `taskkill //PID 70548 //F` · `taskkill /PID 59164 /T /F` · `Stop-Process -Id 64968 -Confirm:$false` · `Get-Process -Id 64968 | Stop-Process` · `Get-NetTCPConnection -LocalPort 18180 | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }` · `kill $SERVER` · `kill $(cat /tmp/toy-srv.pid)` · `pkill -P 4242` · `docker stop wst-server-ky-a` · `Get-Process node` · `tasklist /FI "IMAGENAME eq node.exe"`
 - **Also:** `common.md` R18 says the same. A script file that stops processes by name would get past the pattern.
+
+## G27 `Start-Process` on a script, which opens it in Notepad: name the program, `npm.cmd` for `npm`
+
+Applies to **every** session. On 12/15/2026 a walkthrough of scenario 10 ran `Start-Process npm -ArgumentList run,serve:stream`. PowerShell found `npm.ps1` before `npm.cmd`, and Windows opens a `.ps1` as a document: Notepad came up on Mason's screen, and the site never started.
+
+```regex
+\b(Start-Process|saps|Invoke-Item)\s+([^\n;|]*?-FilePath\s+)?(["']?(npm|npx|ng)["']?(?=[\s;|)]|$)|"[^"\n]+\.ps1"|'[^'\n]+\.ps1'|[^\s"';|-][^\s"';|]*\.ps1\b)
+```
+- **Refuses:** `$p = Start-Process npm -ArgumentList "run","serve:stream" -WindowStyle Hidden -PassThru` · `Start-Process -FilePath npm -ArgumentList run` · `Start-Process -WindowStyle Hidden -FilePath "npx" -ArgumentList ng` · `saps ng serve` · `Start-Process "C:\Program Files\nodejs\npm.ps1"` · `Invoke-Item .\gate.ps1`
+- **Allows:** `Start-Process npm.cmd -ArgumentList "run","serve:stream" -WindowStyle Hidden -PassThru` · `Start-Process -FilePath node -ArgumentList server.mjs` · `Start-Process powershell -ArgumentList "-File","gate.ps1"` · `npm run serve:stream` · `npm ci; Start-Process node -ArgumentList npm`
+- **Also:** nothing: this one is a nuisance, not a danger.
 
 ## E1 the live-site check's GETs of its listed public pages *(an exception to G12; OQ-35 A)*
 
