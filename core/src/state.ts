@@ -14,7 +14,7 @@ import {
 import { readHeld } from './notify.ts';
 import type { Item, Repo } from './items.ts';
 import {
-  appendJsonl, ctx, dependenciesOf, flag, holdersOf, holds, itemName, newRunFolder, Refusal, releaseSlot, runFolder, STAGE_BUDGETS, tell, today, writeItem,
+  appendJsonl, ctx, dependenciesOf, flag, holdersOf, holds, itemName, newRunFolder, Refusal, releaseSlot, runFolder, STAGE_BUDGETS, tell, today, writeItem, writeNoteBody,
 } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { decideFinding } from './tasks.ts';
@@ -22,7 +22,7 @@ import { displayTime, dryRunOnCopy, localStamp, now, stateDir, workVault } from 
 import { sessionState, startSession, writeStreamJson } from './sessions.ts';
 import { assertTransitionsMatch } from './transitions.ts';
 import type { TransitionKey } from './transitions.ts';
-import { asBool, getSection, linkTarget, readNote, readText, withLock } from './vault.ts';
+import { asBool, getSection, linkTarget, readNote, readText, withLock, setSection } from './vault.ts';
 import type { PropertyValue } from './vault.ts';
 
 // ---------------------------------------------------------------- what runs next for an item
@@ -282,7 +282,7 @@ export function dispatchAgent(args: Args): string[] {
       if (!optionOfIt && !isBuilt(dep)) throw new Refusal(`${item.name} is built on ${d}, which hasn't been built yet.`);
     }
 
-    const values: Record<string, PropertyValue> = { ...plan.values, status: plan.status, stage: plan.stage, stage_state: 'running', waiting: '', waiting_since: '' };
+    const values: Record<string, PropertyValue> = { ...plan.values, status: plan.status, stage: plan.stage, stage_state: 'running', waiting: '', waiting_since: '', blocked_reason: '' };
     let claims = holds(item).filter((c) => !c.startsWith('slot:') && !c.startsWith('hot:'));
     let slot = '';
     if (def.needsSlot) {
@@ -468,6 +468,19 @@ export function recordDecision(args: Args): string[] {
   return [`recorded for ${name}: ${text}`];
 }
 
+/**
+ * The note with why a stage stopped, as a dated part at the end of `## Hand-over`. `blocked_reason` is
+ * cleared when the next stage starts, and not every stage may write there itself (the walkthrough
+ * can't), so the next session, and Mason reading the note, would never see it.
+ */
+export function withStopped(text: string, stage: string, reason: string): string {
+  const kept = (getSection(text, 'Hand-over') ?? []).filter((l) => !/^\*Written by .*\*$/.test(l));
+  const label = stage ? stage[0].toUpperCase() + stage.slice(1) : 'Stopped';
+  // Never a raw `<` outside a code span (hand-over.md rule 8).
+  const said = reason.replace(/\s+/g, ' ').trim().split(/(`[^`]*`)/).map((p) => (p.startsWith('`') ? p : p.replace(/(?<!\\)</g, '\\<'))).join('');
+  return setSection(text, 'Hand-over', [...kept, ...(kept.length ? [''] : []), `**${label}, ${displayTime().split(' ')[0]}:**`, `- **Stopped:** ${said}`]);
+}
+
 export function escalateToHuman(args: Args): string[] {
   const name = itemName(args);
   const reason = flag(args, 'reason');
@@ -490,6 +503,8 @@ export function escalateToHuman(args: Args): string[] {
     const key = decision ? 'escalateDecision' : 'escalateBlocked';
     const notice = tell(written, key, { reason }, decision ? 'decision' : reason);
     if (notice) writeItem(getItem(name), { notified: [...list(written, 'notified'), notice] });
+    // A decision is already in the note, under `## Decision needed`.
+    if (!decision) writeNoteBody(getItem(name), (text) => withStopped(text, prop(item, 'stage'), reason));
     return [`${name} is ${values.status}: ${reason}`];
   });
 }

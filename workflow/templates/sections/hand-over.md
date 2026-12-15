@@ -16,6 +16,7 @@ Written by each stage for the next (D13) under `## Hand-over` in the work-item n
 6. A later stage writes a block only if the next stage needs something; it says what, in one or two bullets.
 7. Facts only: no opinions on the code's quality (that's the review's), no account of the reasoning that led there (that's `## What I did and why`).
 8. Never anyone's email address; never a raw `<` outside a code span (`\<`). Dates M/d/yyyy.
+9. A block whose one bullet is `**Stopped:**` is the kernel's: it writes one when a stage calls `wst escalateToHuman --reason`, with that reason as given. No stage writes or edits one, and these rules aren't checked against it.
 
 ## Example
 

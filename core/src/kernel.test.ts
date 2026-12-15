@@ -413,6 +413,31 @@ describe('escalateToHuman', () => {
     escalateToHuman(args('--decision', '--reason', 'which colour'));
     expect(item('Beta 1').props).toMatchObject({ status: 'waiting-decision', slot: null });
   });
+
+  it('writes why a stage stopped into the Hand-over, after what is there (scenario 10, 12/14: only blocked_reason had it)', () => {
+    task('Beta 1');
+    startBuild('Beta 1');
+    escalateToHuman(args('--reason', "phase 7.8's Expect says 3 values,\nthe page has 4 (a <b> in `<p>`)"));
+    const said = "- **Stopped:** phase 7.8's Expect says 3 values, the page has 4 (a \\<b> in `<p>`)";
+    // The template's italic line gives way to the first block.
+    const first = getSection(item('Beta 1').text, 'Hand-over')!;
+    expect(first).toHaveLength(2);
+    expect(first[0]).toMatch(/^\*\*Build, \d+\/\d+\/\d{4}:\*\*$/);
+    expect(first[1]).toBe(said);
+    expect(item('Beta 1').props).toMatchObject({ status: 'blocked', slot: null });
+    // A second stop goes after it, and everything else in the note stays.
+    escalateToHuman(args('--reason', 'again'));
+    const both = getSection(item('Beta 1').text, 'Hand-over')!;
+    expect(both.slice(0, 2)).toEqual(first);
+    expect(both[both.length - 1]).toBe('- **Stopped:** again');
+    expect(item('Beta 1').text).toContain('## Sign-off');
+    // Mason puts it back: the next stage starts with no old reason in its properties, and reads it in the note.
+    const note = item('Beta 1').path;
+    fs.writeFileSync(note, setProperties(fs.readFileSync(note, 'utf8'), { status: 'queued', stage: '', stage_state: '' }));
+    dispatchAgent(args('Beta 1'));
+    expect(item('Beta 1').props).toMatchObject({ status: 'active', blocked_reason: null });
+    expect(item('Beta 1').text).toContain('- **Stopped:** again');
+  });
 });
 
 describe('findings (C6)', () => {

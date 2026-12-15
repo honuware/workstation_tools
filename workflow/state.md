@@ -84,6 +84,8 @@ The kernel checks every write against this file's tables: a property not listed,
 | `## Review findings` | review (through `submitReview --findings-file`, which the kernel copies in); fix writes under each | `templates\sections\review-findings.md` |
 | `## CI` | ci | one line per check: time, pipeline, state, and the failing job's first error |
 
+The kernel adds a part of its own to `## Hand-over` when any stage calls `escalateToHuman` for something other than a decision: why it stopped, which `blocked_reason` loses when the next stage starts.
+
 The review stage never reads `## Hand-over` (D13; its settings deny the work vault, and its prompt gets the phase text instead). Neither do `breakit`, `breakit-review` and `design` (D13's 4a and 4b): the first two can't read the vault, and the design request is made of the files the kernel puts in it.
 
 ## Finding note (`Findings\`)
