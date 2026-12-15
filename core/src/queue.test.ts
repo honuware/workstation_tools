@@ -9,12 +9,12 @@ import { describe, expect, it } from 'vitest';
 import { fillScript, loadGates, resolveGates, streamSettings } from './gatedefs.ts';
 import { gatesPassedOn, groupGates } from './gates.ts';
 import type { GateRow } from './gates.ts';
-import { getFinding, prop } from './items.ts';
+import { getFinding, getRepo, prop } from './items.ts';
 import { parseArgs } from './kernel.ts';
-import { effectivePriority, jobMinutes, normalizeGateArgs, queueOrder, replayGives } from './queue.ts';
+import { effectivePriority, jobMinutes, normalizeGateArgs, queueOrder, refuseOtherWindowsGates, replayGives } from './queue.ts';
 import { ownerAlive, selfStarted } from './vault.ts';
 import type { Ticket } from './queue.ts';
-import { makeWorld } from './testing/world.ts';
+import { makeWorld, writeItemNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 
 const WST = path.join(import.meta.dirname, 'wst.ts');
@@ -79,6 +79,21 @@ function addGates(w: World): void {
 }
 
 const ticket = (file: string, priority: number, since: string): Ticket => ({ job: file, stream: 'master', priority, pid: 1, since, file });
+
+describe("a stage's gates", () => {
+  it("are its item's own: no other Windows gate, which runs once a night (OQ-40; the pilot, 12/15)", () => {
+    const w = makeWorld();
+    addGates(w);
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'build' });
+    const c = loadGates();
+    c.gates.set('other-win', { ...c.gates.get('app-win')!, name: 'other-win' });
+    const own = getRepo('app').gates;
+    expect(() => refuseOtherWindowsGates(c, ['app-linux', 'other-win'], 'Beta 1')).toThrow(/other-win: an item doesn't run Windows gates/);
+    expect(() => refuseOtherWindowsGates(c, ['app-linux', ...(own ? resolveGates(c, [own]) : [])], 'Beta 1')).not.toThrow();
+    // Mason's own run, and the nightly one, are in no item.
+    expect(() => refuseOtherWindowsGates(c, ['other-win'], '')).not.toThrow();
+  });
+});
 
 describe('the order jobs run in', () => {
   it('is priority, moving up a level for every 2 hours waited, then arrival', () => {

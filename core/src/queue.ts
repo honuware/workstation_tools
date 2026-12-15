@@ -14,7 +14,7 @@ import { fillScript, findStreamFile, loadGates, nightFolder, resolveGates, strea
 import type { Catalog, GateDef, StreamSettings } from './gatedefs.ts';
 import { formatGateResult, readGateLog } from './gatelog.ts';
 import { gitOut, revParse } from './git.ts';
-import { getFinding, getItem, num, prop } from './items.ts';
+import { getFinding, getItem, getRepo, num, prop } from './items.ts';
 import { appendJsonl, ctx, flag, Refusal, writeItem } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { dockerContainers, freeMemoryGB, heavyWork, processes, quietRules, runningFrom } from './machine.ts';
@@ -268,10 +268,24 @@ function countGateRun(): void {
 export interface GateResultLine { gate: string; line: string; exitCode: number; log: string; minutes: number }
 
 /** Runs the gates in order through the queue and records each; prints like gate.ps1 did. */
+/**
+ * A stage's session runs no Windows gate but its item's own (OQ-40: Linux in every item, Windows once a night on
+ * the main branch). Saying so in the repo note wasn't enough: the pilot's sessions added `ky-win ky-ui-win` to their
+ * Linux gates four times in a night, about 25 minutes each, with the other item waiting behind them (12/15).
+ */
+export function refuseOtherWindowsGates(catalog: Catalog, gates: string[], itemName = process.env.WST_ITEM ?? ''): void {
+  if (!itemName) return;
+  const repo = getRepo(linkTarget(getItem(itemName).props.repo));
+  const own = repo.gates ? resolveGates(catalog, [repo.gates]) : [];
+  const extra = gates.filter((g) => /-win$/.test(g) && !own.includes(g));
+  if (extra.length) throw new Refusal(`${extra.join(' and ')}: an item doesn't run Windows gates. ${itemName}'s gates are ${repo.gates} (${own.join(', ')}); Windows runs once a night on ${repo.main}. Nothing in your Done when needs it: carry on without it.`);
+}
+
 export function runGates(names: string[], o: { stream?: string; filter?: string; priority?: number; noWait?: boolean; minFreeGB?: number; print?: (l: string) => void } = {}): GateResultLine[] {
   const print = o.print ?? ((l: string) => process.stdout.write(l + '\n'));
   const catalog = loadGates();
   const gates = resolveGates(catalog, names);
+  refuseOtherWindowsGates(catalog, gates);
   const file = findStreamFile(o.stream || process.cwd());
   if (o.stream && !file) throw new Refusal(`No stream.json in ${o.stream} or above it.`);
   const settings = streamSettings(file);
