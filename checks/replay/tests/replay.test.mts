@@ -1,0 +1,23 @@
+// node --no-warnings --experimental-strip-types --test checks/replay/tests/replay.test.mts
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { replayLine, usesUi } from '../run.mts';
+
+test('a script that reads REPLAY_UI_URL gets the site, whichever slot its fallback names', () => {
+  const inSlotB = "const BASE = process.env.REPLAY_UI_URL || 'http://localhost:4220';";
+  assert.equal(usesUi(inSlotB, 4210), true);
+  assert.equal(usesUi("await page.goto('http://localhost:4210/shop');", 4210), true);
+  assert.equal(usesUi("await fetch(`${process.env.REPLAY_SERVER_URL}/api/me`);", 4210), false);
+  // A repo with no site.
+  assert.equal(usesUi(inSlotB, 0), false);
+});
+
+test("a script that couldn't connect is an error, never a reproduced bug", () => {
+  assert.equal(replayLine(0, 'ok   it says so', true), 'REPLAY not reproduced');
+  assert.equal(replayLine(1, 'FAIL the total is negative', true), 'REPLAY reproduced');
+  assert.match(replayLine(1, 'TypeError: fetch failed\n  [cause]: AggregateError [ECONNREFUSED]:', true), /^REPLAY error: .*ECONNREFUSED/);
+  assert.match(replayLine(1, 'page.goto: net::ERR_CONNECTION_REFUSED at http://localhost:4210/', true), /^REPLAY error: /);
+  assert.match(replayLine(1, 'code: ERR_MODULE_NOT_FOUND', false), /^REPLAY error: /);
+  // The script brought the server down: that's a bug.
+  assert.equal(replayLine(1, 'connect ECONNREFUSED 127.0.0.1:18180', false), 'REPLAY reproduced');
+});

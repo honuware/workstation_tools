@@ -5,6 +5,7 @@
 // never leaves the queue stuck: the next one sees its process is gone and takes over. Before a job
 // starts, the machine must be quiet. `wst gate` runs gates from the repo notes and writes one line
 // per gate to results.log; `wst replay` runs a finding's replay script the same way.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -12,9 +13,9 @@ import { budget } from './definitions.ts';
 import { fillScript, findStreamFile, loadGates, nightFolder, resolveGates, streamSettings } from './gatedefs.ts';
 import type { Catalog, GateDef, StreamSettings } from './gatedefs.ts';
 import { formatGateResult, readGateLog } from './gatelog.ts';
-import { gitOut } from './git.ts';
+import { gitOut, revParse } from './git.ts';
 import { getFinding, getItem, num, prop } from './items.ts';
-import { ctx, flag, Refusal, writeItem } from './kernel.ts';
+import { appendJsonl, ctx, flag, Refusal, writeItem } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { dockerContainers, freeMemoryGB, heavyWork, processes, quietRules, runningFrom } from './machine.ts';
 import { displayTime, localStamp, now, resultsLog, stateDir, toolsDir, workVault } from './paths.ts';
@@ -406,6 +407,22 @@ export function runReplay(repoName: string, script: string, o: { commit?: string
   const m = [...text.matchAll(/^REPLAY (reproduced|not reproduced)\r?$/gm)].pop();
   if (!m) throw new Refusal(`The replay printed no "REPLAY reproduced" or "REPLAY not reproduced" line (exit ${run.exitCode}); its log: ${run.log}`);
   return { reproduced: m[1] === 'reproduced', line: m[1], log: run.log };
+}
+
+/**
+ * Whether the script gives the wanted result at a commit. Once it has, it isn't run again: a commit and a script
+ * don't change, and a fix stage's check ran all 14 again at every try (the pilot, 12/15). A result that isn't the
+ * wanted one is never kept.
+ */
+export function replayGives(want: 'reproduced' | 'not reproduced', repoName: string, script: string, o: { commit: string; slot: string }): { ok: boolean; log: string } {
+  const key = [repoName, revParse(o.slot, o.commit) || o.commit, createHash('sha256').update(fs.readFileSync(script)).digest('hex'), want].join(' ');
+  const file = path.join(stateDir(), 'queue', 'replays.jsonl');
+  const known = fs.existsSync(file) ? readText(file).split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l) as { key: string; log: string }).find((r) => r.key === key) : undefined;
+  if (known) return { ok: true, log: known.log };
+  const r = runReplay(repoName, script, o);
+  const ok = r.line === want;
+  if (ok) appendJsonl(file, { key, log: r.log, at: localStamp() });
+  return { ok, log: r.log };
 }
 
 /** A repo's gates share a prefix (`ky-`): its replay gate is `<prefix>replay`. */

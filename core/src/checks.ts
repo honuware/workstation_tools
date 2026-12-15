@@ -21,7 +21,7 @@ import { checkWorkflowRules } from './rules.ts';
 import { cacheOrderProblems, designRuleIds, parseDesignAnswer, parseReviewAnswer, parseTriageAnswer } from './batch.ts';
 import { getFinding, readStatus } from './items.ts';
 import { checkSummaryLine } from './notify.ts';
-import { runReplay } from './queue.ts';
+import { replayGives } from './queue.ts';
 
 export interface CheckResult {
   ok: boolean;
@@ -818,10 +818,10 @@ Object.assign(CHECKS, {
         }
         const script = path.join(workVault(), scriptRel);
         const repoName = c.values.repo;
-        const onFix = runReplay(repoName, script, { commit, slot: c.folder });
-        const onParent = runReplay(repoName, script, { commit: `${commit}^`, slot: c.folder });
-        if (onFix.reproduced) problems.push(`${name} still reproduces on its fix ${commit} (log: ${onFix.log}).`);
-        if (!onParent.reproduced) problems.push(`${name} doesn't reproduce on ${commit}'s parent, so the replay doesn't test the fix (log: ${onParent.log}).`);
+        const onFix = replayGives('not reproduced', repoName, script, { commit, slot: c.folder });
+        const onParent = replayGives('reproduced', repoName, script, { commit: `${commit}^`, slot: c.folder });
+        if (!onFix.ok) problems.push(`${name} still reproduces on its fix ${commit} (log: ${onFix.log}).`);
+        if (!onParent.ok) problems.push(`${name} doesn't reproduce on ${commit}'s parent, so the replay doesn't test the fix (log: ${onParent.log}).`);
       }
       if (!fixed) return met('No finding was fixed in the item; nothing to replay.');
       return problems.length ? unmet(...problems) : met(`${fixed} fixed finding(s): each replay fails before its fix and passes on it.`);

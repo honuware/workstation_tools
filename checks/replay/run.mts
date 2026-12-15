@@ -44,6 +44,22 @@ function killTree(pid: number | undefined): void {
   else try { process.kill(-pid); } catch { /* gone */ }
 }
 
+/** Whether the script opens the slot's site: it reads REPLAY_UI_URL, or names the port. Its own fallback may be another slot's. */
+export function usesUi(script: string, uiPort: number): boolean {
+  return uiPort > 0 && (script.includes('REPLAY_UI_URL') || script.includes(`:${uiPort}`));
+}
+
+/**
+ * The line a finished script gives. A script that couldn't connect, or couldn't load, while the server still
+ * answers has shown nothing: an error, not a bug (the pilot, 12/15: 14 of them read as "reproduced" with no
+ * site running). One that brought the server down has found something.
+ */
+export function replayLine(status: number, output: string, serverAnswers: boolean): string {
+  if (status === 0) return 'REPLAY not reproduced';
+  const why = output.match(/ECONNREFUSED|ERR_CONNECTION_REFUSED|ERR_MODULE_NOT_FOUND|SyntaxError: .*/)?.[0];
+  return why && (serverAnswers || !/REFUSED/.test(why)) ? `REPLAY error: the script stopped before it could tell (${why})` : 'REPLAY reproduced';
+}
+
 export async function main(argv: string[]): Promise<number> {
   const folder = option(argv, 'slot');
   const script = option(argv, 'script');
@@ -72,18 +88,22 @@ export async function main(argv: string[]): Promise<number> {
     if (!(await server.waitForHealth(`http://127.0.0.1:${slot.port}/api/health`))) { console.log("REPLAY error: the slot's server didn't answer"); return 2; }
     const stream = JSON.parse(readFileSync(join(folder, 'stream.json'), 'utf8').replace(/^﻿/, '')) as { ui?: { port?: number } };
     const uiPort = stream.ui?.port ?? 0;
-    if (uiPort && readFileSync(script, 'utf8').includes(`:${uiPort}`)) {
+    if (usesUi(readFileSync(script, 'utf8'), uiPort)) {
       ui = spawn(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'serve:stream'], { cwd: join(folder, 'ui'), stdio: 'ignore', shell: process.platform === 'win32', windowsHide: true, detached: process.platform !== 'win32' });
       if (!(await waitForPort(uiPort, 240))) { console.log(`REPLAY error: ng serve didn't answer on ${uiPort}`); return 2; }
     }
     const run = spawnSync(process.execPath, [script], {
-      cwd: join(folder, 'ui'), stdio: 'inherit', timeout: 10 * 60_000,
+      cwd: join(folder, 'ui'), stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 10 * 60_000,
       env: { ...process.env, REPLAY_SERVER_URL: `http://127.0.0.1:${slot.port}`, REPLAY_UI_URL: uiPort ? `http://localhost:${uiPort}` : '' },
     });
+    const output = `${run.stdout ?? ''}${run.stderr ?? ''}`;
+    log(output.trimEnd());
     log(`STEP script exit=${run.status ?? 'timeout'}`);
     if (run.status === null) { console.log('REPLAY error: the script ran past 10 minutes'); return 2; }
-    console.log(run.status === 0 ? 'REPLAY not reproduced' : 'REPLAY reproduced');
-    return 0;
+    const answers = run.status === 0 || await fetch(`http://127.0.0.1:${slot.port}/api/health`, { signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false);
+    const line = replayLine(run.status, output, answers);
+    console.log(line);
+    return line.startsWith('REPLAY error') ? 2 : 0;
   } catch (e) {
     console.log(`REPLAY error: ${(e as Error).message.split(/\r?\n/)[0]}`);
     return 2;

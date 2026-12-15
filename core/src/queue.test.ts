@@ -9,7 +9,7 @@ import { gatesPassedOn, groupGates } from './gates.ts';
 import type { GateRow } from './gates.ts';
 import { getFinding, prop } from './items.ts';
 import { parseArgs } from './kernel.ts';
-import { effectivePriority, jobMinutes, normalizeGateArgs, queueOrder } from './queue.ts';
+import { effectivePriority, jobMinutes, normalizeGateArgs, queueOrder, replayGives } from './queue.ts';
 import { ownerAlive, selfStarted } from './vault.ts';
 import type { Ticket } from './queue.ts';
 import { makeWorld } from './testing/world.ts';
@@ -244,5 +244,30 @@ describe('wst replay', () => {
     expect(again.code).toBe(1);
     expect(again.out).toMatch(/replayed already/);
     expect(prop(getFinding('2026-12-11 bug The card overflows'), 'replays')).toBe('1');
+  }, 60_000);
+
+  it('a result a fix stage has proved at a commit is not run again; a wrong one is', () => {
+    const w = makeWorld();
+    addGates(w);
+    const slot = w.slot('a');
+    const ran = path.join(w.root, 'ran.txt');
+    const script = path.join(w.root, 'fixed.mjs');
+    const write = (exit: number): void => fs.writeFileSync(script, `import fs from 'node:fs';\nfs.appendFileSync(${JSON.stringify(ran)}, 'x');\nprocess.exit(${exit});\n`);
+    const runs = (): number => fs.readFileSync(ran, 'utf8').length;
+    write(0);
+    expect(replayGives('not reproduced', 'app', script, { commit: 'HEAD', slot }).ok).toBe(true);
+    expect(replayGives('not reproduced', 'app', script, { commit: 'HEAD', slot }).ok).toBe(true);
+    expect(runs()).toBe(1);
+    // Wanted the other way, it runs, and a result that isn't wanted is never kept.
+    expect(replayGives('reproduced', 'app', script, { commit: 'HEAD', slot }).ok).toBe(false);
+    expect(replayGives('reproduced', 'app', script, { commit: 'HEAD', slot }).ok).toBe(false);
+    expect(runs()).toBe(3);
+    // A changed script has proved nothing yet, and nor has another commit.
+    write(1);
+    expect(replayGives('not reproduced', 'app', script, { commit: 'HEAD', slot }).ok).toBe(false);
+    write(0);
+    w.commit(slot, 'x.txt', 'x', 'Another commit');
+    expect(replayGives('not reproduced', 'app', script, { commit: 'HEAD', slot }).ok).toBe(true);
+    expect(runs()).toBe(5);
   }, 60_000);
 });
