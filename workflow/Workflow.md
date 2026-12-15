@@ -311,6 +311,8 @@ The order the dispatcher picks in (D14):
 5. then its place in `Work items.md`;
 6. then `queued`, oldest first.
 
+**Finish before starting:** a `queued` item isn't started while the items already started (`active` or `waiting-batch`) need every slot, whatever the order above says; only a `1 Urgent` one may go first. `dispatchAgent` refuses it ("waits its turn"): record that as its waiting reason.
+
 The build queue uses the same levels for gate jobs (**Build queue**, below).
 
 ## Build queue

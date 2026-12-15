@@ -121,6 +121,20 @@ describe('dispatchAgent and claims', () => {
     expect(() => dispatchAgent(args('Hot 2'))).toThrow(/Hot 1 holds the hot file main\.cpp/);
   });
 
+  it("keeps a slot for a started item that waits for a batch: a new item doesn't take it (the pilot, 12/15)", () => {
+    for (const n of ['A1', 'A2', 'A3', 'Now 1']) task(n);
+    dispatchAgent(args('A1'));
+    dispatchAgent(args('A2'));
+    const set = (name: string, values: Parameters<typeof setProperties>[1]): void => withLock(() => writeText(item(name).path, setProperties(fs.readFileSync(item(name).path, 'utf8'), values)));
+    set('A2', { status: 'waiting-batch', stage: 'design', stage_state: 'done', slot: '', holds: [] });
+    expect(() => dispatchAgent(args('A3'))).toThrow(/A3 waits its turn: A1 and A2 started first/);
+    set('Now 1', { priority: '1 Urgent' });
+    expect(dispatchAgent(args('Now 1', '--dry-run'))[0]).toMatch(/would dispatch Now 1/);
+    // Waiting for Mason isn't waiting for a slot: the next item starts.
+    set('A2', { status: 'for-you', stage: '', stage_state: '' });
+    expect(dispatchAgent(args('A3', '--dry-run'))[0]).toMatch(/would dispatch A3/);
+  });
+
   it('puts a fresh slot on the branch for a stage after the build, and refuses over uncommitted work', () => {
     task('Back 1');
     const { folder } = startBuild('Back 1');

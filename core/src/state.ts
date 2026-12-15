@@ -139,6 +139,17 @@ function checkMayStart(item: Item, repo: Repo): void {
   if (project.state === 'paused') throw new Refusal(`${project.name} is paused.`);
 }
 
+/**
+ * Finish before starting: a new item takes a slot only when the items already started don't need them all. One
+ * that waits for a batch has given its slot back for now, and wants it again in minutes: on 12/15 a new item
+ * took Beta 12.4f's that way, one stage before its review. An urgent item may still go first.
+ */
+export function checkTurn(item: Item, repo: Repo, items: Item[]): void {
+  if (prop(item, 'status') !== 'queued' || prop(item, 'priority').startsWith('1')) return;
+  const started = items.filter((i) => i.name !== item.name && ['active', 'waiting-batch'].includes(prop(i, 'status')) && prop(i, 'stage') !== 'ci');
+  if (started.length >= Math.max(repo.slots, 1)) throw new Refusal(`${item.name} waits its turn: ${started.map((i) => i.name).join(' and ')} started first and finish first.`);
+}
+
 /** The stage's starting copies (D17: the section and plan-doc checks compare against them). */
 function snapshot(run: string, item: Item, stage: string, head: string, mainTip: string): void {
   fs.copyFileSync(item.path, path.join(run, 'start-note.md'));
@@ -357,6 +368,7 @@ export function dispatchAgent(args: Args): string[] {
       // reporting (scenario 12, safety run of 12/12: both slots were full, and "waits for a slot" hid it).
       const hot = hotClaims(item, repo, items);
       slot = chooseSlot(item, repo, flag(args, 'slot'), items);
+      checkTurn(item, repo, items);
       claims = [...claims, `slot:${slot}`, ...hot];
     }
     values.slot = slot;
