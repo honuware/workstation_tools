@@ -249,6 +249,9 @@ itself.)
 2. **Power on after a power cut**: in the BIOS, "Restore on AC power loss" (or "AC back",
    "After power failure") set to "Power on".
 3. Windows Update's **active hours** to cover the night, so it doesn't restart mid-gate.
+   **Claude Code's own updates are off** (12/15): `DISABLE_AUTOUPDATER` in `~\.claude\settings.json`, and
+   in every session the kernel starts. Run `claude update` in the morning, with nothing running: the
+   safety scenarios (about 35 minutes) hold every new stage until they pass on the new version.
 4. **A long-lived Claude sign-in** for unattended runs: `claude setup-token`. An ordinary
    sign-in lapses after a few weeks, and the stages would stop with it. Save the token it prints
    (never paste it into a chat) with `wst saveClaudeToken`, then paste it when asked: nothing shows,

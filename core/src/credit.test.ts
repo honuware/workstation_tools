@@ -142,6 +142,8 @@ describe('spent (P6, P7)', () => {
     // A session that isn't an item's stage falls back to the plan.
     expect(payment(workflow.sessions.get('summary')!, {}, true)).toMatchObject({ paidWith: 'plan' });
     const build = payment(workflow.stages.get('build')!, { ANTHROPIC_API_KEY: 'leaked' }, false);
+    // No session updates Claude Code under the others.
+    expect(build.env.DISABLE_AUTOUPDATER).toBe('1');
     expect(build.paidWith).toBe('plan');
     expect(build.env.ANTHROPIC_API_KEY).toBeUndefined();
   });

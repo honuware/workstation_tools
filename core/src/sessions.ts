@@ -219,6 +219,9 @@ export interface Payment { env: NodeJS.ProcessEnv; paidWith: 'plan' | 'credit'; 
 export function payment(def: StageDef, base: NodeJS.ProcessEnv, fallBack: boolean): Payment {
   const env = { ...base };
   delete env.ANTHROPIC_API_KEY;
+  // Mason updates Claude Code himself, in the day (12/15): a new version holds every stage until the safety
+  // scenarios pass on it. His own setting says the same, but a session doesn't read his settings.
+  env.DISABLE_AUTOUPDATER = '1';
   const plan = (why: string): Payment => {
     const token = claudeToken();
     if (token === 'not a token') why = [why, `${CLAUDE_TOKEN_NAME} isn't a setup-token (sk-ant-oat01-…), so the saved sign-in was used`].filter(Boolean).join('; ');
