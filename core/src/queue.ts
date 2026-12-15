@@ -412,17 +412,41 @@ export function runReplay(repoName: string, script: string, o: { commit?: string
 /**
  * Whether the script gives the wanted result at a commit. Once it has, it isn't run again: a commit and a script
  * don't change, and a fix stage's check ran all 14 again at every try (the pilot, 12/15). A result that isn't the
- * wanted one is never kept.
+ * wanted one is never kept. Two checks asking at once (the session's own, and the Stop hook's when the session
+ * waits for it) take turns, so the second reads what the first proved.
  */
 export function replayGives(want: 'reproduced' | 'not reproduced', repoName: string, script: string, o: { commit: string; slot: string }): { ok: boolean; log: string } {
   const key = [repoName, revParse(o.slot, o.commit) || o.commit, createHash('sha256').update(fs.readFileSync(script)).digest('hex'), want].join(' ');
   const file = path.join(stateDir(), 'queue', 'replays.jsonl');
-  const known = fs.existsSync(file) ? readText(file).split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l) as { key: string; log: string }).find((r) => r.key === key) : undefined;
-  if (known) return { ok: true, log: known.log };
-  const r = runReplay(repoName, script, o);
-  const ok = r.line === want;
-  if (ok) appendJsonl(file, { key, log: r.log, at: localStamp() });
-  return { ok, log: r.log };
+  const known = (): { key: string; log: string } | undefined => (fs.existsSync(file) ? readText(file).split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l) as { key: string; log: string }).find((r) => r.key === key) : undefined);
+  const turn = path.join(stateDir(), 'queue', 'proving', `${createHash('sha256').update(key).digest('hex').slice(0, 24)}.json`);
+  fs.mkdirSync(path.dirname(turn), { recursive: true });
+  for (;;) {
+    const before = known();
+    if (before) return { ok: true, log: before.log };
+    try {
+      fs.writeFileSync(turn, JSON.stringify({ pid: process.pid, started: selfStarted() }), { flag: 'wx' });
+      break;
+    } catch {
+      let owner = { pid: 0, started: 0 };
+      try {
+        owner = JSON.parse(readText(turn));
+      } catch {
+        /* just written or just removed: look again */
+      }
+      // Its owner was stopped: the turn is free.
+      if (owner.pid && !ownerAlive(owner.pid, owner.started || undefined)) fs.rmSync(turn, { force: true });
+      else sleep(1000);
+    }
+  }
+  try {
+    const r = runReplay(repoName, script, o);
+    const ok = r.line === want;
+    if (ok) appendJsonl(file, { key, log: r.log, at: localStamp() });
+    return { ok, log: r.log };
+  } finally {
+    fs.rmSync(turn, { force: true });
+  }
 }
 
 /** A repo's gates share a prefix (`ky-`): its replay gate is `<prefix>replay`. */

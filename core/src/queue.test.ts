@@ -1,8 +1,10 @@
 // The build queue and `wst gate` (8.3): the order jobs run in, the gates read from a repo note, two
 // gates started at once running one after the other (Done when C3), and `wst replay` (C5).
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { fillScript, loadGates, resolveGates, streamSettings } from './gatedefs.ts';
 import { gatesPassedOn, groupGates } from './gates.ts';
@@ -269,5 +271,33 @@ describe('wst replay', () => {
     w.commit(slot, 'x.txt', 'x', 'Another commit');
     expect(replayGives('not reproduced', 'app', script, { commit: 'HEAD', slot }).ok).toBe(true);
     expect(runs()).toBe(5);
+  }, 60_000);
+
+  it('two checks asking for the same replay at once run it once; a stopped one holds nobody up', async () => {
+    const w = makeWorld();
+    addGates(w);
+    const slot = w.slot('a');
+    const ran = path.join(w.root, 'ran.txt');
+    const script = path.join(w.root, 'slow.mjs');
+    fs.writeFileSync(script, `import fs from 'node:fs';\nfs.appendFileSync(${JSON.stringify(ran)}, 'x');\nawait new Promise((r) => setTimeout(r, 2000));\n`);
+    const ask = path.join(w.root, 'ask.mts');
+    fs.writeFileSync(ask, `import { replayGives } from ${JSON.stringify(pathToFileURL(path.join(import.meta.dirname, 'queue.ts')).href)};\nconsole.log('GIVES ' + replayGives('not reproduced', 'app', ${JSON.stringify(script)}, { commit: 'HEAD', slot: ${JSON.stringify(slot)} }).ok);\n`);
+    const one = (): Promise<string> => new Promise((resolve) => {
+      const child = spawn(process.execPath, ['--no-warnings', '--experimental-strip-types', ask], { env: process.env, windowsHide: true });
+      let out = '';
+      child.stdout.on('data', (d) => (out += d));
+      child.stderr.on('data', (d) => (out += d));
+      child.on('close', () => resolve(out));
+    });
+    const both = await Promise.all([one(), one()]);
+    for (const out of both) expect(out).toContain('GIVES true');
+    expect(fs.readFileSync(ran, 'utf8')).toBe('x');
+    // One stopped in the middle left its turn behind: the next takes it.
+    const proving = path.join(process.env.WORKSTATION_TOOLS_STATE!, 'queue', 'proving');
+    expect(fs.readdirSync(proving)).toEqual([]);
+    const key = ['app', w.git(slot, 'rev-parse', 'HEAD'), createHash('sha256').update(fs.readFileSync(script)).digest('hex'), 'reproduced'].join(' ');
+    fs.writeFileSync(path.join(proving, `${createHash('sha256').update(key).digest('hex').slice(0, 24)}.json`), JSON.stringify({ pid: 999999, started: 1 }));
+    expect(replayGives('reproduced', 'app', script, { commit: 'HEAD', slot }).ok).toBe(false);
+    expect(fs.readdirSync(proving)).toEqual([]);
   }, 60_000);
 });
