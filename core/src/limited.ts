@@ -14,8 +14,8 @@ const child = windows
 
 const limit = setTimeout(() => {
   process.stdout.write(`\nSTOPPED: still running after ${minutes} minutes, the limit for one gate. This log's last lines show where.\n`);
-  const container = /^docker run .*--name (\S+)/m.exec(fs.readFileSync(file, 'utf8'))?.[1];
-  if (container) spawnSync('docker', ['rm', '-f', container], { stdio: 'inherit', windowsHide: true, timeout: 60_000 });
+  const containers = [...fs.readFileSync(file, 'utf8').matchAll(/^docker run .*?--name (\S+)/gm)].map((m) => m[1]);
+  if (containers.length) spawnSync('docker', ['rm', '-f', ...containers], { stdio: 'inherit', windowsHide: true, timeout: 60_000 });
   if (windows) spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
   else if (child.pid) process.kill(-child.pid, 'SIGKILL');
   process.exit(124);

@@ -52,13 +52,13 @@ The build queue (`wst gate`, plan 8.3) reads this section: it fills in the place
 | `{asan_volume}` | The sanitizer build volume: `knottyyoga-linux-build-asan` | stream.json `linuxVolumes.knottyyoga-asan`; else that default |
 | `{night_slot}` | The slot a night check or a replay runs in: the stream.json's folder, else slot `b` (`C:\Users\mason\wt\ky\b`) | stream.json; the replay's `--slot` |
 | `{check_folder}` | A night check's folder under `checks\` | The row's **Script** cell |
-| `{replay_script}`, `{replay_commit}` | The finding's replay script, and the commit to build (empty: the slot as it is) | `wst replay` |
+| `{replay_scripts}`, `{replay_commit}` | The findings' replay scripts, separated by a vertical bar (they run one after the other on one build), and the commit to build (empty: the slot as it is) | `wst replay` |
 
 ### Gates
 
 | Gate | Platform | Steps (in order, each a command) | Count pattern | Floor | Notes |
 |---|---|---|---|---|---|
-| `ky-linux` | Linux: Docker, image `knottyyoga_build:latest` | The `docker run` in `#### ky-linux`. Inside it `app_gate.sh` runs: `tests` (`server/docker/build_and_test.sh`: build and run `knottyyoga_tests`), then each of the four programs built with `knotty_yoga_build`, then the `HONUWARE` line | gtest | 4800: `MIN_EXPECTED_TESTS` in `server/docker/build_and_test.sh`, checked inside the container against gtest's `[==========] Running N tests` line, skipped with a filter. Below it the script exits 1 and the result line ends `exit code 1` | Result label `knottyyoga Linux`. Network `knotty-net` (the Postgres container). The Conan volume `honuware-conan2` is shared by every app and honuware gate |
+| `ky-linux` | Linux: Docker, image `knottyyoga_build:latest` | The `docker run` in `#### ky-linux`. Inside it `app_gate.sh` runs: `tests` (`server/docker/build_and_test.sh`: build and run `knottyyoga_tests`), then each of the four programs built with `knotty_yoga_build`, then the `HONUWARE` line | gtest | 4800: `GATE_FLOOR` in the script (and `MIN_EXPECTED_TESTS` in `server/docker/build_and_test.sh`, for a filtered or hand run), checked inside the container against gtest's `[==========] Running N tests` line, skipped with a filter. Below it the script exits 1 and the result line ends `exit code 1` | Result label `knottyyoga Linux`. Network `knotty-net` (the Postgres container). The Conan volume `honuware-conan2` is shared by every app and honuware gate |
 | `ky-ui-linux` | Linux: Docker, image `node:22-bookworm` | The `docker run` in `#### ky-ui-linux`. Inside it `angular_gate.sh` runs: `setup` (apt: `rsync`, `chromium`), a copy of `/src` to `/work` without `node_modules` and build output, `npm-ci`, then `test`: `npx ng test --watch=false --browsers=ChromeHeadlessNoSandbox` and `tools`: `npm run test:tools` | Karma | None, as `ky-ui-win`. A failed `setup` or `npm-ci` ends the container before any test, so the log has no count and the gate fails | Result label `knottyyoga ui Linux`. The ui folder is mounted read-only |
 
 An item's gates are the two above (`gates: ky-item`, OQ-40, plan 6e.2): Linux only. Windows runs once a night instead, below.
@@ -131,8 +131,15 @@ Two parts of this script depend on the machine at the moment it's written, not o
 
 ```bat
 @echo off
-docker run --rm --name {container} --network knotty-net --cpuset-cpus={cpuset} -v "{repo_folder_docker}/server:/src"{codev_mounts} -v honuware-conan2:/root/.conan2 -v {volume}:/build -v "{tools_folder_docker}/queue/linux:/tools:ro" -e HONUWARE_DB_SSLMODE=disable -e GATE_BUILD_FUNCTION=knotty_yoga_build -e GATE_TESTS=knottyyoga_tests -e "GATE_PROGRAMS=knottyyoga_database_helper knottyyoga_helper knottyyoga_test_helper knottyyoga_the_server" -w /src knottyyoga_build:latest bash /tools/app_gate.sh{filter_arg}
+docker rm -f wst-scratch-{container} >nul 2>&1
+docker run -d --rm --name wst-scratch-{container} --network knotty-net --tmpfs /data:mode=777 -e POSTGRES_USER=docker -e POSTGRES_PASSWORD=docker -v "{tools_folder_docker}/queue/linux:/tools:ro" postgres:13.1 bash /tools/test_databases.sh >nul
+docker run --rm --name {container} --network knotty-net --cpuset-cpus={cpuset} -v "{repo_folder_docker}/server:/src"{codev_mounts} -v honuware-conan2:/root/.conan2 -v {volume}:/build -v "{tools_folder_docker}/queue/linux:/tools:ro" -e HONUWARE_DB_SSLMODE=disable -e GATE_BUILD_FUNCTION=knotty_yoga_build -e GATE_TESTS=knottyyoga_tests -e "GATE_PROGRAMS=knottyyoga_database_helper knottyyoga_helper knottyyoga_test_helper knottyyoga_the_server" -e GATE_TEST_DATABASES=wst-scratch-{container} -e GATE_FLOOR=4800 -e "GATE_TOGETHER=PageHeadTest.ThePageTagsLookupCanBeRegisteredAndCleared:GetPageHeadTest.*:PageRouteTest.*" -w /src knottyyoga_build:latest bash /tools/app_gate.sh{filter_arg}
+set CODE=%ERRORLEVEL%
+docker rm -f wst-scratch-{container} >nul 2>&1
+exit /b %CODE%
 ```
+
+**The tests run in eight parts at once** (12/15/2026: 290 seconds became 36, with every test still run): `split_tests.sh` starts eight copies of the test program, each with its own Postgres in memory, all in the container `wst-scratch-{container}` that the script starts and removes. Your `knotty-postgres-docker` isn't used. With a filter, the old single run happens instead. `GATE_TOGETHER` names tests that still run in order, in a copy of their own: three honuware tests need an earlier one to have cleared the app's page titles. They're fixed in `server_components`; the setting goes once the app is pinned past that fix.
 
 `app_gate.sh` (in `workstation_tools\queue\linux`) also relinks the test program and the four programs when the last gate on `{volume}` was stopped part-way (its `/build/.gate_running` marker is still there), and prints `HONUWARE local /honuware` in co-dev, else `HONUWARE pinned` and the short commit of each `honuware-src` under `/build`.
 
@@ -206,6 +213,15 @@ The result line is `gate.ps1`'s (`Format-GateResult`): the label, the honuware i
 
 A group's gates run one at a time, in this order. `wst gate` also takes a comma list of gates and groups (`hw,ky-cpp`).
 
+### What each gate covers
+
+A gate that passed isn't run again for the same item until something in its folders changes: the result counts at the later commit too (`wst gate --again` runs it all the same). A gate that isn't here counts only on the commit it ran on.
+
+| A pass of | Covers |
+|---|---|
+| `ky-linux` | `server` |
+| `ky-ui-linux` | `ui` |
+
 ### Night checks, sanitizers and replays
 
 The night checks of `## Night checks` (below) as gates. Each writes its line to the Night report when it ends (`checks\shared\record-night.mts`, called by the queue). **How often** is what the tick reads (Workflow.md § The tick): `nightly` and `weekly` ones it queues at priority 5 (Someday) in the night; the others start from what they follow (a merge, a walkthrough) or by hand. A row with a **Script** folder runs that folder's `run.mts` with the `#### a night check under checks` script, `{check_folder}` being the folder's name under `checks\`.
@@ -277,7 +293,7 @@ docker run --rm --name {container} --network knotty-net --cpuset-cpus={cpuset} -
 ```bat
 @echo off
 cd /d "{tools_folder}"
-node --no-warnings --experimental-strip-types "{tools_folder}\checks\replay\run.mts" --slot "{night_slot}" --script "{replay_script}" --commit "{replay_commit}"
+node --no-warnings --experimental-strip-types "{tools_folder}\checks\replay\run.mts" --slot "{night_slot}" --script "{replay_scripts}" --commit "{replay_commit}"
 set CODE=%ERRORLEVEL%
 echo STEP replay exit=%CODE%
 exit /b %CODE%

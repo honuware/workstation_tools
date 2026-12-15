@@ -4,6 +4,8 @@
 #   GATE_BUILD_FUNCTION  knotty_yoga_build or cf_build (from docker/build_common.sh)
 #   GATE_TESTS           the test program's name
 #   GATE_PROGRAMS        the programs to build after the tests
+#   GATE_TEST_DATABASES  optional: the container running test_databases.sh. With it, a full run
+#                        is split over GATE_SHARDS test programs at once (split_tests.sh)
 # Each step prints "STEP <name> exit=<code>", and every step runs even when one before it
 # failed, so a failing test never hides a program that doesn't build.
 cd /src
@@ -17,7 +19,11 @@ if [ -f /build/.gate_running ]; then
 fi
 touch /build/.gate_running
 
-bash docker/build_and_test.sh "$@"
+if [ -n "$GATE_TEST_DATABASES" ] && [ $# -eq 0 ]; then
+  bash /tools/split_tests.sh
+else
+  bash docker/build_and_test.sh "$@"
+fi
 code=$?
 echo "STEP tests exit=$code"
 [ $code -ne 0 ] && failed=1
