@@ -108,6 +108,12 @@ function readStdin(): string {
 export async function main(argv: string[]): Promise<Outcome> {
   const [command, ...rest] = argv;
   if (!command || command === 'help' || command === '--help') return { code: 0, out: usage() };
+  // Asking how a command works never runs it: on 12/15 `wst eval --help` started all 20 scenarios.
+  if (rest.includes('--help') && command !== 'hook') {
+    const lines = usage();
+    const about = lines.filter((l) => l.includes(command));
+    return { code: 0, out: about.length ? about : lines };
+  }
   const args = parseArgs(rest);
 
   if (command === 'hook') {

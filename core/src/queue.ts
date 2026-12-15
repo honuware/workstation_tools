@@ -290,7 +290,9 @@ export function runGates(names: string[], o: { stream?: string; filter?: string;
   const file = findStreamFile(o.stream || process.cwd());
   if (o.stream && !file) throw new Refusal(`No stream.json in ${o.stream} or above it.`);
   const settings = streamSettings(file);
-  const priority = o.priority ?? settings.priority;
+  // The workflow's own tests go after every item's: on 12/15 they held the pilot up for 40 minutes.
+  const own = !process.env.WST_ITEM && gates.every((g) => catalog.gates.get(g)?.repo === 'workstation_tools');
+  const priority = o.priority ?? (own ? 5 : settings.priority);
   removeOldLogs();
   const item = settings.item || process.env.WST_ITEM || '';
   let commit = '';

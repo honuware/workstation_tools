@@ -25,6 +25,15 @@ describe('wst', () => {
     expect(wst('replay').code).toBe(2);
   });
 
+  it('--help says what there is and runs nothing (12/15: `wst eval --help` started every scenario)', () => {
+    for (const command of ['eval', 'gate', 'tick', 'submitMerge']) {
+      const r = wst(command, '--help');
+      expect(r.code, command).toBe(0);
+      expect(r.stdout, command).toContain(command);
+      expect(r.stdout, command).not.toMatch(/run\(s\) of/);
+    }
+  });
+
   it('says when there are no work items', () => {
     makeWorld();
     expect(wst('listTasks').stdout.trim()).toBe('No work items.');
