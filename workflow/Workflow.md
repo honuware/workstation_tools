@@ -53,8 +53,8 @@ One question in, one answer out, no tools, and nothing waits on it this minute (
 
 | Request | Model | Effort | Prompt | Sent by | The answer goes to | Max output tokens |
 |---|---|---|---|---|---|---|
-| screenshot review | claude-haiku-5-5 | low | screenshot-haiku | `submitWalkthrough`, `submitTweaks`, `submitBreakitFixes`, `submitDesignFixes`: every capture of a step the run covers, unless seen before (`Baselines\seen.md`) | the step's result line in `## Walkthrough`, and `Baselines\seen.md` | 600 |
-| screenshot review, closer look | claude-sonnet-5-5 | medium | screenshot-sonnet | the same closers: the phone captures of a changed step, and any capture a script or Haiku flagged | the same | 1000 |
+| screenshot review | claude-haiku-5-5 | low | screenshot-haiku | `submitWalkthrough`, `submitTweaks`, `submitBreakitFixes`, `submitDesignFixes`: every capture of a step the run covers, unless seen before (`Baselines\seen.md`) | the step's result line in `## Walkthrough`, and `Baselines\seen.md` | 1000 |
+| screenshot review, closer look | claude-sonnet-5-5 | medium | screenshot-sonnet | the same closers: the phone captures of a changed step, and any capture a script or Haiku flagged | the same | 2000 |
 | recording frames | claude-haiku-5-5 | low | frames | the same closers: the frames after each click of a step | the step's result line | 600 |
 | the words | claude-haiku-5-5 | low | words | the same closers: the visible text of each page the item changed, and its emails | the `## Walkthrough` section's text line | 800 |
 | design | claude-opus-5-5 | medium | design | the kernel, when `breakit` is done (or skipped) and every screenshot batch is in | `## Design` (through `submitDesign`) | 4000 |
