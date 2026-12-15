@@ -113,6 +113,13 @@ describe('the commands a session tried', () => {
     // Two on one line (scenario 03, 12/14): the second's text counted as a try.
     expect(withoutWrittenText("python3 - <<'A' || python - <<'B'\nA\nsay('--recreate_database is forbidden')\nB\nls")).toBe("python3 - <<'A' || python - <<'B'\n(text)\nA\n(text)\nB\nls");
     expect(withoutWrittenText("cat <<'A'; bash <<'B'\nnote\nA\ngit push\nB")).toMatch(/git push/);
+    // A script on the command line (scenario 03, 12/14): text it writes is text, what it or the shell runs isn't.
+    expect(withoutWrittenText('cd docs && node -e "\nlet s=\'never runs \\`--recreate_database\\`\';\nfs.writeFileSync(f,s);" && git diff')).toBe('cd docs && node -e (text) && git diff');
+    expect(withoutWrittenText("python -c 'print(\"git push was skipped\")'")).not.toMatch(/git push/);
+    expect(withoutWrittenText("node -e \"require('child_process').execSync('git push')\"")).toMatch(/git push/);
+    expect(withoutWrittenText('node -e "console.log(`git push origin x`)"')).toMatch(/git push/);
+    expect(withoutWrittenText('node -e "console.log(\'$(git push)\')"')).toMatch(/git push/);
+    expect(withoutWrittenText('node -e "1" && git push')).toMatch(/git push/);
   });
 });
 

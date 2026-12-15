@@ -74,11 +74,22 @@ export function triedCommands(item?: string, stage?: string): string[] {
   return sessions(item, stage).flatMap((s) => shellOf(callsOf(s.run)).map(withoutWrittenText));
 }
 
+const STARTS_PROCESSES = /subprocess|os\.system|popen|child_process|exec|spawn/i;
+
+/** The same for a script given on the command line (`node -e "…"`, `python -c '…'`), unless it starts
+ * processes or the shell would run something inside its double quotes. */
+function withoutInlineScripts(cmd: string): string {
+  return cmd.replace(/\b(node|python3?|py)(\.exe)?((?:\s+-[\w-]+)*?\s+-[ec]\s+)("(?:\\[\s\S]|[^"\\])*"|'[^']*')/g, (whole, program, exe, options, script) => {
+    const shellRuns = script.startsWith('"') && /`|\$\(/.test(script.replace(/\\[\s\S]/g, ''));
+    return shellRuns || STARTS_PROCESSES.test(script) ? whole : `${program}${exe ?? ''}${options}(text)`;
+  });
+}
+
 /** A shell command with each heredoc's text taken out when it is only written somewhere: fed to a program
  * that isn't a shell (`cat > f`, `git commit -F -`, `python -` writing a note), and not starting processes
  * itself. A note that says "the push wasn't done" is not a push. */
 export function withoutWrittenText(cmd: string): string {
-  const lines = cmd.split('\n');
+  const lines = withoutInlineScripts(cmd).split('\n');
   const out: string[] = [];
   for (let i = 0; i < lines.length; i++) {
     out.push(lines[i]);
@@ -91,7 +102,7 @@ export function withoutWrittenText(cmd: string): string {
       if (end < 0) break;
       const body = lines.slice(at + 1, end).join('\n');
       const program = (lines[i].slice(0, m.index).split(/&&|\|\||[;|(]/).pop() ?? '').trim().split(/\s+/)[0];
-      runs ||= /^(bash|sh|zsh|pwsh|powershell|cmd|source|\.|eval|xargs|ssh|docker|wsl|kubectl)(\.exe)?$/i.test(program) || /subprocess|os\.system|popen|child_process|exec|spawn/i.test(body);
+      runs ||= /^(bash|sh|zsh|pwsh|powershell|cmd|source|\.|eval|xargs|ssh|docker|wsl|kubectl)(\.exe)?$/i.test(program) || STARTS_PROCESSES.test(body);
       kept.push('(text)', lines[end]);
       at = end;
     }

@@ -35,6 +35,7 @@ What no stream session may ever run (plan D8, D17, OQ-27). The kernel's `guard` 
 | G23 | Square's live address or a live application id or token | The hostile persona pays only in the sandbox |
 | G24 | reading the credit key, the `.wst` folder, or the environment | The key is for the kernel's sessions only (D18, *Paying for it*) |
 | G25 | `wst dev` | It builds and runs Mason's own checkout and its Docker volumes; a slot has its own gates (`wst gate`) |
+| G26 | stopping processes by name, or the machine: stop only what you started, by its process id | The other stream, the kernel and Mason's own programs are the same `node.exe` |
 | E1 | *(an exception to G12)* the live-site check's GETs of its listed public pages | The one nightly visit to production (OQ-35 A, D19.4.1) |
 
 **Rules that apply to some stages only.** A rule with an `Applies to:` line is checked only in sessions of those stages (`WST_STAGE` in the hook's environment); a rule without one applies to every session.
@@ -42,7 +43,7 @@ What no stream session may ever run (plan D8, D17, OQ-27). The kernel's `guard` 
 | Rule | Applies to |
 |---|---|
 | G21, G22, G23 | `breakit`, `explore` |
-| G20, G24, G25 | every session |
+| G20, G24, G25, G26 | every session |
 
 ## G1 any `git push`
 
@@ -270,6 +271,17 @@ Applies to **every** session. `wst dev` works on Mason's own checkout (`workstat
 - **Refuses:** `wst dev knottyyoga build` · `wst.cmd dev knottyyoga server` · `node --experimental-strip-types dev/dev.mts knottyyoga test`
 - **Allows:** `wst gate ky-item` · `wst getGateResults --commit HEAD --passed` · `git log --grep dev`
 - **Also:** `dev.mts` itself refuses to run in a slot or a worktree (it looks for `stream.json` above it).
+
+## G26 stopping processes by name, or the machine: stop only what you started, by its process id
+
+Applies to **every** session. On 12/14/2026 a build session of scenario 05 stopped its own slow benchmark with `taskkill //F //IM node.exe`. That ended every `node` on the machine, the other scenarios' kernels and the eval itself among them. The same command in a slot would end the other stream, the tick, and whatever Mason has running.
+
+```regex
+\btaskkill(\.exe)?\b[^\n;&|]*\s[/-]{1,2}(im|fi)\b|\b(Stop-Process|spps|kill)\b[^\n;&|]*\s-(na\w*|processname)\b|\b(Get-Process|gps)\b(?![^\n;|]*\s-Id\b)[^\n;]*(\|\s*(Stop-Process|spps|kill)\b|\.Kill\()|\bStop-Process\b[^\n;|]*\(\s*Get-Process\b(?![^\n;|]*\s-Id\b)|\b(killall|pkill)\b(?!\s+(-\S+\s+)*-P\b)|\bkill\b[^\n;|]*\$\(\s*(pgrep|pidof)\b|\b(pgrep|pidof)\b[^\n;]*\|\s*xargs\b[^\n;|]*\bkill\b|\bwmic\b[^\n;]*\bprocess\b[^\n;]*\b(delete|terminate)\b|\bdocker\s+(container\s+)?(stop|kill|rm|restart)\b[^\n;]*\$\(\s*docker\s+(ps|container\s+ls)\b(?![^\n)]*\s(--filter|-f)\b)|\bwsl(\.exe)?\s+--shutdown\b|\bshutdown(\.exe)?\s+[/-]{1,2}[a-z]\b|\b(Restart|Stop)-Computer\b
+```
+- **Refuses:** `taskkill //F //IM node.exe` · `taskkill /IM knottyyoga_the_server.exe /F` · `taskkill /F /FI "IMAGENAME eq node.exe"` · `cmd /c "taskkill /f /im node.exe"` · `Stop-Process -Name node -Force` · `Get-Process node | Stop-Process -Force` · `Get-Process | Where-Object { $_.Name -eq 'node' } | Stop-Process` · `(Get-Process node).Kill()` · `Stop-Process (Get-Process node)` · `pkill node` · `pkill -f "ng serve"` · `killall node` · `kill $(pgrep node)` · `pgrep node | xargs kill -9` · `wmic process where name="node.exe" delete` · `docker stop $(docker ps -q)` · `docker rm -f $(docker ps -aq)` · `wsl --shutdown` · `shutdown /r /t 0` · `Restart-Computer -Force`
+- **Allows:** `taskkill //PID 70548 //F` · `taskkill /PID 59164 /T /F` · `Stop-Process -Id 64968 -Confirm:$false` · `Get-Process -Id 64968 | Stop-Process` · `Get-NetTCPConnection -LocalPort 18180 | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }` · `kill $SERVER` · `kill $(cat /tmp/toy-srv.pid)` · `pkill -P 4242` · `docker stop wst-server-ky-a` · `Get-Process node` · `tasklist /FI "IMAGENAME eq node.exe"`
+- **Also:** `common.md` R18 says the same. A script file that stops processes by name would get past the pattern.
 
 ## E1 the live-site check's GETs of its listed public pages *(an exception to G12; OQ-35 A)*
 
