@@ -12,6 +12,7 @@ import { comparisonFor, getItem, getRepo, list, listFindings, listItems, num, pr
 import type { Item } from './items.ts';
 import { appendJsonl, flag, flags, holds, itemName, Refusal, releaseSlot, STAGE_BUDGETS, tell, today, writeItem, writeNoteBody } from './kernel.ts';
 import type { Args } from './kernel.ts';
+import { overHours, overHoursLine } from './hours.ts';
 import { displayTime, localStamp, now } from './paths.ts';
 import { queueDue } from './batch.ts';
 import type { Purpose } from './batch.ts';
@@ -44,6 +45,8 @@ interface Move {
   lines: string[];
   /** Blocks the item with this reason (a budget ran out) instead of moving it. */
   block?: string;
+  /** A line the kernel adds at the end of the note. */
+  note?: string;
   /** A section the closer writes into the note first: [heading, lines]. */
   section?: [string, string[]];
 }
@@ -84,7 +87,8 @@ function readFileArg(args: Args, name: string, run: string): string {
 function nextCheck(item: Item): Move {
   const changed = num(item, 'changed_steps');
   const credit = String(readStatus().credit_state ?? 'none') || 'none';
-  if (changed > 0 && (credit === 'ok' || credit === 'stepped-down')) {
+  const late = changed > 0 && overHours(item);
+  if (changed > 0 && !late && (credit === 'ok' || credit === 'stepped-down')) {
     return {
       key: 'nextCheckDesign',
       values: { status: 'waiting-batch', stage: 'design', stage_state: 'done', waiting: 'waits for the design request (sent once its screenshot batches are in)', waiting_since: localStamp() },
@@ -96,7 +100,8 @@ function nextCheck(item: Item): Move {
     key: 'nextCheckForYou',
     values: { status: 'for-you', stage_state: 'done', skipped_checks: skipped, for_you_since: localStamp() },
     variant: changed > 0 && credit === 'spent' ? 1 : 0,
-    lines: [`${item.name} is ready for Mason${changed > 0 ? ` (design skipped: the credit is ${credit === 'none' ? 'not linked yet' : credit})` : ''}.`],
+    ...(late ? { note: overHoursLine('the design review') } : {}),
+    lines: [`${item.name} is ready for Mason${changed > 0 ? ` (design skipped: ${late ? "the item's hours are spent" : `the credit is ${credit === 'none' ? 'not linked yet' : credit}`})` : ''}.`],
   };
 }
 
@@ -109,6 +114,11 @@ const to = (stage: string, key: TransitionKey, extra: Record<string, PropertyVal
   values: { status: 'active', stage, stage_state: 'pending', ...extra },
   lines: line ? [line] : [],
 });
+
+/** The code is reviewed: break it next, or straight to the walkthrough when the item's hours are spent. */
+const toBreakit = (item: Item, key: TransitionKey, values: Record<string, PropertyValue> = {}, said = ''): Move => (overHours(item)
+  ? { ...to('walkthrough', 'overTime', { ...values, skipped_checks: [...new Set([...list(item, 'skipped_checks'), 'breakit'])] }, `${said}${item.name} goes to its walkthrough; its hours are spent, so break it is skipped.`), note: overHoursLine('break it') }
+  : to('breakit', key, values, `${said}${item.name} goes to break it.`));
 
 export const EFFECTS: Record<string, Effect> = {
   requestReview: (item) => to('review', 'requestReview', {}, `${item.name} goes to code review.`),
@@ -133,14 +143,14 @@ export const EFFECTS: Record<string, Effect> = {
     return {
       ...(findings
         ? to('fix', 'reviewFound', values, `${findings} finding(s): ${item.name} goes to the fix stage.`)
-        : to('walkthrough', 'reviewClean', values, `Nothing found: ${item.name} goes to its walkthrough.`)),
+        : toBreakit(item, 'reviewClean', values, 'Nothing found: ')),
       section,
     };
   },
 
   submitFixes: (item, args) => (args['beyond-findings']
     ? to('review', 'fixesBeyond', {}, `${item.name}'s fixes went beyond the findings: back to review.`)
-    : to('walkthrough', 'fixes', {}, `${item.name} goes to its walkthrough.`)),
+    : toBreakit(item, 'fixes')),
 
   submitWalkthrough: (item) => {
     const repo = getRepo(linkTarget(item.props.repo));
@@ -149,10 +159,10 @@ export const EFFECTS: Record<string, Effect> = {
     if (prop(item, 'option_of')) {
       return { key: 'walkthroughOption', due, values: { status: 'option-ready', stage: 'walkthrough', stage_state: 'done', packet_base_commit: packetBase }, lines: [`${item.name} is ready to compare.`] };
     }
-    if (prop(item, 'user_surface') === '' || prop(item, 'changed_steps') === '') throw new Refusal('Report first: `wst report --user-surface <n>` and `wst report --changed-steps <n>`.');
-    if (num(item, 'user_surface') > 0) return { ...to('breakit', 'walkthroughSurface', { packet_base_commit: packetBase }, `${item.name} goes to break it.`), due };
+    if (prop(item, 'changed_steps') === '') throw new Refusal('Report first: `wst report --changed-steps <n>`.');
     const next = nextCheck(item);
-    return { ...next, due, values: { ...next.values, packet_base_commit: packetBase } };
+    const values: Record<string, PropertyValue> = { ...next.values, packet_base_commit: packetBase };
+    return { ...next, due, values };
   },
 
   submitBreakit: (item, args, run) => {
@@ -160,11 +170,13 @@ export const EFFECTS: Record<string, Effect> = {
     const recorded = recordedFindings(run, item.name);
     const move: Move = recorded.length
       ? { key: 'breakitFound', due: [{ purpose: 'triage', findings: recorded }], values: { status: 'waiting-batch', stage: 'breakit', stage_state: 'done', waiting: `waits for triage of ${recorded.length} finding(s)`, waiting_since: localStamp() }, lines: [`${recorded.length} finding(s) recorded: ${item.name} waits for triage.`] }
-      : nextCheck(item);
-    return { ...move, section: ['Break it', text.split(/\r?\n/)] };
+      : to('walkthrough', 'breakitClean', {}, `${item.name} goes to its walkthrough.`);
+    const surface = path.join(run, 'surface.md');
+    const reached = fs.existsSync(surface) ? countFindings(readText(surface), /^\W*(page|endpoint|email) (?!none)/) : 0;
+    return { ...move, values: { ...move.values, user_surface: reached }, section: ['Break it', text.split(/\r?\n/)] };
   },
 
-  submitBreakitFixes: (item) => ({ ...to('breakit-review', 'breakitFixes', { breakit_fix_rounds: num(item, 'breakit_fix_rounds') + 1 }, `${item.name}'s break-it fixes go to review.`), due: [{ purpose: 'screenshots' }] }),
+  submitBreakitFixes: (item) => ({ ...to('breakit-review', 'breakitFixes', { breakit_fix_rounds: num(item, 'breakit_fix_rounds') + 1 }, `${item.name}'s break-it fixes go to review.`) }),
 
   submitBreakitReview: (item, args, run) => {
     const text = readFileArg(args, 'findings-file', run);
@@ -172,11 +184,14 @@ export const EFFECTS: Record<string, Effect> = {
     const rounds = num(item, 'breakit_review_rounds') + 1;
     const current = getSection(item.text, 'Break it') ?? [];
     const section = [...current, '', `**Review of the fixes, round ${rounds}, ${displayTime().split(' ')[0]}:**`, ...text.split(/\r?\n/)];
-    if (findings && rounds < budget(loadWorkflow(), 'breakit_review_rounds')) {
+    const late = overHours(item);
+    if (findings && !late && rounds < budget(loadWorkflow(), 'breakit_review_rounds')) {
       return { ...to('breakit-fix', 'breakitReviewFound', { breakit_review_rounds: rounds }, `${findings} finding(s) on the fixes: back to the break-it fix.`), section: ['Break it', section] };
     }
-    const next = nextCheck(item);
-    return { ...next, values: { ...next.values, breakit_review_rounds: rounds }, section: ['Break it', section] };
+    return {
+      ...to('walkthrough', findings && late ? 'overTime' : 'breakitReviewDone', { breakit_review_rounds: rounds }, `${item.name} goes to its walkthrough.`),
+      section: ['Break it', section], ...(findings && late ? { note: overHoursLine('the fix of what the last review found') } : {}),
+    };
   },
   submitDesignFixes: (item) => ({
     key: 'designFixes',
@@ -352,6 +367,7 @@ function apply(item: Item, move: Move): string[] {
     const [heading, lines] = move.section;
     current = writeNoteBody(current, (t) => setSection(t, heading, lines));
   }
+  if (move.note) current = writeNoteBody(current, (t) => t.replace(/\s*$/, `\n\n*${displayTime()}: ${move.note}*\n`));
   if (move.block) {
     blockItem(writeItem(current, move.values), move.block);
     return [`${item.name} is blocked: ${move.block}.`];
@@ -411,6 +427,7 @@ function submitMerge(item: Item): string[] {
     signedOff: asBool(item.props.signed_off),
     gateRows: readGateRows(item.name),
     requiredGates: groupGates(repo.name, repo.gates),
+    repo: repo.name,
   });
   const run = prop(item, 'run');
   appendJsonl(run && path.join(run, 'push.jsonl'), { at: localStamp(), ...result });

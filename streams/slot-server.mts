@@ -5,7 +5,7 @@
 // Mailpit see no difference, and no knottyyoga or CommunityFinder program runs on Windows from a
 // slot (so the firewall never asks again).
 //
-//   node --experimental-strip-types streams/slot-server.mts database  <slot folder>   blank stream_* database, mail to Mailpit
+//   node --experimental-strip-types streams/slot-server.mts database  <slot folder>   builds the programs, then a blank stream_* database, mail to Mailpit
 //   node --experimental-strip-types streams/slot-server.mts start     <slot folder>   Mailpit, then the server; waits for /api/health
 //   node --experimental-strip-types streams/slot-server.mts scheduler <slot folder>   the scheduler program, signed in to the slot's server
 //   node --experimental-strip-types streams/slot-server.mts stop      <slot folder>   the server, the scheduler and Mailpit
@@ -19,8 +19,9 @@ import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { DB_HOST, DB_PORT, NETWORK, appByRepo, schedulerContainer, serverContainer } from '../dev/apps.mts';
 import type { App } from '../dev/apps.mts';
-import { formatCommand, programRun } from '../dev/docker.mts';
+import { buildCommand, formatCommand, programRun } from '../dev/docker.mts';
 import type { Database } from '../dev/docker.mts';
+import { enterQueue } from '../dev/queue.mts';
 import { containerMailSecrets, readStreamFile, startMailpit, stopMailpit } from './slot-mail.mts';
 
 export const POSTGRES_CONTAINER = 'knotty-postgres-docker';
@@ -133,6 +134,21 @@ export function makeDatabase(slot: Slot, log: (line: string) => void = console.l
   log(`${slot.database}: blank, with its schema; its mail goes to ${containerMailSecrets(slot.slot).mail_server_name}.`);
 }
 
+/**
+ * Builds the slot's programs from what's in its folder, holding the build queue. The slot's volume keeps whatever
+ * was built last: a replay's older commit, or another item's code. About 20 seconds when nothing changed.
+ */
+export async function buildPrograms(slot: Slot, log: (line: string) => void = console.log): Promise<void> {
+  const command = buildCommand(slot.app, slot.folder, slot.volume);
+  const hold = await enterQueue(`${slot.short}-build`, 2, log);
+  try {
+    log(`> ${command.what}`);
+    docker(command.args, log, true);
+  } finally {
+    await hold.release();
+  }
+}
+
 export async function startServer(slot: Slot, log: (line: string) => void = console.log): Promise<string> {
   // The server starts without its Mailpit (its mail then fails to send, and a walkthrough step that
   // reads an email fails there), so a Mailpit that can't start is said loudly, not fatal.
@@ -170,7 +186,7 @@ export async function main(argv: string[]): Promise<number> {
   const [command, folder, ...rest] = argv;
   if (!command || !folder) { console.error('Usage: slot-server.mts database|start|scheduler|stop|logs <slot folder>, or helper <slot folder> <args...>'); return 2; }
   const slot = readSlot(folder);
-  if (command === 'database') makeDatabase(slot);
+  if (command === 'database') { await buildPrograms(slot); makeDatabase(slot); }
   else if (command === 'start') await startServer(slot);
   else if (command === 'scheduler') startScheduler(slot);
   else if (command === 'stop') stopAll(slot);

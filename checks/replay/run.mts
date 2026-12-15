@@ -1,10 +1,12 @@
 // A finding's replay (plan 8.3, `wst replay`; the repo note's `ky-replay` gate runs this):
-//   node checks/replay/run.mts --slot <slot folder> --script <replay .mjs> [--commit <commit>]
+//   node checks/replay/run.mts --slot <slot folder> --script <replay .mjs>[|<another>...] [--commit <commit>]
 // Builds the slot's programs (at --commit when one is given, then puts the slot back), gives the
 // slot a blank stream_* database and starts its server (and `npm run serve:stream` when the script
 // uses the slot's ng serve port), runs the script, and prints one line:
 //   REPLAY reproduced      the script failed: what it asserts doesn't hold, so the bug is there
 //   REPLAY not reproduced  the script passed
+// Several scripts run on the one build, each on a fresh database and a fresh server, each after a line
+// `REPLAY SCRIPT <path>`: on 12/15 the pilot built the server again for each of 84 replays.
 // Anything that stops the replay itself (a build that fails, a server that doesn't answer) prints
 // `REPLAY error: …` and exits 2, so it is never mistaken for a result.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
@@ -60,14 +62,34 @@ export function replayLine(status: number, output: string, serverAnswers: boolea
   return why && (serverAnswers || !/REFUSED/.test(why)) ? `REPLAY error: the script stopped before it could tell (${why})` : 'REPLAY reproduced';
 }
 
+/** One script on a fresh database and a fresh server of the build that's there; the line it gives. */
+async function replayOne(server: SlotServer, slot: ReturnType<SlotServer['readSlot']>, folder: string, script: string, uiPort: number, log: (line: string) => void): Promise<string> {
+  server.stopAll(slot, log);
+  server.makeDatabase(slot, log);
+  await server.startServer(slot, log);
+  if (!(await server.waitForHealth(`http://127.0.0.1:${slot.port}/api/health`))) return "REPLAY error: the slot's server didn't answer";
+  const run = spawnSync(process.execPath, [script], {
+    cwd: join(folder, 'ui'), stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 10 * 60_000,
+    env: { ...process.env, REPLAY_SERVER_URL: `http://127.0.0.1:${slot.port}`, REPLAY_UI_URL: uiPort ? `http://localhost:${uiPort}` : '' },
+  });
+  // Its own output is indented: a script that prints a line like ours is never read as a result.
+  const output = `${run.stdout ?? ''}${run.stderr ?? ''}`;
+  log(output.trimEnd().replace(/^/gm, '  '));
+  log(`STEP script exit=${run.status ?? 'timeout'}`);
+  if (run.status === null) return 'REPLAY error: the script ran past 10 minutes';
+  const answers = run.status === 0 || await fetch(`http://127.0.0.1:${slot.port}/api/health`, { signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false);
+  return replayLine(run.status, output, answers);
+}
+
 export async function main(argv: string[]): Promise<number> {
   const folder = option(argv, 'slot');
-  const script = option(argv, 'script');
+  const scripts = option(argv, 'script').split('|').filter(Boolean);
   const commit = option(argv, 'commit', '');
   const server = await import(pathToFileURL(join(TOOLS, 'streams', 'slot-server.mts')).href) as SlotServer;
   const { buildCommand, formatCommand } = await import(pathToFileURL(join(TOOLS, 'dev', 'docker.mts')).href) as Docker;
   const log = (line: string): void => console.log(line);
-  if (!existsSync(script)) { console.log(`REPLAY error: no script ${script}`); return 2; }
+  const gone = scripts.filter((s) => !existsSync(s));
+  if (gone.length || !scripts.length) { console.log(`REPLAY error: no script ${gone.join(', ')}`); return 2; }
   const slot = server.readSlot(folder);
   const back = commit ? position(folder) : '';
   let ui: ReturnType<typeof spawn> | null = null;
@@ -82,28 +104,21 @@ export async function main(argv: string[]): Promise<number> {
     const built = spawnSync('docker', build.args, { stdio: 'inherit' });
     log(`STEP build exit=${built.status ?? 1}`);
     if (built.status !== 0) { console.log('REPLAY error: the build failed'); return 2; }
-    server.stopAll(slot, log);
-    server.makeDatabase(slot, log);
-    await server.startServer(slot, log);
-    if (!(await server.waitForHealth(`http://127.0.0.1:${slot.port}/api/health`))) { console.log("REPLAY error: the slot's server didn't answer"); return 2; }
-    const stream = JSON.parse(readFileSync(join(folder, 'stream.json'), 'utf8').replace(/^﻿/, '')) as { ui?: { port?: number } };
+    const stream = JSON.parse(readFileSync(join(folder, 'stream.json'), 'utf8').replace(/^\uFEFF/, '')) as { ui?: { port?: number } };
     const uiPort = stream.ui?.port ?? 0;
-    if (usesUi(readFileSync(script, 'utf8'), uiPort)) {
+    if (scripts.some((s) => usesUi(readFileSync(s, 'utf8'), uiPort))) {
       ui = spawn(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'serve:stream'], { cwd: join(folder, 'ui'), stdio: 'ignore', shell: process.platform === 'win32', windowsHide: true, detached: process.platform !== 'win32' });
       if (!(await waitForPort(uiPort, 240))) { console.log(`REPLAY error: ng serve didn't answer on ${uiPort}`); return 2; }
     }
-    const run = spawnSync(process.execPath, [script], {
-      cwd: join(folder, 'ui'), stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 10 * 60_000,
-      env: { ...process.env, REPLAY_SERVER_URL: `http://127.0.0.1:${slot.port}`, REPLAY_UI_URL: uiPort ? `http://localhost:${uiPort}` : '' },
-    });
-    const output = `${run.stdout ?? ''}${run.stderr ?? ''}`;
-    log(output.trimEnd());
-    log(`STEP script exit=${run.status ?? 'timeout'}`);
-    if (run.status === null) { console.log('REPLAY error: the script ran past 10 minutes'); return 2; }
-    const answers = run.status === 0 || await fetch(`http://127.0.0.1:${slot.port}/api/health`, { signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false);
-    const line = replayLine(run.status, output, answers);
-    console.log(line);
-    return line.startsWith('REPLAY error') ? 2 : 0;
+    let code = 0;
+    for (const script of scripts) {
+      if (scripts.length > 1) console.log(`REPLAY SCRIPT ${script}`);
+      let line: string;
+      try { line = await replayOne(server, slot, folder, script, uiPort, log); } catch (e) { line = `REPLAY error: ${(e as Error).message.split(/\r?\n/)[0]}`; }
+      console.log(line);
+      if (line.startsWith('REPLAY error')) code = 2;
+    }
+    return code;
   } catch (e) {
     console.log(`REPLAY error: ${(e as Error).message.split(/\r?\n/)[0]}`);
     return 2;

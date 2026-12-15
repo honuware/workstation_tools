@@ -1,7 +1,7 @@
 // The only push (Workflow.md § Pushing, OQ-27): submitMerge pushes the gated merge commit to the
 // main branch, and only when all five conditions hold. Never --force, never a tag, never a fetch
 // first: a remote that moved refuses the push, and the item goes to Mason with git's words.
-import { gatesPassedOn } from './gates.ts';
+import { gatesPassedOn, sameCode } from './gates.ts';
 import type { GateRow } from './gates.ts';
 import { git, gitRemote, isAncestor, parents, revList, revParse } from './git.ts';
 
@@ -15,6 +15,8 @@ export interface PushInput {
   signedOff: boolean;
   gateRows: GateRow[];
   requiredGates: string[];
+  /** Its note says what each gate covers; none: a gate counts on its own commit only. */
+  repo?: string;
 }
 
 export interface PushResult {
@@ -48,7 +50,7 @@ export function pushProblems(p: PushInput): { problems: string[]; head: string; 
   if (!tip) problems.push(`The branch ${p.branch} doesn't exist.`);
   const found = tip ? findMerge(p.folder, head, tip) : null;
   if (tip && (!isAncestor(p.folder, tip, head) || !found)) problems.push(`HEAD (${head.slice(0, 7)}) isn't a merge of ${p.branch} (${tip.slice(0, 7)}) with fix-ups on top.`);
-  const gates = gatesPassedOn(p.gateRows, head, p.requiredGates);
+  const gates = gatesPassedOn(p.gateRows, head, p.requiredGates, sameCode(p.folder, p.repo ?? ''));
   if (!gates.ok) problems.push(`The gates haven't passed on ${head.slice(0, 7)}: ${gates.why}`);
   const remote = `origin/${p.main}`;
   if (!revParse(p.folder, remote)) problems.push(`${remote} doesn't resolve.`);

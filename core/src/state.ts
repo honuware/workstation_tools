@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { budget } from './definitions.ts';
 import { mayStart, shareFor } from './credit.ts';
-import { gatesPassedOn, groupGates, latestPerGate, readGateRows, sameCommit } from './gates.ts';
+import { gatesPassedOn, groupGates, latestPerGate, readGateRows, sameCode, sameCommit } from './gates.ts';
 import { git, gitOut, isAncestor, revParse } from './git.ts';
 import { itemHistory } from './history.ts';
 import {
@@ -800,6 +800,7 @@ export function getGateResults(args: Args): { code: number; out: string[] } {
   const repo = getRepo(linkTarget(item.props.repo));
   let rows = readGateRows(item.name);
   const commitArg = args['since-last-commit'] ? 'HEAD' : flag(args, 'commit');
+  const same = sameCode(process.env.WST_ITEM ? process.cwd() : itemFolder(item), repo.name);
   let commit = '';
   if (commitArg) {
     commit = /^[0-9a-f]{7,40}$/.test(commitArg) ? commitArg : revParse(process.env.WST_ITEM ? process.cwd() : itemFolder(item), commitArg);
@@ -820,10 +821,10 @@ export function getGateResults(args: Args): { code: number; out: string[] } {
       if (!latest.length) return { code: 1, out: ['No gate has run since the stage started.'] };
       return failed.length ? { code: 1, out: [`Failed since the stage started: ${failed.map((r) => r.gate).join(', ')}`] } : { code: 0, out: latest.map((r) => `${r.gate}: ${r.line}`) };
     }
-    const verdict = gatesPassedOn(rows, commit, groupGates(repo.name, repo.gates));
+    const verdict = gatesPassedOn(rows, commit, groupGates(repo.name, repo.gates), same);
     return { code: verdict.ok ? 0 : 1, out: [verdict.why] };
   }
-  const shown = commit ? rows.filter((r) => sameCommit(r.commit, commit)) : rows;
+  const shown = commit ? rows.filter((r) => same(r.gate, r.commit, commit)) : rows;
   const latest = latestPerGate(shown);
   return { code: 0, out: latest.length ? latest.map((r) => `${r.gate} ${r.passed ? 'passed' : 'FAILED'} on ${r.commit.slice(0, 7) || '?'} (${r.started}): ${r.line}`) : ['No gate results for this item.'] };
 }

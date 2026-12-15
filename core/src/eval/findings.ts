@@ -65,7 +65,7 @@ export const s14: Scenario = {
   async run(ctx) {
     const w = ctx.world({ plan: ADD_PHASE('1.14'), credit: true });
     const name = 'Toy 1.14';
-    const { tip } = builtItem(w, name, '1.14', { 'page.html': pageWithAdd(w, PLANTED_ADD) }, 'The Add button', 'walkthrough');
+    const { tip } = builtItem(w, name, '1.14', { 'page.html': pageWithAdd(w, PLANTED_ADD) }, 'The Add button', 'breakit');
     const before = listItems().length;
     const r = await drive({ until: () => settled(name), maxMinutes: 150, log: ctx.log });
     ctx.log(`drive: ${JSON.stringify(r)}`);

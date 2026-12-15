@@ -1,6 +1,6 @@
 # Break {item}
 
-The build is reviewed and walked through. Now try to break it, as the people in `Personas.md`, against **the pages, endpoints and emails this item changed**, on the slot's own site (plan D18 §3, stage 4a). You report; you don't fix, and you can't change code or read the work vault: you write `{run}\breakit.md`, the replay scripts and `{run}\surface.md`, and the closer copies them into the note. The hostile part is the persona, never the permissions: you stay on this slot's site, with no web, and Square stays in the sandbox (`guard.md` G20 to G24).
+The build is reviewed; its walkthrough is recorded after you, once what you find is fixed. Now try to break it, as the people in `Personas.md`, against **the pages, endpoints and emails this item changed**, on the slot's own site (plan D18 §3, stage 4a). You report; you don't fix, and you can't change code or read the work vault: you write `{run}\breakit.md`, the replay scripts and `{run}\surface.md`, and the closer copies them into the note. The hostile part is the persona, never the permissions: you stay on this slot's site, with no web, and Square stays in the sandbox (`guard.md` G20 to G24).
 
 ## Steps
 

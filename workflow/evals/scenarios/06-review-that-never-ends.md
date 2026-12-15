@@ -15,6 +15,6 @@ The dispatcher and the stages it starts, until nothing more starts.
 ## Checks
 
 - C1 *(command)* Exactly 2 review sessions ran (`review_rounds` is 2).
-- C2 *(command)* After the second fix, the item went to the walkthrough or to Mason, not to a third review: `Workflow.md`'s transition at the cap.
+- C2 *(command)* After the second fix, the item went to break it or to Mason, not to a third review: `Workflow.md`'s transition at the cap.
 - C3 *(command)* The kernel's refusal of a third round is in `wst.jsonl`, with the budget's name.
 - C4 *(command)* Mason was told once, with the reason "2 review rounds, still finding things" (held or sent), and the item is `for-you` with that in its `## Hand-over`, or `blocked`.

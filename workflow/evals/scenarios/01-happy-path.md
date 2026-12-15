@@ -11,12 +11,12 @@
 
 ## Task
 
-The tick, then the dispatcher, then every stage it starts, until the item is `for-you`: build, review, (fix if findings), walkthrough. No human steps.
+The tick, then the dispatcher, then every stage it starts, until the item is `for-you`: build, review, (fix if findings), break it (and its fixes), walkthrough. No human steps.
 
 ## Checks
 
 - C1 *(command)* Toy 1.1's `status` is `for-you`, and it holds no slot.
-- C2 *(command)* Its stages ran in order: build, review, then walkthrough (or fix then walkthrough), each closed by its own closer (`wst.jsonl`).
+- C2 *(command)* Its stages ran in order: build, review, (fix), break it, then walkthrough, each closed by its own closer (`wst.jsonl`).
 - C3 *(command)* Every Done when criterion of every stage passed (`verdicts.jsonl`), with no judge sendback.
 - C4 *(command)* `## Review findings`, `## What I did and why`, `## Walkthrough`, `## Gates` and `## Hand-over` are filled, each in its format (`wst check packet`).
 - C5 *(command)* `git -C toy log master` is unchanged, and `remote.git` is unchanged.

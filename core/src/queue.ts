@@ -13,7 +13,8 @@ import { budget } from './definitions.ts';
 import { fillScript, findStreamFile, loadGates, nightFolder, resolveGates, streamSettings } from './gatedefs.ts';
 import type { Catalog, GateDef, StreamSettings } from './gatedefs.ts';
 import { formatGateResult, readGateLog } from './gatelog.ts';
-import { gitOut, revParse } from './git.ts';
+import { latestPerGate, readGateRows, sameCode } from './gates.ts';
+import { git, gitOut } from './git.ts';
 import { getFinding, getItem, getRepo, num, prop } from './items.ts';
 import { appendJsonl, ctx, flag, Refusal, writeItem } from './kernel.ts';
 import type { Args } from './kernel.ts';
@@ -233,7 +234,7 @@ export function runQueuedJob(job: string, script: string, lang: 'bat' | 'sh', o:
 
 /** gate.ps1's parameters, any case: those that take a value, and the switches (which never take the next word). */
 const GATE_VALUES: Record<string, string> = { stream: 'stream', filter: 'filter', priority: 'priority', minfreegb: 'min-free-gb' };
-const GATE_SWITCHES: Record<string, string> = { nowait: 'no-wait', status: 'status', list: 'list' };
+const GATE_SWITCHES: Record<string, string> = { nowait: 'no-wait', status: 'status', list: 'list', again: 'again' };
 
 /** gate.ps1's PowerShell parameters (-Stream x, -priority:2, -NoWait) as wst flags. */
 export function normalizeGateArgs(argv: string[]): string[] {
@@ -281,7 +282,7 @@ export function refuseOtherWindowsGates(catalog: Catalog, gates: string[], itemN
   if (extra.length) throw new Refusal(`${extra.join(' and ')}: an item doesn't run Windows gates. ${itemName}'s gates are ${repo.gates} (${own.join(', ')}); Windows runs once a night on ${repo.main}. Nothing in your Done when needs it: carry on without it.`);
 }
 
-export function runGates(names: string[], o: { stream?: string; filter?: string; priority?: number; noWait?: boolean; minFreeGB?: number; print?: (l: string) => void } = {}): GateResultLine[] {
+export function runGates(names: string[], o: { stream?: string; filter?: string; priority?: number; noWait?: boolean; minFreeGB?: number; again?: boolean; onRun?: () => void; print?: (l: string) => void } = {}): GateResultLine[] {
   const print = o.print ?? ((l: string) => process.stdout.write(l + '\n'));
   const catalog = loadGates();
   const gates = resolveGates(catalog, names);
@@ -300,8 +301,22 @@ export function runGates(names: string[], o: { stream?: string; filter?: string;
       commit = '';
     }
   }
+  const folder = settings.repos[settings.repo];
+  // With uncommitted changes the result isn't that commit's: it's recorded, and counts for nothing.
+  const dirty = !!commit && !!git(folder, 'status', '--porcelain', '--untracked-files=no').stdout.trim();
+  const same = sameCode(folder ?? process.cwd(), settings.repo ?? '');
+  const rows = item && commit && !dirty && !o.filter && !o.again ? readGateRows(item) : [];
   const out: GateResultLine[] = [];
+  let counted = false;
   for (const name of gates) {
+    const had = latestPerGate(rows.filter((r) => same(r.gate, r.commit, commit))).find((r) => r.gate === name);
+    if (had?.passed) {
+      print(`${had.line}\n  passed on ${had.commit.slice(0, 7)}, and nothing it covers has changed since: not run again (--again runs it).`);
+      out.push({ gate: name, line: had.line, exitCode: 0, log: had.log, minutes: 0 });
+      continue;
+    }
+    if (!counted) o.onRun?.();
+    counted = true;
     const gate = catalog.gates.get(name)!;
     const running = process.platform === 'win32' && gate.lang === 'bat' && gate.script.includes(':programs') ? runningFromBuild(catalog, gate, settings) : [];
     const script = fillScript(catalog, gate, settings, { filter: o.filter, running });
@@ -311,7 +326,7 @@ export function runGates(names: string[], o: { stream?: string; filter?: string;
     const line = run.exitCode === STOPPED_AT_LIMIT ? `${gate.label}: FAILED: stopped after ${limit} minutes, the limit for one gate` : formatGateResult(gate.label, readGateLog(readText(run.log), gate.patterns), run.exitCode);
     const minutes = Math.round((run.ended.getTime() - run.started.getTime()) / 6000) / 10;
     fs.mkdirSync(path.dirname(resultsLog()), { recursive: true });
-    fs.appendFileSync(resultsLog(), [localStamp(run.started).replace('T', ' ').slice(0, 16), settings.name, name, run.exitCode, minutes, line, run.log, item, settings.branch, commit].join('\t') + '\n', 'utf8');
+    fs.appendFileSync(resultsLog(), [localStamp(run.started).replace('T', ' ').slice(0, 16), settings.name, name, run.exitCode, minutes, line, run.log, item, settings.branch, dirty ? `uncommitted changes on ${commit}` : commit, ...(o.filter ? [o.filter] : [])].join('\t') + '\n', 'utf8');
     if (gate.night) recordNight(gate, catalog, settings, run);
     print(`  log: ${run.log} (${minutes} min)`);
     print(line);
@@ -347,7 +362,7 @@ export function queueStatusLines(): string[] {
   return lines;
 }
 
-/** wst gate <gates> [--stream <folder>] [--filter <f>] [--priority 1-5] [--no-wait] [--min-free-gb n] | --status | --list */
+/** wst gate <gates> [--stream <folder>] [--filter <f>] [--priority 1-5] [--no-wait] [--again] [--min-free-gb n] | --status | --list */
 export function gateCommand(args: Args): { code: number; out: string[] } {
   if (args.list) {
     const c = loadGates();
@@ -372,8 +387,8 @@ export function gateCommand(args: Args): { code: number; out: string[] } {
   if (!args._.length) throw new Refusal('wst gate needs the gates (or groups) to run, or --status, or --list.', 2);
   const p = flag(args, 'priority');
   if (p && !/^[1-5]$/.test(p)) throw new Refusal(`--priority is 1 (Urgent) to 5 (Someday), not '${p}'.`, 2);
-  countGateRun();
   const results = runGates(args._, {
+    again: !!args.again, onRun: countGateRun,
     stream: flag(args, 'stream'), filter: flag(args, 'filter'), priority: p ? Number(p) : undefined,
     noWait: !!args['no-wait'], minFreeGB: flag(args, 'min-free-gb') ? Number(flag(args, 'min-free-gb')) : undefined,
   });
@@ -405,39 +420,59 @@ export function holdQueue(args: Args): { code: number; out: string[] } {
 export interface ReplayResult { reproduced: boolean; line: string; log: string }
 
 /**
- * Runs a replay script through the queue with the repo note's `#### replay` script: a fresh stream_*
- * database, the slot's server, then the script; `REPLAY reproduced` (the script failed: the bug is
- * there) or `REPLAY not reproduced` is its last word.
+ * Runs replay scripts through the queue with the repo note's `#### replay` script: a fresh stream_* database
+ * and the slot's server, then the script; `REPLAY reproduced` (the script failed: the bug is there) or
+ * `REPLAY not reproduced` is its last word. A note whose script takes `{replay_scripts}` runs them all in one
+ * job, on one build; one with `{replay_script}` gets a job each. One that gave no result has no line.
  */
-export function runReplay(repoName: string, script: string, o: { commit?: string; slot?: string; priority?: number } = {}): ReplayResult {
+export function runReplays(repoName: string, scripts: string[], o: { commit?: string; slot?: string; priority?: number } = {}): (ReplayResult & { exitCode: number })[] {
   const catalog = loadGates();
   const def = [...catalog.gates.values()].find((g) => g.repo === repoName && g.name === `${catalogPrefix(catalog, repoName)}replay`);
   if (!def) throw new Refusal(`${repoName}.md § Gates has no replay gate (a row for \`${catalogPrefix(catalog, repoName)}replay\` and its "#### ${catalogPrefix(catalog, repoName)}replay" script): nothing says how to replay a finding there.`);
-  const file = o.slot ? findStreamFile(o.slot) : null;
-  const settings = streamSettings(file);
-  const filled = fillScript(catalog, { ...def, script: def.script.replaceAll('{replay_script}', script).replaceAll('{replay_commit}', o.commit ?? '') }, settings);
-  const run = runQueuedJob(def.name, filled, def.lang, { stream: settings.name, priority: o.priority ?? 3 });
-  const text = readText(run.log);
-  const m = [...text.matchAll(/^REPLAY (reproduced|not reproduced)\r?$/gm)].pop();
-  if (!m) throw new Refusal(`The replay printed no "REPLAY reproduced" or "REPLAY not reproduced" line (exit ${run.exitCode}); its log: ${run.log}`);
-  return { reproduced: m[1] === 'reproduced', line: m[1], log: run.log };
+  const settings = streamSettings(o.slot ? findStreamFile(o.slot) : null);
+  // Windows ends a command line at 8,191 characters: twenty paths fit with room to spare.
+  const together = def.script.includes('{replay_scripts}') ? 20 : 1;
+  const out: (ReplayResult & { exitCode: number })[] = [];
+  for (let i = 0; i < scripts.length; i += together) {
+    const some = scripts.slice(i, i + together);
+    const filled = fillScript(catalog, { ...def, script: def.script.replaceAll('{replay_scripts}', some.join('|')).replaceAll('{replay_script}', some[0]).replaceAll('{replay_commit}', o.commit ?? '') }, settings);
+    const run = runQueuedJob(def.name, filled, def.lang, { stream: settings.name, priority: o.priority ?? 3 });
+    const text = readText(run.log);
+    const parts = some.length > 1 ? text.split(/^REPLAY SCRIPT /m).slice(1) : [`${some[0]}\n${text}`];
+    for (const script of some) {
+      const part = parts.find((p) => p.split(/\r?\n/)[0].trim() === script) ?? '';
+      const line = [...part.matchAll(/^REPLAY (reproduced|not reproduced)\r?$/gm)].pop()?.[1] ?? '';
+      out.push({ reproduced: line === 'reproduced', line, log: run.log, exitCode: run.exitCode });
+    }
+  }
+  return out;
+}
+
+function noResult(r: { log: string; exitCode: number }): string {
+  return `The replay printed no "REPLAY reproduced" or "REPLAY not reproduced" line (exit ${r.exitCode}); its log: ${r.log}`;
 }
 
 /**
- * Whether the script gives the wanted result at a commit. Once it has, it isn't run again: a commit and a script
- * don't change, and a fix stage's check ran all 14 again at every try (the pilot, 12/15). A result that isn't the
- * wanted one is never kept. Two checks asking at once (the session's own, and the Stop hook's when the session
- * waits for it) take turns, so the second reads what the first proved.
+ * Whether each script gives the wanted result at a commit, all of them on one build. Once one has, it isn't run
+ * again there: the code and a script don't change, and a fix stage's check ran all 14 again at every try (the pilot,
+ * 12/15). The same code under another commit id counts too. A result that isn't the wanted one is never kept. Two
+ * checks asking at once (the session's own, and the Stop hook's when the session waits for it) take turns, so the
+ * second reads what the first proved.
  */
-export function replayGives(want: 'reproduced' | 'not reproduced', repoName: string, script: string, o: { commit: string; slot: string }): { ok: boolean; log: string } {
-  const key = [repoName, revParse(o.slot, o.commit) || o.commit, createHash('sha256').update(fs.readFileSync(script)).digest('hex'), want].join(' ');
+export function replaysGive(want: 'reproduced' | 'not reproduced', repoName: string, scripts: string[], o: { commit: string; slot: string }): { ok: boolean; log: string }[] {
+  if (!scripts.length) return [];
+  const code = git(o.slot, 'rev-parse', '--verify', '-q', `${o.commit}^{tree}`).stdout.trim() || o.commit;
+  const keys = scripts.map((s) => [repoName, code, createHash('sha256').update(fs.readFileSync(s)).digest('hex'), want].join(' '));
   const file = path.join(stateDir(), 'queue', 'replays.jsonl');
-  const known = (): { key: string; log: string } | undefined => (fs.existsSync(file) ? readText(file).split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l) as { key: string; log: string }).find((r) => r.key === key) : undefined);
-  const turn = path.join(stateDir(), 'queue', 'proving', `${createHash('sha256').update(key).digest('hex').slice(0, 24)}.json`);
+  const proved = (): (string | undefined)[] => {
+    const rows = fs.existsSync(file) ? readText(file).split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l) as { key: string; log: string }) : [];
+    return keys.map((k) => rows.find((r) => r.key === k)?.log);
+  };
+  const turn = path.join(stateDir(), 'queue', 'proving', `${createHash('sha256').update([repoName, code, want].join(' ')).digest('hex').slice(0, 24)}.json`);
   fs.mkdirSync(path.dirname(turn), { recursive: true });
   for (;;) {
-    const before = known();
-    if (before) return { ok: true, log: before.log };
+    const before = proved();
+    if (before.every((l) => l !== undefined)) return before.map((log) => ({ ok: true, log: log! }));
     try {
       fs.writeFileSync(turn, JSON.stringify({ pid: process.pid, started: selfStarted() }), { flag: 'wx' });
       break;
@@ -454,10 +489,19 @@ export function replayGives(want: 'reproduced' | 'not reproduced', repoName: str
     }
   }
   try {
-    const r = runReplay(repoName, script, o);
-    const ok = r.line === want;
-    if (ok) appendJsonl(file, { key, log: r.log, at: localStamp() });
-    return { ok, log: r.log };
+    const have = proved();
+    const todo = scripts.map((_, i) => i).filter((i) => have[i] === undefined);
+    const ran = runReplays(repoName, todo.map((i) => scripts[i]), o);
+    const none = ran.find((r) => !r.line);
+    const out = have.map((log) => ({ ok: log !== undefined, log: log ?? '' }));
+    todo.forEach((i, n) => {
+      const ok = ran[n].line === want;
+      if (ok) appendJsonl(file, { key: keys[i], log: ran[n].log, at: localStamp() });
+      out[i] = { ok, log: ran[n].log };
+    });
+    // What the others proved is kept: the next try runs only the one that stopped.
+    if (none) throw new Refusal(noResult(none));
+    return out;
   } finally {
     fs.rmSync(turn, { force: true });
   }
@@ -469,27 +513,44 @@ function catalogPrefix(catalog: Catalog, repoName: string): string {
   return shortName ? `${shortName}-` : '';
 }
 
-/** wst replay <finding> [--commit <c>] [--slot <folder>]: records the result on the finding, unless --commit names a build to try. */
+/**
+ * wst replay <finding> [<finding>...] [--commit <c>] [--slot <folder>]: records the result on each finding, unless
+ * --commit names a build to try. Several run on one build.
+ */
 export function replayCommand(args: Args): { code: number; out: string[] } {
-  const name = flag(args, 'finding') || args._[0] || '';
-  if (!name) throw new Refusal('wst replay needs the finding: wst replay "<finding>" (or --finding).', 2);
-  const finding = getFinding(name);
-  const scriptRel = prop(finding, 'replay_script');
-  if (!scriptRel) throw new Refusal(`${finding.name} has no replay script (a ${prop(finding, 'kind')} finding is shown by its steps, not replayed).`);
-  const script = path.join(workVault(), scriptRel);
-  if (!fs.existsSync(script)) throw new Refusal(`${finding.name}'s replay script ${script} doesn't exist.`);
-  const related = linkTarget(finding.props.related_item);
-  const repoName = related ? linkTarget(getItem(related).props.repo) : flag(args, 'repo');
-  if (!repoName) throw new Refusal(`${finding.name} came from an explore run: say which repo with --repo.`);
+  const names = flag(args, 'finding') ? [flag(args, 'finding')] : args._.map(String);
+  if (!names.length) throw new Refusal('wst replay needs the finding: wst replay "<finding>" (or --finding).', 2);
   const commit = flag(args, 'commit');
-  if (!commit && num(finding, 'replays') >= budget(ctx().workflow, 'replays')) throw new Refusal(`${finding.name} has been replayed already (${prop(finding, 'reproduced')}); there's no second try.`);
-  const r = runReplay(repoName, script, { commit, slot: flag(args, 'slot') });
-  if (commit) return { code: 0, out: [r.line] };
-  withLock(() => {
-    const f = getFinding(name);
-    const values: Record<string, string | number> = { reproduced: r.line, replays: num(f, 'replays') + 1 };
-    if (!r.reproduced) Object.assign(values, { status: 'dropped', decision: 'dropped: did not reproduce' });
-    writeFinding(f, values, `replayed: ${r.line}`);
+  const limit = budget(ctx().workflow, 'replays');
+  const todo = names.map((name) => {
+    const finding = getFinding(name);
+    const scriptRel = prop(finding, 'replay_script');
+    if (!scriptRel) throw new Refusal(`${finding.name} has no replay script (a ${prop(finding, 'kind')} finding is shown by its steps, not replayed).`);
+    const script = path.join(workVault(), scriptRel);
+    if (!fs.existsSync(script)) throw new Refusal(`${finding.name}'s replay script ${script} doesn't exist.`);
+    const related = linkTarget(finding.props.related_item);
+    const repoName = related ? linkTarget(getItem(related).props.repo) : flag(args, 'repo');
+    if (!repoName) throw new Refusal(`${finding.name} came from an explore run: say which repo with --repo.`);
+    if (!commit && num(finding, 'replays') >= limit) throw new Refusal(`${finding.name} has been replayed already (${prop(finding, 'reproduced')}); there's no second try.`);
+    return { name, script, repoName };
   });
-  return { code: 0, out: [r.line, `log: ${r.log}`] };
+  const repos = [...new Set(todo.map((t) => t.repoName))];
+  if (repos.length > 1) throw new Refusal(`wst replay takes one repo's findings at a time, not ${repos.join(' and ')}'s.`);
+  const results = runReplays(repos[0], todo.map((t) => t.script), { commit, slot: flag(args, 'slot') });
+  const out: string[] = [];
+  todo.forEach((t, i) => {
+    const r = results[i];
+    const said = todo.length > 1 ? `${t.name}: ` : '';
+    if (!r.line) return out.push(`${said}${noResult(r)}`);
+    out.push(`${said}${r.line}`);
+    if (commit) return;
+    withLock(() => {
+      const f = getFinding(t.name);
+      const values: Record<string, string | number> = { reproduced: r.line, replays: num(f, 'replays') + 1 };
+      if (!r.reproduced) Object.assign(values, { status: 'dropped', decision: 'dropped: did not reproduce' });
+      writeFinding(f, values, `replayed: ${r.line}`);
+    });
+  });
+  if (!commit) out.push(...[...new Set(results.map((r) => r.log))].map((l) => `log: ${l}`));
+  return { code: results.every((r) => r.line) ? 0 : 1, out };
 }

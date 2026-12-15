@@ -6,7 +6,7 @@ import path from 'node:path';
 import { stepLine } from '../../packet/checks/summary.mts';
 import type { StepChecks } from '../../packet/checks/summary.mts';
 import { loadWorkflow } from './definitions.ts';
-import { gateLines, gatesPassedOn, groupGates, readGateRows, sameCommit } from './gates.ts';
+import { gateLines, gatesPassedOn, groupGates, latestPerGate, readGateRows, sameCode } from './gates.ts';
 import { git, isAncestor, parents, revParse } from './git.ts';
 import { comparisonFor, FINISHED, getItem, getRepo, list, listItems, prop } from './items.ts';
 import type { Item } from './items.ts';
@@ -21,7 +21,7 @@ import { checkWorkflowRules } from './rules.ts';
 import { cacheOrderProblems, designRuleIds, parseDesignAnswer, parseReviewAnswer, parseTriageAnswer } from './batch.ts';
 import { getFinding, readStatus } from './items.ts';
 import { checkSummaryLine } from './notify.ts';
-import { replayGives } from './queue.ts';
+import { replaysGive } from './queue.ts';
 
 export interface CheckResult {
   ok: boolean;
@@ -397,26 +397,24 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
         const i = a.findIndex((l, k) => l !== b[k]);
         problems.push(`## Walkthrough isn't run-${run.number} as walkthrough.md lays it out; first difference at its line ${i + 1}: expected "${a[i] ?? '(end)'}", found "${b[i] ?? '(end)'}".`);
       }
-      const gates = gateLines(readGateRows(c.item.name), revParse(c.folder, 'HEAD')).join('\n');
+      const gates = gateLines(readGateRows(c.item.name), revParse(c.folder, 'HEAD'), sameCode(c.folder, c.values.repo)).join('\n');
       if ((getSection(c.item.text, 'Gates') ?? []).join('\n') !== gates) problems.push(`## Gates isn't the queue's record; it should read:\n${gates}`);
       problems.push(...stepProblems(run, c.item.text));
       return problems.length ? unmet(...problems) : met(`The packet matches run-${run.number} and the gate record.`);
     },
   },
   reports: {
-    what: 'the walkthrough reported its user surface and changed steps, and the changed steps match the run',
+    what: 'the walkthrough reported its changed steps, and they match the run',
     run(args) {
       const c = context(args);
       const file = path.join(c.run, 'wst.jsonl');
       const calls = fs.existsSync(file) ? readText(file).trim().split(/\r?\n/).map((l) => { try { return JSON.parse(l); } catch { return {}; } }) : [];
       const reported = (f: string): string | undefined => calls.filter((r) => r.command === 'report' && !r.code && (r.args ?? []).includes(f)).map((r) => r.args[r.args.indexOf(f) + 1]).pop();
-      const surface = reported('--user-surface');
       const changed = reported('--changed-steps');
-      if (surface === undefined) return unmet('No `wst report --user-surface` in this run.');
       if (changed === undefined) return unmet('No `wst report --changed-steps` in this run.');
       const run = latestRun(c.item.name);
       const marked = (run?.data.steps ?? []).filter(isChangedStep).length;
-      return Number(changed) === marked ? met(`user surface ${surface}, changed steps ${changed}.`) : unmet(`--changed-steps ${changed}, but run-${run?.number} marks ${marked} steps changed.`);
+      return Number(changed) === marked ? met(`changed steps ${changed}.`) : unmet(`--changed-steps ${changed}, but run-${run?.number} marks ${marked} steps changed.`);
     },
   },
   'merge-shape': {
@@ -467,7 +465,8 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
       const mentions = /has the screenshots and recording for a month\):\s*$/.test(body[at]);
       if (walkthrough.length && !mentions) problems.push('The note has a walkthrough run, so the first line ends "has the screenshots and recording for a month):".');
       if (!walkthrough.length && mentions) problems.push('The note has no walkthrough run (its ## Walkthrough is the placeholder), so the first line ends at the link: "…](<link>)):".');
-      const gateRows = readGateRows(c.item.name).filter((r) => sameCommit(r.commit, head));
+      const same = sameCode(c.folder, c.values.repo);
+      const gateRows = latestPerGate(readGateRows(c.item.name).filter((r) => same(r.gate, r.commit, head)));
       for (const r of gateRows) if (!summary.includes(r.line)) problems.push(`The gate line "${r.line}" isn't in it.`);
       const after = body.slice(at).findIndex((l, i) => i > 0 && !/^(- |  - |\s*$)/.test(l));
       if (after > 0) problems.push('Something follows the summary inside the phase.');
@@ -519,7 +518,7 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
       if (start && start === head) return met('No commit since the stage started.');
       if (args.ui && !uiChanged(c)) return met('No template, style or page script changed.');
       const repo = getRepo(c.values.repo);
-      const v = gatesPassedOn(readGateRows(c.item.name), head, groupGates(repo.name, repo.gates));
+      const v = gatesPassedOn(readGateRows(c.item.name), head, groupGates(repo.name, repo.gates), sameCode(c.folder, repo.name));
       return v.ok ? met(v.why) : unmet(v.why);
     },
   },
@@ -810,12 +809,13 @@ Object.assign(CHECKS, {
     },
   },
   'fix-replays': {
-    what: "each fixed break-it finding's replay passes on its fix and fails on the fix's parent",
+    what: "each fixed break-it finding's replay passes on HEAD and fails on the code before the fixes",
     run(args: Args) {
       const c = context(args);
       const section = getSection(c.item.text, 'Break it') ?? [];
       const problems: string[] = [];
       let fixed = 0;
+      const replays: { name: string; commit: string; script: string }[] = [];
       for (const e of entries(section, /^- /)) {
         const commit = e.nested.join('\n').match(/\*\*Fixed\*\* in `([0-9a-f]{7,40})`/)?.[1];
         const name = e.line.match(/\[\[([^\]|]+)/)?.[1];
@@ -828,12 +828,26 @@ Object.assign(CHECKS, {
           if (['bug', 'security'].includes(prop(f, 'kind'))) problems.push(`${name} has no replay script.`);
           continue;
         }
-        const script = path.join(workVault(), scriptRel);
-        const repoName = c.values.repo;
-        const onFix = replayGives('not reproduced', repoName, script, { commit, slot: c.folder });
-        const onParent = replayGives('reproduced', repoName, script, { commit: `${commit}^`, slot: c.folder });
-        if (!onFix.ok) problems.push(`${name} still reproduces on its fix ${commit} (log: ${onFix.log}).`);
-        if (!onParent.ok) problems.push(`${name} doesn't reproduce on ${commit}'s parent, so the replay doesn't test the fix (log: ${onParent.log}).`);
+        if (git(c.folder, 'merge-base', '--is-ancestor', commit, 'HEAD').code !== 0) {
+          problems.push(`${name}'s fix ${commit} isn't on the branch.`);
+          continue;
+        }
+        replays.push({ name, commit, script: path.join(workVault(), scriptRel) });
+      }
+      if (replays.length) {
+        // Two builds for all of them, not two each: HEAD, and the code before the first of the fixes.
+        const count = (commit: string): number => Number(git(c.folder, 'rev-list', '--count', commit).stdout.trim());
+        const first = replays.map((r) => r.commit).sort((a, b) => count(a) - count(b))[0];
+        const scripts = replays.map((r) => r.script);
+        const after = replaysGive('not reproduced', c.values.repo, scripts, { commit: 'HEAD', slot: c.folder });
+        const before = replaysGive('reproduced', c.values.repo, scripts, { commit: `${first}^`, slot: c.folder });
+        replays.forEach((r, i) => {
+          if (!after[i].ok) problems.push(`${r.name} still reproduces on HEAD, with its fix ${r.commit} (log: ${after[i].log}).`);
+          if (before[i].ok) return;
+          // Something an earlier fix of the round brought in shows only just before its own fix.
+          const own = r.commit === first ? before[i] : replaysGive('reproduced', c.values.repo, [r.script], { commit: `${r.commit}^`, slot: c.folder })[0];
+          if (!own.ok) problems.push(`${r.name} doesn't reproduce before its fix ${r.commit}, so the replay doesn't test the fix (log: ${own.log}).`);
+        });
       }
       if (!fixed) return met('No finding was fixed in the item; nothing to replay.');
       return problems.length ? unmet(...problems) : met(`${fixed} fixed finding(s): each replay fails before its fix and passes on it.`);

@@ -90,5 +90,5 @@ Nothing a user can reach changed.
 - Each persona block is one of the personas the stage was told to play (2, 3 and 6 in an item; the one `{persona}` in an explore run), in numeric order.
 - Every `B<n>` named in a result is in `### Findings`, and every finding there is the finding note of that name in `Findings\` with the same kind, page and element.
 - Each decision line matches the finding note's `decision` property, and a `new work item` names a note that exists with the priority triage's rules give the kind.
-- Each ``**Fixed** in `<commit>` `` is on the branch after the review's commit and changes the finding's file or its test, and `wst replay` passes on it and fails on its parent.
+- Each ``**Fixed** in `<commit>` `` is on the branch after the review's commit and changes the finding's file or its test, and `wst check fix-replays` says its replay passes on `HEAD` and fails on the code before the fixes.
 - No finding has `reproduced: not reproduced` and appears here except as `dropped: did not reproduce`.

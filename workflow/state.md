@@ -47,7 +47,7 @@ The kernel checks every write against this file's tables: a property not listed,
 | `code_changed` | kernel (from `submitRestack`) | `true`, `false` | |
 | `packet_base_commit` | kernel (from `submitWalkthrough`) | a commit | The base the packet was recorded on (D15's staleness flag) |
 | `merge_conflicts` | kernel (from the merge stage's `wst report --merge-conflicts`) | a whole number | |
-| `user_surface`, `changed_steps` | kernel (from the walkthrough's `wst report --user-surface`, `--changed-steps`) | whole numbers | The pages, endpoints and emails the diff changes (0 skips break it), and the steps the kit's pixel comparison marked changed or new (0 skips design) |
+| `user_surface`, `changed_steps` | kernel (from break it's `surface.md`, and the walkthrough's `wst report --changed-steps`) | whole numbers | The pages, endpoints and emails the diff changes, and the steps the kit's pixel comparison marked changed or new (0 skips design) |
 | `batches` | kernel | a list of batch ids | The batches this item waits on; empty when none. `Status.md`'s `open_batches` holds the same with what waits on each |
 | `batch_resends` | kernel | a whole number | This stage's; limit in `Workflow.md` § Budgets |
 | `breakit_fix_rounds`, `breakit_review_rounds`, `design_fix_rounds` | kernel | whole numbers | This item's (`Workflow.md` § Budgets) |

@@ -40,7 +40,7 @@ Sessions that aren't stages of an item:
 | summary | claude-haiku-5-5 | low | observer | summary | sendSummary | 10 | 0.25 | credit |
 
 - **Pays with** (D18, *Paying for it*; OQ-31): `plan` sessions run with `ANTHROPIC_API_KEY` removed and use Mason's plan; `credit` sessions and batch requests use the key and are counted against the month's credit (**The credit**, below). No session's environment holds the key: every session runs with `ANTHROPIC_API_KEY` removed, and a `credit` session's claude gets the key from `wst creditKey` through Claude Code's `apiKeyHelper` setting (the run's `credit-settings.json`), so nothing the session starts inherits it. Building, reviewing, fixing, the walkthrough and **break it** (it needs tools, every turn depends on the last, so it can't be batched) pay with the plan; the checking that is one question, or a paced run of its own, pays with the credit.
-- **The order of an item's stages** (D13): build, review, fix, walkthrough, then **break it**, then **design**, then `For you`. Break it, its fix and the fix's review (`breakit`, `breakit-fix`, `breakit-review`) happen only when the walkthrough reported something a user can reach (`user_surface` above 0); an item that changes nothing a user can reach (a refactor) skips them. Design happens only when a script marked a step changed (`changed_steps` above 0) and the credit is there; its fix (`design-fix`) happens once. Neither break it nor design reads `## Hand-over` (D13).
+- **The order of an item's stages** (D13): build, review, fix, then **break it**, then the walkthrough, then **design**, then `For you`. The walkthrough is recorded after break it's fixes, so it's recorded once and shows the finished work (until 12/15/2026 it came before break it, and every fix recorded it again). Break it closes at once on an item that changes nothing a user can reach (a refactor). Design happens only when a script marked a step changed (`changed_steps` above 0) and the credit is there; its fix (`design-fix`) happens once. Neither break it nor design reads `## Hand-over` (D13).
 - **A batch stage** (`design`, `triage`, and the screenshot reviews of **Batch requests** below) isn't a `claude -p` session: the kernel sends one request through the Message Batches API with the stage's prompt, the tick collects the answer, and the kernel's closer writes it where it goes. Its **Max turns** is 1 and its **Max spend** caps one request.
 - **Overrides.** A project note's `model` and `effort` replace these for its code stages (build, option, fix, tweaks, restack), as today (D16). A merge with conflicts (`merge_conflicts` above 0, set by the merge stage's first `wst` call) runs at effort `high` (D12).
 - **Which judge.** Each criterion marked *(judge)* says `hard` if it needs the stronger one; otherwise the plain judge answers.
@@ -78,9 +78,9 @@ A stage ends by calling its closer. The closers are one command underneath (`wst
 | submitOption | option | | |
 | submitReview | review | `--findings-file {run}\findings.md` | Counts a review round. The review can't read or write the work vault (D13), so the kernel copies the file into the note's `## Review findings` and sets `findings` to the number of findings in it |
 | submitFixes | fix | `--beyond-findings` if the fixes changed more than the findings asked for | |
-| submitWalkthrough | walkthrough | | Records `packet_base_commit`. Needs `wst report --user-surface <n>` first (the pages, endpoints and emails the diff changes) and `wst report --changed-steps <n>` (the kit's pixel comparison). Sends the screenshot batches |
-| submitBreakit | breakit | `--file {run}\breakit.md` | The kernel copies the file into `## Break it`, keeps each replay script, and sends one triage request per finding recorded with `wst recordFinding` (**Findings**) |
-| submitBreakitFixes | breakit-fix | | Counts the fix round. Sends the screenshot batches again if a step was run again |
+| submitWalkthrough | walkthrough | | Records `packet_base_commit`. Needs `wst report --changed-steps <n>` first (the kit's pixel comparison). Sends the screenshot batches |
+| submitBreakit | breakit | `--file {run}\breakit.md` | The kernel copies the file into `## Break it`, sets `user_surface` to the number of lines in `{run}\surface.md`, keeps each replay script, and sends one triage request per finding recorded with `wst recordFinding` (**Findings**) |
+| submitBreakitFixes | breakit-fix | | Counts the fix round |
 | submitBreakitReview | breakit-review | `--findings-file {run}\findings.md` | Counts a break-it review round, as `submitReview` does; the findings are copied under `## Break it` |
 | submitDesign | design | (the kernel's, from the batch's answer) | Writes `## Design`: each defect and each suggestion as a checkbox; sets `design_defects` and `design_suggestions` |
 | submitDesignFixes | design-fix | | Counts the design fix round. Sends the changed steps' screenshots and the design request once more |
@@ -110,24 +110,24 @@ The kernel allows only these. Anything else is refused, with this table's line f
 | active / build | requestOptions | waiting-options / build | |
 | active / option | submitOption | active / walkthrough | |
 | active / review | submitReview, findings above 0 | active / fix | |
-| active / review | submitReview, no findings | active / walkthrough | |
-| active / fix | submitFixes | active / walkthrough | |
+| active / review | submitReview, no findings | active / breakit | |
+| active / fix | submitFixes | active / breakit | |
 | active / fix | submitFixes `--beyond-findings` | active / review | |
 | active / walkthrough | submitWalkthrough, an option | option-ready / walkthrough | |
-| active / walkthrough | submitWalkthrough, `user_surface` above 0 | active / breakit (the screenshot batches are open beside it) | |
-| active / walkthrough | submitWalkthrough, `user_surface` 0 | the next check (below) | |
+| active / walkthrough | submitWalkthrough | the next check (below) | |
 | active / breakit | submitBreakit, findings recorded | waiting-batch / breakit (one triage request per finding) | |
-| active / breakit | submitBreakit, nothing found | the next check | |
+| active / breakit | submitBreakit, nothing found | active / walkthrough | |
 | waiting-batch / breakit | every triage answer is in, and one decided "in the item" | active / breakit-fix | |
-| waiting-batch / breakit | every triage answer is in, none "in the item" | the next check | |
+| waiting-batch / breakit | every triage answer is in, none "in the item" | active / walkthrough | |
 | active / breakit-fix | submitBreakitFixes | active / breakit-review | |
 | active / breakit-review | submitBreakitReview, findings above 0, `breakit_review_rounds` within its budget | active / breakit-fix (the same round) | |
-| active / breakit-review | submitBreakitReview, no findings, or its budget is spent | the next check | |
+| active / breakit-review | submitBreakitReview, no findings, or its budget is spent | active / walkthrough | |
+| active / review, fix or breakit-review; waiting-batch / breakit | the item's hours are spent (**Budgets**) | active / walkthrough, with the checks it skips listed | |
 | **the next check** | `changed_steps` above 0, and the credit isn't spent | waiting-batch / design when a screenshot batch is still open, otherwise the design request is sent and it is waiting-batch / design | |
-| **the next check** | `changed_steps` 0, or the credit is spent | for-you / (the stage that was last) | "{item} is ready for you." (when the credit was spent: "{item} is ready for you; its design check was skipped because the month's credit is spent." and `skipped_checks` says which) |
-| waiting-batch / design | the design answer is in, defects above 0, `design_fix_rounds` 0 | active / design-fix | |
+| **the next check** | `changed_steps` 0, or the credit or the item's hours are spent | for-you / (the stage that was last) | "{item} is ready for you." (when the credit was spent: "{item} is ready for you; its design check was skipped because the month's credit is spent." and `skipped_checks` says which) |
+| waiting-batch / design | the design answer is in, defects above 0, `design_fix_rounds` 0, the item's hours not spent | active / design-fix | |
 | active / design-fix | submitDesignFixes | waiting-batch / design (the recheck) | |
-| waiting-batch / design | the answer is in, and there are no defects, or a fix round has been made | for-you / design | "{item} is ready for you." (a defect still open is listed in `## Design`) |
+| waiting-batch / design | the answer is in, and there are no defects, a fix round has been made, or the item's hours are spent | for-you / design | "{item} is ready for you." (a defect still open is listed in `## Design`) |
 | waiting-batch / any | a batch not back after its resend | the stage it was waiting to start, without that answer | |
 | queued / (none), an explore item | `dispatchAgent` | active / explore | |
 | active / explore | submitExplore | completed / explore | |
@@ -196,9 +196,10 @@ Then: `git push origin <commit>:refs/heads/{main}`, never with `--force`, never 
 | Judge send-backs per stage | `judge_sendbacks` | 1 | blocked, with the judge's reason |
 | `ci` checks after a push | `ci_checks` | 12 (two hours) | blocked: "CI hasn't finished after two hours" |
 | Spend per day, all streams | | none (OQ-25) | |
-| Break-it fix rounds per item *(OQ-29)* | `breakit_fix_rounds` | 1 | the finding stays open in `## Break it`; the item carries on to the next check and goes to Mason with it listed |
+| Break-it fix rounds per item *(OQ-29)* | `breakit_fix_rounds` | 1 | the finding stays open in `## Break it`; the item carries on to its walkthrough and goes to Mason with it listed |
 | Reviews of that fix, per item *(OQ-29)* | `breakit_review_rounds` | 2 | the same: whatever the review last found stays open and listed |
 | Design fix rounds per item *(OQ-30)* | `design_fix_rounds` | 1 | each defect still open stays listed in `## Design`; the item goes to Mason |
+| Hours per item | `item_hours`, added up from its run folders | 4 | sessions' time since the item began, added up (waiting for Mason or for a turn doesn't count). Past it, no new round starts: break it, its fixes, the design review and its fix are skipped, `skipped_checks` and a line in the note say which, and the item goes to its walkthrough and then to Mason. The build, the code review's fixes and the walkthrough are never skipped |
 | New work items from findings, per night *(OQ-29)* | `Status.md`'s `findings_items_tonight`, `findings_night` | 10 | the rest wait with status `waiting-night-cap` in the *Findings* view, and are made the next night. A security finding is never held back |
 | A finding's replays | `replays` (on the finding) | 1 | not reproduced: dropped. It is replayed once, on a fresh database; there's no second try |
 | Batch resends | `batch_resends` | 1 | the stage goes on without that answer, and says so in its note |
@@ -457,7 +458,7 @@ What `sessions` fills into a prompt. A placeholder with no value is an error, so
 | `{start_data}` | `explore`: `blank` or `lived-in`, from the persona's *Starts from* (`Status.md`'s `explore_start_data` for *both*) |
 | `{lived_in_data}` | the repo note's `lived_in_data` command, or empty |
 | `{mailpit_port}`, `{mailpit_web_port}`, `{slot_ports}` | the slot's Mailpit ports, and every port of the slot's (`server_port`, `ng_serve_port`, `walkthrough_port`, the Mailpit two) joined with a vertical bar (for a pattern): what the hostile guard rules fill in (`guard.md`) |
-| `{surface}` | `breakit`, `triage`: the text of `{run}\surface.md`, the pages, endpoints and emails the diff changes (the walkthrough's `user_surface` list) |
+| `{surface}` | `breakit`, `triage`: the text of `{run}\surface.md`, the pages, endpoints and emails the diff changes |
 | `{touches}` | `triage`: the item's Touches line |
 | `{findings_items_tonight}` | `triage`: the work items made from findings tonight (`Status.md`'s `findings_items_tonight`), out of the night cap |
 | `{studio_name}` | `words`, `platform-text`: the studio's name from its Studio Settings, as the run's database holds it |

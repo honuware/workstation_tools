@@ -267,7 +267,7 @@ describe('with the credit spent (P6)', () => {
     expect(lines.join('\n')).toMatch(/triage for Beta 1 not sent: the month's 100 USD is spent/);
     const it = getItem(ITEM);
     // Run 0240's scenario 1 stayed waiting-batch here for good: a skipped triage sends nothing to wait on.
-    expect(it.props).toMatchObject({ status: 'for-you', stage_state: 'done' });
+    expect(it.props).toMatchObject({ status: 'active', stage: 'walkthrough', stage_state: 'pending' });
     expect(list(it, 'skipped_checks')).toContain('breakit');
     expect(getFinding(finding).props).toMatchObject({ status: 'open' });
   });

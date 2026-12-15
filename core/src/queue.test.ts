@@ -7,11 +7,11 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { fillScript, loadGates, resolveGates, streamSettings } from './gatedefs.ts';
-import { gatesPassedOn, groupGates } from './gates.ts';
+import { gateLines, gatesPassedOn, groupGates, readGateRows, sameCode } from './gates.ts';
 import type { GateRow } from './gates.ts';
 import { getFinding, getRepo, prop } from './items.ts';
 import { parseArgs } from './kernel.ts';
-import { effectivePriority, jobMinutes, normalizeGateArgs, queueOrder, refuseOtherWindowsGates, replayGives } from './queue.ts';
+import { effectivePriority, jobMinutes, normalizeGateArgs, queueOrder, refuseOtherWindowsGates, replaysGive } from './queue.ts';
 import { ownerAlive, selfStarted } from './vault.ts';
 import type { Ticket } from './queue.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
@@ -176,6 +176,50 @@ describe("a closer's gates check", () => {
   });
 });
 
+describe("a passed gate, until what it covers changes (the pilot, 12/15: 14 of 28 server runs compiled nothing)", () => {
+  const row = (gate: string, commit: string, passed = true): GateRow => ({ started: '2026-12-15 02:05', stream: 'a', gate, passed, line: `${gate} 5 passed`, log: '', item: 'X', branch: '', commit });
+
+  it('counts at a later commit only while nothing in its folders differs', () => {
+    const w = makeWorld();
+    addGates(w);
+    const note = path.join(w.vault, 'Repos', 'app.md');
+    fs.writeFileSync(note, `${fs.readFileSync(note, 'utf8').trimEnd()}\n\n### What each gate covers\n\n| A pass of | Covers |\n|---|---|\n| \`server-gate\` | \`server\` |\n| \`ui-gate\` | \`ui\` |\n`);
+    const slot = w.slot('a');
+    for (const d of ['server', 'ui']) fs.mkdirSync(path.join(slot, d), { recursive: true });
+    w.commit(slot, 'server/a.cpp', '1', 'Server');
+    const tested = w.git(slot, 'rev-parse', '--short', 'HEAD');
+    w.commit(slot, 'ui/a.html', '1', 'A page');
+    const head = w.git(slot, 'rev-parse', 'HEAD');
+    const same = sameCode(slot, 'app');
+    expect(same('server-gate', tested, head)).toBe(true);
+    expect(same('ui-gate', tested, head)).toBe(false);
+    expect(same('not-in-the-table', tested, head)).toBe(false);
+    expect(same('server-gate', `uncommitted changes on ${tested}`, head)).toBe(false);
+    const rows = [row('server-gate', tested), row('ui-gate', tested)];
+    expect(gatesPassedOn(rows, head, ['server-gate'], same).ok).toBe(true);
+    expect(gatesPassedOn(rows, head, ['server-gate', 'ui-gate'], same).why).toMatch(/not run on .*: ui-gate/);
+    expect(gateLines(rows, head, same)).toEqual([
+      `- server-gate 5 passed (on \`${tested}\`; nothing it covers has changed since)`,
+      `- ui-gate 5 passed (on \`${tested}\`; the branch has moved on since, so this needs a rerun)`,
+    ]);
+    // A failure on the same code after the pass is the one that counts.
+    expect(gatesPassedOn([...rows, row('server-gate', head, false)], head, ['server-gate'], same).ok).toBe(false);
+    // Put back as it was, the code is what passed.
+    w.commit(slot, 'server/a.cpp', '2', 'Changed');
+    expect(same('server-gate', tested, w.git(slot, 'rev-parse', 'HEAD'))).toBe(false);
+    w.commit(slot, 'server/a.cpp', '1', 'Put back');
+    expect(same('server-gate', tested, w.git(slot, 'rev-parse', 'HEAD'))).toBe(true);
+  });
+
+  it('a run of part of the tests is never an item\'s result', () => {
+    const w = makeWorld();
+    const file = path.join(w.root, 'results.log');
+    const line = (filter: string[]): string => ['2026-12-15 02:05', 'a', 'server-gate', '0', '1', '5 passed', 'x.log', 'X', 'claude/x', 'abc1234', ...filter].join('\t');
+    fs.writeFileSync(file, `${line(['Person*'])}\n${line([])}\n`);
+    expect(readGateRows('X', file)).toHaveLength(1);
+  });
+});
+
 describe('wst gate', () => {
   it('runs two gates started at once one after the other, and records each', async () => {
     const w = makeWorld();
@@ -272,19 +316,19 @@ describe('wst replay', () => {
     const write = (exit: number): void => fs.writeFileSync(script, `import fs from 'node:fs';\nfs.appendFileSync(${JSON.stringify(ran)}, 'x');\nprocess.exit(${exit});\n`);
     const runs = (): number => fs.readFileSync(ran, 'utf8').length;
     write(0);
-    expect(replayGives('not reproduced', 'app', script, { commit: 'HEAD', slot }).ok).toBe(true);
-    expect(replayGives('not reproduced', 'app', script, { commit: 'HEAD', slot }).ok).toBe(true);
+    expect(replaysGive('not reproduced', 'app', [script], { commit: 'HEAD', slot })[0].ok).toBe(true);
+    expect(replaysGive('not reproduced', 'app', [script], { commit: 'HEAD', slot })[0].ok).toBe(true);
     expect(runs()).toBe(1);
     // Wanted the other way, it runs, and a result that isn't wanted is never kept.
-    expect(replayGives('reproduced', 'app', script, { commit: 'HEAD', slot }).ok).toBe(false);
-    expect(replayGives('reproduced', 'app', script, { commit: 'HEAD', slot }).ok).toBe(false);
+    expect(replaysGive('reproduced', 'app', [script], { commit: 'HEAD', slot })[0].ok).toBe(false);
+    expect(replaysGive('reproduced', 'app', [script], { commit: 'HEAD', slot })[0].ok).toBe(false);
     expect(runs()).toBe(3);
     // A changed script has proved nothing yet, and nor has another commit.
     write(1);
-    expect(replayGives('not reproduced', 'app', script, { commit: 'HEAD', slot }).ok).toBe(false);
+    expect(replaysGive('not reproduced', 'app', [script], { commit: 'HEAD', slot })[0].ok).toBe(false);
     write(0);
     w.commit(slot, 'x.txt', 'x', 'Another commit');
-    expect(replayGives('not reproduced', 'app', script, { commit: 'HEAD', slot }).ok).toBe(true);
+    expect(replaysGive('not reproduced', 'app', [script], { commit: 'HEAD', slot })[0].ok).toBe(true);
     expect(runs()).toBe(5);
   }, 60_000);
 
@@ -296,7 +340,7 @@ describe('wst replay', () => {
     const script = path.join(w.root, 'slow.mjs');
     fs.writeFileSync(script, `import fs from 'node:fs';\nfs.appendFileSync(${JSON.stringify(ran)}, 'x');\nawait new Promise((r) => setTimeout(r, 2000));\n`);
     const ask = path.join(w.root, 'ask.mts');
-    fs.writeFileSync(ask, `import { replayGives } from ${JSON.stringify(pathToFileURL(path.join(import.meta.dirname, 'queue.ts')).href)};\nconsole.log('GIVES ' + replayGives('not reproduced', 'app', ${JSON.stringify(script)}, { commit: 'HEAD', slot: ${JSON.stringify(slot)} }).ok);\n`);
+    fs.writeFileSync(ask, `import { replaysGive } from ${JSON.stringify(pathToFileURL(path.join(import.meta.dirname, 'queue.ts')).href)};\nconsole.log('GIVES ' + replaysGive('not reproduced', 'app', [${JSON.stringify(script)}], { commit: 'HEAD', slot: ${JSON.stringify(slot)} })[0].ok);\n`);
     const one = (): Promise<string> => new Promise((resolve) => {
       const child = spawn(process.execPath, ['--no-warnings', '--experimental-strip-types', ask], { env: process.env, windowsHide: true });
       let out = '';
@@ -310,9 +354,60 @@ describe('wst replay', () => {
     // One stopped in the middle left its turn behind: the next takes it.
     const proving = path.join(process.env.WORKSTATION_TOOLS_STATE!, 'queue', 'proving');
     expect(fs.readdirSync(proving)).toEqual([]);
-    const key = ['app', w.git(slot, 'rev-parse', 'HEAD'), createHash('sha256').update(fs.readFileSync(script)).digest('hex'), 'reproduced'].join(' ');
+    const key = ['app', w.git(slot, 'rev-parse', 'HEAD^{tree}'), 'reproduced'].join(' ');
     fs.writeFileSync(path.join(proving, `${createHash('sha256').update(key).digest('hex').slice(0, 24)}.json`), JSON.stringify({ pid: 999999, started: 1 }));
-    expect(replayGives('reproduced', 'app', script, { commit: 'HEAD', slot }).ok).toBe(false);
+    expect(replaysGive('reproduced', 'app', [script], { commit: 'HEAD', slot })[0].ok).toBe(false);
     expect(fs.readdirSync(proving)).toEqual([]);
+  }, 60_000);
+
+  it('runs them all in one job, and one that stops loses only its own result', () => {
+    const w = makeWorld();
+    addGates(w);
+    const slot = w.slot('a');
+    // A replay gate that takes them together, as knottyyoga's does.
+    const runner = path.join(w.root, 'run-all.mjs');
+    const jobs = path.join(w.root, 'jobs.txt');
+    fs.writeFileSync(runner, `import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
+fs.appendFileSync(${JSON.stringify(jobs)}, 'x');
+const all = process.argv[2].split('|');
+for (const s of all) {
+  if (all.length > 1) console.log('REPLAY SCRIPT ' + s);
+  const code = spawnSync(process.execPath, [s]).status;
+  console.log(code === 9 ? 'REPLAY error: stopped' : code ? 'REPLAY reproduced' : 'REPLAY not reproduced');
+}
+`);
+    const note = path.join(w.vault, 'Repos', 'app.md');
+    const before = fs.readFileSync(note, 'utf8');
+    const one = WIN ? /node "\{replay_script\}"\r?\nif errorlevel 1 .*/ : /if node "\{replay_script\}"; .*/;
+    expect(before).toMatch(one);
+    fs.writeFileSync(note, before.replace(one, () => `node "${runner}" "{replay_scripts}"`));
+    const script = (name: string, code: number): string => {
+      const file = path.join(w.root, name);
+      fs.writeFileSync(file, `// ${name}\nprocess.exit(${code});\n`);
+      return file;
+    };
+    const [bug, fine, other] = [script('bug.mjs', 1), script('fine.mjs', 0), script('other.mjs', 0)];
+    expect(replaysGive('not reproduced', 'app', [bug, fine, other], { commit: 'HEAD', slot }).map((r) => r.ok)).toEqual([false, true, true]);
+    expect(fs.readFileSync(jobs, 'utf8')).toBe('x');
+    // The one that stopped is said, and what the others proved is kept: only it runs again.
+    const stops = script('stops.mjs', 9);
+    const extra = script('extra.mjs', 0);
+    expect(() => replaysGive('not reproduced', 'app', [extra, stops], { commit: 'HEAD', slot })).toThrow(/printed no "REPLAY reproduced"/);
+    expect(replaysGive('not reproduced', 'app', [extra, fine], { commit: 'HEAD', slot }).map((r) => r.ok)).toEqual([true, true]);
+    expect(fs.readFileSync(jobs, 'utf8')).toBe('xx');
+  }, 60_000);
+
+  it('records several findings from one command, each with its own result', async () => {
+    const w = makeWorld();
+    addGates(w);
+    finding(w, '2026-12-11 bug One', 'one.mjs', 1);
+    finding(w, '2026-12-11 bug Two', 'two.mjs', 0);
+    const r = await wst(['replay', '2026-12-11 bug One', '2026-12-11 bug Two', '--repo', 'app'], w.root);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/^2026-12-11 bug One: reproduced$/m);
+    expect(r.out).toMatch(/^2026-12-11 bug Two: not reproduced$/m);
+    expect(prop(getFinding('2026-12-11 bug One'), 'reproduced')).toBe('reproduced');
+    expect(prop(getFinding('2026-12-11 bug Two'), 'status')).toBe('dropped');
   }, 60_000);
 });

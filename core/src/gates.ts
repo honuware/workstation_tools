@@ -1,8 +1,9 @@
 // The build queue's record (results.log, written by gate.ps1 until Phase 8.3's queue): one line per
 // gate run, tab-separated: started, stream, gate, exit code (0 = passed), minutes, result line, log,
-// item, branch, commit.
+// item, branch, commit, test filter (only for a run of part of the tests).
 import fs from 'node:fs';
 import path from 'node:path';
+import { git } from './git.ts';
 import { resultsLog, workVault } from './paths.ts';
 import { codeWords, readTable, readText, safeMarkdown } from './vault.ts';
 
@@ -23,7 +24,8 @@ export function readGateRows(item: string, file = resultsLog()): GateRow[] {
   const rows: GateRow[] = [];
   for (const text of readText(file).split(/\r?\n/)) {
     const f = text.split('\t');
-    if (f.length < 10 || f[7] !== item) continue;
+    // Part of the tests passing says nothing about the rest: never an item's result.
+    if (f.length < 10 || f[7] !== item || f[10]) continue;
     rows.push({ started: f[0], stream: f[1], gate: f[2], passed: f[3] === '0', line: f[5], log: f[6], item: f[7], branch: f[8], commit: f[9] });
   }
   return rows;
@@ -64,12 +66,40 @@ export function groupGates(repoName: string, group: string, vault = workVault())
   return row ? groupMembers(row.cells['Gates, in order']) : [];
 }
 
+/** The folders each gate tests, from a repo note's `### What each gate covers` table; none for a gate that isn't in it. */
+export function gateCoverage(repoName: string, vault = workVault()): Map<string, string[]> {
+  const file = path.join(vault, 'Repos', `${repoName}.md`);
+  if (!repoName || !fs.existsSync(file)) return new Map();
+  const text = readText(file);
+  if (!/^### What each gate covers\s*$/m.test(text)) return new Map();
+  return new Map(readTable(text, `${repoName}.md`, 'What each gate covers', ['A pass of', 'Covers']).map((r) => [codeWords(r.cells['A pass of'])[0], codeWords(r.cells.Covers)]));
+}
+
+export type SameCode = (gate: string, a: string, b: string) => boolean;
+const onlyCommit: SameCode = (_, a, b) => sameCommit(a, b);
+
+/**
+ * Whether a gate's result at one commit holds at another: the same commit, or nothing in the folders it covers differs
+ * between them. The pilot's items ran the 5-minute server tests again after a change to a stylesheet, a doc or nothing
+ * at all: 14 of 28 runs compiled no file (12/15).
+ */
+export function sameCode(folder: string, repoName: string): SameCode {
+  const covers = gateCoverage(repoName);
+  return (gate, a, b) => {
+    if (sameCommit(a, b)) return true;
+    const paths = covers.get(gate);
+    if (!paths?.length || !/^[0-9a-f]{7,40}$/.test(a) || !/^[0-9a-f]{7,40}$/.test(b)) return false;
+    return git(folder, 'diff', '--quiet', a, b, '--', ...paths).code === 0;
+  };
+}
+
 /**
  * Whether the gates passed on exactly `commit`: every gate of the repo's group (or, for a repo
- * with no group, every gate that ran) has its latest run on that commit, and it passed.
+ * with no group, every gate that ran) has its latest run on that commit, or on one whose code it
+ * covers is the same, and it passed.
  */
-export function gatesPassedOn(rows: GateRow[], commit: string, required: string[]): { ok: boolean; why: string } {
-  const onCommit = latestPerGate(rows.filter((r) => sameCommit(r.commit, commit)));
+export function gatesPassedOn(rows: GateRow[], commit: string, required: string[], same: SameCode = onlyCommit): { ok: boolean; why: string } {
+  const onCommit = latestPerGate(rows.filter((r) => same(r.gate, r.commit, commit)));
   if (!onCommit.length) return { ok: false, why: `no gate has run on ${commit.slice(0, 7)}` };
   const failed = onCommit.filter((r) => !r.passed).map((r) => r.gate);
   if (failed.length) return { ok: false, why: `failed on ${commit.slice(0, 7)}: ${failed.join(', ')}` };
@@ -79,13 +109,15 @@ export function gatesPassedOn(rows: GateRow[], commit: string, required: string[
 }
 
 /** The note's Gates section (Get-GateLines): each gate's latest line, and whether it ran on the branch's latest commit. */
-export function gateLines(rows: GateRow[], commit: string): string[] {
+export function gateLines(rows: GateRow[], commit: string, same: SameCode = onlyCommit): string[] {
   const latest = latestPerGate(rows);
   if (!latest.length) return ["No gate has run on this item's branch yet."];
   return latest.map((r) => {
     const where = !r.commit
       ? ''
-      : commit && !sameCommit(commit, r.commit)
+      : commit && !sameCommit(commit, r.commit) && same(r.gate, r.commit, commit)
+        ? ` (on \`${r.commit}\`; nothing it covers has changed since)`
+        : commit && !sameCommit(commit, r.commit)
         ? ` (on \`${r.commit}\`; the branch has moved on since, so this needs a rerun)`
         : ` (on \`${r.commit}\`)`;
     return `- ${safeMarkdown(r.line)}${where}`;

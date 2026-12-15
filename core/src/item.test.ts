@@ -133,15 +133,22 @@ describe("one item's whole way (Phase 8, Done when C2)", () => {
     const fixed = w.commit(folder, 'greeting.txt', 'Hi\n', 'Capitalise the greeting');
     gates(fixed);
     editNote((t) => setSection(t, 'Review findings', [finding, `  - **Fixed** in \`${fixed.slice(0, 7)}\`: the greeting starts with a capital. Test: \`greeting.test.txt\`, "says Hi".`]));
-    expect(ok(folder, { stage: 'fix' }, 'submitFixes')).toMatch(/goes to its walkthrough/);
-    expect(item().props).toMatchObject({ stage: 'walkthrough', stage_state: 'pending' });
+    expect(ok(folder, { stage: 'fix' }, 'submitFixes')).toMatch(/goes to break it/);
+    expect(item().props).toMatchObject({ stage: 'breakit', stage_state: 'pending' });
+
+    // ---- break it: nothing a user can reach changed, so it closes at once; the walkthrough comes after it.
+    dispatch('breakit');
+    fs.writeFileSync(path.join(run(), 'surface.md'), 'none\nnone\nnone\n');
+    fs.writeFileSync(path.join(run(), 'breakit.md'), 'Nothing a user can reach changed.\n');
+    fs.writeFileSync(path.join(run(), 'session.jsonl'), `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Write', input: { file_path: path.join(run(), 'breakit.md'), content: '**Plan**' } }] } })}\n`);
+    expect(ok(folder, { stage: 'breakit' }, 'submitBreakit', '--file', path.join(run(), 'breakit.md'))).toMatch(/goes to its walkthrough/);
+    expect(item().props).toMatchObject({ stage: 'walkthrough', stage_state: 'pending', slot: 'a', user_surface: 0 });
 
     // ---- walkthrough: a run after the last commit, the packet, the two reports, the slot left detached.
     dispatch('walkthrough');
     walkthroughRun(1);
     writePacket();
     editNote((t) => setSection(setSection(t, 'What I did and why', ['- The greeting says Hi (7.9 "Change it"). No choices made without asking.']), 'Try it yourself', ['Nothing: the recording shows it all.']));
-    ok(folder, { stage: 'walkthrough' }, 'report', '--user-surface', '0');
     ok(folder, { stage: 'walkthrough' }, 'report', '--changed-steps', '0');
     w.git(folder, 'checkout', '--detach');
     expect(ok(folder, { stage: 'walkthrough' }, 'submitWalkthrough')).toMatch(/ready for Mason/);
@@ -232,15 +239,16 @@ describe("one item's whole way (Phase 8, Done when C2)", () => {
       'dispatchAgent 0', 'requestReview 1', 'requestReview 0',
       'dispatchAgent 0', 'submitReview 0',
       'dispatchAgent 0', 'submitFixes 0',
+      'dispatchAgent 0', 'submitBreakit 0',
       'dispatchAgent 0', 'submitWalkthrough 0',
       'dispatchAgent 0', 'submitTweaks 0',
       'dispatchAgent 0', 'submitMerge 0',
       'dispatchAgent 0', 'submitCi 0',
     ]);
-    expect(history.filter((l) => / wst report /.test(l))).toHaveLength(3);
+    expect(history.filter((l) => / wst report /.test(l))).toHaveLength(2);
     // Each stage's last closer passed every criterion, and the build's first one is on record as refused.
     const runs = fs.readdirSync(path.join(w.state, 'runs')).flatMap((day) => fs.readdirSync(path.join(w.state, 'runs', day)).filter((r) => r.startsWith('greeting-1-')).map((r) => path.join(w.state, 'runs', day, r)));
-    expect(runs.map((r) => path.basename(r).replace(/-\d+$/, '')).sort()).toEqual(['build', 'ci', 'fix', 'merge', 'review', 'tweaks', 'walkthrough'].map((s) => `greeting-1-${s}`));
+    expect(runs.map((r) => path.basename(r).replace(/-\d+$/, '')).sort()).toEqual(['breakit', 'build', 'ci', 'fix', 'merge', 'review', 'tweaks', 'walkthrough'].map((s) => `greeting-1-${s}`));
     for (const r of runs) {
       const verdicts = fs.readFileSync(path.join(r, 'verdicts.jsonl'), 'utf8').trim().split(/\r?\n/).map((l) => JSON.parse(l));
       // A closer's verdicts start with C1; the last call's are those from the last C1 on.

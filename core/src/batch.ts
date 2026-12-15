@@ -22,6 +22,7 @@ import type { Item } from './items.ts';
 import { appendJsonl, parseArgs, Refusal, STAGE_BUDGETS, tell, writeItem, writeNoteBody } from './kernel.ts';
 import type { TransitionKey } from './transitions.ts';
 import type { Args } from './kernel.ts';
+import { overHours, overHoursLine } from './hours.ts';
 import { runsDir, displayTime, localStamp, now, stateDir, toolsDir, workflowDir, workVault } from './paths.ts';
 import { recordDecision } from './state.ts';
 import { createTask } from './tasks.ts';
@@ -488,7 +489,7 @@ export async function sendDue(at: Date = now()): Promise<string[]> {
       // Triage reads `reproduced`: a bug or security finding is replayed first (Workflow.md § Findings).
       const waiting = (due.findings ?? []).filter((n) => needsReplay(n));
       if (waiting.length) {
-        for (const n of waiting) startReplay(n);
+        startReplays(waiting);
         lines.push(`triage for ${due.item || 'findings'} waits for ${waiting.length} replay(s)`);
         continue;
       }
@@ -559,30 +560,37 @@ export function replaySlot(item: Item): string {
   return taken ? '' : slotPlace(repo, letter).folder;
 }
 
-/** Starts `wst replay <finding>` in the background, once (it queues on the build queue like any gate). */
-function startReplay(name: string): void {
-  const mark = replayMark(name);
-  if (fs.existsSync(mark)) {
+/** Starts `wst replay <findings>` in the background, once, all of them on one build (it queues like any gate). */
+function startReplays(names: string[]): void {
+  const todo = names.filter((name) => {
+    const mark = replayMark(name);
+    if (!fs.existsSync(mark)) return true;
     // Marked first, then started: a mark with no process, older than two minutes, is a start a killed tick never made.
     const { pid } = JSON.parse(readText(mark));
-    if (Number(pid) || Date.now() - fs.statSync(mark).mtimeMs < 120_000) return;
-  }
-  fs.mkdirSync(path.dirname(mark), { recursive: true });
-  fs.writeFileSync(mark, JSON.stringify({ pid: 0, at: localStamp() }));
-  const slotArgs: string[] = [];
-  try {
-    const related = linkTarget(getFinding(name).props.related_item);
-    const item = related ? getItem(related) : null;
-    const folder = item ? replaySlot(item) : '';
-    if (folder) slotArgs.push('--slot', folder);
-  } catch {
-    /* no item: the default slot */
-  }
-  const child = spawn(process.execPath, ['--no-warnings', '--experimental-strip-types', path.join(toolsDir(), 'core', 'src', 'wst.ts'), 'replay', name, ...slotArgs], {
-    detached: true, stdio: 'ignore', windowsHide: true, env: { ...process.env, WST_ITEM: '', WST_STAGE: '', WST_RUN: '' },
+    return !Number(pid) && Date.now() - fs.statSync(mark).mtimeMs >= 120_000;
   });
-  child.unref();
-  fs.writeFileSync(mark, JSON.stringify({ pid: child.pid ?? 0, started: Date.now(), at: localStamp() }));
+  const bySlot = new Map<string, string[]>();
+  for (const name of todo) {
+    let folder = '';
+    try {
+      const related = linkTarget(getFinding(name).props.related_item);
+      folder = related ? replaySlot(getItem(related)) : '';
+    } catch {
+      /* no item: the default slot */
+    }
+    bySlot.set(folder, [...(bySlot.get(folder) ?? []), name]);
+  }
+  for (const [folder, some] of bySlot) {
+    for (const name of some) {
+      fs.mkdirSync(path.dirname(replayMark(name)), { recursive: true });
+      fs.writeFileSync(replayMark(name), JSON.stringify({ pid: 0, at: localStamp() }));
+    }
+    const child = spawn(process.execPath, ['--no-warnings', '--experimental-strip-types', path.join(toolsDir(), 'core', 'src', 'wst.ts'), 'replay', ...some, ...(folder ? ['--slot', folder] : [])], {
+      detached: true, stdio: 'ignore', windowsHide: true, env: { ...process.env, WST_ITEM: '', WST_STAGE: '', WST_RUN: '' },
+    });
+    child.unref();
+    for (const name of some) fs.writeFileSync(replayMark(name), JSON.stringify({ pid: child.pid ?? 0, started: Date.now(), at: localStamp() }));
+  }
 }
 
 function noteLine(item: Item, line: string): void {
@@ -1009,26 +1017,21 @@ export function advanceWaiting(at: Date, lines: string[]): void {
       if (!mine.some((r) => r.purpose === 'triage') && !triageSkipped) continue;
       const fixInItem = mine.filter((r) => r.purpose === 'triage').some((r) => fs.existsSync(path.join(batchesDir(), r.id, 'triage.jsonl'))
         && readText(path.join(batchesDir(), r.id, 'triage.jsonl')).includes('"outcome":"fix in the item"'));
-      if (fixInItem) moveOn(item, { status: 'active', stage: 'breakit-fix', stage_state: 'pending' }, 'triageInItem', lines);
-      else {
-        const next = nextCheckValues(item);
-        moveOn(item, next, next.status === 'for-you' ? 'nextCheckForYou' : 'nextCheckDesign', lines);
-      }
+      const late = fixInItem && overHours(item);
+      if (late) noteLine(item, overHoursLine("the fixes of break it's findings, which stay open"));
+      if (fixInItem && !late) moveOn(item, { status: 'active', stage: 'breakit-fix', stage_state: 'pending' }, 'triageInItem', lines);
+      else moveOn(getItem(item.name), { status: 'active', stage: 'walkthrough', stage_state: 'pending' }, late ? 'overTime' : 'triageNoneInItem', lines);
       continue;
     }
     if (stage === 'design') {
       if (!prop(item, 'design_answered')) continue;
-      const fixRound = num(item, 'design_defects') > 0 && num(item, 'design_fix_rounds') === 0;
-      if (fixRound) moveOn(item, { status: 'active', stage: 'design-fix', stage_state: 'pending', design_answered: '' }, 'designDefects', lines);
-      else moveOn(item, { status: 'for-you', stage: 'design', stage_state: 'done', for_you_since: localStamp(at), design_answered: '' }, 'designDone', lines);
+      const due = num(item, 'design_defects') > 0 && num(item, 'design_fix_rounds') === 0;
+      const late = due && overHours(item);
+      if (late) noteLine(item, overHoursLine('the fixes of the design defects, which stay open'));
+      if (due && !late) moveOn(item, { status: 'active', stage: 'design-fix', stage_state: 'pending', design_answered: '' }, 'designDefects', lines);
+      else moveOn(getItem(item.name), { status: 'for-you', stage: 'design', stage_state: 'done', for_you_since: localStamp(at), design_answered: '' }, 'designDone', lines);
     }
   }
-}
-
-function nextCheckValues(item: Item): Record<string, PropertyValue> {
-  const credit = String(readStatus().credit_state ?? 'none') || 'none';
-  if (num(item, 'changed_steps') > 0 && (credit === 'ok' || credit === 'stepped-down')) return { status: 'waiting-batch', stage: 'design', stage_state: 'done', waiting: 'waits for the design request', waiting_since: localStamp() };
-  return { status: 'for-you', stage_state: 'done', for_you_since: localStamp(), skipped_checks: num(item, 'changed_steps') > 0 ? [...new Set([...list(item, 'skipped_checks'), 'design'])] : list(item, 'skipped_checks') };
 }
 
 /** Moves a waiting item by its § Transitions row; the row's words, if it has any, go to Mason once. */
