@@ -778,23 +778,37 @@ export function designRuleIds(): Set<string> {
 export function designSection(a: DesignAnswer, changedSteps: number, at: Date, before: string[] | null): string[] {
   const when = displayTime(at);
   if (before) {
-    // The recheck: the first review's section stays; a line under its header, and each defect still there marked.
-    const still = (line: string): boolean => a.defects.some((d) => line.includes(`${d.rule} · ${d.step} ·`));
+    // The recheck: the first review's section stays, with a line under its header, each defect still there marked,
+    // and each one it hadn't seen before added. Those were only counted as "still open" and then dropped, so
+    // neither of the pilot's items showed what its recheck had found (12/15).
+    const stepsOf = (step: string): string[] => step.split(/\s*,\s*/);
+    const same = (line: string, d: DesignAnswer['defects'][number]): boolean => {
+      const m = line.match(/^- \*\*D\d+\.\*\* (DR\d+) · ([^·]+?) · /);
+      return !!m && m[1] === d.rule && (m[2] === 'all' || d.step === 'all' || stepsOf(m[2]).some((s) => stepsOf(d.step).includes(s)));
+    };
+    const listed = before.filter((l) => /^- \*\*D\d+\.\*\*/.test(l));
+    const fresh = a.defects.filter((d) => !listed.some((l) => same(l, d)));
+    const open = listed.filter((l) => a.defects.some((d) => same(l, d))).length;
+    const said = [open ? `${open} defect${open === 1 ? '' : 's'} still open` : 'none open', ...(fresh.length ? [`${fresh.length} new`] : [])].join(', ');
+    const first = Math.max(0, ...listed.map((l) => Number(l.match(/D(\d+)/)![1]))) + 1;
+    const added = fresh.map((d, i) => `- **D${first + i}.** ${d.rule} · ${d.step} · ${d.width}: ${d.what} *(New in the recheck.)*`);
     const out: string[] = [];
-    let open = 0;
     for (let i = 0; i < before.length; i++) {
+      // The new ones go at the end of the list: before the blank line above the suggestions.
+      if (added.length && before[i].trim() === '### Suggestions') {
+        while (out.length && (!out[out.length - 1].trim() || out[out.length - 1] === 'None.')) out.pop();
+        out.push(...added.splice(0), '');
+      }
       out.push(before[i]);
-      if (i === 0) out.push(`*Recheck, ${when}: ${a.defects.length ? `${a.defects.length} defect${a.defects.length === 1 ? '' : 's'} still open` : 'none open'}.*`);
-      if (/^- \*\*D\d+\.\*\*/.test(before[i]) && still(before[i])) {
+      if (i === 0) out.push(`*Recheck, ${when}: ${said}.*`);
+      if (/^- \*\*D\d+\.\*\*/.test(before[i]) && a.defects.some((d) => same(before[i], d))) {
         let j = i + 1;
         while (j < before.length && /^\s+- /.test(before[j])) out.push(before[j++]);
         out.push('  - Still open after the fix.');
-        open++;
         i = j - 1;
       }
     }
-    void open;
-    return out;
+    return [...out, ...added];
   }
   const head = `*Design review, ${when}: ${changedSteps} changed steps, ${a.defects.length} defects, ${a.suggestions.length} suggestions.*`;
   return [
