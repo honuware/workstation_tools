@@ -457,7 +457,9 @@ export function recordDecision(args: Args): string[] {
   const name = itemName(args);
   if (flag(args, 'waiting')) {
     return withLock(() => {
-      writeItem(getItem(name), { waiting: flag(args, 'waiting'), waiting_since: localStamp() });
+      const item = getItem(name);
+      if (prop(item, 'stage_state') === 'running') return [`${name} is running its ${prop(item, 'stage')}: no waiting reason needed, nothing recorded`];
+      writeItem(item, { waiting: flag(args, 'waiting'), waiting_since: localStamp() });
       return [`${name}: ${flag(args, 'waiting')}`];
     });
   }

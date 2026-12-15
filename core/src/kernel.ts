@@ -108,7 +108,9 @@ export function newRunFolder(name: string, stage: string): string {
 /**
  * Sets an item's properties after state.md's checks (property listed, value allowed, owner right),
  * through the vault's write (refused if the note changed since it was read). Each change goes in
- * the run's kernel-writes.jsonl, so the validator can tell the kernel's changes from a session's.
+ * the item's run's kernel-writes.jsonl, so the validator can tell the kernel's changes from a session's,
+ * and in the calling session's when that's another: a write from the dispatcher's session once went only
+ * in the dispatcher's, and the running build was refused for it (the pilot's 12.4a, 12/15).
  */
 export function writeItem(item: Item, values: Record<string, PropertyValue>, writer: Owner = 'kernel', also: Owner[] = []): Item {
   const { stages } = ctx();
@@ -117,9 +119,8 @@ export function writeItem(item: Item, values: Record<string, PropertyValue>, wri
   if (current !== item.text) throw new VaultError(`${item.name}'s note changed while the kernel was working on it; nothing was written. Try again.`);
   const text = setProperties(current, values);
   writeText(item.path, text, current);
-  const run = runFolder(item);
-  if (run) appendJsonl(path.join(run, 'kernel-writes.jsonl'), { at: localStamp(), item: item.name, values });
   const fresh = getItem(item.name);
+  for (const run of new Set([prop(fresh, 'run'), process.env.WST_RUN ?? ''])) if (run) appendJsonl(path.join(run, 'kernel-writes.jsonl'), { at: localStamp(), item: item.name, values });
   return fresh;
 }
 

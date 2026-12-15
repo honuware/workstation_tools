@@ -5,11 +5,11 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { close, EFFECTS } from './closers.ts';
 import { getFinding, getItem, list, listItems, num, prop, readStatus } from './items.ts';
-import { parseArgs, Refusal, today } from './kernel.ts';
+import { parseArgs, Refusal, today, writeItem } from './kernel.ts';
 import { stopHook } from './hooks.ts';
 import { loadWorkflow } from './definitions.ts';
 import { buildPrompt } from './sessions.ts';
-import { claim, dispatchAgent, escalateToHuman, getGateResults, machineStatus, nextTime, sessionEnded } from './state.ts';
+import { claim, dispatchAgent, escalateToHuman, getGateResults, machineStatus, nextTime, recordDecision, sessionEnded } from './state.ts';
 import { tickFingerprint } from './tick.ts';
 import { ownershipProblems, phasesBuiltMeanwhile, stageContext } from './validator.ts';
 import { createTask, nightOf, recordFinding, routeOf } from './tasks.ts';
@@ -297,6 +297,24 @@ describe('a closer', () => {
     }
     expect(message).toMatch(/Ownership: the property `findings` changed without a wst command/);
     expect(message).toMatch(/Ownership: `## Review findings` changed, and it isn't the build stage's/);
+  });
+
+  it("doesn't blame a running stage for what the dispatcher's session had the kernel write (the pilot's 12.4a, 12/15)", () => {
+    task('Beta 1');
+    const { folder, run } = startBuild('Beta 1');
+    w.gate('Beta 1', w.commit(folder, 'greeting.txt', 'hi\n', 'Say hi'), 'app-win', true);
+    // In the dispatcher's own session: no item, and its own run folder.
+    const dispatcher = path.join(w.root, 'dispatcher-run');
+    fs.mkdirSync(dispatcher);
+    Object.assign(process.env, { WST_ITEM: '', WST_STAGE: '', WST_RUN: dispatcher });
+    expect(recordDecision(args('--item', 'Beta 1', '--waiting', 'running its build in slot a'))[0]).toMatch(/nothing recorded/);
+    expect(prop(item('Beta 1'), 'waiting')).toBe('');
+    withLock(() => writeItem(item('Beta 1'), { waiting: 'waits for a slot', waiting_since: '2026-12-15T03:25:37' }));
+    expect(fs.readFileSync(path.join(dispatcher, 'kernel-writes.jsonl'), 'utf8')).toContain('waits for a slot');
+    Object.assign(process.env, { WST_ITEM: 'Beta 1', WST_STAGE: 'build', WST_RUN: run });
+    expect(ownershipProblems(stageContext('Beta 1', 'build'))).toEqual([]);
+    close('requestReview', args());
+    expect(prop(item('Beta 1'), 'stage')).toBe('review');
   });
 
   it("moves base_commit to the base's tip the restack put the branch on", () => {
