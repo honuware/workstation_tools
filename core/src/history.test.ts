@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parseDoneWhen } from './criteria.ts';
-import { itemHistory } from './history.ts';
+import { itemHistory, runHistory } from './history.ts';
 import type { Item } from './items.ts';
 import { runJudge } from './validator.ts';
 
@@ -49,6 +49,19 @@ describe("an item's history", () => {
     expect(events.map((l) => l.split(' ')[0])).toEqual(['T3', 'T5']);
     expect(events[1]).toContain("b392d92 Mason's own change");
     expect(itemHistory('Toy 9')).toEqual(['No runs recorded.']);
+  });
+
+  it("of a dispatcher is its own commands with the kernel's answers, printed or not (scenario 12, 12/15)", () => {
+    const run = record('dispatcher-dispatcher-1', [
+      { at: 'T1', command: 'listTasks', args: ['--json'], code: 0, out: ['[…]'] },
+      { at: 'T2', command: 'dispatchAgent', args: ['Toy 3.1'], code: 0, out: ['dispatched Toy 3.1'] },
+      { at: 'T3', command: 'dispatchAgent', args: ['Toy 3.2'], code: 1, out: ['Toy 3.1 holds the hot file src/registry.ts in toy.'] },
+      { at: 'T4', command: 'endDispatch', args: [], code: 1, out: ['Toy 3.2 was never tried'] },
+    ]);
+    const lines = runHistory(run, 'endDispatch');
+    expect(lines.map((l) => l.split(':')[0])).toEqual(['T2', 'T3']);
+    expect(lines[1]).toContain('Toy 3.1 holds the hot file');
+    expect(runHistory(path.join(root, 'none'), 'endDispatch')).toEqual(['No commands recorded.']);
   });
 
   it("reaches the judge as history.txt, though the session never showed it (scenario 13, 12/14: a good merge was blocked)", () => {

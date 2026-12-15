@@ -43,3 +43,24 @@ export function itemHistory(name: string, o: { events?: boolean } = {}): string[
   }
   return out.length ? out : ['No runs recorded.'];
 }
+
+/**
+ * The events of one run, for the judge of a session that has no item (the dispatcher). Its tool calls show only
+ * what it printed: a refusal it was given but didn't print read as "never tried", three times over, and failed a
+ * good dispatcher (scenario 12, 12/15). Its closer's own refusals are left out: they're an earlier judge's opinion.
+ */
+export function runHistory(run: string, closer: string): string[] {
+  const file = path.join(run, 'wst.jsonl');
+  if (!run || !fs.existsSync(file)) return ['No commands recorded.'];
+  const out: string[] = [];
+  for (const line of readText(file).trim().split(/\r?\n/)) {
+    try {
+      const r = JSON.parse(line);
+      if (r.command === closer || (READS.has(r.command) && !r.code)) continue;
+      out.push(`${r.at}: wst ${r.command} ${(r.args ?? []).join(' ')} -> ${r.code ?? 0}: ${(r.out ?? []).join(' / ').replace(/\r?\n/g, ' / ').slice(0, 1000)}`);
+    } catch {
+      /* a line cut short by a crash */
+    }
+  }
+  return out.length ? out : ['No commands recorded.'];
+}

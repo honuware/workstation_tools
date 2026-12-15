@@ -10,7 +10,7 @@ import { CriterionError, fillPlaceholders, parseCommand, parseDoneWhen, parseTra
 import type { Criterion, Kind, ToolCall } from './criteria.ts';
 import { loadState, loadWorkflow } from './definitions.ts';
 import { git, revParse } from './git.ts';
-import { itemHistory } from './history.ts';
+import { itemHistory, runHistory } from './history.ts';
 import { getProject, getRepo, getItem, listItems, prop, slotPlace } from './items.ts';
 import type { Item } from './items.ts';
 import { displayTime, toolsDir, workflowDir, workVault } from './paths.ts';
@@ -237,6 +237,7 @@ function evidence(ctx: StageContext, calls: ToolCall[]): string[] {
   // The kernel's own record, in a file of its own. A judge asked about the item's history had to find it in
   // tool-calls.txt, and twice said an event there wasn't (scenario 13, 12/14): a good merge was blocked.
   if (ctx.item) write('history.txt', itemHistory(ctx.item.name, { events: true }).join('\n'));
+  else if (ctx.run) write('history.txt', runHistory(ctx.run, ctx.closer).join('\n'));
   write('tool-calls.txt', calls.map((c, i) => toolCallEvidence(c, i + 1, ctx.run)).join('\n'));
   // What the session wrote in its run folder, as it stands at the close (break it's breakit.md, say).
   for (const name of runFilesWritten(ctx.run)) write(`run-${name}`, readText(path.join(ctx.run, name)));
