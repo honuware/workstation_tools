@@ -124,6 +124,9 @@ export function createTask(args: Args): string {
   }
 
   const dependsOn = flags(args, 'depends-on').map(linkTarget);
+  // A break-it finding is in its item's unmerged branch: the fix is built on that, not on a main branch without the code.
+  const foundIn = finding && prop(finding, 'source') === 'breakit' ? items.find((i) => i.name === linkTarget(finding.props.related_item)) : undefined;
+  if (foundIn && !['completed', 'dropped'].includes(prop(foundIn, 'status')) && !dependsOn.includes(foundIn.name)) dependsOn.push(foundIn.name);
   checkDependencies(name, dependsOn, items);
   const hot = flags(args, 'hot-files');
   const appendOnly = flags(args, 'append-only');

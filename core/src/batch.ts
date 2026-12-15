@@ -17,12 +17,12 @@ import type { CaptureResult } from '../../packet/checks/summary.mts';
 import { isChangedStep, latestRun, walkthroughLines } from './checks.ts';
 import { addSpend, creditSettings, creditView, mayStart } from './credit.ts';
 import { budget, loadWorkflow } from './definitions.ts';
-import { getFinding, getItem, getRepo, list, listFindings, listItems, num, prop, readStatus, slotPlace, writeStatus } from './items.ts';
+import { itemSlug, getFinding, getItem, getRepo, list, listFindings, listItems, num, prop, readStatus, slotPlace, writeStatus } from './items.ts';
 import type { Item } from './items.ts';
 import { appendJsonl, parseArgs, Refusal, STAGE_BUDGETS, tell, writeItem, writeNoteBody } from './kernel.ts';
 import type { TransitionKey } from './transitions.ts';
 import type { Args } from './kernel.ts';
-import { displayTime, localStamp, now, stateDir, toolsDir, workflowDir, workVault } from './paths.ts';
+import { runsDir, displayTime, localStamp, now, stateDir, toolsDir, workflowDir, workVault } from './paths.ts';
 import { recordDecision } from './state.ts';
 import { createTask } from './tasks.ts';
 import { linkTarget, ownerAlive, readTable, readText, setSection, VaultError, withLock } from './vault.ts';
@@ -421,6 +421,25 @@ function stringValues(item: Item): Record<string, string> {
   return { item: item.name, phase: prop(item, 'phase'), plan_text: plan || '(the phase text could not be read)' };
 }
 
+/**
+ * The pages, endpoints and emails the item's changes touch, as its newest break-it run listed them. Not only its
+ * current run's: a question asked again while the fix stage runs found no list there, so triage called all eight
+ * of the pilot's findings "not part of the item" (12/15).
+ */
+export function surfaceOf(item: Item): string {
+  const run = prop(item, 'run');
+  const files = run ? [path.join(run, 'surface.md')] : [];
+  const mine = `${itemSlug(item.name)}-breakit-`;
+  for (const day of fs.existsSync(runsDir()) ? fs.readdirSync(runsDir()).sort().reverse() : []) {
+    const dir = path.join(runsDir(), day);
+    if (!fs.statSync(dir).isDirectory()) continue;
+    const runs = fs.readdirSync(dir).filter((n) => n.startsWith(mine) && /^\d+$/.test(n.slice(mine.length)));
+    files.push(...runs.sort((x, y) => Number(y.slice(mine.length)) - Number(x.slice(mine.length))).map((n) => path.join(dir, n, 'surface.md')));
+  }
+  const found = files.find((f) => fs.existsSync(f));
+  return found ? readText(found) : `(the item reported ${prop(item, 'user_surface') || 'no'} user surface)`;
+}
+
 function triagePlan(names: string[]): Planned[] {
   const def = requestDefs().get('triage')!;
   const status = readStatus();
@@ -428,13 +447,12 @@ function triagePlan(names: string[]): Planned[] {
     const f = getFinding(name);
     const related = linkTarget(f.props.related_item);
     const item = related ? getItem(related) : null;
-    const run = item ? prop(item, 'run') : '';
     const open = listFindings().filter((o) => o.name !== f.name && prop(o, 'status') === 'open' && prop(o, 'page') === prop(f, 'page'));
     const touches = item?.text.match(/^\*\*Touches:\*\*\s*(.+)$/m)?.[1] ?? '';
     const values = {
       finding: f.name, finding_text: f.text,
       open_findings: open.length ? open.map((o) => `- ${o.name} (${prop(o, 'fingerprint')})`).join('\n') : '- none',
-      surface: item ? (run && fs.existsSync(path.join(run, 'surface.md')) ? readText(path.join(run, 'surface.md')) : `(the item reported ${prop(item, 'user_surface') || 'no'} user surface)`) : 'none: this is an explore finding',
+      surface: item ? surfaceOf(item) : 'none: this is an explore finding',
       touches: touches || '(none)', findings_items_tonight: String(status.findings_items_tonight ?? 0),
     };
     const id = `t${i + 1}`;

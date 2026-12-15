@@ -16,7 +16,7 @@ import { createTask, nightOf, recordFinding, routeOf } from './tasks.ts';
 import { makeWorld } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 import { getSection, linkTarget, readNote, setProperties, setSection, withLock, writeText } from './vault.ts';
-import { advanceWaiting, applyTriageCalls, batchesDir, dueRequests, replaySlot, writeTriageAnswers } from './batch.ts';
+import { advanceWaiting, applyTriageCalls, batchesDir, dueRequests, replaySlot, surfaceOf, writeTriageAnswers } from './batch.ts';
 import type { Answer, BatchRecord } from './batch.ts';
 
 let w: World;
@@ -692,6 +692,37 @@ describe('findings (C6)', () => {
     expect(listItems().some((i) => prop(i, 'finding') === `[[${name}]]`)).toBe(false);
     const log = fs.readFileSync(path.join(batchesDir(), 'batch-refused', 'triage.jsonl'), 'utf8');
     expect(JSON.parse(log)).toMatchObject({ finding: name, ok: false, why: expect.stringMatching(/counts only once `wst replay` says reproduced/) });
+  });
+
+  it("gives triage the break-it run's page list while a later stage runs (the pilot, 12/15)", () => {
+    const name = task('Beta 1');
+    const run = (n: string, surface = ''): string => {
+      const dir = path.join(process.env.WORKSTATION_TOOLS_STATE!, 'runs', '2026-12-15', n);
+      fs.mkdirSync(dir, { recursive: true });
+      if (surface) fs.writeFileSync(path.join(dir, 'surface.md'), surface);
+      return dir;
+    };
+    const file = item(name).path;
+    fs.writeFileSync(file, setProperties(fs.readFileSync(file, 'utf8'), { run: run('beta-1-breakit-fix-1'), user_surface: 2 }));
+    expect(surfaceOf(item(name))).toBe('(the item reported 2 user surface)');
+    run('beta-1-breakit-9', '- page /old');
+    run('beta-1-breakit-10', '- page /manage/events');
+    run('beta-10-breakit-11', '- page /another-item');
+    expect(surfaceOf(item(name))).toBe('- page /manage/events');
+  });
+
+  it("makes a break-it finding's work item depend on the item it was found in, whose branch has the code", () => {
+    const name = task('Beta 1');
+    const body = path.join(w.root, 'small.md');
+    fs.writeFileSync(body, 'What happened: it said saved.');
+    Object.assign(process.env, { WST_ITEM: name, WST_STAGE: 'breakit' });
+    const found = withLock(() => recordFinding(args('--kind', 'friction', '--source', 'breakit', '--page', '/list', '--title', 'said saved', '--body-file', body)));
+    Object.assign(process.env, { WST_ITEM: '', WST_STAGE: '' });
+    const made = withLock(() => createTask(args('--finding', found)));
+    expect(item(made).props).toMatchObject({ depends_on: [`[[${name}]]`] });
+    // One found on the main branch depends on nothing.
+    const explored = withLock(() => createTask(args('--finding', finding('Elsewhere', 'friction', '/other'), '--repo', 'app')));
+    expect(item(explored).props.depends_on ?? []).toEqual([]);
   });
 
   it('asks once more for a triage answer that was cut off, sets the priority itself, and holds the item meanwhile (the pilot, 12/15)', () => {
