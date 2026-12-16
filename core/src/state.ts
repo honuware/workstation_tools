@@ -51,7 +51,9 @@ export function planStage(item: Item, items: Item[], requested: string): Plan {
     if (status !== 'active' || stageState === 'running') throw new Refusal(`${item.name} is ${status}${stageState ? ` (${stage} ${stageState})` : ''}; a restack starts only on an active item between stages.`);
     const restacks = prop(item, 'restacks_on') === today() ? num(item, 'restacks_today') : 0;
     if (restacks >= budget(ctx().workflow, 'restacks_today')) throw new Refusal(`${item.name} has been restacked ${restacks} times today; held until tomorrow.`);
-    return { stage: 'restack', status: 'active', key: 'movedBase', values: { resume_stage: stage } };
+    // A restack that stopped part way is started again: the stage to go back to is the one it already saved.
+    const resume = stage === 'restack' ? prop(item, 'resume_stage') || 'review' : stage;
+    return { stage: 'restack', status: 'active', key: 'movedBase', values: { resume_stage: resume } };
   }
   let plan: Plan;
   if (status === 'queued') {

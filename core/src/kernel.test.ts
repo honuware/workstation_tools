@@ -9,7 +9,7 @@ import { parseArgs, Refusal, today, writeItem, writeNoteBody } from './kernel.ts
 import { stopHook } from './hooks.ts';
 import { loadWorkflow } from './definitions.ts';
 import { buildPrompt } from './sessions.ts';
-import { clearPutBack, claim, dispatchAgent, escalateToHuman, getGateResults, machineStatus, nextTime, recordDecision, sessionEnded } from './state.ts';
+import { clearPutBack, claim, dispatchAgent, escalateToHuman, getGateResults, machineStatus, nextTime, planStage, recordDecision, sessionEnded } from './state.ts';
 import { tickFingerprint } from './tick.ts';
 import { ownershipProblems, phasesBuiltMeanwhile, stageContext, stageMarkdown, validate } from './validator.ts';
 import { createTask, nightOf, recordFinding, routeOf } from './tasks.ts';
@@ -361,6 +361,19 @@ describe('a closer', () => {
     fs.writeFileSync(file, setProperties(fs.readFileSync(file, 'utf8'), { resume_stage: 'walkthrough' }));
     const move = EFFECTS.submitRestack(item('Beta 1'), args('--code-changed', 'false'), '');
     expect(move.values).toMatchObject({ base_commit: moved, stage: 'walkthrough' });
+  });
+
+  it('goes back to the stage it came from when a restack is started a second time', () => {
+    task('Beta 1');
+    startBuild('Beta 1');
+    const file = item('Beta 1').path;
+    const resumes = (values: Record<string, string>) => {
+      fs.writeFileSync(file, setProperties(fs.readFileSync(file, 'utf8'), { status: 'active', stage_state: 'pending', ...values }));
+      return planStage(item('Beta 1'), listItems(), 'restack').values.resume_stage;
+    };
+    expect(resumes({ stage: 'walkthrough', resume_stage: '' })).toBe('walkthrough');
+    expect(resumes({ stage: 'restack', resume_stage: 'walkthrough' })).toBe('walkthrough');
+    expect(resumes({ stage: 'restack', resume_stage: '' })).toBe('review');
   });
 
   it('files the options as chosen and not chosen, and marks the comparison note, when Mason chooses', () => {
