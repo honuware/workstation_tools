@@ -124,9 +124,15 @@ export function criteriaNotApplying(text: string, held: Set<string>): Set<number
   return out;
 }
 
+/** `claude-sonnet-5-5` as a commit's signature names it: `Claude Sonnet 5.5`. */
+export function modelName(model: string): string {
+  const [, family, version] = model.match(/^claude-([a-z]+)-(\d+(?:-\d{1,2})*)(?:-\d{8})?$/) ?? [];
+  return family ? `Claude ${family[0].toUpperCase()}${family.slice(1)} ${version.replaceAll('-', '.')}` : 'Claude';
+}
+
 /** The prompt as sent: the stage's prompt, then (for a stage of an item) the rules for every stage. A placeholder with no value refuses. */
 export function buildPrompt(def: StageDef, item: Item | null, run: string, extra: Record<string, string> = {}): string {
-  const values = promptValues(item, run, extra);
+  const values: Record<string, string> = { ...promptValues(item, run, extra), model_name: modelName(def.model) };
   let text = readText(path.join(workflowDir(), 'prompts', `${def.prompt}.md`)).trimEnd();
   if (item) text += '\n\n' + readText(path.join(workflowDir(), 'prompts', 'common.md')).trimEnd();
   const missing = new Set<string>();

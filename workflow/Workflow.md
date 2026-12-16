@@ -456,6 +456,7 @@ What `sessions` fills into a prompt. A placeholder with no value is an error, so
 | `{chosen}` | the choose stage: the letter Mason ticked |
 | `{merge_commit}`, `{pushed_commit}` | the ci stage's |
 | `{now}` | the time, `M/d/yyyy h:mm tt` |
+| `{model_name}` | the stage's model as a commit names it: `Claude Sonnet 5.5` |
 | `{persona}`, `{persona_text}` | `breakit`, `explore`: the persona's number, and its section of `Personas.md` |
 | `{start_data}` | `explore`: `blank` or `lived-in`, from the persona's *Starts from* (`Status.md`'s `explore_start_data` for *both*) |
 | `{lived_in_data}` | the repo note's `lived_in_data` command, or empty |

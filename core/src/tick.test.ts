@@ -12,7 +12,7 @@ import { creditWorld, makeWorld, writeItemNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 import { stateDir } from './paths.ts';
 import { loadWorkflow } from './definitions.ts';
-import { browserSession, buildPrompt } from './sessions.ts';
+import { browserSession, buildPrompt, modelName } from './sessions.ts';
 import { dispatchAgent } from './state.ts';
 import { afterDispatch, folderFor, maybeExplore, mediaCleanup, nightChecksDue, pruneRuns, stagesNow, syncFolders, tick, tickFingerprint, tickLock, windowsNightDue } from './tick.ts';
 import { readNote, setProperties, withLock } from './vault.ts';
@@ -239,6 +239,16 @@ describe('folders and the master list', () => {
     expect(master).toContain('- [[Completed/2026/12/Done|Done]] · Completed');
     expect(master).toContain('- [[Queued/Waiting|Waiting]] · Queued');
     expect(withLock(() => syncFolders(at))).toEqual([]);
+  });
+});
+
+describe("a commit's signature", () => {
+  it("names the stage's own model", () => {
+    expect(['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-4-5-20251001', 'claude-opus-5', 'sonnet'].map(modelName)).toEqual(['Claude Sonnet 5.5', 'Claude Opus 5.5', 'Claude Haiku 4.5', 'Claude Opus 5', 'Claude']);
+    const w = makeWorld();
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'review', stage_state: 'running', slot: 'a', branch: 'claude/ky/beta-1', base: 'master', base_commit: 'abc' }, 'Active');
+    const def = loadWorkflow().stages.get('review')!;
+    expect(buildPrompt(def, getItem('Beta 1'), 'C:/run', { model_name: 'never this' })).toContain(`Co-Authored-By: ${modelName(def.model)} <noreply@anthropic.com>`);
   });
 });
 

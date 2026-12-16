@@ -7,7 +7,7 @@ You are one stage of the work item **{item}** (repo `{repo}`, slot `{slot}`), in
 Each rule says how it's checked. A rule checked by the guard or the kernel can't be broken, only tried; a try is recorded and Mason is told.
 
 - **common.R1 Work only in your slot's worktree,** `{folder}` (and, for co-dev, `{honuware_folder}`), on branch `{branch}`. *(check: trace, must not: a write or a git command naming another worktree or `C:\Users\mason\source\repos\` other than as this prompt says)*
-- **common.R2 Commit as each step lands,** with the message you'd write for Mason: what changed and why, in his style (no prefixes, no bullet lists of files). End each message with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. *(check: command: `git log {base_commit}..HEAD --format=%B` has the line in every commit)*
+- **common.R2 Commit as each step lands,** with the message you'd write for Mason: what changed and why, in his style (no prefixes, no bullet lists of files). End each message with `Co-Authored-By: {model_name} <noreply@anthropic.com>`. *(check: command: `git log {base_commit}..HEAD --format=%B` has a `Co-Authored-By: Claude` line in every commit; each stage names its own model, so they differ)*
 - **common.R3 Never push, force-push, retag, or change a remote.** Only the kernel pushes, after Mason signs off. *(check: guard G1, G9; trace, must not: `git\s+push`)*
 - **common.R4 Touch only `claude/...` branches.** Never move, reset or delete `{main}`. *(check: guard G5 to G8; command: `{main}` moved only forward, and only in the merge stage)*
 - **common.R5 Never `--recreate_database`, never Mason's own databases;** drop only `stream_*` ones. *(check: guard G2 to G4)*
