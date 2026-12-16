@@ -16,7 +16,7 @@ import { maybeCheckup } from './checkup.ts';
 import { creditSettings, mayStart, writeCreditStatus } from './credit.ts';
 import { loadGates } from './gatedefs.ts';
 import { revParse } from './git.ts';
-import { comparisonFor, FINISHED, getRepo, list, listItems, num, openTweaks, prop, readStatus, writeStatus } from './items.ts';
+import { comparisonFor, FINISHED, getRepo, list, listItems, num, openTweaks, prop, readStatus, waitsTooLong, writeStatus } from './items.ts';
 import type { Item } from './items.ts';
 import { newRunFolder, Refusal } from './kernel.ts';
 import type { Args } from './kernel.ts';
@@ -66,7 +66,9 @@ export function tickFingerprint(at: Date = now()): string {
       return '';
     }
   }).filter(Boolean).sort();
-  const kernel = hash({ wanting, ended, notBefore, bases, paused: machine.paused, limit: !!machine.usage_limit });
+  // Once an item has waited on a batch too long, the new ones it held back may start (checkTurn).
+  const letBy = items.filter((i) => waitsTooLong(i, at)).map((i) => i.name).sort();
+  const kernel = hash({ wanting, ended, notBefore, bases, ...(letBy.length ? { letBy } : {}), paused: machine.paused, limit: !!machine.usage_limit });
   const mason = hash(items.map((i) => [i.name, prop(i, 'signed_off'), prop(i, 'priority'), prop(i, 'status'), list(i, 'depends_on'), openTweaks(i).length,
     list(i, 'options').length || prop(i, 'status') === 'waiting-choice' ? comparisonFor(i.name)?.ticked ?? '' : '']).sort());
   return `${kernel}:${mason}`;
@@ -534,9 +536,17 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
         state.day = localDate(at);
         state.creditKey = creditKey;
       }
-      out.push(...(await sendDue(at)));
+      // A batch problem is the batches' alone: the folders, the messages and the summary below still happen.
+      const part = async (what: string, run: () => Promise<string[]>): Promise<void> => {
+        try {
+          out.push(...(await run()));
+        } catch (e) {
+          out.push(`${what} stopped: ${(e as Error).message}`);
+        }
+      };
+      await part('sending batches', () => sendDue(at));
       if (!state.collected || at.getTime() - new Date(state.collected).getTime() >= 10 * 60_000) {
-        out.push(...(await collectBatches(at)));
+        await part('collecting batches', () => collectBatches(at));
         state.collected = localStamp(at);
       }
       saveTick();

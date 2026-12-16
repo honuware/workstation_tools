@@ -7,10 +7,11 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { allRecords, batchesDir, dueRequests } from './batch.ts';
 import { gatesPassedOn, groupGates, readGateRows } from './gates.ts';
 import { git, isAncestor, revParse } from './git.ts';
-import { getItem, getRepo, listItems, prop } from './items.ts';
-import type { Repo } from './items.ts';
+import { getItem, getRepo, list, listItems, prop } from './items.ts';
+import type { Item, Repo } from './items.ts';
 import { appendJsonl, flag, itemName, newRunFolder, Refusal, STAGE_BUDGETS, writeItem } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { escapeTags } from './markdown.ts';
@@ -28,6 +29,10 @@ const EVERY_MS = 60 * 60_000;
 const QUIET_MS = 2 * 60 * 60_000;
 /** How often the checkup may put one item back before it's left for Mason. */
 export const MAX_PUT_BACKS = 3;
+/** How many checkups look at work that still isn't moving before it's Mason's. */
+export const MAX_LOOKS = 3;
+/** A request that fails for less than this may only have met a blip. */
+const BLIP_MS = 10 * 60_000;
 
 /** What the checkup may never change: what keeps sessions safe, what spends money, and its own limits. */
 const PROTECTED = [
@@ -42,19 +47,41 @@ export const protectedSections = (before: string, after: string): string[] =>
 
 // ---------------------------------------------------------------- what's wrong
 
-export interface Trouble { item: string; key: string; what: string }
+/** `again`: work that isn't moving. Looked at again each hour it still isn't (MAX_LOOKS), as a checkup that found one cause may have left another. */
+export interface Trouble { item: string; key: string; what: string; again?: boolean }
 
 const short = (s: string): string => createHash('sha256').update(s).digest('hex').slice(0, 10);
 
-/** The trouble nobody is on, now. Each has a key, so the same trouble is looked at once. */
+const ago = (stamp: string, at: Date): number => at.getTime() - new Date(stamp).getTime();
+
+/** An item waiting on a batch that isn't coming: its request or answer fails, or nothing has been on its way for two hours. */
+function stuckOnBatch(i: Item, at: Date): Trouble | null {
+  const records = allRecords().filter((r) => list(i, 'batches').includes(r.id));
+  const due = dueRequests().map((d) => d.due).filter((d) => d.item === i.name);
+  const bad = [...due.map((d) => ({ what: `its ${d.purpose} request can't be sent`, ...d })), ...records.filter((r) => r.state === 'open').map((r) => ({ what: `its ${r.purpose} batch ${r.id} can't be collected`, ...r }))]
+    .find((x) => x.problem && x.problem_since && ago(x.problem_since, at) >= BLIP_MS);
+  if (bad) return { item: i.name, key: `stuck:${i.name}:${short(bad.problem!)}`, what: `${bad.what}, since ${displayTime(new Date(bad.problem_since!))}: ${bad.problem}`, again: true };
+  if (records.some((r) => r.state === 'open')) return null;
+  const written = records.map((r) => path.join(batchesDir(), r.id, 'written')).filter((f) => fs.existsSync(f)).map((f) => readText(f).trim());
+  const last = [prop(i, 'waiting_since'), ...written, ...due.map((d) => d.at)].filter(Boolean).sort().pop();
+  if (!last || ago(last, at) < QUIET_MS) return null;
+  return { item: i.name, key: `stuck:${i.name}:${last}`, what: `waiting on a batch at ${prop(i, 'stage')}, but none is out, and nothing has come or gone since ${displayTime(new Date(last))}`, again: true };
+}
+
+/** The trouble nobody is on, now. Each has a key, so the same trouble isn't looked at as if it were new. */
 export function troubles(at: Date = now()): Trouble[] {
   const items = listItems();
+  const putBacks = readState().putBacks ?? {};
   const out: Trouble[] = [];
   for (const i of items) {
     if (prop(i, 'status') === 'blocked') {
       const why = prop(i, 'blocked_reason') || 'no reason given';
-      out.push({ item: i.name, key: `blocked:${i.name}:${short(why)}`, what: `blocked at ${prop(i, 'stage') || 'the start'}: ${why}` });
+      // Put back and blocked by the same thing again is new trouble: the put-back didn't work.
+      const times = putBacks[i.name]?.length ?? 0;
+      out.push({ item: i.name, key: `blocked:${i.name}:${short(why)}${times ? `:${times}` : ''}`, what: `blocked at ${prop(i, 'stage') || 'the start'}: ${why}` });
     }
+    const stuck = prop(i, 'status') === 'waiting-batch' ? stuckOnBatch(i, at) : null;
+    if (stuck) out.push(stuck);
     const run = prop(i, 'run');
     if (prop(i, 'stage_state') !== 'running' || !run || sessionState(run, at).state !== 'alive') continue;
     let last = 0;
@@ -69,13 +96,13 @@ export function troubles(at: Date = now()): Trouble[] {
   const due = items.filter((i) => ['active', 'queued'].includes(prop(i, 'status')) && prop(i, 'stage_state') !== 'running' && !(new Date(prop(i, 'not_before')).getTime() > at.getTime()));
   const started = items.map((i) => prop(i, 'session_started')).filter(Boolean).sort().pop() ?? '';
   if (due.length && started && !items.some((i) => prop(i, 'stage_state') === 'running') && at.getTime() - new Date(started).getTime() >= EVERY_MS)
-    out.push({ item: '', key: `stopped:${started}`, what: `the queue stopped: ${due.length} item(s) could go on, nothing is running, and nothing has started since ${displayTime(new Date(started))}` });
+    out.push({ item: '', key: `stopped:${started}`, what: `the queue stopped: ${due.length} item(s) could go on, nothing is running, and nothing has started since ${displayTime(new Date(started))}`, again: true });
   return out;
 }
 
 // ---------------------------------------------------------------- its own record
 
-interface CheckupState { last?: string; run?: string; keys?: string[]; seen?: Record<string, string>; putBacks?: Record<string, string[]> }
+interface CheckupState { last?: string; run?: string; keys?: string[]; seen?: Record<string, string>; looks?: Record<string, number>; putBacks?: Record<string, string[]> }
 const stateFile = (): string => path.join(stateDir(), 'checkup.json');
 
 function readState(): CheckupState {
@@ -130,7 +157,7 @@ function prepareFolder(repo: Repo, at: Date): { folder: string; branch: string }
 
 // ---------------------------------------------------------------- the tick's part
 
-/** Once an hour: starts a checkup if there's trouble no checkup has looked at. `wait` runs it in this process (tests). */
+/** Once an hour: starts a checkup if there's trouble no checkup has looked at, or work one looked at that still isn't moving. `wait` runs it in this process (tests). */
 export function maybeCheckup(at: Date, o: { dry?: boolean; noStart?: boolean; wait?: boolean; held?: () => boolean } = {}): string[] {
   const state = readState();
   if (state.last && at.getTime() - new Date(state.last).getTime() < EVERY_MS) return [];
@@ -139,19 +166,29 @@ export function maybeCheckup(at: Date, o: { dry?: boolean; noStart?: boolean; wa
   const seen = { ...(state.seen ?? {}) };
   // A checkup a restart or the usage limit stopped never finished: its trouble is looked at once more.
   if (earlier === 'interrupted') for (const k of state.keys ?? []) if (!seen[k]?.startsWith('again')) delete seen[k];
-  const fresh = troubles(at).filter((t) => !seen[t.key]);
+  const looks = { ...(state.looks ?? {}) };
+  const looked = (t: Trouble): number => (seen[t.key] ? looks[t.key] ?? 1 : 0);
+  const all = troubles(at);
+  const fresh = all.filter((t) => !looked(t) || (t.again && looked(t) < MAX_LOOKS))
+    .map((t) => (looked(t) ? { ...t, what: `${t.what}. A checkup looked at this at ${displayTime(new Date(seen[t.key].replace(/^again /, '')))} and it still isn't moving, so what it put right wasn't the whole cause (its report is in Checkups.md)` } : t));
   if (o.dry) return fresh.length ? [`would start a checkup: ${fresh.length} thing(s) to look at`] : [];
+  // What the last look left still not moving is Mason's: told once, never left in silence.
+  for (const t of all.filter((x) => x.again && looked(x) === MAX_LOOKS)) {
+    looks[t.key] = MAX_LOOKS + 1;
+    queueNotice({ item: t.item, key: `still:${t.key}`, text: `Still not moving after ${MAX_LOOKS} checkups, so it needs you: ${t.item || 'the queue'}. Checkups.md has the details.` });
+  }
   if (!fresh.length) {
-    writeState({ ...state, last: localStamp(at) });
+    writeState({ ...state, last: localStamp(at), looks });
     return [];
   }
   if (o.noStart) return [`would start a checkup: ${fresh.length} thing(s) to look at (WST_NO_START)`];
   if (o.held?.()) return [];
 
   const run = newRunFolder('checkup', 'checkup');
+  for (const t of fresh) looks[t.key] = looked(t) + 1;
   for (const t of fresh) seen[t.key] = `${earlier === 'interrupted' && (state.keys ?? []).includes(t.key) ? 'again ' : ''}${localStamp(at)}`;
   // Recorded before it starts: a tick killed between the two misses one checkup rather than starting it twice.
-  writeState({ ...state, last: localStamp(at), run, keys: fresh.map((t) => t.key), seen });
+  writeState({ ...state, last: localStamp(at), run, keys: fresh.map((t) => t.key), seen, looks });
   const repo = toolsRepo();
   const place = repo ? prepareFolder(repo, at) : { folder: '(none)', branch: '(none)' };
   fs.writeFileSync(path.join(run, 'troubles.json'), JSON.stringify(fresh, null, 2));

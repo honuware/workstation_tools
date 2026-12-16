@@ -16,7 +16,7 @@ import { createTask, nightOf, recordFinding, routeOf } from './tasks.ts';
 import { makeWorld } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 import { getSection, linkTarget, readNote, setProperties, setSection, withLock, writeText } from './vault.ts';
-import { workflowDir } from './paths.ts';
+import { localStamp, workflowDir } from './paths.ts';
 import { advanceWaiting, applyTriageCalls, batchesDir, dueRequests, replaySlot, spareSlot, surfaceOf, writeTriageAnswers } from './batch.ts';
 import type { Answer, BatchRecord } from './batch.ts';
 
@@ -158,8 +158,18 @@ describe('dispatchAgent and claims', () => {
     dispatchAgent(args('A1'));
     dispatchAgent(args('A2'));
     const set = (name: string, values: Parameters<typeof setProperties>[1]): void => withLock(() => writeText(item(name).path, setProperties(fs.readFileSync(item(name).path, 'utf8'), values)));
-    set('A2', { status: 'waiting-batch', stage: 'design', stage_state: 'done', slot: '', holds: [] });
+    const since = (minutes: number): string => localStamp(new Date(Date.now() - minutes * 60_000));
+    set('A2', { status: 'waiting-batch', stage: 'design', stage_state: 'done', slot: '', holds: [], waiting_since: since(5) });
     expect(() => dispatchAgent(args('A3'))).toThrow(/A3 waits its turn: A1 and A2 started first/);
+    // Over an hour, it isn't about to want the slot (12/16: five stuck at design kept fourteen from starting). That's
+    // news to the tick, and the dispatcher recording why it waits doesn't start its hour again.
+    const before = tickFingerprint();
+    set('A2', { waiting_since: since(65) });
+    expect(tickFingerprint()).not.toBe(before);
+    recordDecision(args('--item', 'A2', '--waiting', 'waits for batch msgbatch_1'));
+    expect(prop(item('A2'), 'waiting_since')).toBe(since(65));
+    expect(dispatchAgent(args('A3', '--dry-run'))[0]).toMatch(/would dispatch A3/);
+    set('A2', { waiting_since: since(5) });
     set('Now 1', { priority: '1 Urgent' });
     expect(dispatchAgent(args('Now 1', '--dry-run'))[0]).toMatch(/would dispatch Now 1/);
     // Waiting for Mason isn't waiting for a slot: the next item starts.

@@ -10,6 +10,7 @@ import { git, gitOut, isAncestor, revParse } from './git.ts';
 import { itemHistory } from './history.ts';
 import {
   comparisonFor, FINISHED, getItem, getProject, getRepo, itemSlug, list, listItems, listProjects, listRepos, num, openTweaks, prop, readStatus, slotPlace, writeStatus,
+  waitsTooLong,
 } from './items.ts';
 import { readHeld } from './notify.ts';
 import type { Item, Repo } from './items.ts';
@@ -144,11 +145,13 @@ function checkMayStart(item: Item, repo: Repo): void {
 /**
  * Finish before starting: a new item takes a slot only when the items already started don't need them all. One
  * that waits for a batch has given its slot back for now, and wants it again in minutes: on 12/15 a new item
- * took Beta 12.4f's that way, one stage before its review. An urgent item may still go first.
+ * took Beta 12.4f's that way, one stage before its review. An urgent item may still go first. One that has waited
+ * over an hour isn't about to want its slot: on 12/16 five items stuck at design kept fourteen from starting, with
+ * both slots empty, from 7:41 AM on.
  */
 export function checkTurn(item: Item, repo: Repo, items: Item[]): void {
   if (prop(item, 'status') !== 'queued' || prop(item, 'priority').startsWith('1')) return;
-  const started = items.filter((i) => i.name !== item.name && ['active', 'waiting-batch'].includes(prop(i, 'status')) && prop(i, 'stage') !== 'ci');
+  const started = items.filter((i) => i.name !== item.name && ['active', 'waiting-batch'].includes(prop(i, 'status')) && prop(i, 'stage') !== 'ci' && !waitsTooLong(i, now()));
   if (started.length >= Math.max(repo.slots, 1)) throw new Refusal(`${item.name} waits its turn: ${started.map((i) => i.name).join(' and ')} started first and finish first.`);
 }
 
@@ -546,7 +549,9 @@ export function recordDecision(args: Args): string[] {
     return withLock(() => {
       const item = getItem(name);
       if (prop(item, 'stage_state') === 'running') return [`${name} is running its ${prop(item, 'stage')}: no waiting reason needed, nothing recorded`];
-      writeItem(item, { waiting: flag(args, 'waiting'), waiting_since: localStamp() });
+      // The same wait keeps its start, and so does a wait on a batch however it's worded: the hour it may hold others up runs from there.
+      const same = prop(item, 'waiting_since') && (prop(item, 'waiting') === flag(args, 'waiting') || prop(item, 'status') === 'waiting-batch');
+      writeItem(item, { waiting: flag(args, 'waiting'), waiting_since: same ? prop(item, 'waiting_since') : localStamp() });
       return [`${name}: ${flag(args, 'waiting')}`];
     });
   }

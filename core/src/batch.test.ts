@@ -262,6 +262,70 @@ describe('a design stage waiting on batches', () => {
   });
 });
 
+describe('a request that cannot go', () => {
+  it('is made for an item with no plan doc from its finding, or its own note (12/16: five bug fixes stuck at design)', async () => {
+    const body = path.join(w.root, 'bug.md');
+    fs.writeFileSync(body, 'The sessions list answers 400 for an instructor.');
+    const finding = withLock(() => recordFinding(parseArgs(['--kind', 'friction', '--source', 'explore', '--page', '/', '--element', 'button:Add', '--title', 'Sessions fail', '--body-file', body])));
+    waitingForDesign({ doc: '', phase: '', finding: `[[${finding}]]` });
+    await collectBatches(later(1));
+    expect((await sendDue(later(2))).join('\n')).toMatch(/sent msgbatch_fake_\d+: design for Beta 1/);
+    const sent = (): string => fs.readFileSync(allRecords().filter((r) => r.purpose === 'design').pop()!.file, 'utf8');
+    expect(sent()).toContain('The sessions list answers 400 for an instructor.');
+    expect(sent()).toContain('phase none (it has no plan doc');
+
+    waitingForDesign({ doc: '', phase: '', finding: '' });
+    await collectBatches(later(3));
+    await sendDue(later(4));
+    expect(allRecords().filter((r) => r.purpose === 'design')).toHaveLength(2);
+    expect(sent()).toContain('**Touches:** repos: app');
+    expect(sent()).not.toContain('fileClass');
+  });
+
+  it('stays due and says why once, holds up no other request, and goes once its cause is put right', async () => {
+    waitingForDesign();
+    const sheet = path.join(w.vault, 'media', ITEM, 'run-1', 'A1-sheet.png');
+    fs.renameSync(sheet, `${sheet}.away`);
+    const other = writeItemNote(w, 'Beta 2', { status: 'active', stage: 'merge', stage_state: 'done' }, 'Active');
+    fs.writeFileSync(other, fs.readFileSync(other, 'utf8').replace(/## Opportunities for improvement\s*\n[^#]*/, '## Opportunities for improvement\n\n- **O1** A sticky header.\n\n'));
+    queueDue('design', ITEM);
+    queueDue('sorting', 'Beta 2');
+    const note = (): string => getItem(ITEM).text.replace(/^---[^]*?\n---/, '');
+    const before = note();
+    const lines = await sendDue(later(2));
+    expect(lines.join('\n')).toMatch(/design for Beta 1 not sent: ENOENT/);
+    expect(allRecords().map((r) => r.purpose)).toEqual(['sorting']);
+    for (const m of [4, 13, 24]) await sendDue(later(m));
+    expect(dueRequests()).toHaveLength(1);
+    expect(dueRequests()[0].due).toMatchObject({ purpose: 'design', problem: expect.stringMatching(/ENOENT/) });
+    expect(new Date(dueRequests()[0].due.problem_since!)).toEqual(later(2));
+    expect(prop(getItem(ITEM), 'waiting')).toMatch(/^the design request can't be sent: ENOENT/);
+    expect(note()).toBe(before);
+
+    fs.renameSync(`${sheet}.away`, sheet);
+    await sendDue(later(35));
+    expect(dueRequests()).toEqual([]);
+    expect(allRecords().map((r) => r.purpose).sort()).toEqual(['design', 'sorting']);
+  });
+
+  it("keeps a batch whose answer can't be read open, with why, and still reads the others", async () => {
+    const item = waitingForDesign();
+    const plan = screenshotPlan(item, 0);
+    const bad = (await sendBatch('screenshots', ITEM, plan.slice(0, 1), AT)).record!;
+    const good = (await sendBatch('screenshots', ITEM, plan.slice(1), AT)).record!;
+    fs.writeFileSync(path.join(fake, `${bad.id}.results.jsonl`), 'not json\n');
+    answer(good.id, OK);
+    const lines = await collectBatches(later(10));
+    expect(lines.join('\n')).toContain(`${bad.id} can't be collected:`);
+    expect(readRecord(bad.id)).toMatchObject({ state: 'open', problem: expect.stringMatching(/JSON/) });
+    expect(readRecord(good.id).state).toBe('in');
+    answer(bad.id, OK);
+    await collectBatches(later(20));
+    expect(readRecord(bad.id).state).toBe('in');
+    expect(readRecord(bad.id).problem).toBeUndefined();
+  });
+});
+
 describe('with the credit spent (P6)', () => {
   it("skips design: the item goes to Mason without it, and its note says why", async () => {
     waitingForDesign();

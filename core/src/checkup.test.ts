@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { batchesDir, queueDue } from './batch.ts';
 import { checkupFolder, MAX_PUT_BACKS, maybeCheckup, mergeCheckup, protectedFiles, protectedSections, putBack, recordCheckup, reportProblems, troubles } from './checkup.ts';
 import { getItem, prop, writeStatus } from './items.ts';
 import { parseArgs } from './kernel.ts';
@@ -77,7 +78,56 @@ describe('what counts as trouble', () => {
   });
 });
 
+describe('an item waiting on a batch', () => {
+  const waiting = (more: Record<string, unknown> = {}): string =>
+    writeItemNote(w, 'A', { status: 'waiting-batch', stage: 'design', stage_state: 'done', waiting_since: '2026-12-16T03:00:00', ...more }, 'Active');
+
+  it("is trouble when its request has failed for ten minutes, or nothing has been on its way for two hours", () => {
+    waiting();
+    expect(troubles(AT)).toEqual([]);
+    expect(troubles(later(2))[0].what).toContain('none is out, and nothing has come or gone since 12/16/2026 3:00 AM');
+    queueDue('design', 'A', { at: '2026-12-16T03:30:00', problem: 'no value for {phase}', problem_since: '2026-12-16T03:35:00' });
+    expect(troubles(AT)).toEqual([]);
+    expect(troubles(later(0.25))[0]).toMatchObject({ item: 'A', again: true, what: expect.stringContaining("its design request can't be sent, since 12/16/2026 3:35 AM: no value for {phase}") });
+  });
+
+  it("isn't trouble while its batch is out, unless the batch can't be read", () => {
+    waiting({ batches: ['msgbatch_1'] });
+    fs.mkdirSync(batchesDir(), { recursive: true });
+    const record = { id: 'msgbatch_1', purpose: 'design', item: 'A', sent: '2026-12-16T03:00:00', resends: 0, state: 'open', requests: [], file: '' };
+    const write = (more: object): void => fs.writeFileSync(path.join(batchesDir(), 'msgbatch_1.json'), JSON.stringify({ ...record, ...more }));
+    write({});
+    expect(troubles(later(5))).toEqual([]);
+    write({ problem: 'not JSON', problem_since: '2026-12-16T03:10:00' });
+    expect(troubles(AT)[0].what).toContain("its design batch msgbatch_1 can't be collected");
+  });
+});
+
 describe('when a checkup starts', () => {
+  it("looks again each hour at a queue that's still stopped, three times, then tells Mason once", () => {
+    writeItemNote(w, 'A', { status: 'active', stage: 'build', stage_state: 'pending', session_started: '2026-12-16T01:00:00' }, 'Active');
+    const told = (): number => (fs.existsSync(outboxPath()) ? fs.readFileSync(outboxPath(), 'utf8') : '').split('Still not moving after 3 checkups').length - 1;
+    const first = maybeCheckup(AT, { wait: true })[0];
+    expect(first).toContain('1 thing(s)');
+    expect(maybeCheckup(later(0.5), { wait: true })).toEqual([]);
+    const second = maybeCheckup(later(1), { wait: true })[0];
+    const what = fs.readFileSync(path.join(second.match(/\(([^()]*)\)$/)![1], 'prompt.md'), 'utf8');
+    expect(what).toContain("A checkup looked at this at 12/16/2026 3:40 AM and it still isn't moving");
+    expect(maybeCheckup(later(2), { wait: true })[0]).toContain('1 thing(s)');
+    expect(told()).toBe(0);
+    for (const h of [3, 4, 5]) expect(maybeCheckup(later(h), { wait: true })).toEqual([]);
+    expect(told()).toBe(1);
+  });
+
+  it('looks at an item put back and blocked by the same thing again', () => {
+    blocked('A', 'C3 refused');
+    inCheckup();
+    putBack(parseArgs(['A', '--reason', 'y']));
+    blocked('A', 'C3 refused');
+    expect(maybeCheckup(later(1), { wait: true })[0]).toContain('1 thing(s)');
+    expect(maybeCheckup(later(2), { wait: true })).toEqual([]);
+  });
+
   it('starts none when nothing is wrong, one for new trouble, and never two for the same', () => {
     expect(maybeCheckup(AT, { wait: true })).toEqual([]);
     blocked('A', 'C3 refused');

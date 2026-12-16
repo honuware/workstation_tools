@@ -218,6 +218,9 @@ export interface BatchRecord {
   /** Kept so a resend sends exactly the same. */
   file: string;
   cost?: number;
+  /** Why it can't be collected, and since when: the hourly checkup looks at it. */
+  problem?: string;
+  problem_since?: string;
 }
 
 export const batchesDir = (): string => path.join(stateDir(), 'batches');
@@ -253,7 +256,18 @@ function writeOpenBatches(): void {
 
 // ---------------------------------------------------------------- due requests (from the closers)
 
-export interface Due { purpose: Purpose; item: string; findings?: string[]; at: string }
+export interface Due {
+  purpose: Purpose;
+  item: string;
+  findings?: string[];
+  at: string;
+  /** Why it couldn't be sent, since when, and the last try: it stays due, and the hourly checkup looks at it. */
+  problem?: string;
+  problem_since?: string;
+  tried?: string;
+}
+/** A request that couldn't be sent is tried again this often. */
+const RETRY_MS = 10 * 60_000;
 
 const dueDir = (): string => path.join(batchesDir(), 'due');
 
@@ -408,8 +422,22 @@ function designPlan(item: Item, step: number): Planned[] {
   return [{ request: buildRequest(def, 'design', values, model), meta: { custom_id: 'design', request: def.name, model, steps: steps.map((s) => s.id).join(',') } }];
 }
 
+/** An item with no plan doc (a bug fix) is described by its finding, or failing that by its own note: never a hole. */
+function withoutPlan(item: Item): Record<string, string> {
+  const finding = linkTarget(item.props.finding);
+  const body = (t: string): string => t.replace(/^---\r?\n[\s\S]*?\n---\r?\n/, '').trim();
+  let text = '';
+  try {
+    if (finding) text = body(getFinding(finding).text);
+  } catch {
+    /* renamed since: the note says what it's for */
+  }
+  return { item: item.name, phase: 'none (it has no plan doc: what it fixes follows)', plan_text: text || body(item.text).split(/^## /m)[0].trim() || item.name };
+}
+
 function stringValues(item: Item): Record<string, string> {
   const doc = prop(item, 'doc');
+  if (!doc || !prop(item, 'phase')) return withoutPlan(item);
   let plan = '';
   try {
     const lines = readText(doc).split(/\r?\n/);
@@ -476,7 +504,19 @@ function sortingPlan(item: Item): Planned[] {
   return [{ request: buildRequest(def, 'sorting', values), meta: { custom_id: 'sorting', request: def.name, model: def.model } }];
 }
 
-/** Sends what the closers left due. A due request the credit can't pay for marks the check skipped (P6). */
+/**
+ * A request that couldn't be made or that the API refused. It stays due, so it goes once its cause is put right, and
+ * the item says why it waits, once: on 12/16 a design request no one could make was dropped and asked for again
+ * every two minutes for five hours, with a line in the note each time.
+ */
+function cantSend(file: string, due: Due, why: string, at: Date): void {
+  const kept: Due = { ...due, problem: why, problem_since: due.problem_since ?? localStamp(at), tried: localStamp(at) };
+  fs.writeFileSync(file + '.tmp', JSON.stringify(kept));
+  fs.renameSync(file + '.tmp', file);
+  if (due.item && due.problem !== why) withLock(() => writeItem(getItem(due.item), { waiting: `the ${due.purpose} request can't be sent: ${why}` }));
+}
+
+/** Sends what the closers left due. A due request the credit can't pay for marks the check skipped (P6); one that can't be sent holds up no other. */
 export async function sendDue(at: Date = now()): Promise<string[]> {
   const lines: string[] = [];
   const step = creditView(at).step;
@@ -488,6 +528,7 @@ export async function sendDue(at: Date = now()): Promise<string[]> {
       fs.rmSync(file, { force: true });
       continue;
     }
+    if (due.tried && at.getTime() - new Date(due.tried).getTime() < RETRY_MS) continue;
     if (due.purpose === 'triage') {
       // Triage reads `reproduced`: a bug or security finding is replayed first (Workflow.md § Findings).
       const waiting = (due.findings ?? []).filter((n) => needsReplay(n));
@@ -498,19 +539,20 @@ export async function sendDue(at: Date = now()): Promise<string[]> {
       }
     }
     let planned: Planned[] = [];
+    let sent: { record: BatchRecord | null; why: string };
     try {
       planned = due.purpose === 'screenshots' && item ? screenshotPlan(item, step)
         : due.purpose === 'design' && item ? designPlan(item, step)
           : due.purpose === 'triage' ? triagePlan(due.findings ?? [])
             : due.purpose === 'sorting' && item ? sortingPlan(item)
               : [];
+      sent = planned.length ? await sendBatch(due.purpose, due.item, planned, at, path.basename(file)) : { record: null, why: 'nothing to send' };
     } catch (e) {
       lines.push(`${due.purpose} for ${due.item || 'findings'} not sent: ${(e as Error).message}`);
-      if (item) withLock(() => noteLine(getItem(item!.name), `The ${due.purpose} request couldn't be made: ${(e as Error).message}`));
-      fs.rmSync(file, { force: true });
+      cantSend(file, due, (e as Error).message, at);
       continue;
     }
-    const { record, why } = planned.length ? await sendBatch(due.purpose, due.item, planned, at, path.basename(file)) : { record: null, why: 'nothing to send' };
+    const { record, why } = sent;
     if (record) lines.push(`sent ${record.id}: ${due.purpose} for ${due.item || 'findings'}, ${record.requests.length} request(s)`);
     else {
       lines.push(`${due.purpose} for ${due.item || 'findings'} not sent: ${why}`);
@@ -632,71 +674,84 @@ export async function collectBatches(at: Date = now()): Promise<string[]> {
   const t = open.length ? transport() : null;
   for (const r of open) {
     if (!t) break;
-    if (await t.ended(r.id)) {
-      const answers = await t.results(r.id);
-      const prices = batchPrices();
-      let cost = 0;
-      const dir = path.join(batchesDir(), r.id);
-      fs.mkdirSync(dir, { recursive: true });
-      for (const a of answers) {
-        const meta = r.requests.find((m) => m.custom_id === a.custom_id);
-        if (meta && a.ok) cost += requestCost(meta.model, a.usage, prices);
-        fs.writeFileSync(path.join(dir, `${a.custom_id}.md`), a.ok ? a.text : `(no answer: ${a.error})`);
-      }
-      if (cost) addSpend(r.purpose === 'platform text' ? 'daily' : 'items', cost, `${r.purpose} batch ${r.id}`, r.item, at, true);
-      // A tick killed after the answers were written but before the record says so doesn't write them twice.
-      const written = path.join(dir, 'written');
-      withLock(() => {
-        if (!fs.existsSync(written)) {
-          writeAnswers(r, answers);
-          fs.writeFileSync(written, localStamp(at));
-        }
-        writeRecord({ ...r, state: 'in', cost });
-        writeOpenBatches();
-      });
-      lines.push(`${r.id} is in: ${answers.filter((a) => a.ok).length} of ${r.requests.length} answered, ${cost.toFixed(4)} USD`);
-      continue;
-    }
-    if (at.getTime() - new Date(r.sent).getTime() < 24 * 3600_000) continue;
-    const limit = budget(loadWorkflow(), 'batch_resends');
-    if (r.resends < limit) {
-      const requests = readText(r.file).split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l) as BuiltRequest);
-      const intent = sendingMark(`resend of ${r.id}`);
-      if (fs.existsSync(intent)) {
-        // A tick was stopped while resending it: the resend may have gone, so it isn't sent again.
-        withLock(() => {
-          writeRecord({ ...r, state: 'lost' });
-          writeOpenBatches();
-          if (r.item) skipped(getItem(r.item), r.purpose, 'a tick was stopped while resending the batch, so it was not sent a third time');
-        });
-        lines.push(`${r.id}: a tick was stopped while resending it; not sent again`);
-        continue;
-      }
-      const id = await sendOnce(intent, requests, t);
-      const file = path.join(batchesDir(), `${id}.requests.jsonl`);
-      writeRecord({ ...r, id, file, sent: localStamp(at), resends: r.resends + 1, resendOf: r.id, state: 'open' });
-      writeRecord({ ...r, state: 'resent' });
-      fs.copyFileSync(r.file, file);
-      fs.rmSync(intent, { force: true });
-      withLock(() => {
-        if (r.item) {
-          const it = getItem(r.item);
-          writeItem(it, { batches: list(it, 'batches').map((b) => (b === r.id ? id : b)), batch_resends: num(it, 'batch_resends') + 1 });
-        }
-        writeOpenBatches();
-      });
-      lines.push(`${r.id} wasn't back in 24 hours: resent as ${id}`);
-    } else {
-      withLock(() => {
-        writeRecord({ ...r, state: 'lost' });
-        writeOpenBatches();
-        if (r.item) skipped(getItem(r.item), r.purpose, "the batch didn't come back after a resend");
-      });
-      lines.push(`${r.id} wasn't back after its resend: ${r.item || 'its findings'} go(es) on without it`);
+    try {
+      await collectOne(r, t, at, lines);
+    } catch (e) {
+      const why = (e as Error).message;
+      lines.push(`${r.id} can't be collected: ${why}`);
+      // What it wrote before it failed stays; only a record still open says why.
+      const left = readRecord(r.id);
+      if (left.state === 'open') writeRecord({ ...left, problem: why, problem_since: left.problem_since ?? localStamp(at) });
     }
   }
   withLock(() => advanceWaiting(at, lines));
   return lines;
+}
+
+/** One open batch: read if it has ended, resent or given up if it's late. */
+async function collectOne(r: BatchRecord, t: Transport, at: Date, lines: string[]): Promise<void> {
+  if (await t.ended(r.id)) {
+    const answers = await t.results(r.id);
+    const prices = batchPrices();
+    let cost = 0;
+    const dir = path.join(batchesDir(), r.id);
+    fs.mkdirSync(dir, { recursive: true });
+    for (const a of answers) {
+      const meta = r.requests.find((m) => m.custom_id === a.custom_id);
+      if (meta && a.ok) cost += requestCost(meta.model, a.usage, prices);
+      fs.writeFileSync(path.join(dir, `${a.custom_id}.md`), a.ok ? a.text : `(no answer: ${a.error})`);
+    }
+    if (cost) addSpend(r.purpose === 'platform text' ? 'daily' : 'items', cost, `${r.purpose} batch ${r.id}`, r.item, at, true);
+    // A tick killed after the answers were written but before the record says so doesn't write them twice.
+    const written = path.join(dir, 'written');
+    withLock(() => {
+      if (!fs.existsSync(written)) {
+        writeAnswers(r, answers);
+        fs.writeFileSync(written, localStamp(at));
+      }
+      writeRecord({ ...r, state: 'in', cost, problem: undefined, problem_since: undefined });
+      writeOpenBatches();
+    });
+    lines.push(`${r.id} is in: ${answers.filter((a) => a.ok).length} of ${r.requests.length} answered, ${cost.toFixed(4)} USD`);
+    return;
+  }
+  if (at.getTime() - new Date(r.sent).getTime() < 24 * 3600_000) return;
+  const limit = budget(loadWorkflow(), 'batch_resends');
+  if (r.resends < limit) {
+    const requests = readText(r.file).split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l) as BuiltRequest);
+    const intent = sendingMark(`resend of ${r.id}`);
+    if (fs.existsSync(intent)) {
+      // A tick was stopped while resending it: the resend may have gone, so it isn't sent again.
+      withLock(() => {
+        writeRecord({ ...r, state: 'lost' });
+        writeOpenBatches();
+        if (r.item) skipped(getItem(r.item), r.purpose, 'a tick was stopped while resending the batch, so it was not sent a third time');
+      });
+      lines.push(`${r.id}: a tick was stopped while resending it; not sent again`);
+      return;
+    }
+    const id = await sendOnce(intent, requests, t);
+    const file = path.join(batchesDir(), `${id}.requests.jsonl`);
+    writeRecord({ ...r, id, file, sent: localStamp(at), resends: r.resends + 1, resendOf: r.id, state: 'open' });
+    writeRecord({ ...r, state: 'resent' });
+    fs.copyFileSync(r.file, file);
+    fs.rmSync(intent, { force: true });
+    withLock(() => {
+      if (r.item) {
+        const it = getItem(r.item);
+        writeItem(it, { batches: list(it, 'batches').map((b) => (b === r.id ? id : b)), batch_resends: num(it, 'batch_resends') + 1 });
+      }
+      writeOpenBatches();
+    });
+    lines.push(`${r.id} wasn't back in 24 hours: resent as ${id}`);
+  } else {
+    withLock(() => {
+      writeRecord({ ...r, state: 'lost' });
+      writeOpenBatches();
+      if (r.item) skipped(getItem(r.item), r.purpose, "the batch didn't come back after a resend");
+    });
+    lines.push(`${r.id} wasn't back after its resend: ${r.item || 'its findings'} go(es) on without it`);
+  }
 }
 
 // ---------------------------------------------------------------- writing the answers

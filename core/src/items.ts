@@ -55,6 +55,14 @@ export function isFinished(item: Item): boolean {
   return FINISHED.has(prop(item, 'status'));
 }
 
+/** How long an item may wait on a batch and still keep new items from starting: a batch is usually back in ten minutes. */
+export const BATCH_TURN_MS = 60 * 60_000;
+
+/** It has waited on a batch so long that new items no longer wait for it. */
+export function waitsTooLong(item: Item, at: Date): boolean {
+  return prop(item, 'status') === 'waiting-batch' && at.getTime() - new Date(prop(item, 'waiting_since')).getTime() >= BATCH_TURN_MS;
+}
+
 /** Workflow.md § Branch names: `Beta 12.4f` -> `beta-12.4f`. */
 export function itemSlug(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9.]+/g, '-').replace(/^-+|-+$/g, '');
