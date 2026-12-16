@@ -191,7 +191,7 @@ Then: `git push origin <commit>:refs/heads/{main}`, never with `--force`, never 
 | Attempts per stage (a refused closer, or a session that ended without its closer) | `attempts` | 3 | blocked: the unmet criteria |
 | Turns per session | (Claude Code) | **Stages** | counts one attempt |
 | Spend per session | (Claude Code) | **Stages** | counts one attempt |
-| Gate runs per stage | `gate_runs` | 6 | no more are queued; blocked |
+| Gate runs per stage (a compile error counts as one: VAMP 1 used its first 6 in 45 minutes) | `gate_runs` | 10 | no more are queued; blocked |
 | Resumes per stage | `resumes` | 3 | blocked: "the {stage} stage stopped 3 times" |
 | Resume window | `session_started` | 48 hours | an interrupted session older than this is restarted (a new attempt), not resumed: its context is too old to trust |
 | Restacks per item per day | `restacks_today`, `restacks_on` | 4 | held until tomorrow; Mason is told |
