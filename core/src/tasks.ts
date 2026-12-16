@@ -427,3 +427,19 @@ export function decideFinding(findingName: string, decision: string, because = '
         : 'open';
   writeFinding(finding, { decision, status, triaged_date: displayTime().split(' ')[0] }, `triaged: ${decision}`, because);
 }
+
+/**
+ * An item is on master with CI green: the findings fixed in it are `fixed`, and the one it was made from is `done`.
+ * Left open, they'd stay in the list for good, and the same bug coming back would be refused as already recorded.
+ */
+export function closeFindings(item: Item): string[] {
+  const closed: string[] = [];
+  for (const f of listFindings()) {
+    const fixed = linkTarget(f.props.related_item) === item.name && prop(f, 'decision') === 'fixed in the item' && prop(f, 'status') === 'open';
+    const made = linkTarget(f.props.work_item) === item.name && prop(f, 'status') === 'queued';
+    if (!fixed && !made) continue;
+    writeFinding(f, { status: fixed ? 'fixed' : 'done' }, `${fixed ? 'fixed in' : 'done by'} [[${item.name}]], on master as ${prop(item, 'pushed_commit').slice(0, 7)}`);
+    closed.push(f.name);
+  }
+  return closed;
+}

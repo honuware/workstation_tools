@@ -11,9 +11,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { dueRequests } from './batch.ts';
 import { latestRun, walkthroughLines } from './checks.ts';
 import { gateLines, readGateRows } from './gates.ts';
-import { getItem, num, prop } from './items.ts';
+import { getFinding, getItem, num, prop } from './items.ts';
+import { parseArgs } from './kernel.ts';
 import { makeWorld } from './testing/world.ts';
 import type { World } from './testing/world.ts';
+import { decideFinding, recordFinding, writeFinding } from './tasks.ts';
 import { syncFolders } from './tick.ts';
 import { getSection, setProperties, setSection, withLock } from './vault.ts';
 
@@ -225,10 +227,24 @@ describe("one item's whole way (Phase 8, Done when C2)", () => {
     fs.writeFileSync(path.join(run(), 'session.jsonl'), `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: `gh run list --commit ${merge} --json databaseId,name,status,conclusion,url` } }] } })}\n`);
     editNote((t) => setSection(t, 'CI', ['- 12/11/2026 3:10 PM · [pipeline 1](https://ci.invalid/runs/1) · green']));
     w.git(w.repo, 'branch', '-d', branch);
+    // Three findings: one fixed in this item, one left for Mason, and the one this item was made from.
+    const body = path.join(w.root, 'finding.md');
+    fs.writeFileSync(body, 'The greeting is lost.');
+    const found = (element: string, source = 'breakit'): string => withLock(() => recordFinding(parseArgs(['--kind', 'friction', '--source', source, '--item', ITEM, '--page', '/', '--element', element, '--title', `The ${element} is lost`, '--body-file', body])));
+    const [mended, left, from] = [found('greeting'), found('link'), found('name', 'explore')];
+    withLock(() => {
+      decideFinding(mended, 'fixed in the item');
+      writeFinding(getFinding(from), { decision: 'new work item', status: 'queued', work_item: `[[${ITEM}]]` }, 'made a work item');
+    });
+    expect(() => found('greeting')).toThrow(/Already recorded/);
     expect(ok(w.repo, { stage: 'ci' }, 'submitCi', '--state', 'green')).toMatch(new RegExp(`is complete: CI is green on ${merge.slice(0, 7)}`));
     const done = item();
     expect(done.props).toMatchObject({ status: 'completed', ci_state: 'green', stage_state: 'done', holds: null });
     expect(prop(done, 'completed_on')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect([mended, left, from].map((f) => prop(getFinding(f), 'status'))).toEqual(['fixed', 'open', 'done']);
+    expect(getFinding(mended).text).toMatch(new RegExp(`fixed in \\[\\[${ITEM}\\]\\], on master as ${merge.slice(0, 7)}`));
+    // The same thing breaking again later is a new finding, not "already recorded".
+    expect(found('greeting')).toMatch(/The greeting is lost 2$/);
     const [yyyy, mm] = prop(done, 'completed_on').split('-');
     expect(sync()).toBe(path.join('Completed', yyyy, mm));
 

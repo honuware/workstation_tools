@@ -19,7 +19,7 @@ import type { Purpose } from './batch.ts';
 import { sendSummary } from './notify.ts';
 import { pushMerge } from './push.ts';
 import { blockItem } from './state.ts';
-import { createOptionItems, optionsSectionLines } from './tasks.ts';
+import { closeFindings, createOptionItems, optionsSectionLines } from './tasks.ts';
 import { assertTransitionsMatch } from './transitions.ts';
 import type { TransitionKey } from './transitions.ts';
 import { restoreLineEndings, stageContext, validate } from './validator.ts';
@@ -328,7 +328,9 @@ export function close(closer: string, args: Args): string[] {
     if (prop(fresh, 'stage') !== stage || prop(fresh, 'stage_state') !== 'running') throw new Refusal(`${name} changed while its criteria were checked (${prop(fresh, 'status')} / ${prop(fresh, 'stage')}); nothing was written.`);
     if (closer === 'requestOptions') return requestOptions(fresh, args);
     if (closer === 'submitMerge') return submitMerge(fresh);
-    return apply(fresh, EFFECTS[closer](fresh, args, run));
+    const lines = apply(fresh, EFFECTS[closer](fresh, args, run));
+    if (closer === 'submitCi' && flag(args, 'state') === 'green') closeFindings(getItem(name));
+    return lines;
   });
 }
 
