@@ -10,9 +10,9 @@ import type { Item } from './items.ts';
 import { writeNoteBody } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { displayTime } from './paths.ts';
-import { workVault, workflowDir } from './paths.ts';
+import { workVault } from './paths.ts';
 import { createTask } from './tasks.ts';
-import { asBool, asString, fileWorkItemLine, linkTarget, readNote, readText, safeMarkdown, setProperties, writeText } from './vault.ts';
+import { asBool, asString, fileWorkItemLine, linkTarget, readNote, readTemplate, safeMarkdown, setProperties, writeText } from './vault.ts';
 
 const SECTION = 'What I did and why';
 const ENDED = new Set(['completed', 'dropped', 'rejected']);
@@ -71,7 +71,7 @@ function fileIssue(item: Item, noticed: string, title: string, repo: string): st
   for (let k = 2; taken(name); k++) name = `${base} ${k}`;
   const date = displayTime().split(' ')[0];
   const values: Record<string, string> = { title: name, item: item.name, date, noticed: safeMarkdown(noticed) };
-  const text = readText(path.join(workflowDir(), 'templates', 'Filed issue.md')).replace(/\{\{([a-z_]+)\}\}/g, (_, k: string) => values[k] ?? '');
+  const text = readTemplate('Filed issue.md').replace(/\{\{([a-z_]+)\}\}/g, (_, k: string) => values[k] ?? '');
   fs.mkdirSync(filedDir(), { recursive: true });
   writeText(path.join(filedDir(), `${name}.md`), setProperties(text, {
     fileClass: 'Filed issue', ready: false, priority: '', repo: `[[${repo || linkTarget(item.props.repo)}]]`, filed_from: `[[${item.name}]]`, filed_on: date, problem: '', work_item: '',

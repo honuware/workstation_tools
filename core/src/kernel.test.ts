@@ -16,6 +16,7 @@ import { createTask, nightOf, recordFinding, routeOf } from './tasks.ts';
 import { makeWorld } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 import { getSection, linkTarget, readNote, setProperties, setSection, withLock, writeText } from './vault.ts';
+import { workflowDir } from './paths.ts';
 import { advanceWaiting, applyTriageCalls, batchesDir, dueRequests, replaySlot, spareSlot, surfaceOf, writeTriageAnswers } from './batch.ts';
 import type { Answer, BatchRecord } from './batch.ts';
 
@@ -76,6 +77,19 @@ describe('createTask', () => {
   it('refuses a flag it does not take, rather than make an item without it', () => {
     expect(() => task('Beta 4', '--hot-file', 'main.cpp')).toThrow(/doesn't take --hot-file;/);
     expect(listItems().some((i) => i.name === 'Beta 4')).toBe(false);
+  });
+
+  it('writes the same note from a template with Windows line ends, as a fresh worktree has', () => {
+    const dir = path.join(w.root, 'workflow');
+    fs.cpSync(workflowDir(), dir, { recursive: true });
+    const template = path.join(dir, 'templates', 'Work item.md');
+    fs.writeFileSync(template, fs.readFileSync(template, 'utf8').replace(/\r?\n/g, '\r\n'));
+    process.env.WST_WORKFLOW_DIR = dir;
+    try {
+      expect(item(task('Beta 5')).text).not.toContain('\r');
+    } finally {
+      delete process.env.WST_WORKFLOW_DIR;
+    }
   });
 
   it("writes triage's --note under the plan line", () => {

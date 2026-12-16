@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import { escapeTags } from './markdown.ts';
-import { dryRunOnCopy, lockPath, workVault } from './paths.ts';
+import { dryRunOnCopy, lockPath, workflowDir, workVault } from './paths.ts';
 
 export type PropertyValue = string | number | boolean | null | string[];
 export type Properties = Record<string, unknown>;
@@ -123,6 +123,11 @@ export interface Note {
 
 export function readText(file: string): string {
   return fs.readFileSync(file, 'utf8').replace(/^﻿/, '');
+}
+
+/** A note template, with `\n` line ends: a fresh worktree on Windows has `\r\n`, and the note got both kinds (12/16). */
+export function readTemplate(name: string): string {
+  return readText(path.join(workflowDir(), 'templates', name)).replace(/\r\n/g, '\n');
 }
 
 export function readNote(file: string): Note {

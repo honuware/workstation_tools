@@ -10,8 +10,8 @@ import { blocksFingerprint, findingCounts, findingsDir, getFinding, getItem, get
 import type { Item } from './items.ts';
 import { flag, flags, itemName, Refusal, tell, writeItem, writeNoteBody, ctx, appendJsonl, runFolder } from './kernel.ts';
 import type { Args } from './kernel.ts';
-import { displayTime, localDate, localStamp, now, workflowDir, workVault } from './paths.ts';
-import { asList, getSection, linkTarget, phaseSection, propertyLines, readText, safeMarkdown, setProperties, setSection, writeText } from './vault.ts';
+import { displayTime, localDate, localStamp, now, workVault } from './paths.ts';
+import { asList, getSection, linkTarget, phaseSection, propertyLines, readTemplate, readText, safeMarkdown, setProperties, setSection, writeText } from './vault.ts';
 import type { PropertyValue } from './vault.ts';
 
 const PRIORITY_NAMES = ['', 'Urgent', 'High', 'Normal', 'Low', 'Someday'];
@@ -66,7 +66,7 @@ export function nightOf(d: Date = now()): string {
 }
 
 function fillTemplate(values: Record<string, string>): string {
-  const template = readText(path.join(workflowDir(), 'templates', 'Work item.md'));
+  const template = readTemplate('Work item.md');
   return template.replace(/\{\{([a-z_]+)\}\}/g, (_, k: string) => values[k] ?? '');
 }
 
