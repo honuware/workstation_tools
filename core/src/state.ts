@@ -359,6 +359,9 @@ export function dispatchAgent(args: Args): string[] {
       // An option starts from its item's branch as the build left it when asking for options: the item is
       // waiting-options for exactly these, so it's as built as an option needs.
       const optionOfIt = linkTarget(item.props.option_of) === d && prop(dep, 'status') === 'waiting-options';
+      // A library half is merged first: the app builds on its merged version, by its pin.
+      const depRepo = linkTarget(dep.props.repo);
+      if (depRepo !== linkTarget(item.props.repo) && prop(dep, 'status') !== 'completed') throw new Refusal(`${item.name} waits for ${d} to merge: it's in ${depRepo}, and ${item.name} builds on its merged version.`);
       if (!optionOfIt && !isBuilt(dep)) throw new Refusal(`${item.name} is built on ${d}, which hasn't been built yet.`);
     }
 

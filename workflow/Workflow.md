@@ -362,7 +362,7 @@ Two slots, `a` and `b` (OQ-7). A slot has a long-lived worktree per repo, `C:\Us
 
 `sessions` writes the slot's `stream.json` from these before each stage (its fields: `name`, `slot`, `repo`, `project`, `item`, `branch`, `priority`, `repos`, `honuwareCoDev`, `linuxVolumes`, `cpus` 12, `server`, `env`, `ui`), so the gates and the repos' own tools pick up the slot's numbers.
 
-An app item that depends on an unmerged `server_components` item builds against that item's branch in the same slot's honuware worktree (co-dev). The dispatcher names it in `dispatchAgent --honuware-branch`, and the build stage checks it out there.
+An app item that depends on a library item (`server_components`) starts once that item has merged, and its build moves the app's pin to the merged version first. `dispatchAgent` refuses it before then.
 
 ## Folders
 

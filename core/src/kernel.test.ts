@@ -751,6 +751,15 @@ describe('findings (C6)', () => {
     expect(getFinding(b).props).toMatchObject({ status: 'open' });
   });
 
+  it("holds an app's item until the library item it depends on has merged", () => {
+    const library = task('Beta 1 hw');
+    const app = task('Beta 1', '--depends-on', library);
+    const set = (n: string, v: Record<string, unknown>): void => withLock(() => writeText(item(n).path, setProperties(fs.readFileSync(item(n).path, 'utf8'), v as never)));
+    // Built and waiting for Mason is enough in the same repo, not in another.
+    set(library, { repo: '[[lib]]', status: 'for-you', stage: 'walkthrough', stage_state: 'done', branch: 'claude/lib/beta-1-hw' });
+    expect(() => dispatchAgent(args(app))).toThrow(/waits for Beta 1 hw to merge: it's in lib/);
+  });
+
   it('replays a break-it finding in the slot break it ran in, unless another item has taken it since', () => {
     const name = task('Beta 1');
     const folder = w.slot('a');

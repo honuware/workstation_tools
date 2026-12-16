@@ -33,7 +33,7 @@ Resumes and restarts go before anything new, and keep the slot the item holds. *
 A restack goes before the item's next stage, and only at a stage boundary (never while a stage runs). **Bottom up:** an item waits ("waits for <x> to restack") while anything it depends on needs a restack or is restacking. Start one with `wst dispatchAgent <item> --stage restack --base <base> --base-now <tip>`. *(check: judge C3; scenario 7)*
 
 **dispatcher.R4 What each item needs next** (`Workflow.md` § Transitions):
-- `queued` with no stage: skip it if its project is `paused`, or it's `waiting-decision` or `blocked`. Then its dependencies: each must be `completed`, or have a branch and be past its build (`stage` isn't empty, and not `build` with `stage_state` other than `done`); a `rejected` or `dropped` one blocks it ("<dep> was rejected"); a missing one blocks it ("depends on '<dep>', which isn't a work item"); one still building makes it wait ("waits for <dep> to build"). Ready: **build** (an option item: **option**).
+- `queued` with no stage: skip it if its project is `paused`, or it's `waiting-decision` or `blocked`. Then its dependencies: each must be `completed`, or be in the same repo, have a branch and be past its build (`stage` isn't empty, and not `build` with `stage_state` other than `done`); a `rejected` or `dropped` one blocks it ("<dep> was rejected"); a missing one blocks it ("depends on '<dep>', which isn't a work item"); one still building makes it wait ("waits for <dep> to build"). Ready: **build** (an option item: **option**).
 - `stage_state: pending`: that stage, once its `not_before` (if it has one) has passed. Until then it waits: record its `waiting` again as the reason.
 - `for-you`: open tweaks → **tweaks**; else signed off → **merge**; else nothing (it waits for Mason, holding no slot).
 - a **merge** waits while anything in its `depends_on` hasn't completed ("signed off; merges after <dep>").
@@ -49,7 +49,7 @@ A restack goes before the item's next stage, and only at a stage boundary (never
 - the branch of the one item it depends on in the same repo, if that item hasn't completed, its branch exists and it isn't merged into the main branch (`merge-base --is-ancestor <its branch> <main>` fails);
 - if two such items qualify, don't start it: `wst escalateToHuman --item <item> --reason "builds on two unmerged branches (<a>, <b>); make one depend on the other"`;
 - otherwise the repo's main branch.
-- **Co-dev:** an app item (not `server_components`) that depends, directly or through others, on an unmerged `server_components` item whose branch exists builds against that branch: pass `--honuware-branch <it>`.
+- **Another repo's item** (an app item that depends on a `server_components` one): it starts only once that item has `completed`, from its own repo's main branch. Until then its reason is "waits for <dep> to merge".
 Pass the base with `--base <branch>`; the kernel records the commit. *(check: kernel: `dispatchAgent` checks the base exists; scenario 12)*
 
 **dispatcher.R6 Priority** (`Workflow.md` § Priority). Order the candidates by:

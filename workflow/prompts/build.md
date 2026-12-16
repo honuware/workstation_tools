@@ -7,7 +7,7 @@ Build the phase **{phase}** of the plan `{doc}`, in `{repo}`, on `{branch}`, sta
 1. **Put the item in its slot.** In `{folder}`:
    1. `git status --porcelain --untracked-files=no` must print nothing. If it prints anything, don't touch it: `wst escalateToHuman --reason "slot {slot}'s worktree has uncommitted changes"`.
    2. If `{branch}` exists (`git rev-parse --verify --quiet refs/heads/{branch}`), `git checkout {branch}`. Otherwise `git checkout -b {branch} {base_commit}`.
-   3. Co-dev only (`{honuware_branch}` isn't empty): `git -C {honuware_folder} checkout --detach {honuware_branch}`.
+   3. Only when the item's `depends_on` names an item in `server_components`, which has merged by now: move this app's pin to it, as a commit of its own. `GIT_TAG` in the server's top-level `CMakeLists.txt` becomes that item's `pushed_commit` (in its note, under `Completed\`).
    4. Migration only (`needs_migration` is true and the item has no `migration`): find the highest number in `{migrations}` on `{main}` (`git show {main}:{migrations}`), and claim the next: `wst claim migration:{repo}:<nnnn>`. If it's refused (another item holds it), claim the one after, until one is yours. Use that number, and only that number, for the phase's migration.
 2. **Read** the phase in `{doc}` (from its heading to the next heading at its level), the repo's `CLAUDE.md`, and your notes (`MEMORY.md`). If the note has `## Options` saying Mason chose one, the branch already has that option's code: carry on with the rest of the phase from there.
 3. **Build it,** with tests for every change, as the plan and `CLAUDE.md` ask. Respect the layering: lower layers first. Commit as each part lands.
