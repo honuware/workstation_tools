@@ -1,7 +1,7 @@
 // node --no-warnings --experimental-strip-types --test checks/replay/tests/replay.test.mts
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { replayLine, usesUi } from '../run.mts';
+import { onSlotDatabase, replayLine, usesUi } from '../run.mts';
 
 test('a script that reads REPLAY_UI_URL gets the site, whichever slot its fallback names', () => {
   const inSlotB = "const BASE = process.env.REPLAY_UI_URL || 'http://localhost:4220';";
@@ -20,4 +20,12 @@ test("a script that couldn't connect is an error, never a reproduced bug", () =>
   assert.match(replayLine(1, 'code: ERR_MODULE_NOT_FOUND', false), /^REPLAY error: /);
   // The script brought the server down: that's a bug.
   assert.equal(replayLine(1, 'connect ECONNREFUSED 127.0.0.1:18180', false), 'REPLAY reproduced');
+});
+
+test("a script written in another slot runs on this slot's database", () => {
+  const inSlotB = "execFileSync('docker', ['exec', 'knotty-postgres-docker', 'psql', '-U', 'docker', '-d', 'stream_ky_b', '-qAtc', s]);";
+  assert.equal(onSlotDatabase(inSlotB, 'stream_ky_a'), inSlotB.replace('stream_ky_b', 'stream_ky_a'));
+  // Its own slot's, another app's, Mason's own, and a longer name are left as they are.
+  assert.equal(onSlotDatabase(inSlotB, 'stream_ky_b'), inSlotB);
+  for (const other of ["'stream_cf_b'", "'knottyyoga'", "'stream_ky_bookings'"]) assert.equal(onSlotDatabase(other, 'stream_ky_a'), other);
 });

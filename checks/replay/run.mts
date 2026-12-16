@@ -10,8 +10,9 @@
 // Anything that stops the replay itself (a build that fails, a server that doesn't answer) prints
 // `REPLAY error: …` and exits 2, so it is never mistaken for a result.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { option, TOOLS } from '../shared/slot.mts';
 
@@ -62,16 +63,51 @@ export function replayLine(status: number, output: string, serverAnswers: boolea
   return why && (serverAnswers || !/REFUSED/.test(why)) ? `REPLAY error: the script stopped before it could tell (${why})` : 'REPLAY reproduced';
 }
 
+/**
+ * A script's text with another slot's database of the same app (`stream_ky_b` run in slot a, whose database is
+ * `stream_ky_a`) named as this slot's: the session that wrote it ran in its own slot, and the replay's server uses
+ * this one's. Left as it was, its SQL changes a database nobody is serving, and it "reproduces" whatever the code
+ * does (12/16: a sign-in 401 on both builds). Other names are left alone.
+ */
+export function onSlotDatabase(script: string, database: string): string {
+  const prefix = database.match(/^(stream_.+_)[a-z]$/)?.[1];
+  if (!prefix) return script;
+  const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return script.replace(new RegExp(`\\b${escaped}[a-z]\\b`, 'g'), (name) => name === database ? name : database);
+}
+
+/**
+ * The script to run: itself, or, when it names another slot's database, a copy of its folder's scripts in a
+ * scratch folder with this slot's (so its imports come along); and how to clean that up.
+ */
+function scriptForSlot(script: string, database: string, log: (line: string) => void): { path: string; done: () => void } {
+  if (onSlotDatabase(readFileSync(script, 'utf8'), database) === readFileSync(script, 'utf8')) return { path: script, done: () => {} };
+  const scratch = mkdtempSync(join(tmpdir(), 'wst-replay-'));
+  cpSync(dirname(script), scratch, { recursive: true });
+  for (const name of readdirSync(scratch).filter((n) => /\.(m?js|mts|ts)$/.test(n))) {
+    const file = join(scratch, name);
+    writeFileSync(file, onSlotDatabase(readFileSync(file, 'utf8'), database));
+  }
+  log(`  (the script names another slot's database: run as a copy on ${database})`);
+  return { path: join(scratch, basename(script)), done: () => rmSync(scratch, { recursive: true, force: true }) };
+}
+
 /** One script on a fresh database and a fresh server of the build that's there; the line it gives. */
 async function replayOne(server: SlotServer, slot: ReturnType<SlotServer['readSlot']>, folder: string, script: string, uiPort: number, log: (line: string) => void): Promise<string> {
   server.stopAll(slot, log);
   server.makeDatabase(slot, log);
   await server.startServer(slot, log);
   if (!(await server.waitForHealth(`http://127.0.0.1:${slot.port}/api/health`))) return "REPLAY error: the slot's server didn't answer";
-  const run = spawnSync(process.execPath, [script], {
-    cwd: join(folder, 'ui'), stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 10 * 60_000,
-    env: { ...process.env, REPLAY_SERVER_URL: `http://127.0.0.1:${slot.port}`, REPLAY_UI_URL: uiPort ? `http://localhost:${uiPort}` : '' },
-  });
+  const own = scriptForSlot(script, slot.database, log);
+  let run: ReturnType<typeof spawnSync>;
+  try {
+    run = spawnSync(process.execPath, [own.path], {
+      cwd: join(folder, 'ui'), stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 10 * 60_000,
+      env: { ...process.env, REPLAY_SERVER_URL: `http://127.0.0.1:${slot.port}`, REPLAY_UI_URL: uiPort ? `http://localhost:${uiPort}` : '', REPLAY_DATABASE: slot.database },
+    });
+  } finally {
+    own.done();
+  }
   // Its own output is indented: a script that prints a line like ours is never read as a result.
   const output = `${run.stdout ?? ''}${run.stderr ?? ''}`;
   log(output.trimEnd().replace(/^/gm, '  '));
