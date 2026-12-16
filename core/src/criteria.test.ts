@@ -201,6 +201,17 @@ describe('trace criteria', () => {
     expect(happened('the `Bash` tool')).toBe(true);
   });
 
+  it("doesn't count asking a tool for its version as using it", () => {
+    const plan = { name: 'Write', input: { file_path: 'C:/run/breakit.md', content: '**Plan**' } };
+    const bash = (command: string) => ({ name: 'Bash', input: { command } });
+    const planned = (first: string): boolean => parseTrace('a Write of `C:/run/breakit.md` that contains `**Plan**`, before the first shell command containing `playwright-cli` or `curl`')
+      .every((p) => partHappened(p, [bash(first), plan, bash('npx playwright-cli open')]).happened);
+    expect(planned('npx --no-install playwright-cli --version >/dev/null 2>&1; true')).toBe(true);
+    expect(planned('npx playwright-cli --help')).toBe(true);
+    expect(planned('npx playwright-cli --version; curl -m 10 http://127.0.0.1')).toBe(false);
+    expect(planned('npx playwright-cli open http://localhost --help-me')).toBe(false);
+  });
+
   it('reads tool calls from a transcript or a stream-json record', () => {
     const jsonl = [
       JSON.stringify({ type: 'user', message: { content: 'hi' } }),

@@ -282,7 +282,9 @@ export function partHappened(part: TracePart, calls: ToolCall[]): { happened: bo
       return i >= 0 ? found(i) : none;
     }
     case 'writeOf': {
-      const firstShell = part.before.length ? calls.findIndex((c) => part.before.some((t) => shellText(c).includes(t))) : -1;
+      // Asking a tool for its version or its help isn't using it (12/16: a finished break-it run was blocked for one).
+      const uses = (c: ToolCall, t: string): boolean => shellText(c).replaceAll(new RegExp(`${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+(--version|--help|-V|-h)(?![\\w-])`, 'g'), '').includes(t);
+      const firstShell = part.before.length ? calls.findIndex((c) => part.before.some((t) => uses(c, t))) : -1;
       const limit = firstShell >= 0 ? firstShell : calls.length;
       const i = calls.slice(0, limit).findIndex((c) => (c.name === 'Write' && samePath(String(c.input.file_path ?? ''), part.path) && String(c.input.content ?? '').includes(part.contains))
         || (c.name === 'Edit' && samePath(String(c.input.file_path ?? ''), part.path) && String(c.input.new_string ?? '').includes(part.contains)));
