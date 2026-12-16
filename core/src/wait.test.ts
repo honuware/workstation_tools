@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parseArgs } from './kernel.ts';
 import { isLong, startLong, waitCommand } from './wait.ts';
@@ -35,15 +36,15 @@ describe('what is waited for', () => {
 
 describe('wst wait', () => {
   it('answers as soon as a command that is running ends, with its result', () => {
-    // A process of its own ends the record: waitCommand blocks this one.
-    record('1-1', { command: 'wst gate ky-item', pid: process.pid, started: 0 });
-    const file = path.join(run, 'long', '1-1.json');
-    spawn(process.execPath, ['-e', `setTimeout(() => require('fs').writeFileSync(${JSON.stringify(file)}, JSON.stringify({ command: 'wst gate ky-item', pid: ${process.pid}, started: 0, ended: 'x', code: 0, out: ['knottyyoga Linux: 6502 passed'] })), 500)`]);
+    // A process of its own runs the command, as a background shell does: waitCommand blocks this one.
+    const module = JSON.stringify(pathToFileURL(path.join(import.meta.dirname, 'wait.ts')).href);
+    const script = `import(${module}).then(({ startLong }) => { const ended = startLong(['gate', 'ky-item'], []); setTimeout(() => ended(0, ['knottyyoga Linux: 6502 passed']), 1000); })`;
+    spawn(process.execPath, ['--no-warnings', '--experimental-strip-types', '-e', script]);
     const began = Date.now();
-    const r = wait();
+    const r = waitCommand(parseArgs([]), 20_000, 5);
     expect(r).toEqual({ code: 0, out: ['wst gate ky-item: exit 0', '  knottyyoga Linux: 6502 passed'] });
-    expect(Date.now() - began).toBeLessThan(10_000);
-  });
+    expect(Date.now() - began).toBeLessThan(15_000);
+  }, 30_000);
 
   it('tells each result once, and fails when one failed', () => {
     const ended = startLong(['gate', 'ky-item'], []);

@@ -55,8 +55,20 @@ function write(file: string, record: object): void {
 function untold(run: string): Long[] {
   if (!fs.existsSync(folder(run))) return [];
   return fs.readdirSync(folder(run)).filter((f) => f.endsWith('.json')).sort()
-    .map((f) => ({ ...JSON.parse(readText(path.join(folder(run), f))), file: path.join(folder(run), f) }) as Long)
+    .map((f) => read(path.join(folder(run), f)))
     .filter((l) => !l.told);
+}
+
+/** A record as it stands. Windows can refuse a read while the record is being replaced, so it tries again. */
+function read(file: string): Long {
+  for (let tries = 0; ; tries++) {
+    try {
+      return { ...JSON.parse(readText(file)), file };
+    } catch (e) {
+      if (tries >= 20) throw e;
+      sleep(100);
+    }
+  }
 }
 
 /** wst wait [--minutes n]: returns once none of this session's long commands runs, with what each said. */
@@ -81,7 +93,7 @@ function finished(all: Long[]): { code: number; out: string[] } {
   let failed = false;
   for (const { file } of all) {
     // Read once more: it may have written its end between the listing and the check that it's alive.
-    const l = JSON.parse(readText(file)) as Omit<Long, 'file'>;
+    const { file: _, ...l } = read(file);
     out.push(`${l.command}: ${l.ended ? `exit ${l.code}` : 'stopped before it finished, with no result'}`, ...(l.out ?? []).slice(-LINES_SHOWN).map((x) => `  ${x}`));
     failed ||= !l.ended || l.code !== 0;
     write(file, { ...l, told: true });
