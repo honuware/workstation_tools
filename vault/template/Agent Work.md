@@ -9,4 +9,4 @@ The vault for the agentic flow (plan: *Better using Claude for Agentic developme
 - **To add work:** run **QuickAdd** and choose **Bug** or **Feature**. Fill in the note, then tick `ready` to put it in the work queue.
 - `views/Filed.base`: those notes, and the issues you filed from a review note's *Noticed, not changed* list. Nothing here is queued until `ready` is ticked.
 
-Folders: `Queued/`, `Active/`, `For you/`, `Completed/<year>/<month>/` hold the work items by state; `media/<item>/` their screenshots and recordings (kept out of git, deleted a month after sign-off); `Projects/` and `Repos/` the project and repo notes; `Class/` the Metadata Menu classes; `Templates/` the templates (**Bug** and **Feature** are yours, through QuickAdd; the kernel fills in **Work item**).
+Folders: `Queued/`, `Active/`, `For you/`, `Completed/<year>/<month>/` hold the work items by state; `media/<item>/` their screenshots and recordings (kept out of git, deleted a month after sign-off); `Projects/` and `Repos/` the project and repo notes; `Class/` the Metadata Menu classes; `Templates/` the **Bug** and **Feature** templates QuickAdd uses.
