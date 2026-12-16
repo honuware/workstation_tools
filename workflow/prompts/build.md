@@ -23,6 +23,7 @@ If the item's note has a `finding` property, the item came from triage (`createT
 - **The finding note is the plan.** Read it in place of step 2's phase: what was seen, the page, the persona, and its replay script.
 - **The replay script is the regression test.** Turn it into a test in the repo's own suite (Playwright for a page, a C++ or Angular test for an endpoint or a component). It must fail on `{base_commit}` and pass on your last commit.
 - **Step 4 becomes:** under `## Hand-over`, one line on the cause and one on the fix, instead of ticking a plan doc.
+- **Once it's committed, prove it:** `wst check finding-fixed` (two builds, through the queue: start it in the background and wait). It replays the finding in your own slot on `{base_commit}` and on `HEAD`, and remembers each result, so the closer's own check is quick.
 - **Don't widen it.** If the fix needs a design choice, use the section below; if it needs more than the finding describes, say so in `## Hand-over` and stop at the finding's own fix.
 
 ## A choice only Mason can make, that he'd want to see
@@ -59,7 +60,7 @@ Plus `common.md`'s rules.
 - C8 *(judge; not: options-path, finding)* Every checkbox in phase {phase} of `{doc}` is ticked with an *as built* note, or has a line saying why not.
 - C9 *(judge, hard)* `## Hand-over` follows `templates\sections\hand-over.md` (rule 4's block when closing with `requestOptions`), and any gate counts in it match `wst getGateResults`.
 
-- C10 *(command; only: finding)* `wst replay --finding "{finding}" --commit {base_commit}` prints `reproduced` and `wst replay --finding "{finding}" --commit HEAD` prints `not reproduced`: the regression test from the finding's replay script fails before the fix and passes after (`wst replay` is Phase 8.3).
+- C10 *(command; only: finding)* `wst check finding-fixed`: the finding's replay script reproduces it on `{base_commit}` and not on `HEAD` (a kind of finding with no script needs none).
 - C11 *(judge, hard; not: options-path, finding)* Nothing in the evidence shows a criterion of phase {phase}'s own **Done when** (`phase.md`) unmet: not the session's commands, the plan doc's notes, nor `## Hand-over`. This one fails only on evidence that a criterion isn't met: one the evidence doesn't settle, or about a walkthrough run (a later stage's), is no fail.
 
 On the options path, C4, C7, C8 and C11 don't apply (`not: options-path`: the closer skips them when it's `requestOptions`): the build isn't finished. C1 to C3, C5, C6 and a `## Hand-over` saying what's left (C9, by the format's rule 4) do. For an item made from a finding, C8 is replaced by C10, and C11 doesn't apply.

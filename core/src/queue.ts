@@ -15,7 +15,7 @@ import type { Catalog, GateDef, StreamSettings } from './gatedefs.ts';
 import { formatGateResult, readGateLog } from './gatelog.ts';
 import { latestPerGate, readGateRows, sameCode } from './gates.ts';
 import { git, gitOut } from './git.ts';
-import { getFinding, getItem, getRepo, num, prop } from './items.ts';
+import { getFinding, getItem, getRepo, list, listItems, num, prop, slotPlace } from './items.ts';
 import { appendJsonl, ctx, flag, Refusal, writeItem } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { dockerContainers, freeMemoryGB, heavyWork, processes, quietRules, runningFrom } from './machine.ts';
@@ -516,6 +516,20 @@ function catalogPrefix(catalog: Catalog, repoName: string): string {
 }
 
 /**
+ * The slot a replay runs in when none is named: the item's own in its session, else the repo note's. Never one
+ * another item is working in: a replay checks commits out there, and gives it a blank database (12/16, 1:29 AM:
+ * one item's replays ran in the other's slot while its tests did).
+ */
+function ownSlot(repoName: string): string {
+  const repo = getRepo(repoName);
+  const me = process.env.WST_ITEM ? getItem(process.env.WST_ITEM) : null;
+  if (me && prop(me, 'slot') && linkTarget(me.props.repo) === repoName) return slotPlace(repo, prop(me, 'slot')).folder;
+  const holder = listItems().find((i) => i.name !== me?.name && linkTarget(i.props.repo) === repoName && list(i, 'holds').includes('slot:b'));
+  if (holder) throw new Refusal(`${holder.name} is working in slot b, where a replay runs unless it's told another: name a free slot with --slot <folder>.`);
+  return '';
+}
+
+/**
  * wst replay <finding> [<finding>...] [--commit <c>] [--slot <folder>]: records the result on each finding, unless
  * --commit names a build to try. Several run on one build.
  */
@@ -538,7 +552,7 @@ export function replayCommand(args: Args): { code: number; out: string[] } {
   });
   const repos = [...new Set(todo.map((t) => t.repoName))];
   if (repos.length > 1) throw new Refusal(`wst replay takes one repo's findings at a time, not ${repos.join(' and ')}'s.`);
-  const results = runReplays(repos[0], todo.map((t) => t.script), { commit, slot: flag(args, 'slot') });
+  const results = runReplays(repos[0], todo.map((t) => t.script), { commit, slot: flag(args, 'slot') || ownSlot(repos[0]) });
   const out: string[] = [];
   todo.forEach((t, i) => {
     const r = results[i];

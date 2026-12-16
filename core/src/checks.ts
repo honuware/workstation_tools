@@ -364,6 +364,11 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
     what: "every Expect in the phase's walkthrough is in the run, word for word, in order",
     run(args) {
       const c = context(args);
+      if (!prop(c.item, 'doc') && prop(c.item, 'finding')) {
+        // An item made from a finding has no plan doc: its script is the walkthrough, so there's nothing to compare it with.
+        const count = (latestRun(c.item.name)?.data.steps ?? []).flatMap((st) => st.expects ?? []).length;
+        return count ? met(`No plan doc (the item came from a finding); the run has ${count} Expects of its own.`) : unmet('The latest walkthrough run has no Expect.');
+      }
       const doc = flag(args, 'doc') || c.values.doc;
       const phase = flag(args, 'phase') || c.values.phase;
       const lines = readText(doc).split(/\r?\n/);
@@ -806,6 +811,25 @@ Object.assign(CHECKS, {
     run(args: Args) {
       const r = checkSummaryLine(flag(args, 'text'));
       return r.ok ? met(...r.lines) : unmet(...r.lines);
+    },
+  },
+  'finding-fixed': {
+    what: "an item made from a finding: the finding's replay fails on the code it started from, and passes on HEAD",
+    run(args: Args) {
+      const c = context(args);
+      const f = getFinding(linkTarget(c.item.props.finding));
+      const scriptRel = prop(f, 'replay_script');
+      if (!scriptRel) {
+        return ['bug', 'security'].includes(prop(f, 'kind')) ? unmet(`${f.name} has no replay script.`) : met(`A ${prop(f, 'kind')} finding has no replay: its steps show it.`);
+      }
+      const scripts = [path.join(workVault(), scriptRel)];
+      const base = prop(c.item, 'base_commit');
+      const problems: string[] = [];
+      const after = replaysGive('not reproduced', c.values.repo, scripts, { commit: 'HEAD', slot: c.folder })[0];
+      if (!after.ok) problems.push(`${f.name} still reproduces on HEAD (log: ${after.log}).`);
+      const before = replaysGive('reproduced', c.values.repo, scripts, { commit: base, slot: c.folder })[0];
+      if (!before.ok) problems.push(`${f.name} doesn't reproduce on ${base.slice(0, 7)}, so the replay doesn't test the fix (log: ${before.log}).`);
+      return problems.length ? unmet(...problems) : met(`The replay reproduces it on ${base.slice(0, 7)} and not on HEAD.`);
     },
   },
   'fix-replays': {

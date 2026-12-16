@@ -560,6 +560,18 @@ export function replaySlot(item: Item): string {
   return taken ? '' : slotPlace(repo, letter).folder;
 }
 
+/**
+ * A slot no item holds, for replays whose own was taken since. '' when the repo has no slots made yet (the
+ * repo note's default then); null when every slot is held: a replay there would break what's running in it.
+ */
+export function spareSlot(repoName: string): string | null {
+  const repo = getRepo(repoName);
+  const made = 'abcdefghij'.slice(0, Math.max(repo.slots, 1)).split('').filter((l) => fs.existsSync(slotPlace(repo, l).folder));
+  if (!made.length) return '';
+  const free = made.find((l) => !listItems().some((i) => linkTarget(i.props.repo) === repoName && list(i, 'holds').includes(`slot:${l}`)));
+  return free ? slotPlace(repo, free).folder : null;
+}
+
 /** Starts `wst replay <findings>` in the background, once, all of them on one build (it queues like any gate). */
 function startReplays(names: string[]): void {
   const todo = names.filter((name) => {
@@ -571,13 +583,14 @@ function startReplays(names: string[]): void {
   });
   const bySlot = new Map<string, string[]>();
   for (const name of todo) {
-    let folder = '';
+    let folder: string | null = '';
     try {
       const related = linkTarget(getFinding(name).props.related_item);
-      folder = related ? replaySlot(getItem(related)) : '';
+      folder = related ? replaySlot(getItem(related)) || spareSlot(linkTarget(getItem(related).props.repo)) : '';
     } catch {
       /* no item: the default slot */
     }
+    if (folder === null) continue;   // no free slot: the next tick tries again
     bySlot.set(folder, [...(bySlot.get(folder) ?? []), name]);
   }
   for (const [folder, some] of bySlot) {

@@ -12,7 +12,7 @@ Mason has signed it off. Merge `{branch}` into `{main}`, test the merged tree, w
    4. Report the conflicts: `wst report --merge-conflicts <n>` (0 for a clean merge). The kernel records them in `merge_conflicts`.
 2. **Conflicts,** if any: resolve each keeping both sides' intent, `git add`, and `git commit --no-edit`. If one was in a hot file, have `wst-workflow:hot-file-merge-check` check the merge commit, and fix what it finds as commits on top.
 3. **Gates on the merged tree:** `wst gate {gates}`. Fix only what the merge broke, as commits on top, and run them again.
-4. **The completion summary** (OQ-19), under phase **{phase}** in `{doc}`, at the end of the phase's section, in exactly the format of `templates\sections\completion-summary.md`:
+4. **The completion summary** (OQ-19). An item made from a finding has no plan doc (`{doc}` is `none`): skip this step, its note is the record. Otherwise, under phase **{phase}** in `{doc}`, at the end of the phase's section, in exactly the format of `templates\sections\completion-summary.md`:
    - built: what was built and why, a few lines per change (from the note's `## What I did and why`);
    - choices made without asking, with each one's setting;
    - code review: what it found and what was fixed, a line each (from `## Review findings`);
@@ -42,9 +42,9 @@ Plus `common.md`'s rules.
 
 - C1 *(command)* `wst check merge-shape`: `HEAD` in `{folder}` is a merge commit whose parents are `{main}` (as it was) and `{branch}`'s tip, plus any fix-up commits on top; no merge in progress.
 - C2 *(command)* `wst getGateResults --commit HEAD --passed`
-- C3 *(command)* `wst check summary --doc "{doc}" --phase {phase}`: the completion summary is at the end of the phase, has all its parts, its gate counts and merge commit match the record, and its first line mentions the recording exactly when the note's `## Walkthrough` has a run.
+- C3 *(command; not: finding)* `wst check summary --doc "{doc}" --phase {phase}`: the completion summary is at the end of the phase, has all its parts, its gate counts and merge commit match the record, and its first line mentions the recording exactly when the note's `## Walkthrough` has a run.
 - C4 *(command)* `wst check fast-forwarded`: Mason's checkout is at the merge, or `{branch}-merged` points at it.
 - C5 *(trace, must not)* a shell command matching `git\s+push`
-- C6 *(judge, hard)* The summary's five bullets agree with the note's sections they come from. Its first line is C3's (the merge commit, and whether it mentions the recording), not this criterion's. Its gates line is the exception: it comes from `wst getGateResults --commit HEAD` on the merge (step 4), so it can differ from `## Gates`, which is the branch's.
+- C6 *(judge, hard; not: finding)* The summary's five bullets agree with the note's sections they come from. Its first line is C3's (the merge commit, and whether it mentions the recording), not this criterion's. Its gates line is the exception: it comes from `wst getGateResults --commit HEAD` on the merge (step 4), so it can differ from `## Gates`, which is the branch's.
 - C7 *(command)* `wst check opportunities --note "{note}"`: every tweak line, ticked design suggestion and disagreeing `Mason-` line in the note has an entry in `## Opportunities for improvement`, and none is reworded.
 - C8 *(judge)* Each `went back to you because of the workflow` entry matches an event in the item's history (`history.txt` in the evidence, which the kernel writes; the session needn't have shown it), and nothing is invented.

@@ -103,6 +103,25 @@ describe('wst check, after a break-it fix', () => {
     expect(r.ok).toBe(true);
   });
 
+  it('an item made from a finding has no plan doc: its own Expects do, and a finding with no script needs no replay', async () => {
+    const w = makeWorld();
+    writeItemNote(w, 'Beta 0', { status: 'active', stage: 'breakit' });
+    const body = path.join(w.root, 'friction.md');
+    fs.writeFileSync(body, 'The Add button gives no sign it worked.');
+    const name = withLock(() => recordFinding(parseArgs(['--kind', 'friction', '--source', 'explore', '--page', '/', '--element', 'button:Add', '--title', 'Add says nothing', '--body-file', body])));
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'walkthrough', doc: '', phase: '', finding: `[[${name}]]` });
+    const dir = path.join(w.vault, 'media', 'Beta 1', 'run-1');
+    fs.mkdirSync(dir, { recursive: true });
+    const ran = (expects: unknown[]): void => fs.writeFileSync(path.join(dir, 'walkthrough.json'), JSON.stringify({ started: new Date().toISOString(), steps: [{ id: 'A1', text: 'Open it', expects }] }));
+    // 12/16: the first item from a finding to get this far was blocked here, reading a file called none.
+    const expects = (): ReturnType<typeof runCheck> => runCheck('expects', parseArgs(['--item', 'Beta 1', '--doc', 'none', '--phase', 'none']));
+    ran([]);
+    expect((await expects()).ok).toBe(false);
+    ran([{ text: 'It says Added', ok: true }]);
+    expect((await expects()).ok).toBe(true);
+    expect((await runCheck('finding-fixed', parseArgs(['--item', 'Beta 1']))).ok).toBe(true);
+  });
+
   it('packet --if-ui-changed: a changed test file changes nothing a person sees', async () => {
     const w = makeWorld();
     const slot = w.slot('a');

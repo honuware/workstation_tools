@@ -12,7 +12,7 @@ Mason reviews this phase from what you make here (plan D3): the recording, a scr
    - If the phase needs the scheduler: also the same with `scheduler` in place of `start` (`wst-scheduler-ky-a` for slot a, signed in to the slot's server).
    - A test helper command on the slot's database: `node --experimental-strip-types C:\Users\mason\source\repos\workstation_tools\streams\slot-server.mts helper {folder} <arguments>`.
 4. **Serve the UI** in the background: `npm run serve:stream` in `{folder}\{ui_folder}`. It serves against the slot's server on `{ng_serve_port}`, from `stream.json`.
-5. **Write the walkthrough script** at `{vault}\media\{item}\walkthrough.mjs`, with the kit (`C:\Users\mason\source\repos\workstation_tools\packet\walkthrough-kit.mjs`; its header shows the shape). It is a literal transcription of the phase's walkthrough in `{doc}`, phase **{phase}**:
+5. **Write the walkthrough script** at `{vault}\media\{item}\walkthrough.mjs`, with the kit (`C:\Users\mason\source\repos\workstation_tools\packet\walkthrough-kit.mjs`; its header shows the shape). An item made from a finding has no plan doc (`{doc}` is `none`): write its walkthrough in the script itself, from the finding's steps, with an Expect for what's now right. Otherwise it is a literal transcription of the phase's walkthrough in `{doc}`, phase **{phase}**:
    - one script line per written click, field, choice and wait, each with a comment quoting its doc step. A click, field or wait the doc doesn't have is a bug in the doc or in the script;
    - `walk.part` for each Part, `walk.step` for each step, `walk.expect` for **every** Expect, word for word, and `walk.shot` at each step worth seeing;
    - **the per-step checks on:** `const { checksFromEnvironment } = await import(process.env.WALK_CHECKS);` and `startWalkthrough({ chromium, webkit, out: process.env.WALK_OUT, checks: await checksFromEnvironment() })`, with `chromium` and `webkit` from `WALK_PLAYWRIGHT`. They capture each `walk.shot` at every size, compare it with its baseline (the `changed` marks step 10 counts) and make the contact sheets; without them the screenshot and design checks have nothing to look at;
@@ -52,7 +52,7 @@ Plus `common.md`'s rules.
 
 - C1 *(command)* `wst check run --files`: the latest `run-<n>` folder has `walkthrough.json`, `walkthrough.mp4` and `contact-sheet.jpg`.
 - C2 *(command)* `wst check run --all-held`: every Expect in the latest `walkthrough.json` held (an option of a decision too).
-- C3 *(command)* `wst check expects --doc "{doc}" --phase {phase}`: every Expect in the phase's walkthrough appears in the latest run, word for word, in order.
+- C3 *(command)* `wst check expects --doc "{doc}" --phase {phase}`: every Expect in the phase's walkthrough appears in the latest run, word for word, in order (no plan doc: the run has Expects of its own).
 - C4 *(command)* `wst check run --newer`: the latest run started after the last commit on `{branch}` and after `{doc}` was last changed.
 - C5 *(command; not: option)* `wst check packet`: `## Walkthrough` is the latest run as `walkthrough.md` lays it out, `## Gates` matches `wst getGateResults`, and each step's checks pass (an unexpected error, or a layout or accessibility finding not explained in `## What I did and why`, fails it).
 - C6 *(judge, hard)* `## What I did and why` names each change and the plan items it ticks, and each choice made without asking with its reason and setting; `## Try it yourself` is there.

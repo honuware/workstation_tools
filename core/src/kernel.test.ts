@@ -16,7 +16,7 @@ import { createTask, nightOf, recordFinding, routeOf } from './tasks.ts';
 import { makeWorld } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 import { getSection, linkTarget, readNote, setProperties, setSection, withLock, writeText } from './vault.ts';
-import { advanceWaiting, applyTriageCalls, batchesDir, dueRequests, replaySlot, surfaceOf, writeTriageAnswers } from './batch.ts';
+import { advanceWaiting, applyTriageCalls, batchesDir, dueRequests, replaySlot, spareSlot, surfaceOf, writeTriageAnswers } from './batch.ts';
 import type { Answer, BatchRecord } from './batch.ts';
 
 let w: World;
@@ -763,6 +763,12 @@ describe('findings (C6)', () => {
     expect(replaySlot(item(name))).toBe(folder);
     set(task('Beta 2'), { slot: 'a', holds: ['slot:a'] });
     expect(replaySlot(item(name))).toBe('');
+    // Then it takes a free slot, and waits when there's none: never one an item is working in.
+    expect(spareSlot('app')).toBeNull();
+    const b = w.slot('b');
+    expect(spareSlot('app')).toBe(b);
+    set(task('Beta 3'), { slot: 'b', holds: ['slot:b'] });
+    expect(spareSlot('app')).toBeNull();
   });
 
   it('leaves the finding open, and goes on, when the kernel refuses a triage answer\'s call', () => {

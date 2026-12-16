@@ -307,6 +307,28 @@ describe('wst replay', () => {
     expect(prop(getFinding('2026-12-11 bug The card overflows'), 'replays')).toBe('1');
   }, 60_000);
 
+  it("runs in the item's own slot, and refuses the default one while another item works there", async () => {
+    const w = makeWorld();
+    addGates(w);
+    finding(w, '2026-12-11 bug Where', 'where.mjs', 1);
+    const slot = w.slot('a');
+    w.slot('b');
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'build', stage_state: 'running', slot: 'a', holds: ['slot:a'] }, 'Active');
+    writeItemNote(w, 'Beta 2', { status: 'active', stage: 'build', stage_state: 'running', slot: 'b', holds: ['slot:b'] }, 'Active');
+    const ask = ['replay', '2026-12-11 bug Where', '--repo', 'app', '--commit', 'HEAD'];
+    const outside = await wst(ask, w.root);
+    expect(outside.code).toBe(1);
+    expect(outside.out).toMatch(/Beta 2 is working in slot b/);
+    process.env.WST_ITEM = 'Beta 1';
+    try {
+      const inside = await wst(ask, slot);
+      expect(inside.code, inside.out).toBe(0);
+      expect(inside.out).toMatch(/^reproduced$/m);
+    } finally {
+      process.env.WST_ITEM = '';
+    }
+  }, 60_000);
+
   it('a result a fix stage has proved at a commit is not run again; a wrong one is', () => {
     const w = makeWorld();
     addGates(w);
