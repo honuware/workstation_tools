@@ -609,6 +609,20 @@ describe('findings (C6)', () => {
     expect(() => finding('No route', 'bug', 'about.html')).toThrow(/starting with \//);
   });
 
+  it("copies the helper a replay imports beside it, so the replay runs from the vault", () => {
+    const dir = path.join(w.root, 'replays');
+    fs.mkdirSync(dir, { recursive: true });
+    const body = path.join(w.root, 'lib-body.md');
+    fs.writeFileSync(body, 'What happened: it broke.');
+    fs.writeFileSync(path.join(dir, 'roster.mjs'), "import { seed } from './lib.mjs';\nseed();\n");
+    fs.writeFileSync(path.join(dir, 'lib.mjs'), "export { seed } from './seed.mjs';\n");
+    fs.writeFileSync(path.join(dir, 'seed.mjs'), 'export function seed() {}\n');
+    fs.writeFileSync(path.join(dir, 'unrelated.mjs'), '// not imported\n');
+    const name = withLock(() => recordFinding(args('--kind', 'bug', '--source', 'explore', '--page', '/roster', '--element', 'list:attendees', '--title', 'Roster empty', '--body-file', body, '--replay', path.join(dir, 'roster.mjs'))));
+    const copied = path.dirname(path.join(w.vault, prop(getFinding(name), 'replay_script')));
+    expect(fs.readdirSync(copied).sort()).toEqual(['lib.mjs', 'roster.mjs', 'seed.mjs']);
+  });
+
   it('needs a replay script for a bug', () => {
     const body = path.join(w.root, 'b.md');
     fs.writeFileSync(body, 'x');

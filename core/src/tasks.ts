@@ -336,6 +336,27 @@ function gitInstallRoot(): string {
   return gitRootCache;
 }
 
+/**
+ * A replay script copied into the vault with the files beside it that it imports (`./lib.mjs`, and what that
+ * imports in turn): copied alone, its imports fail and `wst check fix-replays` can't run it (12/16).
+ */
+export function copyReplay(replay: string, toDir: string): void {
+  const from = path.dirname(path.resolve(replay));
+  const todo = [path.resolve(replay)];
+  const done = new Set<string>();
+  while (todo.length) {
+    const file = todo.pop()!;
+    if (done.has(file) || !fs.existsSync(file) || !fs.statSync(file).isFile()) continue;
+    done.add(file);
+    const rel = path.relative(from, file);
+    if (rel.startsWith('..') || path.isAbsolute(rel)) continue;
+    fs.mkdirSync(path.dirname(path.join(toDir, rel)), { recursive: true });
+    fs.copyFileSync(file, path.join(toDir, rel));
+    const text = fs.readFileSync(file, 'utf8');
+    for (const m of text.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)['"](\.\.?\/[^'"]+)['"]/g)) todo.push(path.resolve(path.dirname(file), m[1]));
+  }
+}
+
 /** recordFinding: a Finding note, refused when an open finding already has its fingerprint. Returns the note's name. */
 export function recordFinding(args: Args): string {
   const workflow = loadWorkflow();
@@ -367,7 +388,7 @@ export function recordFinding(args: Args): string {
     if (!replay || !fs.existsSync(replay)) throw new Refusal(`A ${kind} finding needs --replay, a replay script that exists.`);
     const dir = item ? path.join('media', item, 'breakit') : path.join('media', 'explore', localDate());
     fs.mkdirSync(path.join(workVault(), dir), { recursive: true });
-    fs.copyFileSync(replay, path.join(workVault(), dir, path.basename(replay)));
+    copyReplay(replay, path.join(workVault(), dir));
     replayScript = path.join(dir, path.basename(replay)).replaceAll('\\', '/');
   }
   let commit = flag(args, 'commit');
