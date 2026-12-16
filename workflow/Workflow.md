@@ -378,6 +378,8 @@ The tick keeps each item note in the folder its properties say, and its line in 
 
 Comparison notes go in `For you\` while open, and to `Completed\{yyyy}\{MM}\` once chosen. Media never moves: `media\{item}\run-{n}\`, embedded by its path from the vault's top.
 
+Filed issues stay in `Filed\`: each is its work item's plan doc (`state.md` § Filed issue note), and the `Filed` view lists them.
+
 Checking notes (D18), which the tick doesn't move:
 - `Findings\`: one note per finding, kept for good (`templates\sections\finding-note.md`); its status says where it is, and the `Findings` view lists them.
 - `Gaps.md` at the vault's top: the one note of missing features (`templates\sections\gap-note.md`).

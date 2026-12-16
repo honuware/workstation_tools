@@ -1,0 +1,112 @@
+// Filed issues: a thing noticed, ticked and signed off, becomes a plan note; marked ready, a queued work item.
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { addFileBoxes, fileIssues, noticedBullets, titleFrom } from './filed.ts';
+import { getItem, list, listItems, prop } from './items.ts';
+import { makeWorld, writeItemNote } from './testing/world.ts';
+import type { World } from './testing/world.ts';
+import { ownershipProblems } from './validator.ts';
+import { fileWorkItemLine, readNote, setProperties, setSection, withLock } from './vault.ts';
+
+const ITEM = 'Beta 1';
+let w: World;
+beforeEach(() => { w = makeWorld(); });
+afterEach(() => { for (const k of ['WST_ITEM', 'WST_STAGE', 'WST_RUN']) process.env[k] = ''; });
+
+const NOTICED = ['**What changed:**', '- It works.', '', '**Noticed, not changed:**', '- A free event (price \\$0) shows no way to book it: no button. Not part of this.', '  - [ ] File work item: Free events can\'t be booked', '- The `key` is padded, which the server rejects.', '  More about it.'];
+function note(props: Record<string, unknown> = {}): string {
+  const file = writeItemNote(w, ITEM, { status: 'for-you', stage: 'walkthrough', stage_state: 'done', ...props }, 'For you');
+  fs.writeFileSync(file, setSection(fs.readFileSync(file, 'utf8'), 'What I did and why', NOTICED));
+  return file;
+}
+const change = (file: string, from: string, to: string): void => {
+  const t = fs.readFileSync(file, 'utf8');
+  expect(t).toContain(from);
+  fs.writeFileSync(file, t.replace(from, () => to));
+};
+const filed = (name: string): string => path.join(w.vault, 'Filed', `${name}.md`);
+
+describe('the checkbox', () => {
+  it('is read with or without a repo, and nothing else is one', () => {
+    expect(fileWorkItemLine('  - [x] File work item: It breaks')).toEqual({ ticked: true, repo: '', title: 'It breaks' });
+    expect(fileWorkItemLine('  - [ ] **File work item in `server_components`:** It breaks')).toEqual({ ticked: false, repo: 'server_components', title: 'It breaks' });
+    for (const other of ['- [ ] File work item: not nested', '  - [ ] Something else', '  - File work item']) expect(fileWorkItemLine(other)).toBeNull();
+  });
+
+  it('is added under a thing noticed that has none, once, with a title from its words', () => {
+    const text = `## What I did and why\n${NOTICED.join('\n')}\n\n## Walkthrough\n- not this\n`;
+    const boxed = addFileBoxes(text);
+    expect(boxed).toContain('  More about it.\n  - [ ] File work item: The key is padded, which the server rejects\n\n## Walkthrough');
+    expect(boxed.match(/File work item/g)).toHaveLength(2);
+    expect(addFileBoxes(boxed)).toBe(boxed);
+    expect(noticedBullets('## What I did and why\n**Noticed, not changed:** nothing.\n'.split('\n'))).toEqual([]);
+    expect(titleFrom('A very long thing that goes on and on until nobody could want it as the name of a file at all')).toBe('A very long thing that goes on and on until nobody could');
+    // Not left hanging on a small word.
+    expect(titleFrom("The slot's key is written with lots of padding at its end, which the server rejects")).toBe("The slot's key is written with lots of padding at its end");
+  });
+});
+
+describe('filing', () => {
+  it('waits for the sign-off, then makes the plan note and links it', () => {
+    const file = note();
+    change(file, '- [ ] File work item: Free', '- [x] File work item: Free');
+    expect(withLock(() => fileIssues())).toEqual([]);
+    expect(fs.existsSync(path.join(w.vault, 'Filed'))).toBe(false);
+    change(file, 'signed_off: false', 'signed_off: true');
+    expect(withLock(() => fileIssues(true))).toEqual(["would file: Free events can't be booked"]);
+    expect(withLock(() => fileIssues())).toEqual(["filed from Beta 1: Free events can't be booked"]);
+    expect(getItem(ITEM).text).toContain("  - Filed: [[Free events can't be booked]]");
+    expect(getItem(ITEM).text).toContain('  - [ ] File work item: The key is padded');
+    const plan = readNote(filed("Free events can't be booked"));
+    expect(plan.props).toMatchObject({ fileClass: 'Filed issue', ready: false, repo: '[[app]]', filed_from: '[[Beta 1]]' });
+    expect(plan.text).toContain('A free event (price \\$0) shows no way to book it');
+    // Once is enough, and nothing is queued before Mason says it's ready.
+    expect(withLock(() => fileIssues())).toEqual([]);
+    expect(listItems().map((i) => i.name)).toEqual([ITEM]);
+  });
+
+  it('queues it when ready, with that note as its plan, after the item it was noticed in', () => {
+    const file = note({ signed_off: true });
+    change(file, '- [ ] File work item: Free', '- [x] File work item: Free');
+    withLock(() => fileIssues());
+    const plan = filed("Free events can't be booked");
+    fs.writeFileSync(plan, setProperties(fs.readFileSync(plan, 'utf8'), { ready: true, priority: '2 High' }));
+    expect(withLock(() => fileIssues())).toEqual(["queued: Fix Free events can't be booked"]);
+    const made = getItem("Fix Free events can't be booked");
+    expect(made.props).toMatchObject({ status: 'queued', priority: '2 High', phase: '1', doc: plan, repo: '[[app]]' });
+    expect(list(made, 'depends_on')).toEqual(['[[Beta 1]]']);
+    expect(prop(readNote(plan) as never, 'work_item')).toBe("[[Fix Free events can't be booked]]");
+    expect(withLock(() => fileIssues())).toEqual([]);
+  });
+
+  it('says on the note why one can\'t be queued, and queues it once that\'s put right', () => {
+    const file = note({ status: 'completed', signed_off: true });
+    change(file, '- [ ] File work item: Free', '- [x] File work item: Free');
+    withLock(() => fileIssues());
+    const plan = filed("Free events can't be booked");
+    const good = setProperties(fs.readFileSync(plan, 'utf8'), { ready: true });
+    fs.writeFileSync(plan, good.replace('**Done when**', 'Done'));
+    expect(withLock(() => fileIssues()).join()).toMatch(/can't be queued: .*no \*\*Done when\*\* block/);
+    expect(prop(readNote(plan) as never, 'problem')).toMatch(/Done when/);
+    fs.writeFileSync(plan, fs.readFileSync(plan, 'utf8').replace(/^Done$/m, '**Done when**'));
+    expect(withLock(() => fileIssues())).toEqual(["queued: Fix Free events can't be booked"]);
+    expect(prop(readNote(plan) as never, 'problem')).toBe('');
+    // The item it came from is finished, so there's nothing to wait for.
+    expect(list(getItem("Fix Free events can't be booked"), 'depends_on')).toEqual([]);
+  });
+
+  it("isn't held against a stage that was running", () => {
+    const run = path.join(w.root, 'run');
+    fs.mkdirSync(run);
+    const file = note({ status: 'active', stage: 'merge', stage_state: 'running', signed_off: true });
+    fs.copyFileSync(file, path.join(run, 'start-note.md'));
+    const problems = (): string[] => ownershipProblems({ item: getItem(ITEM), run, stage: 'merge', values: {} } as never);
+    change(file, '- [ ] File work item: Free', '- [x] File work item: Free');
+    expect(problems()).toEqual([]);
+    withLock(() => fileIssues());
+    expect(problems()).toEqual([]);
+    change(file, '- It works.', '- It works well.');
+    expect(problems().join()).toMatch(/What I did and why/);
+  });
+});

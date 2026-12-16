@@ -8,7 +8,7 @@ Written by the walkthrough stage (and, for an option of a decision, the option's
 2. Three parts, in this order, each a bold lead-in line followed by a bulleted list:
    1. `**What changed** (<phase> in *<plan doc title>*):` then one bullet per change, each naming the plan item(s) it ticks in bold (`**12.4f**`), what a person now sees or gets, and the commit in backticks.
    2. `**Choices I made without asking:**` then one bullet per choice (D10): the choice in bold, its reason, then `Setting:` and either the setting's name and where it lives (Studio Settings or Site Theme) with its default, or `none, an engineering choice`, then `Easy to change.` or `Hard to change later:` with why. If there were none, the line reads `**Choices I made without asking:** none.` with no list.
-   3. `**Noticed, not changed:**` then one bullet per thing seen and left alone (with where), or `**Noticed, not changed:** nothing.`
+   3. `**Noticed, not changed:**` then one bullet per thing seen and left alone (with where), each with its checkbox under it, `  - [ ] File work item: <title>`, or `**Noticed, not changed:** nothing.` The title says what's wrong in under 60 characters, as a work item's name (none of `\ / : * ? " < > | # ^ [ ]`). If the fix belongs in another repo, name its repo note: `File work item in server_components: <title>`. Never tick one: Mason does, and when he signs off the kernel makes a note in `Filed\` from each and puts its link in the checkbox's place.
 3. A fix made because the walkthrough caught it goes under **What changed** as its own bullet, starting `**Found by the walkthrough:**`, with the step id (`A3`) where it showed.
 4. Plain words, no jargon a studio owner wouldn't know; the doc's exact labels in bold (`**Pay**`).
 5. Never anyone's email address: write "the member's address" or `person@example.com`. The seed's addresses stay in the screenshots.
@@ -34,6 +34,7 @@ Written by the walkthrough stage (and, for an option of a decision, the option's
 
 **Noticed, not changed:**
 - The **Class Packs** checkout still says "Buy now" where the others say **Buy**. Not part of 12.4f.
+  - [ ] File work item: The Class Packs checkout says Buy now, not Buy
 ```
 
 When there were no choices and nothing noticed:

@@ -25,6 +25,7 @@ import { repoNoteProblems } from './reponotes.ts';
 import { claudeVersion, sessionState, startSession } from './sessions.ts';
 import { safetyHold } from './safetygate.ts';
 import type { SafetyHold } from './safetygate.ts';
+import { fileIssues } from './filed.ts';
 import { clearPutBack, machineStatus } from './state.ts';
 import { createTask } from './tasks.ts';
 import { asBool, asList, asString, linkTarget, ownerAlive, readNote, readText, selfStarted, withLock, writeText } from './vault.ts';
@@ -485,6 +486,9 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
       withLock(() => writeStatus({ fingerprint: '' }));
       stored = '';
     }
+
+    // What Mason ticked to file, and the filed issues he marked ready: before the fingerprint, as a new item is news.
+    out.push(...withLock(() => fileIssues(dry)));
 
     // 1 and 2: the dispatcher, when something changed.
     const fingerprint = tickFingerprint(at);

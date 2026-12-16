@@ -1,0 +1,146 @@
+// Filed issues: what a stage noticed and left alone, made into work by Mason in two ticks.
+//   1. In a note's "Noticed, not changed" list he ticks **File work item** and signs off: the kernel makes a plan
+//      note in Filed\, where he adds what he wants.
+//   2. He ticks `ready` on it: the kernel makes a queued work item whose plan is that note.
+import fs from 'node:fs';
+import path from 'node:path';
+import { getRepo, listItems, prop } from './items.ts';
+import type { Item } from './items.ts';
+import { writeNoteBody } from './kernel.ts';
+import type { Args } from './kernel.ts';
+import { displayTime } from './paths.ts';
+import { workVault, workflowDir } from './paths.ts';
+import { createTask } from './tasks.ts';
+import { asBool, asString, fileWorkItemLine, linkTarget, readNote, readText, safeMarkdown, setProperties, writeText } from './vault.ts';
+
+const SECTION = 'What I did and why';
+const ENDED = new Set(['completed', 'dropped', 'rejected']);
+const filedDir = (): string => path.join(workVault(), 'Filed');
+
+interface Noticed {
+  /** The bullet's line, and its last nested line. */
+  line: number;
+  end: number;
+  text: string;
+  /** Its checkbox's line, or -1. */
+  box: number;
+}
+
+/** The bullets under `**Noticed, not changed:**` in `## What I did and why`. */
+export function noticedBullets(lines: string[]): Noticed[] {
+  const section = lines.findIndex((l) => l.trim() === `## ${SECTION}`);
+  if (section < 0) return [];
+  const sectionEnd = lines.findIndex((l, n) => n > section && l.startsWith('## '));
+  const found: Noticed[] = [];
+  let n = lines.findIndex((l, k) => k > section && (sectionEnd < 0 || k < sectionEnd) && /^\*\*Noticed, not changed:\*\*\s*$/.test(l));
+  if (n < 0) return [];
+  for (n += 1; n < lines.length && !/^(#|\*\*)/.test(lines[n]); n++) {
+    if (!/^- \S/.test(lines[n])) continue;
+    let end = n;
+    while (/^\s+\S/.test(lines[end + 1] ?? '')) end += 1;
+    const box = lines.findIndex((l, k) => k > n && k <= end && (!!fileWorkItemLine(l) || /^\s+- Filed: \[\[/.test(l)));
+    found.push({ line: n, end, text: lines[n].slice(2).trim(), box });
+  }
+  return found;
+}
+
+/** A title from a bullet's own words, when the stage gave none: its first sentence, cut at a word. */
+export function titleFrom(text: string): string {
+  const plain = text.replace(/\\(.)/g, '$1').replace(/[*_`]/g, '').replace(/\s*\([^)]*\)/g, '');
+  const sentence = (plain.match(/^.*?[.:;](?=\s|$)/)?.[0] ?? plain).replace(/[.:;]$/, '');
+  return cleanTitle(sentence.length <= 60 ? sentence : sentence.slice(0, 60).replace(/\s+\S*$/, '').replace(/([,;]?\s+(a|an|the|and|or|of|on|in|at|to|for|by|with|which|that|has|is|no))+$/i, '').replace(/[,;]$/, ''));
+}
+
+/** Fit for a file name and a link to it. */
+const cleanTitle = (title: string): string => title.replace(/[\\/:*?"<>|#^[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 70).trim().replace(/\.+$/, '');
+
+/** Every bullet of a note that waits for Mason has its checkbox, also one the stage left out. */
+export function addFileBoxes(text: string): string {
+  const nl = text.includes('\r\n') ? '\r\n' : '\n';
+  const lines = text.split(/\r?\n/);
+  for (const b of noticedBullets(lines).reverse()) if (b.box < 0) lines.splice(b.end + 1, 0, `  - [ ] File work item: ${titleFrom(b.text)}`);
+  return lines.join(nl);
+}
+
+/** The plan note for one thing noticed, from templates\Filed issue.md. Returns its name. */
+function fileIssue(item: Item, noticed: string, title: string, repo: string): string {
+  const base = cleanTitle(title) || titleFrom(noticed);
+  let name = base;
+  const taken = (n: string): boolean => fs.existsSync(path.join(filedDir(), `${n}.md`)) || listItems().some((i) => i.name === `Fix ${n}`);
+  for (let k = 2; taken(name); k++) name = `${base} ${k}`;
+  const date = displayTime().split(' ')[0];
+  const values: Record<string, string> = { title: name, item: item.name, date, noticed: safeMarkdown(noticed) };
+  const text = readText(path.join(workflowDir(), 'templates', 'Filed issue.md')).replace(/\{\{([a-z_]+)\}\}/g, (_, k: string) => values[k] ?? '');
+  fs.mkdirSync(filedDir(), { recursive: true });
+  writeText(path.join(filedDir(), `${name}.md`), setProperties(text, {
+    fileClass: 'Filed issue', ready: false, priority: '', repo: `[[${repo || linkTarget(item.props.repo)}]]`, filed_from: `[[${item.name}]]`, filed_on: date, problem: '', work_item: '',
+  }));
+  return name;
+}
+
+/** The tick's step: checkboxes for what's waiting, plan notes for what's ticked, work items for what's ready. Under the caller's lock. */
+export function fileIssues(dry = false): string[] {
+  const out: string[] = [];
+  for (const item of listItems()) {
+    const signedOff = asBool(item.props.signed_off);
+    if (!signedOff && prop(item, 'status') !== 'for-you') continue;
+    const boxed = addFileBoxes(item.text);
+    const nl = boxed.includes('\r\n') ? '\r\n' : '\n';
+    const lines = boxed.split(/\r?\n/);
+    if (signedOff) {
+      for (const b of noticedBullets(lines)) {
+        const box = fileWorkItemLine(lines[b.box] ?? '');
+        if (!box?.ticked) continue;
+        if (dry) { out.push(`would file: ${box.title}`); continue; }
+        const repo = box.repo && repoExists(box.repo) ? box.repo : '';
+        const name = fileIssue(item, b.text, box.title, repo);
+        lines[b.box] = `  - Filed: [[${name}]]`;
+        out.push(`filed from ${item.name}: ${name}`);
+      }
+    }
+    const text = lines.join(nl);
+    if (!dry && text !== item.text) writeNoteBody(item, () => text);
+  }
+  return [...out, ...queueReady(dry)];
+}
+
+function repoExists(name: string): boolean {
+  try {
+    return !!getRepo(name);
+  } catch {
+    return false;
+  }
+}
+
+/** Each filed issue Mason marked ready becomes a queued work item; one that can't says why in its `problem`. */
+function queueReady(dry: boolean): string[] {
+  if (!fs.existsSync(filedDir())) return [];
+  const out: string[] = [];
+  for (const f of fs.readdirSync(filedDir()).filter((x) => x.endsWith('.md'))) {
+    const file = path.join(filedDir(), f);
+    const title = path.basename(f, '.md');
+    let before = '';
+    try {
+      const note = readNote(file);
+      if (asString(note.props.fileClass) !== 'Filed issue' || !asBool(note.props.ready) || asString(note.props.work_item)) continue;
+      if (dry) { out.push(`would queue: ${title}`); continue; }
+      before = note.text;
+      const from = listItems().find((i) => i.name === linkTarget(note.props.filed_from));
+      const args: Args = { _: [], name: `Fix ${title}`, repo: linkTarget(note.props.repo), doc: file, phase: '1' };
+      if (asString(note.props.priority)) args.priority = asString(note.props.priority);
+      // What was noticed may be in code that isn't merged yet.
+      if (from && !ENDED.has(prop(from, 'status'))) args['depends-on'] = from.name;
+      const name = createTask(args);
+      writeText(file, setProperties(before, { work_item: `[[${name}]]`, problem: '' }), before);
+      out.push(`queued: ${name}`);
+    } catch (e) {
+      const why = (e as Error).message;
+      out.push(`${title} can't be queued: ${why}`);
+      if (before) {
+        const text = setProperties(before, { problem: why });
+        if (text !== before) writeText(file, text, before);
+      }
+    }
+  }
+  return out;
+}

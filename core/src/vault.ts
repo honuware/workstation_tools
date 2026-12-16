@@ -385,6 +385,15 @@ export function bodyParts(text: string): Map<string, string> {
   return parts;
 }
 
+/**
+ * A thing noticed's checkbox: `- [ ] File work item: <title>`, or `File work item in <repo>: <title>`. Null for any
+ * other line.
+ */
+export function fileWorkItemLine(line: string): { ticked: boolean; repo: string; title: string } | null {
+  const m = line.match(/^\s+- \[([ xX])\] (?:\*\*)?File work item(?: in `?([\w.-]+)`?)?(?:\*\*)?(?::(?:\*\*)?\s*(.*))?$/);
+  return m ? { ticked: m[1] !== ' ', repo: m[2] ?? '', title: (m[3] ?? '').trim() } : null;
+}
+
 /** Where a plan doc's phase is: its heading's line, and the line after its last (Get-PhaseSection). */
 export function phaseSection(lines: string[], phase: string): { start: number; end: number } {
   const want = phase.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

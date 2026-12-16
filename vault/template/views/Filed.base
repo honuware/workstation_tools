@@ -1,0 +1,37 @@
+filters:
+  and:
+    - file.inFolder("Filed")
+    - fileClass == "Filed issue"
+formulas:
+  state: 'if(work_item, work_item.asFile().properties.status, if(problem, "Can''t be queued: " + problem, "Add your notes, then tick ready"))'
+views:
+  - type: table
+    name: To write up
+    filters:
+      and:
+        - '!work_item'
+    order:
+      - file.name
+      - ready
+      - priority
+      - formula.state
+      - repo
+      - filed_from
+      - filed_on
+    sort:
+      - property: file.ctime
+        direction: ASC
+  - type: table
+    name: In the work queue
+    filters:
+      and:
+        - 'work_item'
+    order:
+      - file.name
+      - work_item
+      - formula.state
+      - filed_from
+      - filed_on
+    sort:
+      - property: file.ctime
+        direction: DESC

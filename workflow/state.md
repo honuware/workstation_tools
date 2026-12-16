@@ -112,6 +112,20 @@ One note per finding, made by `wst recordFinding` (D18 §3), named `{yyyy-MM-dd}
 
 Mason may set `status: dropped` (he disagrees; the same fingerprint isn't made again while it is dropped) and write `Mason-` lines in the body. `done` is set when its work item completes or its fix is merged.
 
+## Filed issue note (`Filed\`)
+
+One note per thing Mason filed from a work item's *Noticed, not changed* list. The tick makes it from `templates\Filed issue.md` once the item is signed off and its **File work item** box is ticked. The note is the plan doc of the work item it becomes: its **Phase 1** holds what was noticed, Mason's notes and the **Done when**.
+
+| Property | Owner | Values |
+|---|---|---|
+| `fileClass` | kernel | `Filed issue` |
+| `ready` | Mason | `true` makes the work item at the next tick |
+| `priority` | Mason | as a work item's; empty means the project's |
+| `repo` | kernel, then Mason | a link to a note in `Repos\` |
+| `filed_from`, `filed_on` | kernel | a link to the item it was noticed in; a date |
+| `work_item` | kernel | a link to the work item it became, or empty |
+| `problem` | kernel | why it couldn't be queued, or empty; tried again each minute while `ready` is ticked |
+
 ## Gaps note (`Gaps.md`, the work vault's top)
 
 The one note of missing features persona 8 (and any persona) met (`Personas.md`). Its entries are subsections, not notes; it has no per-entry properties, only the note's own: `fileClass: Gaps`, `last_added`. Written by the break-it and explore sessions' closers (the kernel copies each gap in); Mason plans from it. **A gap never becomes a work item by itself.** Format: `templates\sections\gap-note.md`.

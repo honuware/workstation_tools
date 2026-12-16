@@ -15,7 +15,7 @@ import { getProject, getRepo, getItem, listItems, prop, slotPlace } from './item
 import type { Item } from './items.ts';
 import { markdownProblems } from './markdown.ts';
 import { displayTime, toolsDir, workflowDir, workVault } from './paths.ts';
-import { bodyParts, linkTarget, parseProperties, phaseSection, readText, writeText } from './vault.ts';
+import { bodyParts, fileWorkItemLine, linkTarget, parseProperties, phaseSection, readText, writeText } from './vault.ts';
 
 export interface Verdict {
   id: string;
@@ -348,8 +348,10 @@ export function ownershipProblems(ctx: StageContext): string[] {
   }
 
   // Sections: each changed one must be this stage's (state.md § Work item: sections).
-  const partsBefore = bodyParts(before);
-  const partsNow = bodyParts(now);
+  // Mason may tick a File work item box, and the kernel file it, while any stage runs: those lines aren't a stage's.
+  const withoutFiled = (text: string): string => text.split(/\r?\n/).filter((l) => !fileWorkItemLine(l) && !/^\s+- Filed: \[\[/.test(l)).join('\n');
+  const partsBefore = bodyParts(withoutFiled(before));
+  const partsNow = bodyParts(withoutFiled(now));
   for (const section of new Set([...partsBefore.keys(), ...partsNow.keys()])) {
     if ((partsBefore.get(section) ?? '') === (partsNow.get(section) ?? '')) continue;
     const rule = rules.sections.find((s) => s.section === section);
