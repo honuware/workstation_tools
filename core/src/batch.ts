@@ -360,9 +360,12 @@ export function screenshotPlan(item: Item, step: number): Planned[] {
       // Sonnet: the phone captures of a changed step, and anything a script flagged; from step 1, only what's flagged.
       const closer = flagged || (step === 0 && stepChanged && isPhone(c));
       const values = captureValues(run.folder, s, c);
-      const customId = `${s.id}-${c.id}`.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 64);
-      out.push({ request: buildRequest(haiku, `h-${customId}`.slice(0, 64), values), meta: { custom_id: `h-${customId}`.slice(0, 64), request: haiku.name, model: haiku.model, step: s.id, capture: c.id, size: c.size, engine: c.engine, hash: c.hash, run: run.folder } });
-      if (closer) out.push({ request: buildRequest(sonnet, `s-${customId}`.slice(0, 64), { ...values, haiku_findings: '(not yet: this request went with Haiku\'s, in the same batch)' }), meta: { custom_id: `s-${customId}`.slice(0, 64), request: sonnet.name, model: sonnet.model, step: s.id, capture: c.id, size: c.size, engine: c.engine, hash: c.hash, run: run.folder } });
+      // A step can capture more than one screen (stepKey "C2" and "C2-person"), with the same capture ids: the
+      // custom id is made from the stepKey, as a batch with two alike is refused whole.
+      const stepKey = c.stepKey || s.id;
+      const customId = `${stepKey}-${c.id}`.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 62);
+      out.push({ request: buildRequest(haiku, `h-${customId}`.slice(0, 64), values), meta: { custom_id: `h-${customId}`.slice(0, 64), request: haiku.name, model: haiku.model, step: s.id, stepKey, capture: c.id, size: c.size, engine: c.engine, hash: c.hash, run: run.folder } });
+      if (closer) out.push({ request: buildRequest(sonnet, `s-${customId}`.slice(0, 64), { ...values, haiku_findings: '(not yet: this request went with Haiku\'s, in the same batch)' }), meta: { custom_id: `s-${customId}`.slice(0, 64), request: sonnet.name, model: sonnet.model, step: s.id, stepKey, capture: c.id, size: c.size, engine: c.engine, hash: c.hash, run: run.folder } });
     }
   }
   return out;
@@ -737,7 +740,7 @@ function writeScreenshotAnswers(r: BatchRecord, byId: Map<string, Answer>): void
   for (const meta of r.requests) {
     const a = byId.get(meta.custom_id);
     const step = (data.steps ?? []).find((s: any) => s.id === meta.step);
-    const capture = (step?.checks?.captures ?? []).find((c: any) => c.id === meta.capture);
+    const capture = (step?.checks?.captures ?? []).find((c: any) => c.id === meta.capture && (!meta.stepKey || (c.stepKey || step.id) === meta.stepKey));
     if (!a?.ok || !capture) continue;
     const parsed = parseReviewAnswer(a.text);
     if (parsed.problems.length) {

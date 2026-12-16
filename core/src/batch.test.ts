@@ -138,6 +138,26 @@ describe('what a screenshot batch sends', () => {
     expect(sent(item, 2)).toEqual(['haiku c1', 'haiku c3', 'sonnet c3']);
   });
 
+  it('gives each capture its own custom id when a step captured twice (the API refuses a batch with two alike)', async () => {
+    const item = waitingForDesign();
+    // A step that captures two screens ("C2" and "C2-person"): the same capture ids, told apart by stepKey.
+    const file = path.join(w.vault, 'media', ITEM, 'run-1', 'walkthrough.json');
+    const data = JSON.parse(readText(file));
+    const caps = data.steps[0].checks.captures;
+    caps.push(...caps.map((c: Record<string, unknown>, i: number) => ({ ...c, stepKey: 'A1-person', hash: String(i + 4).repeat(64) })));
+    fs.writeFileSync(file, JSON.stringify(data, null, 2));
+    const plan = screenshotPlan(item, 1);
+    const ids = plan.map((p) => p.meta.custom_id);
+    expect(new Set(ids).size).toBe(ids.length);
+    // The answers come back to the capture each was asked about.
+    const record = (await sendBatch('screenshots', ITEM, plan, AT)).record!;
+    const person = plan.find((p) => p.meta.custom_id.includes('person') && p.meta.capture === 'c2')!.meta.custom_id;
+    answer(record.id, OK, { [person]: 'VERDICT: findings\nCHECKS:\n- the name fits\nFINDINGS:\n- page: cut off: the name is cut off\n' });
+    await collectBatches(later(10));
+    const after = JSON.parse(readText(file)).steps[0].checks.captures;
+    expect(after.filter((c: any) => c.findings.some((f: any) => f.source === 'review')).map((c: any) => `${c.stepKey} ${c.id}`)).toEqual(['A1-person c2']);
+  });
+
   it("doesn't send a capture seen before with no open finding", () => {
     const item = waitingForDesign();
     appendSeen(seenFile(), [{ hash: H1, model: 'claude-haiku-5-5', date: '2026-12-09', status: 'passed', findings: '' }, { hash: H3, model: 'claude-haiku-5-5', date: '2026-12-09', status: 'open', findings: 'page: cut off: the card' }]);
