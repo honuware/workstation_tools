@@ -1,7 +1,8 @@
 // Turns a walkthrough run's window videos into one recording (Phase 3.1, D3):
 // a clip per Part, cut from its window's video, joined in the walkthrough's order, as
 // H.264 MP4 (Obsidian plays it inline). Then a contact sheet, 24 frames across it, to
-// look at before handing the packet over. The raw videos are deleted afterwards.
+// look at before handing the packet over. The time the per-step checks ran is left out, and a page
+// that stands still longer than a few seconds is shortened: a step is there to be read, not waited for. The raw videos are deleted afterwards.
 //
 //   node --experimental-strip-types record.mjs <run folder>   (the walkthrough stage's step 6; the frames
 //   for the model review come from checks/review.mts, which is TypeScript)
@@ -15,8 +16,51 @@ import { fileURLToPath } from 'node:url';
 export const RECORDING = 'walkthrough.mp4';
 export const CONTACT_SHEET = 'contact-sheet.jpg';
 const PAD = 0.3;
+/** Nothing happening on the page for longer than this is cut down to about this, in seconds. */
+export const LONGEST_STILL = 4;
+/** What's kept of a shortened wait before the next thing happens, so it isn't a jump. */
+const LEAD_IN = 0.5;
 
-/** The clips to cut: one per Part, padded a little each side, in the walkthrough's order. */
+/**
+ * The spans of a window's video to show between `start` and `end`: without the checks' time, and with each wait
+ * between two things happening shortened to LONGEST_STILL. A run from before these were marked is kept whole.
+ */
+export function spansToShow(start, end, skips = [], activity = null) {
+  const without = (from, to) => {
+    let spans = [[from, to]];
+    for (const skip of skips) spans = spans.flatMap(([a, b]) => (skip.end <= a || skip.start >= b ? [[a, b]] : [[a, skip.start], [skip.end, b]])).filter(([a, b]) => b > a);
+    return spans;
+  };
+  const length = (spans) => spans.reduce((n, [a, b]) => n + b - a, 0);
+  const moments = activity ? [start, ...activity.filter((t) => t > start && t < end), end] : [start, end];
+  const shown = [];
+  for (let i = 1; i < moments.length; i++) {
+    let spans = without(moments[i - 1], moments[i]);
+    if (activity && length(spans) > LONGEST_STILL) {
+      // The first seconds, then the last half second: what's between is the page standing still.
+      const trimmed = [];
+      let left = LONGEST_STILL - LEAD_IN;
+      for (const [a, b] of spans) {
+        if (left <= 0) break;
+        trimmed.push([a, Math.min(b, a + left)]);
+        left -= b - a;
+      }
+      const [a, b] = spans[spans.length - 1];
+      trimmed.push([Math.max(a, b - LEAD_IN, trimmed[trimmed.length - 1][1]), b]);
+      spans = trimmed.filter(([x, y]) => y > x);
+    }
+    shown.push(...spans);
+  }
+  const joined = [];
+  for (const [a, b] of shown) {
+    const last = joined[joined.length - 1];
+    if (last && a - last[1] < 0.01) last[1] = b;
+    else joined.push([a, b]);
+  }
+  return joined.filter(([a, b]) => b - a >= 0.08);   // two frames; less would be an empty clip
+}
+
+/** The clips to cut: each Part's spans, padded a little each side, in the walkthrough's order. */
 export function clipsFor(walkthrough) {
   const clips = [];
   walkthrough.parts.forEach((p, i) => {
@@ -24,7 +68,10 @@ export function clipsFor(walkthrough) {
     if (!video) throw new Error(`Part ${p.label}'s window '${p.window}' has no video.`);
     if (p.end === undefined || p.end === null) throw new Error(`Part ${p.label} never ended.`);
     const start = Math.max(0, p.start - PAD);
-    clips.push({ label: p.label, video, start, length: p.end + PAD - start, file: `part-${String(i + 1).padStart(2, '0')}-${p.label}.mp4` });
+    const skips = (walkthrough.skips ?? []).filter((s) => s.window === p.window);
+    spansToShow(start, p.end + PAD, skips, walkthrough.activity?.[p.window]).forEach(([from, to], n) => {
+      clips.push({ label: p.label, video, start: from, length: to - from, file: `part-${String(i + 1).padStart(2, '0')}-${p.label}-${String(n + 1).padStart(3, '0')}.mp4` });
+    });
   });
   if (!clips.length) throw new Error('The walkthrough has no Parts, so there is nothing to cut (walk.part).');
   return clips;
@@ -93,7 +140,7 @@ export function makeRecording(runFolder, { ffmpeg = findFfmpeg(), keepRaw = fals
   walkthrough.contactSheet = CONTACT_SHEET;
   walkthrough.recordingSeconds = seconds;
   writeFileSync(join(runFolder, 'walkthrough.json'), JSON.stringify(walkthrough, null, 2));
-  return { recording, seconds, parts: clips.length };
+  return { recording, seconds, parts: walkthrough.parts.length };
 }
 
 /**

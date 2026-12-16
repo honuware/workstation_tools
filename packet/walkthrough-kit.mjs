@@ -7,6 +7,8 @@
 //     a mouse dot drawn over the page (pointer-events: none, so no check or click changes);
 //   - marks where each Part starts and ends in its window's video, so record.mjs can cut a
 //     clip per Part and join them in the walkthrough's order;
+//   - marks when something happens on the page, and when its own checks run, so record.mjs can
+//     leave the waiting out of the recording;
 //   - takes a screenshot per step, named by step, tied to the step's Expect lines;
 //   - writes walkthrough.json, from which the walkthrough stage writes the note's Walkthrough section;
 //   - refuses to start within 15 minutes of midnight, and fails a run that crosses it (the
@@ -85,6 +87,8 @@ export class WalkthroughRecord {
     this.steps = [];         // { id, text, part, expects: [{ text, ok, detail }], shots: [] }
     this.notes = [];
     this.clicks = [];         // { window, step, seconds }: where each click is in its window's video
+    this.activity = {};       // window -> [seconds]: when something happened on its page, for record.mjs
+    this.skips = [];          // { window, start, end }: the checks ran here, over a page standing still
     this.openPart = null;
     this.shotCount = 0;
   }
@@ -92,6 +96,7 @@ export class WalkthroughRecord {
   addWindow(name) {
     if (this.windows[name]) throw new Error(`There's already a window called '${name}'.`);
     this.windows[name] = { startedAt: this.clock(), video: null };
+    this.activity[name] = [];
   }
 
   /** Seconds into `windowName`'s video, now. */
@@ -146,6 +151,23 @@ export class WalkthroughRecord {
     this.clicks.push({ window: windowName, step, seconds: Math.round(this.at(windowName) * 100) / 100 });
   }
 
+  /** Something happened on `windowName`'s page: a tenth of a second apart is close enough. */
+  active(windowName) {
+    const at = round(this.at(windowName));
+    const seen = this.activity[windowName];
+    if (!seen.length || at - seen[seen.length - 1] >= 0.1) seen.push(at);
+  }
+
+  /** Runs `work` (the checks) with its time marked, so every window's video leaves it out. */
+  async skipping(work) {
+    const from = Object.keys(this.windows).map((window) => ({ window, start: round(this.at(window)) }));
+    try {
+      return await work();
+    } finally {
+      for (const span of from) this.skips.push({ ...span, end: round(this.at(span.window)) });
+    }
+  }
+
   get expectCount() { return this.steps.reduce((n, s) => n + s.expects.length, 0); }
   get failures() { return this.steps.flatMap((s) => s.expects.filter((e) => !e.ok).map((e) => ({ step: s.id, ...e }))); }
 
@@ -167,6 +189,8 @@ export class WalkthroughRecord {
       steps: this.steps,
       notes: this.notes,
       clicks: this.clicks,
+      activity: this.activity,
+      skips: this.skips,
       checks: this.checkSummary ?? null,
       spelling: this.spelling ?? null,
       expectCount: this.expectCount,
@@ -214,6 +238,22 @@ export function overlay() {
     c.style.display = t ? 'block' : 'none';
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install); else install();
+}
+
+/**
+ * Says on the console when something happens on the page: a click, typing, a scroll, the mouse, or anything in the
+ * page changing (the caption too). Runs in the page, so it can't use anything from this module.
+ */
+export function watchActivity() {
+  let last = -1000;
+  const say = () => {
+    if (performance.now() - last < 100) return;
+    last = performance.now();
+    console.debug('__walkactive');
+  };
+  say();
+  for (const event of ['mousemove', 'mousedown', 'keydown', 'input', 'change', 'scroll', 'focusin']) addEventListener(event, say, { capture: true, passive: true });
+  new MutationObserver(say).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
 }
 
 /**
@@ -300,7 +340,9 @@ export async function startWalkthrough({
     async newWindow(name, options = {}) {
       const context = await browser.newContext({ viewport, recordVideo: { dir: raw, size: viewport }, ...contextOptions, ...options });
       await context.addInitScript(overlay);
+      await context.addInitScript(watchActivity);
       const page = await context.newPage();
+      page.on('console', (m) => { if (m.text() === '__walkactive' && record.windows[name]) record.active(name); });
       if (engine) {
         // Errors and slow requests while the script clicks, and where each click is in the video.
         watches.push(new PageWatch(page, { currentStep: () => (record.steps.length ? record.currentStep().id : undefined), clock }));
@@ -353,7 +395,7 @@ export async function startWalkthrough({
         const options2 = stepOptions.get(step.id) ?? {};
         // A step's first screenshot is the step's key in the baselines; a later one adds its name.
         const stepKey = step.shots.length === 1 ? step.id : `${step.id}-${slug(name || String(step.shots.length))}`;
-        await engine.checkShot({ page, stepId: step.id, stepKey, expected: options2.expected, slowPhone: Boolean(options2.slowPhone) }, step.checks);
+        await record.skipping(() => engine.checkShot({ page, stepId: step.id, stepKey, expected: options2.expected, slowPhone: Boolean(options2.slowPhone) }, step.checks));
       }
       await page.waitForTimeout(pause);
       return file;

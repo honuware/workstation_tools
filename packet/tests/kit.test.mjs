@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { captionText, checkClock, sameDay, slug, shotName, WalkthroughRecord, startWalkthrough } from '../walkthrough-kit.mjs';
-import { clipsFor, cutArgs, concatList, contactSheetArgs, findFfmpeg, makeRecording, RECORDING, CONTACT_SHEET } from '../record.mjs';
+import { clipsFor, cutArgs, concatList, contactSheetArgs, findFfmpeg, makeRecording, spansToShow, RECORDING, CONTACT_SHEET } from '../record.mjs';
 
 const at = (h, m) => new Date(2026, 11, 8, h, m, 0);
 
@@ -86,7 +86,7 @@ test('cuts a padded clip per Part, in the walkthrough\'s order, from each Part\'
     parts: [{ label: 'A', window: 'you', start: 0.1, end: 10 }, { label: 'B', window: 'kit', start: 2, end: 5 }],
   });
   assert.deepEqual(clips.map((c) => [c.label, c.video, c.start, Number(c.length.toFixed(2)), c.file]),
-    [['A', 'raw/you.webm', 0, 10.3, 'part-01-A.mp4'], ['B', 'raw/kit.webm', 1.7, 3.6, 'part-02-B.mp4']]);
+    [['A', 'raw/you.webm', 0, 10.3, 'part-01-A-001.mp4'], ['B', 'raw/kit.webm', 1.7, 3.6, 'part-02-B-001.mp4']]);
   assert.throws(() => clipsFor({ windows: {}, parts: [] }), /no Parts/);
   assert.throws(() => clipsFor({ windows: { you: 'v' }, parts: [{ label: 'A', window: 'you', start: 0 }] }), /never ended/);
   const args = cutArgs(clips[1], 'in.webm', 'out.mp4');
@@ -94,6 +94,20 @@ test('cuts a padded clip per Part, in the walkthrough\'s order, from each Part\'
   assert.equal(concatList(['C:\\a\\p1.mp4', "C:/it's.mp4"]), "file 'C:/a/p1.mp4'\nfile 'C:/it'\\''s.mp4'\n");
   assert.ok(contactSheetArgs('in.mp4', 'out.jpg', 250).includes('fps=0.1000,scale=480:-1,tile=4x6,format=yuvj420p'));
   assert.ok(contactSheetArgs('in.mp4', 'out.jpg', 5).includes('fps=5.0000,scale=480:-1,tile=4x6,format=yuvj420p'));
+});
+
+const rounded = (spans) => spans.map((s) => s.map((n) => Math.round(n * 100) / 100));
+test('the checks\' time is left out, and only a long wait is shortened', () => {
+  // A run from before this was marked: whole.
+  assert.deepEqual(spansToShow(0, 60), [[0, 60]]);
+  // 12.4a's step 2 (12/15): the screenshot at 3 s, 50 s of checks over a still page, then 1.6 s to read it.
+  assert.deepEqual(rounded(spansToShow(0, 56, [{ start: 3, end: 53 }], [0.5, 1, 2, 54.6, 55])), [[0, 3], [53, 56]]);
+  // Nothing marked as checks, but 20 s with nothing happening: its first seconds and the moment before the next thing.
+  assert.deepEqual(rounded(spansToShow(0, 30, [], [5, 25, 27])), [[0, 3.5], [4.5, 8.5], [24.5, 30]]);
+  // Something small every few seconds is never cut.
+  assert.deepEqual(spansToShow(0, 12, [], [3, 6, 9]), [[0, 12]]);
+  // A skip across the Part's start, and one that isn't in it.
+  assert.deepEqual(spansToShow(10, 13, [{ start: 5, end: 11 }, { start: 40, end: 50 }], []), [[11, 13]]);
 });
 
 test('finds ffmpeg from FFMPEG, the PATH, or WinGet\'s package', () => {
@@ -150,6 +164,33 @@ test('records two windows into one recording, with a screenshot per step and its
       assert.ok(existsSync(join(out, CONTACT_SHEET)));
       assert.equal(existsSync(join(out, 'raw')), false);
       assert.equal(JSON.parse(readFileSync(join(out, 'walkthrough.json'), 'utf8')).recording, RECORDING);
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  });
+
+test('the recording leaves out the checks\' time and a long wait, and keeps every change',
+  { skip: !havePlaywright ? `no Playwright at ${playwrightModule}` : !ffmpeg ? 'no ffmpeg' : false, timeout: 120000 }, async () => {
+    const { chromium } = await import(playwrightModule);
+    const out = mkdtempSync(join(tmpdir(), 'walk-'));
+    try {
+      const walk = await startWalkthrough({ chromium, out, pause: 300, slowMo: 0 });
+      const you = await walk.newWindow('you');
+      walk.part(you, 'A', 'Waiting');
+      await you.goto('data:text/html,<p id="t">Saved 1</p>');
+      await walk.step(you, 'A1', 'Open the page.');
+      await walk.record.skipping(() => you.waitForTimeout(8000));          // what checkShot does, 50 seconds of it
+      await you.evaluate(() => { document.querySelector('#t').textContent = 'Saved 2'; });
+      await you.waitForTimeout(9000);                                       // a step waiting on a job
+      await you.evaluate(() => { document.querySelector('#t').textContent = 'Saved 3'; });
+      await walk.shot(you, 'end');
+      await walk.finish();
+      const { activity, skips } = JSON.parse(readFileSync(join(out, 'walkthrough.json'), 'utf8'));
+      assert.equal(skips.length, 1);
+      // Both one-character changes were noticed.
+      for (const when of [skips[0].end, skips[0].end + 9]) assert.ok(activity.you.some((t) => Math.abs(t - when) < 0.6), `${when} in ${activity.you}`);
+      const { seconds } = makeRecording(out, { ffmpeg });
+      assert.ok(seconds >= 5 && seconds <= 8, `about 20 seconds of run make 6 of recording, not ${seconds}`);
     } finally {
       rmSync(out, { recursive: true, force: true });
     }
