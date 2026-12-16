@@ -19,6 +19,9 @@ import { runTextZoomCheck, sidewaysFinding } from '../checks/text-size.mts';
 import { compareLocaleText, scanDateText } from '../checks/locale.mts';
 import { startWalkthrough } from '../walkthrough-kit.mjs';
 
+// A clock that starts at noon and runs on, so these tests pass at any hour (a walkthrough won't start near midnight).
+const fromNoon = () => { const started = Date.now(); return () => new Date(2026, 11, 8, 12).getTime() + Date.now() - started; };
+
 const ui = process.env.WALK_UI ?? DEFAULT_UI;
 const playwrightFile = join(ui, 'node_modules', 'playwright', 'index.mjs');
 const missing = !existsSync(playwrightFile) ? `no Playwright at ${playwrightFile}` : false;
@@ -154,7 +157,7 @@ test('in the kit: the site-wide checks run at each step, reach the step\'s line,
   try {
     const desktop = (await loadSizes(ui)).filter((s) => s.name === 'desktop');
     const walk = await startWalkthrough({
-      chromium, out, pause: 0, slowMo: 0, title: 'Platform self-test',
+      chromium, out, pause: 0, slowMo: 0, title: 'Platform self-test', clock: fromNoon(),
       contextOptions: { locale: 'en-GB', timezoneId: 'Pacific/Auckland' },
       checks: {
         uiFolder: ui, sizes: desktop, axe: false, layoutlens: false,

@@ -9,6 +9,8 @@ import { captionText, checkClock, sameDay, slug, shotName, WalkthroughRecord, st
 import { clipsFor, cutArgs, concatList, contactSheetArgs, findFfmpeg, makeRecording, spansToShow, RECORDING, CONTACT_SHEET } from '../record.mjs';
 
 const at = (h, m) => new Date(2026, 11, 8, h, m, 0);
+// A clock that starts at noon and runs on, so these tests pass at any hour (a walkthrough won't start near midnight).
+const fromNoon = () => { const started = Date.now(); return () => at(12, 0).getTime() + Date.now() - started; };
 
 test('refuses to start within 15 minutes of midnight, and starts at any other time', () => {
   assert.throws(() => checkClock(at(23, 45)), /within 15 minutes of midnight/);
@@ -133,7 +135,7 @@ test('records two windows into one recording, with a screenshot per step and its
     const { chromium } = await import(playwrightModule);
     const out = mkdtempSync(join(tmpdir(), 'walk-'));
     try {
-      const walk = await startWalkthrough({ chromium, out, pause: 300, slowMo: 0, title: 'Kit test' });
+      const walk = await startWalkthrough({ chromium, out, pause: 300, slowMo: 0, title: 'Kit test', clock: fromNoon() });
       const you = await walk.newWindow('you');
       walk.part(you, 'A', 'Your window');
       // data: pages have no sessionStorage, so the caption comes after the navigation here.
@@ -174,7 +176,7 @@ test('the recording leaves out the checks\' time and a long wait, and keeps ever
     const { chromium } = await import(playwrightModule);
     const out = mkdtempSync(join(tmpdir(), 'walk-'));
     try {
-      const walk = await startWalkthrough({ chromium, out, pause: 300, slowMo: 0 });
+      const walk = await startWalkthrough({ chromium, out, pause: 300, slowMo: 0, clock: fromNoon() });
       const you = await walk.newWindow('you');
       walk.part(you, 'A', 'Waiting');
       await you.goto('data:text/html,<p id="t">Saved 1</p>');
@@ -200,7 +202,7 @@ test('fails the run when an Expect didn\'t hold', { skip: !havePlaywright ? 'no 
   const { chromium } = await import(playwrightModule);
   const out = mkdtempSync(join(tmpdir(), 'walk-'));
   try {
-    const walk = await startWalkthrough({ chromium, out, pause: 0, slowMo: 0 });
+    const walk = await startWalkthrough({ chromium, out, pause: 0, slowMo: 0, clock: fromNoon() });
     const you = await walk.newWindow('you');
     walk.part(you, 'A');
     await walk.step(you, 'A1', 'Open the page.');
