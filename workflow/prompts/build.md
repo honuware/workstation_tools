@@ -23,7 +23,7 @@ If the item's note has a `finding` property, the item came from triage (`createT
 - **The finding note is the plan.** Read it in place of step 2's phase: what was seen, the page, the persona, and its replay script.
 - **The replay script is the regression test.** Turn it into a test in the repo's own suite (Playwright for a page, a C++ or Angular test for an endpoint or a component). It must fail on `{base_commit}` and pass on your last commit.
 - **Step 4 becomes:** under `## Hand-over`, one line on the cause and one on the fix, instead of ticking a plan doc.
-- **Once it's committed, prove it:** `wst check finding-fixed` (two builds, through the queue: start it in the background and wait). It replays the finding in your own slot on `{base_commit}` and on `HEAD`, and remembers each result, so the closer's own check is quick.
+- **Once it's committed, prove it:** `wst check finding-fixed` (two builds, through the queue: start it in the background, then `wst wait`). It replays the finding in your own slot on `{base_commit}` and on `HEAD`, and remembers each result, so the closer's own check is quick.
 - **Don't widen it.** If the fix needs a design choice, use the section below; if it needs more than the finding describes, say so in `## Hand-over` and stop at the finding's own fix.
 
 ## A choice only Mason can make, that he'd want to see

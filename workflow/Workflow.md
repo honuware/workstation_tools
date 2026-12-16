@@ -320,7 +320,7 @@ The build queue uses the same levels for gate jobs (**Build queue**, below).
 
 ## Build queue
 
-One heavy job at a time on this machine, for every session and every repo (D2). `wst gate <gates>` queues the gates; `wst gate --status` and `--list` show the queue. The gate commands themselves are in each repo note's `## Gates`.
+One heavy job at a time on this machine, for every session and every repo (D2). `wst gate <gates>` queues the gates; `wst gate --status` and `--list` show the queue. A session starts its gates, replays and closers in the background, and `wst wait` answers the moment the last of them ends (each keeps a record in its run's `long` folder). The gate commands themselves are in each repo note's `## Gates`.
 
 - **Order:** a job carries its item's effective priority (Mason's own runs: `3 Normal` unless he gives `--priority`); oldest first among equals; a job moves up one level for every 2 hours it waits, never above `1 Urgent`. A running job is never stopped for another.
 - **A time limit:** a job is stopped, with everything it started, after **four times the gate's longest passing run on record**, never under 20 minutes or over 2 hours (2 hours with no record), and its result says so. A hung one would otherwise hold the queue for good.

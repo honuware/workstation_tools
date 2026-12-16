@@ -23,10 +23,13 @@ import { createTask, recordFinding } from './tasks.ts';
 import { batchAnswer, sendBatchCommand } from './batch.ts';
 import { tick } from './tick.ts';
 import { withLock } from './vault.ts';
+import { startLong, waitCommand } from './wait.ts';
 
 interface Outcome {
   code: number;
   out: string[];
+  /** What it printed as it went and `wst wait` repeats (a gate's result lines). */
+  results?: string[];
 }
 
 const ok = (out: string[] | string): Outcome => ({ code: 0, out: Array.isArray(out) ? out : [out] });
@@ -54,6 +57,7 @@ const COMMANDS: Record<string, (args: Args, argv: string[]) => Outcome> = {
   resume: () => ok(pause(false)),
   gate: (_a, argv) => gateCommand(parseArgs(normalizeGateArgs(argv))),
   replay: (a) => replayCommand(a),
+  wait: (a) => waitCommand(a),
   holdQueue: (a) => holdQueue(a),
   creditKey: () => ok(creditKey()),
   runSession: (a) => {
@@ -142,6 +146,7 @@ export async function main(argv: string[]): Promise<Outcome> {
 /** Runs a command and records it in the run's wst.jsonl (Workflow.md § Run records). */
 export async function runRecorded(argv: string[]): Promise<Outcome> {
   let outcome: Outcome;
+  const ended = startLong(argv, closersKnown());
   try {
     outcome = await main(argv);
   } catch (e) {
@@ -149,6 +154,7 @@ export async function runRecorded(argv: string[]): Promise<Outcome> {
     const code = e instanceof Refusal ? err.code as number : 1;
     outcome = { code, out: [err.message] };
   }
+  ended(outcome.code, [...(outcome.results ?? []), ...outcome.out]);
   const [command, ...rest] = argv;
   if (command === 'creditKey') {
     // The key itself: never recorded anywhere, only the fact that it was asked for.

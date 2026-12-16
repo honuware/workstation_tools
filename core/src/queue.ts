@@ -365,7 +365,7 @@ export function queueStatusLines(): string[] {
 }
 
 /** wst gate <gates> [--stream <folder>] [--filter <f>] [--priority 1-5] [--no-wait] [--again] [--min-free-gb n] | --status | --list */
-export function gateCommand(args: Args): { code: number; out: string[] } {
+export function gateCommand(args: Args): { code: number; out: string[]; results?: string[] } {
   if (args.list) {
     const c = loadGates();
     return { code: 0, out: ['Gates:', ...[...c.gates.values()].map((g) => `  ${g.name.padEnd(20)} ${g.label} (${g.repo})`), 'Groups:', ...[...c.groups].map(([k, v]) => `  ${k.padEnd(20)} ${v.join(', ')}`)] };
@@ -394,7 +394,7 @@ export function gateCommand(args: Args): { code: number; out: string[] } {
     stream: flag(args, 'stream'), filter: flag(args, 'filter'), priority: p ? Number(p) : undefined,
     noWait: !!args['no-wait'], minFreeGB: flag(args, 'min-free-gb') ? Number(flag(args, 'min-free-gb')) : undefined,
   });
-  return { code: results.some((r) => / FAILED: |: FAILED: /.test(r.line)) ? 1 : 0, out: [] };
+  return { code: results.some((r) => / FAILED: |: FAILED: /.test(r.line)) ? 1 : 0, out: [], results: results.map((r) => `${r.line} (log: ${r.log})`) };
 }
 
 /** Holds the queue for a `wst dev` part (dev\queue.mts): prints READY, holds until stdin closes. */
