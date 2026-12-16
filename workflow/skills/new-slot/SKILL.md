@@ -5,7 +5,7 @@ description: Set up a repo's slot ahead of time (its worktree, walkthrough datab
 
 # Make a slot (plan D1, D14)
 
-Mason asks: "make slot `b` for server_components", "set up the slots for communityfinder". The kernel makes a slot itself when an item first needs one; this sets one up ahead of time.
+Mason asks: "make slot `b` for server_components", "set up the slots for communityfinder". The kernel makes a slot's worktree and `stream.json` itself when an item first needs them; this sets everything up ahead of time.
 
 ## Before you start
 

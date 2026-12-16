@@ -194,6 +194,19 @@ export function placeSlot(folder: string, branch: string, stage: string, main: s
   if (r.code !== 0) throw new Refusal(`Couldn't put the slot ${folder} on ${target}: ${(r.stderr || r.stdout).trim()}`);
 }
 
+/**
+ * Makes a slot's worktree the first time an item needs it, on the main branch, detached (as skills\new-slot does). On
+ * 12/16 VAMP 2's library half was sent to honuware's slot b, which nobody had ever made, and blocked at once.
+ */
+export function makeSlot(repo: Repo, folder: string): void {
+  if (fs.existsSync(path.join(folder, '.git'))) return;
+  fs.mkdirSync(path.dirname(folder), { recursive: true });
+  // A worktree whose folder was deleted is still on git's list, and would refuse to be made again.
+  git(repo.folder, 'worktree', 'prune');
+  const r = git(repo.folder, 'worktree', 'add', '--quiet', '--detach', folder, repo.main);
+  if (r.code !== 0) throw new Refusal(`The slot ${folder} can't be made: ${(r.stderr || r.stdout).trim()}`);
+}
+
 export function headOf(folder: string): string {
   return folder && fs.existsSync(folder) ? revParse(folder, 'HEAD') : '';
 }
@@ -431,6 +444,7 @@ export function dispatchAgent(args: Args): string[] {
       if (dryRunOnCopy()) writeItem(item, values);
       return [`would dispatch ${item.name}: ${plan.stage}${slot ? ` in slot ${slot}` : ''}, holding ${claims.join(', ') || 'nothing'}`];
     }
+    if (slot) makeSlot(repo, folder);
     if (slot) placeSlot(folder, String(values.branch ?? prop(item, 'branch')), plan.stage, repo.main);
     const run = newRunFolder(item.name, plan.stage);
     values.run = run;

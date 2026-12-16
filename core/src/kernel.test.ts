@@ -4,12 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { close, EFFECTS } from './closers.ts';
-import { getFinding, getItem, list, listItems, num, prop, readStatus } from './items.ts';
+import { getFinding, getItem, getRepo, list, listItems, num, prop, readStatus, slotPlace } from './items.ts';
 import { parseArgs, Refusal, today, writeItem, writeNoteBody } from './kernel.ts';
 import { stopHook } from './hooks.ts';
 import { loadWorkflow } from './definitions.ts';
 import { buildPrompt } from './sessions.ts';
-import { clearPutBack, claim, dispatchAgent, escalateToHuman, getGateResults, machineStatus, nextTime, planStage, recordDecision, sessionEnded } from './state.ts';
+import { clearPutBack, claim, dispatchAgent, escalateToHuman, getGateResults, machineStatus, makeSlot, nextTime, planStage, recordDecision, sessionEnded } from './state.ts';
 import { tickFingerprint } from './tick.ts';
 import { ownershipProblems, phasesBuiltMeanwhile, stageContext, stageMarkdown, validate } from './validator.ts';
 import { createTask, nightOf, recordFinding, routeOf } from './tasks.ts';
@@ -127,6 +127,22 @@ describe('dispatchAgent and claims', () => {
     expect(prop(it, 'base_commit')).toBe(w.git(w.repo, 'rev-parse', 'master'));
     for (const f of ['start-note.md', 'start-doc.md', 'start.json', 'wst.jsonl']) expect(fs.existsSync(path.join(prop(it, 'run'), f)), f).toBe(true);
     expect(() => dispatchAgent(args('Beta 1'))).toThrow(/already running/);
+  });
+
+  it("makes a slot's worktree the first time an item needs it, and again if its folder was deleted (12/16: hw b)", () => {
+    task('Beta 1');
+    expect(dispatchAgent(args('Beta 1', '--dry-run'))[0]).toMatch(/would dispatch/);
+    const folder = slotPlace(getRepo('app'), 'a').folder;
+    expect(fs.existsSync(folder)).toBe(false);
+    dispatchAgent(args('Beta 1'));
+    const tip = w.git(w.repo, 'rev-parse', 'master');
+    expect(w.git(folder, 'rev-parse', 'HEAD')).toBe(tip);
+    expect(w.git(folder, 'branch', '--show-current')).toBe('');
+    expect(w.git(folder, 'status', '--porcelain')).toBe('');
+    expect(JSON.parse(fs.readFileSync(path.join(folder, 'stream.json'), 'utf8'))).toMatchObject({ slot: 'a', item: 'Beta 1' });
+    fs.rmSync(folder, { recursive: true, force: true });
+    makeSlot(getRepo('app'), folder);
+    expect(w.git(folder, 'rev-parse', 'HEAD')).toBe(tip);
   });
 
   it("lists a slot another repo's item holds as taken for every repo: the slots are the machine's", () => {

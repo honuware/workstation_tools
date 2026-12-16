@@ -349,7 +349,7 @@ Notifications go to the desktop always, and to the phone when `notify.json` in t
 
 ## Slots and ports
 
-Two slots, `a` and `b` (OQ-7). A slot has a long-lived worktree per repo, `C:\Users\mason\wt\{repo_short}\{slot}`. Each slot's numbers come from the repo note:
+Two slots, `a` and `b` (OQ-7). A slot has a long-lived worktree per repo, `C:\Users\mason\wt\{repo_short}\{slot}`, which `dispatchAgent` makes the first time an item needs it. Each slot's numbers come from the repo note:
 
 | Thing | Slot `a` (index 1) | Slot `b` (index 2) |
 |---|---|---|
