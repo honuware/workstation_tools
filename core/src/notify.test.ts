@@ -47,6 +47,18 @@ describe('quiet hours', () => {
   });
 });
 
+describe('a command the guard refused', () => {
+  it('waits for the 9 AM summary even by day, while a stage that stopped is told at once', async () => {
+    queueNotice({ item: 'Beta 1', key: 'guardRefused:G20', text: 'Beta 1: the stream guard refused 1 command(s) (G20: cat).' });
+    queueNotice({ item: 'Beta 1', key: 'escalateBlocked:x', text: 'Beta 1 is blocked: x.' });
+    const out = await deliver(new Date('2026-12-12T13:00:00'));
+    expect(out).toContain('held for the morning: 1');
+    expect(out).toContain('sent: Beta 1 is blocked: x.');
+    expect(out.join()).not.toContain('sent: Beta 1: the stream guard');
+    expect(readHeld().map((h) => [h.kind, h.item])).toEqual([['other', 'Beta 1']]);
+  });
+});
+
 describe('once only', () => {
   it('never sends a notice twice, even when a tick died after sending it', async () => {
     const w = makeWorld();

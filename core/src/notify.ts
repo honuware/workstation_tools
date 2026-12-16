@@ -18,6 +18,12 @@ export interface Notice { at: string; item: string; key: string; text: string; u
 /** Midnight to 9 AM local time is quiet; 11:59 PM isn't, 12:00 AM is, 9:00 AM isn't. */
 export const isQuiet = (at: Date): boolean => at.getHours() < 9;
 
+/**
+ * Waits for the 9 AM summary: anything but a security finding in quiet hours and, at any hour, a command the guard
+ * refused. It never ran and its session goes on, so there's nothing for Mason to do; a stage that stops tells him itself.
+ */
+const isHeld = (n: Notice, at: Date): boolean => !n.urgent && (isQuiet(at) || n.key.startsWith('guardRefused:'));
+
 /** What a held notice counts as in the summary line. */
 export function heldKind(key: string): 'ready' | 'decision' | 'blocked' | 'merged' | 'other' {
   const k = key.split(':')[0];
@@ -139,7 +145,7 @@ export async function deliver(at: Date = now()): Promise<string[]> {
     for (const n of notices) {
       const id = noticeId(n);
       if (sent.has(id)) continue;
-      if (isQuiet(at) && !n.urgent) {
+      if (isHeld(n, at)) {
         // Held in Status.md before it's marked done, so a tick stopped in between can't lose it; added once only.
         const h: Held = { time: displayTime(new Date(n.at)), kind: heldKind(n.key), item: n.item, text: n.text };
         const line = `${h.time} | ${h.kind} | ${h.item} | ${h.text}`;
@@ -153,7 +159,7 @@ export async function deliver(at: Date = now()): Promise<string[]> {
         lines.push(`sent: ${n.text}${problem ? ` (${problem})` : ''}`);
       }
       fs.mkdirSync(path.dirname(sentLog()), { recursive: true });
-      fs.appendFileSync(sentLog(), JSON.stringify({ id, at: localStamp(at), held: isQuiet(at) && !n.urgent }) + '\n');
+      fs.appendFileSync(sentLog(), JSON.stringify({ id, at: localStamp(at), held: isHeld(n, at) }) + '\n');
       sent.add(id);
     }
     if (held) lines.push(`held for the morning: ${held}`);

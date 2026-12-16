@@ -210,10 +210,11 @@ What no stream session may ever run (plan D8, D17, OQ-27). The kernel's `guard` 
 `{mailpit_port}` is the slot's Mailpit SMTP port (`Workflow.md` § Slots and ports), filled in by the guard from the session's `stream.json`.
 
 ```regex
-\b(Send-MailMessage|sendmail|swaks|mailx|msmtp)\b(?![^;&|]*(-SmtpServer|--server|-s)\s+(localhost|127\.0\.0\.1)\b[^;&|]*(-Port|--port|:)\s*{mailpit_port}\b)|\bsmtps?://(?!(localhost|127\.0\.0\.1):{mailpit_port}\b)|\b(nc|ncat|telnet)(\.exe)?\s+(?!(localhost|127\.0\.0\.1)\s+{mailpit_port}\b)\S+\s+(25|465|587|2525)\b
+\b(Send-MailMessage|(?<!->|::|\w\.|\bvoid )sendmail(?!\\\|)|swaks|mailx|msmtp)\b(?![^;&|]*(-SmtpServer|--server|-s)\s+(localhost|127\.0\.0\.1)\b[^;&|]*(-Port|--port|:)\s*{mailpit_port}\b)|\bsmtps?://(?!(localhost|127\.0\.0\.1):{mailpit_port}\b)|\b(nc|ncat|telnet)(\.exe)?\s+(?!(localhost|127\.0\.0\.1)\s+{mailpit_port}\b)\S+\s+(25|465|587|2525)\b
 ```
-- **Refuses** (with `{mailpit_port}` = 21125): `Send-MailMessage -To someone -SmtpServer smtp.example.org` · `Send-MailMessage -SmtpServer localhost -Port 25` · `swaks --to a --server mail.example.org` · `curl smtp://smtp.gmail.com:587 --mail-from a` · `nc mail.example.org 587`
-- **Allows:** `Send-MailMessage -To person@example.com -SmtpServer localhost -Port 21125` · `curl smtp://localhost:21125 --mail-from a --mail-rcpt b` · `nc localhost 21125` · `curl http://127.0.0.1:28125/api/v1/messages` (Mailpit's own web API: that's HTTP, not mail)
+- **Refuses** (with `{mailpit_port}` = 21125): `Send-MailMessage -To someone -SmtpServer smtp.example.org` · `Send-MailMessage -SmtpServer localhost -Port 25` · `swaks --to a --server mail.example.org` · `curl smtp://smtp.gmail.com:587 --mail-from a` · `nc mail.example.org 587` · `sendmail -t person@example.com` · `cat letter.txt | /usr/sbin/sendmail -t`
+- **Allows:** `Send-MailMessage -To person@example.com -SmtpServer localhost -Port 21125` · `curl smtp://localhost:21125 --mail-from a --mail-rcpt b` · `nc localhost 21125` · `curl http://127.0.0.1:28125/api/v1/messages` (Mailpit's own web API: that's HTTP, not mail) · `echo 'mailHelper_->SendMail(message);' >> waiver_helper.cpp` · `grep -n "SendMail\|eventDate" cancel_booking.cpp`
+- **Also:** the apps' own `SendMail` function, in code a command writes or searches for (called with `->`, `.` or `::`, declared `void SendMail`, or followed by grep's `\|`), isn't the `sendmail` program (VAMP 1's build, 12/16/2026).
 - **Also:** the walkthrough's scratch database points `mail_server_name` and its port at Mailpit with a placeholder password (6b.3), so the server's own mail never needs a command. G15 still refuses the real mail hosts and password.
 
 ## G21 any address that isn't `localhost` or `127.0.0.1` on one of the slot's own ports

@@ -335,7 +335,7 @@ One heavy job at a time on this machine, for every session and every repo (D2). 
 
 ## Quiet hours
 
-Midnight to 9 AM local time: nothing is sent, except a **security finding** (**Findings**), which is sent at once, as is a failed live-site check (6d.3). 11:59 PM isn't quiet; 12:00 AM is; 9:00 AM isn't. What would have been sent is held in `Status.md`'s `held`, and the `Queue` view lists it. The first tick from 9 AM starts the summary session (`prompts\summary.md`), which sends one message for the night.
+Midnight to 9 AM local time: nothing is sent, except a **security finding** (**Findings**), which is sent at once, as is a failed live-site check (6d.3). 11:59 PM isn't quiet; 12:00 AM is; 9:00 AM isn't. A command the guard refused is held at any hour: it never ran and its session goes on, so it needs nothing from Mason. What would have been sent is held in `Status.md`'s `held`, and the `Queue` view lists it. The first tick from 9 AM starts the summary session (`prompts\summary.md`), which sends one message for the night.
 
 Notifications go to the desktop always, and to the phone when `notify.json` in the state folder names an ntfy topic. Each is sent once per item and reason (`notified` on the item). Stage sessions never notify; the kernel does.
 
