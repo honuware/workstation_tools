@@ -80,6 +80,21 @@ describe('filing', () => {
     expect(withLock(() => fileIssues())).toEqual([]);
   });
 
+  it("queues the notes Mason makes with QuickAdd from the vault's own templates", () => {
+    const templates = path.join(import.meta.dirname, '..', '..', 'vault', 'template', 'Templates');
+    fs.mkdirSync(path.join(w.vault, 'Filed'), { recursive: true });
+    for (const [kind, title] of [['Bug', 'The menu hides'], ['Feature', 'Gift cards']]) {
+      const text = fs.readFileSync(path.join(templates, `${kind}.md`), 'utf8').replaceAll('{{TITLE}}', title).replaceAll('{{DATE:MM/DD/YYYY}}', '12/16/2026');
+      expect(text).not.toMatch(/\{\{/);
+      fs.writeFileSync(filed(title), text.replace('[[knottyyoga]]', '[[app]]'));
+    }
+    expect(withLock(() => fileIssues())).toEqual([]);
+    for (const title of ['The menu hides', 'Gift cards']) fs.writeFileSync(filed(title), setProperties(fs.readFileSync(filed(title), 'utf8'), { ready: true }));
+    expect(withLock(() => fileIssues()).sort()).toEqual(['queued: Build Gift cards', 'queued: Fix The menu hides']);
+    expect(getItem('Build Gift cards').props).toMatchObject({ status: 'queued', phase: '1', doc: filed('Gift cards'), repo: '[[app]]' });
+    expect(prop(readNote(filed('The menu hides')) as never, 'work_item')).toBe('[[Fix The menu hides]]');
+  });
+
   it('says on the note why one can\'t be queued, and queues it once that\'s put right', () => {
     const file = note({ status: 'completed', signed_off: true });
     change(file, '- [ ] File work item: Free', '- [x] File work item: Free');

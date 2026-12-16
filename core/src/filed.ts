@@ -2,6 +2,7 @@
 //   1. In a note's "Noticed, not changed" list he ticks **File work item** and signs off: the kernel makes a plan
 //      note in Filed\, where he adds what he wants.
 //   2. He ticks `ready` on it: the kernel makes a queued work item whose plan is that note.
+// He also makes one himself, with QuickAdd from the vault's Templates\Bug.md or Feature.md: step 2 is the same.
 import fs from 'node:fs';
 import path from 'node:path';
 import { getRepo, listItems, prop } from './items.ts';
@@ -66,7 +67,7 @@ export function addFileBoxes(text: string): string {
 function fileIssue(item: Item, noticed: string, title: string, repo: string): string {
   const base = cleanTitle(title) || titleFrom(noticed);
   let name = base;
-  const taken = (n: string): boolean => fs.existsSync(path.join(filedDir(), `${n}.md`)) || listItems().some((i) => i.name === `Fix ${n}`);
+  const taken = (n: string): boolean => fs.existsSync(path.join(filedDir(), `${n}.md`)) || listItems().some((i) => i.name === `Fix ${n}` || i.name === `Build ${n}`);
   for (let k = 2; taken(name); k++) name = `${base} ${k}`;
   const date = displayTime().split(' ')[0];
   const values: Record<string, string> = { title: name, item: item.name, date, noticed: safeMarkdown(noticed) };
@@ -126,7 +127,7 @@ function queueReady(dry: boolean): string[] {
       if (dry) { out.push(`would queue: ${title}`); continue; }
       before = note.text;
       const from = listItems().find((i) => i.name === linkTarget(note.props.filed_from));
-      const args: Args = { _: [], name: `Fix ${title}`, repo: linkTarget(note.props.repo), doc: file, phase: '1' };
+      const args: Args = { _: [], name: `${asString(note.props.kind) === 'Feature' ? 'Build' : 'Fix'} ${title}`, repo: linkTarget(note.props.repo), doc: file, phase: '1' };
       if (asString(note.props.priority)) args.priority = asString(note.props.priority);
       // What was noticed may be in code that isn't merged yet.
       if (from && !ENDED.has(prop(from, 'status'))) args['depends-on'] = from.name;

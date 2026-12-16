@@ -6,6 +6,7 @@ The vault for the agentic flow (plan: *Better using Claude for Agentic developme
 - `views/For you.base`: what's waiting for you, oldest first; `views/Queue.base`: what's running, what waits and why, and the machine (`Status.md`).
 - [[Project Info]]: the projects and their repos.
 - `views/Completed.base`: finished items and decisions, newest first; `views/Findings.base`: what break it and explore found, and what became of each.
-- `views/Filed.base`: issues you filed from a review note's *Noticed, not changed* list. Add your notes to one, then tick `ready` to put it in the work queue.
+- **To add work:** run **QuickAdd** and choose **Bug** or **Feature**. Fill in the note, then tick `ready` to put it in the work queue.
+- `views/Filed.base`: those notes, and the issues you filed from a review note's *Noticed, not changed* list. Nothing here is queued until `ready` is ticked.
 
-Folders: `Queued/`, `Active/`, `For you/`, `Completed/<year>/<month>/` hold the work items by state; `media/<item>/` their screenshots and recordings (kept out of git, deleted a month after sign-off); `Projects/` and `Repos/` the project and repo notes; `Class/` the Metadata Menu classes; `Templates/` the work-item template.
+Folders: `Queued/`, `Active/`, `For you/`, `Completed/<year>/<month>/` hold the work items by state; `media/<item>/` their screenshots and recordings (kept out of git, deleted a month after sign-off); `Projects/` and `Repos/` the project and repo notes; `Class/` the Metadata Menu classes; `Templates/` the templates (**Bug** and **Feature** are yours, through QuickAdd; the kernel fills in **Work item**).

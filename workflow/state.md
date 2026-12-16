@@ -114,15 +114,16 @@ Mason may set `status: dropped` (he disagrees; the same fingerprint isn't made a
 
 ## Filed issue note (`Filed\`)
 
-One note per thing Mason filed from a work item's *Noticed, not changed* list. The tick makes it from `templates\Filed issue.md` once the item is signed off and its **File work item** box is ticked. The note is the plan doc of the work item it becomes: its **Phase 1** holds what was noticed, Mason's notes and the **Done when**.
+One note per thing Mason wants done that isn't a phase of a plan. He makes it with QuickAdd, from the vault's `Templates\Bug.md` or `Templates\Feature.md`, or files it from a work item's *Noticed, not changed* list: then the tick makes it from `templates\Filed issue.md` once the item is signed off and its **File work item** box is ticked. The note is the plan doc of the work item it becomes: its **Phase 1** holds what was noticed, Mason's notes and the **Done when**.
 
 | Property | Owner | Values |
 |---|---|---|
 | `fileClass` | kernel | `Filed issue` |
+| `kind` | Mason | `Bug`, `Feature` or empty; a feature's work item is named `Build {note}`, any other's `Fix {note}` |
 | `ready` | Mason | `true` makes the work item at the next tick |
 | `priority` | Mason | as a work item's; empty means the project's |
 | `repo` | kernel, then Mason | a link to a note in `Repos\` |
-| `filed_from`, `filed_on` | kernel | a link to the item it was noticed in; a date |
+| `filed_from`, `filed_on` | kernel | a link to the item it was noticed in, or empty when Mason made the note; a date |
 | `work_item` | kernel | a link to the work item it became, or empty |
 | `problem` | kernel | why it couldn't be queued, or empty; tried again each minute while `ready` is ticked |
 
