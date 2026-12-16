@@ -4,6 +4,7 @@ The vault for the agentic flow (plan: *Better using Claude for Agentic developme
 
 - [[Work items]]: the master list, by project and priority.
 - `views/For you.base`: what's waiting for you, oldest first; `views/Queue.base`: what's running, what waits and why, and the machine (`Status.md`).
+- [[Checkups]]: what the hourly checkup found wrong and did about it, newest first. It's made the first time something is wrong.
 - [[Project Info]]: the projects and their repos.
 - `views/Completed.base`: finished items and decisions, newest first; `views/Findings.base`: what break it and explore found, and what became of each.
 - **To add work:** run **QuickAdd** and choose **Bug** or **Feature**. Fill in the note, then tick `ready` to put it in the work queue.

@@ -19,6 +19,7 @@ Until Phase 10 switches over, the PowerShell in this repo still runs everything,
 | `prompts\breakit.md`, `explore.md`, `breakit-fix.md`, `breakit-review.md`, `design-fix.md` | their sessions | The checking stages: hostile test plan then attempt; explore as one persona; the fixes and the fix's review |
 | `prompts\triage.md`, `screenshot-haiku.md`, `screenshot-sonnet.md`, `frames.md`, `words.md`, `design.md`, `opportunities.md`, `platform-text.md` | Message Batches requests | One question in, one answer out, no tools; fixed instructions first (`Workflow.md` § Batch requests) |
 | `Design rules.md`, `Personas.md`, `Proposed rules.md` | the design, break-it, explore and sorting requests | Mason edits these; a change reruns scenarios 14 and 18 |
+| `prompts\checkup.md` | the hourly checkup's session | Finding out why work stopped, and putting it right |
 | `prompts\plan-to-tasks.md`, `judge.md`, `summary.md` | their sessions | Touches line to work items; the judge; the 9 AM summary |
 | `agents\*.md` | stages, as subagents | `gate-log-reader`, `hot-file-merge-check`, `decision-options`, `touches-line` |
 | `skills\*\SKILL.md` | you or a session | Runbooks: `new-slot`, `register-tick`, `check-repo-notes`, `explain` |

@@ -219,7 +219,7 @@ function resumeStage(item: Item, args: Args): string[] {
   return [`resumed ${item.name}'s ${prop(item, 'stage')} (resume ${resumes} of ${limit})`, `run folder: ${run}`];
 }
 
-interface LastAttempt { run: string; head: string; ended: string; unmet: string[] }
+interface LastAttempt { run: string; head: string; ended: string; unmet: string[]; note?: string }
 
 /**
  * The attempt before this one, when it was at the same stage: where the stage started, why it ended, and what its
@@ -246,7 +246,7 @@ export function lastAttempt(run: string, stage: string, folder: string, head: st
     /* half a line: the runner was stopped while writing it */
   }
   // A branch that was rebased since no longer holds the old start.
-  return { run, head: started && isAncestor(folder, started, head) ? started : '', ended: String(json('end.json').reason ?? ''), unmet };
+  return { run, head: started && isAncestor(folder, started, head) ? started : '', ended: String(json('end.json').reason ?? ''), unmet, note: String(json('put-back.json').note ?? '') };
 }
 
 /** What a new attempt is told first, so it carries on and doesn't do the stage over. */
@@ -259,6 +259,7 @@ function lastAttemptText(item: Item, last: LastAttempt, head: string): string {
     passed.length
       ? `- **Gates already passed on \`${head.slice(0, 9)}\`:** ${passed.map((r) => `${r.gate} (${r.line})`).join('; ')}. Don't run them again unless you commit something.`
       : `- **Gates:** none has passed on \`${head.slice(0, 9)}\` yet.`,
+    ...(last.note ? [`- **Why it was put back:** ${last.note.replace(/\s+/g, ' ').slice(0, 1500)}`] : []),
     ...(last.unmet.length ? ['- **Unmet when it last tried to finish** (some may be done since; check each):', ...last.unmet.map((u) => `  - ${u.replace(/\s+/g, ' ').slice(0, 700)}`)] : []),
     '',
   ].join('\n');

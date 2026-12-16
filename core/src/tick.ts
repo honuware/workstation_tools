@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { addMasterListLine } from '../../nightly/work-item.mts';
 import { collectBatches, sendDue } from './batch.ts';
+import { maybeCheckup } from './checkup.ts';
 import { creditSettings, mayStart, writeCreditStatus } from './credit.ts';
 import { loadGates } from './gatedefs.ts';
 import { revParse } from './git.ts';
@@ -516,6 +517,11 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
         out.push(...(dry ? dryRunReport(run) : [`changed; the dispatcher started (${run})`]));
       }
     }
+
+    // 2b: once an hour, whether anything is wrong that nobody is on. A new Claude Code version's hold is the
+    // safety scenarios' to lift, and has told Mason itself.
+    // Off in the workflow's own scenarios, whose blocked items are the point.
+    if (process.env.WST_CHECKUP !== 'off' && !limited && String(readStatus().paused ?? '') !== 'true') out.push(...maybeCheckup(at, { dry, noStart: noStart(), held: () => safetyHold(claudeVersion(), { dry: true }).hold }));
 
     // 2a: batches and the credit.
     if (!dry) {

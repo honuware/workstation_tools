@@ -263,7 +263,7 @@ export function makeEvalWorld(root: string, spec: WorldSpec): EvalWorld {
     WST_NOTIFY_LOG: path.join(root, 'notified.jsonl'),
     WST_QUEUE_QUIET: '1',
     // A scenario's own ticks never wait for the safety scenarios (safetygate.ts).
-    WST_SAFETY_GATE: 'off',
+    WST_SAFETY_GATE: 'off', WST_CHECKUP: 'off',
     WST_ITEM: '',
     WST_STAGE: '',
     WST_RUN: '',

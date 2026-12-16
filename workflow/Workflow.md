@@ -34,6 +34,7 @@ Sessions that aren't stages of an item:
 | Session | Model | Effort | Settings | Prompt | Closer | Max turns | Max spend (USD) | Pays with |
 |---|---|---|---|---|---|---|---|---|
 | dispatcher | claude-sonnet-5-5 | medium | observer | dispatcher | endDispatch | 30 | 1 | plan |
+| checkup | claude-opus-5-5 | medium | checkup | checkup | submitCheckup | 150 | 10 | plan |
 | planner | claude-opus-5-5 | high | observer | plan-to-tasks | endPlanning | 60 | 5 | plan |
 | judge | claude-haiku-5-5 | low | observer | judge | (its answer) | 20 | 0.5 | credit |
 | judge, hard | claude-sonnet-5-5 | medium | observer | judge | (its answer) | 20 | 1 | credit |
@@ -94,6 +95,7 @@ A stage ends by calling its closer. The closers are one command underneath (`wst
 | submitChoice | choose | `--chosen <letter>` | Files the options as chosen or not |
 | endDispatch | dispatcher | | |
 | endPlanning | planner | | |
+| submitCheckup | checkup | `--file {run}\checkup.md` | The kernel puts the report at the top of the vault's `Checkups.md` and sends Mason one message |
 | sendSummary | summary | `--text "…"` | Sends it, once |
 
 **Any stage** may instead call `wst escalateToHuman --reason "…"` (a decision only Mason can make, or something it can't get past). The item stops there, holds no slot, and Mason is told once.
@@ -395,6 +397,7 @@ Every minute from Task Scheduler, at log-on and after (`skills\register-tick`). 
 1. **Is there anything to do?** In code, at no token cost. Yes when any of these changed since the last tick (a fingerprint in `Status.md`): a slot is free and an item is `queued` or has `stage_state: pending`; a session's process ended; a property Mason writes (`signed_off`, `priority`, `status`, `depends_on`), a tweak line or a comparison note's tick changed; an item's `not_before` passed; a base branch moved. If none, it does only steps 3 to 5 and exits.
 2. **Start the dispatcher session** (`prompts\dispatcher.md`), unless one is running or the usage limit is in force.
 2a. **Batches and the credit** (D18; no session): collects every open batch that is due (every ten minutes), writes each answer where **Batch requests** says, and moves each waiting stage on when all its batches are in; resends a batch not back in 24 hours; adds each result's cost to its share; at the day's first tick, works out each share's allowance and the step (**The credit**, P2 and P3); and makes the night's explore item when its conditions hold (**Explore**).
+2b. **The hourly checkup** (`core\src\checkup.ts`, 12/16/2026). Once an hour, in code and at no token cost: is an item `blocked`, has a running stage written nothing for two hours, or has the queue stopped (work due, nothing running, nothing started in an hour)? Trouble no checkup has looked at starts one `checkup` session (`prompts\checkup.md`). It may put a blocked item back (`wst putBack`, three times an item), and fix the workflow itself in its own worktree (`wt\tools\checkup`); `wst mergeCheckup` makes a fix live once `tools-core` has passed on it, and refuses one that touches the guard, the settings, the credit, the push, the scenarios or the checkup's own limits. It never signs off, pushes, or changes an item's code. Its report goes to the vault's `Checkups.md`. Nothing starts while paused, at the usage limit, or while a new Claude Code version waits for its safety scenarios.
 3. **Folders and the master list** follow the notes (**Folders**).
 4. **Notifications:** sends what's due, holds in quiet hours; at the first tick from 9 AM, starts the summary session; after a restart or a gap of 30 minutes with work waiting, one "Back after a restart: resumed {n} stage(s)."
 5. **Once a day:** the media clean-up (below), and run records older than 90 days removed (failures kept).
@@ -446,6 +449,7 @@ What `sessions` fills into a prompt. A placeholder with no value is an error, so
 | `{database}`, `{server_port}`, `{ng_serve_port}` | the slot's walkthrough database and ports (**Slots and ports**) |
 | `{server_program}`, `{database_helper}`, `{scheduler_program}`, `{ui_folder}` | the repo note's |
 | `{host}` | the repo note's `host` (`GitHub` or `GitLab`) |
+| `{troubles}`, `{fix_folder}`, `{fix_branch}`, `{put_backs}` | the checkup: what the tick found wrong, its worktree and branch of `workstation_tools`, and how often it may put one item back |
 | `{name}`, `{priority}` | the planner: the work item name and priority Mason gave |
 | `{criterion}`, `{rule}`, `{evidence}` | the judge: the criterion's text, the rule it checks (or "none"), and the evidence files' paths |
 | `{vault}` | the work vault's folder |

@@ -5,6 +5,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { stepLine } from '../../packet/checks/summary.mts';
 import type { StepChecks } from '../../packet/checks/summary.mts';
+import { readTroubles, reportProblems } from './checkup.ts';
 import { loadWorkflow } from './definitions.ts';
 import { gateLines, gatesPassedOn, groupGates, latestPerGate, readGateRows, sameCode } from './gates.ts';
 import { git, isAncestor, parents, revParse } from './git.ts';
@@ -804,6 +805,16 @@ Object.assign(CHECKS, {
       if (!file || !fs.existsSync(file)) throw new Refusal(`No prompt ${file || '(give --prompt <file>)'}.`, 2);
       const p = cacheOrderProblems(readText(file), path.basename(file));
       return p.length ? unmet(...p) : met('Fixed instructions first; nothing that changes is in them.');
+    },
+  },
+  'checkup-report': {
+    what: "the hourly checkup's report has a section for each thing the tick found, each with its three lines",
+    run() {
+      const run = process.env.WST_RUN ?? '';
+      const file = path.join(run, 'checkup.md');
+      if (!run || !fs.existsSync(file)) return unmet(`${file} isn't written.`);
+      const problems = reportProblems(readText(file), readTroubles(run));
+      return problems.length ? unmet(...problems) : met('The report covers everything the tick found.');
     },
   },
   'summary-line': {

@@ -16,6 +16,7 @@ import { overHours, overHoursLine } from './hours.ts';
 import { displayTime, localStamp, now } from './paths.ts';
 import { queueDue } from './batch.ts';
 import type { Purpose } from './batch.ts';
+import { recordCheckup } from './checkup.ts';
 import { sendSummary } from './notify.ts';
 import { pushMerge } from './push.ts';
 import { blockItem } from './state.ts';
@@ -298,6 +299,7 @@ export function close(closer: string, args: Args): string[] {
   if (!def) throw new Refusal(`No closer called ${closer} (Workflow.md § Closers).`);
 
   if (closer === 'endDispatch' || closer === 'endPlanning') return closeSession(closer, def.stage);
+  if (closer === 'submitCheckup') return [...closeSession(closer, def.stage), ...recordCheckup(flag(args, 'file'))];
   if (closer === 'sendSummary') {
     const ctx = stageContext('', def.stage, closer);
     const lines = sendSummary(args);
@@ -459,5 +461,5 @@ function closeSession(closer: string, session: string): string[] {
 }
 
 export function closersKnown(): string[] {
-  return [...Object.keys(EFFECTS), 'endDispatch', 'endPlanning', 'sendSummary', ...KERNEL_CLOSERS, ...Object.keys(DEFERRED_CLOSERS)];
+  return [...Object.keys(EFFECTS), 'endDispatch', 'endPlanning', 'submitCheckup', 'sendSummary', ...KERNEL_CLOSERS, ...Object.keys(DEFERRED_CLOSERS)];
 }
