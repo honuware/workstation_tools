@@ -27,7 +27,7 @@ beforeEach(() => {
   process.env.WST_CLAUDE = claude;
   fs.writeFileSync(path.join(w.vault, 'Repos', 'workstation_tools.md'), [
     '---', 'fileClass: Repo', 'project: "[[Knotty]]"', 'short_name: tools', `folder: ${JSON.stringify(w.repo)}`, 'main_branch: master', 'gates: tools-item', 'slots: 2', '---', '# workstation_tools', '',
-    '## Gates', '', '### Groups', '', '| Group | Gates, in order |', '|---|---|', '| `tools-core` | `tools-core-win`, `tools-core-linux` |', '',
+    '## Gates', '', '### Groups', '', '| Group | Gates, in order |', '|---|---|', '| `tools-item` | `tools-core-linux` |', '',
   ].join('\n'));
 });
 afterEach(() => {
@@ -212,9 +212,9 @@ describe('making a fix live', () => {
     const head = w.commit(checkupFolder(), 'greeting.txt', 'hello there\n', 'A friendlier greeting');
     expect(() => putBack(parseArgs(['A', '--reason', 'y']))).toThrow(/isn't live yet/);
     expect(() => mergeCheckup()).toThrow(/isn't tested/);
+    w.gate('Hourly checkup', head, 'tools-core-linux', false);
+    expect(() => mergeCheckup()).toThrow(/isn't tested/);
     w.gate('Hourly checkup', head, 'tools-core-linux', true);
-    expect(() => mergeCheckup()).toThrow(/not run on .*tools-core-win/);
-    w.gate('Hourly checkup', head, 'tools-core-win', true);
     expect(mergeCheckup()[0]).toContain('A friendlier greeting');
     expect(w.git(w.repo, 'rev-parse', 'HEAD')).toBe(head);
     expect(fs.readFileSync(path.join(w.repo, 'greeting.txt'), 'utf8')).toContain('hello there');
@@ -227,7 +227,7 @@ describe('making a fix live', () => {
     inCheckup();
     fs.mkdirSync(path.join(checkupFolder(), 'workflow'), { recursive: true });
     const head = w.commit(checkupFolder(), 'workflow/guard.md', 'looser\n', 'Loosen the guard');
-    for (const g of ['tools-core-linux', 'tools-core-win']) w.gate('Hourly checkup', head, g, true);
+    w.gate('Hourly checkup', head, 'tools-core-linux', true);
     expect(() => mergeCheckup()).toThrow(/Only Mason may change workflow\/guard\.md/);
     const files = ['core/src/guard.ts', 'core/src/push.test.ts', 'core/src/checkup.ts', 'workflow/settings/build.json', 'workflow/prompts/merge.md', 'core/package.json'];
     expect(protectedFiles([...files, 'core/src/criteria.ts', 'workflow/prompts/build.md'])).toEqual(files);

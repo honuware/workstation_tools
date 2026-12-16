@@ -7,7 +7,7 @@ remote: https://github.com/honuware/workstation_tools.git
 host: GitHub
 main_branch: master
 git_access: commit
-ci: none (wst gate tools-core)
+ci: none (wst gate tools-item)
 gates: tools-item
 slots: 2
 server_port:
@@ -97,7 +97,7 @@ docker run --rm --name {container} --cpuset-cpus={cpuset} -v "{repo_folder_docke
 | Group | Gates, in order |
 |---|---|
 | `tools-core` | `tools-core-win`, `tools-core-linux` |
-| `tools-item` | `tools-core-linux`: an item's gate (this note's `gates`, OQ-40: Linux only) |
+| `tools-item` | `tools-core-linux`: the gate for every change, an item's, the hourly checkup's or by hand (this note's `gates`, OQ-40: Linux only). `tools-core-win` runs once a night on `master` (`nightly\windows.mts`; you asked for it on 12/16/2026) |
 
 ## Git
 

@@ -12,8 +12,9 @@ plan is `Better using Claude for Agentic development.md` in
   `core\src\notify.ts` writes at run time.
 - `wst` is `node --experimental-strip-types core\src\wst.ts`; `wst.cmd` and `wst` are its shims.
   `wst help` lists the commands.
-- Tests: `wst gate tools-core` runs both gates through the build queue: `tools-core-win` (tsc,
-  vitest, then the node tests outside `core`) and `tools-core-linux` (tsc and vitest in Docker).
+- Tests: `wst gate tools-item` for every change: tsc and vitest in Docker, Linux only. Never run the
+  Windows gate, `tools-core-win` (tsc, vitest, then the node tests outside `core`), per change: it
+  runs once a night on `master` (`nightly\windows.mts`).
   By hand: `npx vitest run src/<file>.test.ts` in `core`, and
   `node --no-warnings --experimental-strip-types --test <files>` for the `.mts` tests (name the
   files or globs; node 22 doesn't take a folder). Every change ships with tests. Result-line

@@ -22,7 +22,7 @@ const MSVC_LOG = [
 ].join('\r\n');
 
 test('the night runs every repo on Windows, honuware first, each C++ gate then its UI\'s, and nothing else', () => {
-  assert.deepEqual(NIGHT_REPOS.flatMap((r) => r.gates), ['hw-win', 'ky-win', 'ky-ui-win', 'cf-win', 'cf-ui-win', 'hwui-win']);
+  assert.deepEqual(NIGHT_REPOS.flatMap((r) => r.gates), ['hw-win', 'ky-win', 'ky-ui-win', 'cf-win', 'cf-ui-win', 'hwui-win', 'tools-core-win']);
 });
 
 test('a night whose master hasn\'t moved since the last run doesn\'t run, and says why', () => {

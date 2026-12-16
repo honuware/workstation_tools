@@ -20,9 +20,9 @@ import { displayTime, localStamp, now, stateDir, toolsDir, workVault, worktreeRo
 import { excludeStreamJson, sessionState, startSession } from './sessions.ts';
 import { getSection, readText, withLock, writeText } from './vault.ts';
 
-/** The repo the checkup may fix, the gates a fix must pass (Windows too: the kernel runs there), and the name its gate results go by. */
+/** The repo the checkup may fix, the gates a fix must pass (Linux only, as every change; Windows is nightly), and the name its gate results go by. */
 const TOOLS = 'workstation_tools';
-const FIX_GATES = 'tools-core';
+const FIX_GATES = 'tools-item';
 const FIX_ITEM = 'Hourly checkup';
 const EVERY_MS = 60 * 60_000;
 /** A stage's record silent this long: longer than any one gate may take with a wait in the queue. */

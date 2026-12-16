@@ -135,7 +135,7 @@ The result line is `gate.ps1`'s (`Format-GateResult`): the label, then the count
 |---|---|
 | `hw` | `hw-win`, `hw-linux` |
 | `hw-item` | `hw-linux`: an item's gate (this note's `gates`) |
-| `nightly-win` | `hw-win`, `ky-win`, `ky-ui-win`, `cf-win`, `cf-ui-win`, `hwui-win`: the nightly Windows run |
+| `nightly-win` | `hw-win`, `ky-win`, `ky-ui-win`, `cf-win`, `cf-ui-win`, `hwui-win`, `tools-core-win`: the nightly Windows run |
 
 A group's gates run one at a time, in this order. A honuware change an app needs is usually checked with `hw,ky-cpp` (or `hw,cf-win,cf-linux`) from the app's stream.
 

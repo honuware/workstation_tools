@@ -263,7 +263,7 @@ itself.)
 ## Tests
 
 ```powershell
-wst gate tools-core       # tsc and vitest on Windows and Linux, and the node tests on Windows
+wst gate tools-item       # tsc and vitest on Linux, for every change; Windows, and the node tests there, run once a night
 ```
 
 The kernel's tests (`core\src\*.test.ts`) make a scratch vault, repo and bare remote in the
