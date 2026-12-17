@@ -49,11 +49,18 @@ export function planStage(item: Item, items: Item[], requested: string): Plan {
   const stage = prop(item, 'stage');
   const stageState = prop(item, 'stage_state');
   if (requested === 'restack') {
-    if (status !== 'active' || stageState === 'running') throw new Refusal(`${item.name} is ${status}${stageState ? ` (${stage} ${stageState})` : ''}; a restack starts only on an active item between stages.`);
+    // One that waits for Mason is restacked only when what it was built on has completed and it can't merge without
+    // (settleMergedBases): while its base is still changing, it stays where he is reading it.
+    const reviewed = status === 'for-you' && stageState === 'done';
+    if (reviewed) {
+      const waits = list(item, 'depends_on').map(linkTarget).filter((d) => items.some((i) => i.name === d && prop(i, 'status') !== 'completed'));
+      if (waits.length) throw new Refusal(`${item.name} waits for Mason; it's restacked once ${waits.join(' and ')} has completed.`);
+    }
+    if ((status !== 'active' && !reviewed) || stageState === 'running') throw new Refusal(`${item.name} is ${status}${stageState ? ` (${stage} ${stageState})` : ''}; a restack starts only on an active item between stages.`);
     const restacks = prop(item, 'restacks_on') === today() ? num(item, 'restacks_today') : 0;
     if (restacks >= budget(ctx().workflow, 'restacks_today')) throw new Refusal(`${item.name} has been restacked ${restacks} times today; held until tomorrow.`);
     // A restack that stopped part way is started again: the stage to go back to is the one it already saved.
-    const resume = stage === 'restack' ? prop(item, 'resume_stage') || 'review' : stage;
+    const resume = reviewed ? 'for-you' : stage === 'restack' ? prop(item, 'resume_stage') || 'review' : stage;
     return { stage: 'restack', status: 'active', key: 'movedBase', values: { resume_stage: resume } };
   }
   let plan: Plan;

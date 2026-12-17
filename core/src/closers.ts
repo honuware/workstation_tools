@@ -243,6 +243,10 @@ export const EFFECTS: Record<string, Effect> = {
     }
     const resume = prop(item, 'resume_stage');
     if (!resume) throw new Refusal(`${item.name} has no resume_stage to go back to.`);
+    // It came from Mason and its code is the same: back to him, with his sign-off as it was.
+    if (resume === 'for-you') {
+      return { key: 'restackSame', values: { ...counted, status: 'for-you', stage_state: 'done', resume_stage: '' }, lines: [`${item.name} goes back to Mason${asBool(item.props.signed_off) ? ', signed off: its merge is next' : ''}.`] };
+    }
     return to(resume, 'restackSame', { ...counted, resume_stage: '' }, `${item.name} goes back to ${resume}.`);
   },
 

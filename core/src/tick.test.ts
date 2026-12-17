@@ -14,7 +14,7 @@ import { stateDir } from './paths.ts';
 import { budget, loadWorkflow } from './definitions.ts';
 import { browserSession, buildPrompt, modelName } from './sessions.ts';
 import { dispatchAgent } from './state.ts';
-import { afterDispatch, folderFor, maybeExplore, mediaCleanup, nightChecksDue, openFindings, pruneRuns, stagesNow, syncFolders, tick, tickFingerprint, tickLock, windowsNightDue } from './tick.ts';
+import { afterDispatch, folderFor, maybeExplore, mediaCleanup, nightChecksDue, openFindings, pruneRuns, settleMergedBases, stagesNow, syncFolders, tick, tickFingerprint, tickLock, windowsNightDue } from './tick.ts';
 import { readNote, setProperties, withLock } from './vault.ts';
 
 const WST = path.join(import.meta.dirname, 'wst.ts');
@@ -218,6 +218,34 @@ describe('the idle check', () => {
     withLock(() => writeStatus({ usage_limit_until: '2026-12-11T16:00:00', last_summary: '12/11/2026' }));
     writeItemNote(w, 'Beta 1', {});
     expect((await tick(parseArgs([]))).out.join('\n')).toMatch(/changed; the usage limit is in force until/);
+  });
+});
+
+describe('an item whose base has merged', () => {
+  it('counts as built on the main branch, so its sign-off can merge (12/17: two waited for good)', () => {
+    const w = makeWorld();
+    w.git(w.repo, 'checkout', '--quiet', '-b', 'claude/app/under');
+    const inMain = w.commit(w.repo, 'under.txt', 'under\n', 'Under');
+    w.git(w.repo, 'checkout', '--quiet', '-b', 'claude/app/rewritten');
+    const notInMain = w.commit(w.repo, 'old.txt', 'old\n', 'Rewritten before it merged');
+    w.git(w.repo, 'checkout', '--quiet', 'master');
+    w.git(w.repo, 'merge', '--quiet', '--no-ff', '-m', 'Merge under', 'claude/app/under');
+    const waits = { status: 'for-you', stage: 'design', stage_state: 'done', signed_off: true, waiting: 'needs a restack' };
+    writeItemNote(w, 'Under', { status: 'for-you', stage: 'design', stage_state: 'done', branch: 'claude/app/under', base: 'master' }, 'For you');
+    writeItemNote(w, 'Rewritten', { status: 'completed', branch: 'claude/app/rewritten', base: 'master' }, 'Completed/2026/12');
+    writeItemNote(w, 'Over', { ...waits, branch: 'claude/app/over', base: 'claude/app/under', base_commit: inMain }, 'For you');
+    writeItemNote(w, 'Over a rewrite', { ...waits, branch: 'claude/app/over-2', base: 'claude/app/rewritten', base_commit: notInMain }, 'For you');
+    const settle = (dry = false) => withLock(() => settleMergedBases(dry));
+    expect(settle()).toEqual([]); // Under is in the main branch, and its CI isn't green yet.
+    const under = getItem('Under').path;
+    fs.writeFileSync(under, setProperties(fs.readFileSync(under, 'utf8'), { status: 'completed' }));
+    expect(settle(true)).toEqual(['would settle: Over is built on master now that Under has merged']);
+    expect(prop(getItem('Over'), 'base')).toBe('claude/app/under');
+    settle();
+    expect(prop(getItem('Over'), 'base')).toBe('master');
+    expect(prop(getItem('Over'), 'waiting')).toBe('');
+    expect(prop(getItem('Over'), 'signed_off')).toBe('true');
+    expect(prop(getItem('Over a rewrite'), 'base')).toBe('claude/app/rewritten');
   });
 });
 

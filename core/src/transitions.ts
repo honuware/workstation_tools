@@ -49,7 +49,7 @@ export const T = {
   ciRed: ['active / ci', 'submitCi `--state red`', 'blocked / ci'],
   movedBase: ['any active / any', 'a moved base, seen by the dispatcher', 'active / restack'],
   restackChanged: ['active / restack', 'submitRestack `--code-changed true`', 'active / review (sign-off cleared)'],
-  restackSame: ['active / restack', 'submitRestack `--code-changed false`', 'the stage it was going to next (`resume_stage`)'],
+  restackSame: ['active / restack', 'submitRestack `--code-changed false`', 'the stage it was going to next (`resume_stage`); one that came from `for-you` goes back there, its sign-off kept'],
   optionsReady: ['waiting-options / build', 'every option is option-ready', 'waiting-options / compare when dispatched'],
   comparison: ['waiting-options / compare', 'submitComparison', 'waiting-choice / compare'],
   optionTicked: ['waiting-choice / compare', 'Mason ticks an option', 'waiting-choice / choose when dispatched'],

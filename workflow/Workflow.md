@@ -144,7 +144,7 @@ The kernel allows only these. Anything else is refused, with this table's line f
 | active / ci | submitCi `--state red` | blocked / ci | "{item}: CI failed on {short_commit} after the push. Merges in {repo} wait for you." |
 | any active / any | a moved base, seen by the dispatcher | active / restack | |
 | active / restack | submitRestack `--code-changed true` | active / review (sign-off cleared) | "{item}: its restack changed its code, so it goes back through review; your sign-off is cleared." (only if it was signed off) |
-| active / restack | submitRestack `--code-changed false` | the stage it was going to next (`resume_stage`) | |
+| active / restack | submitRestack `--code-changed false` | the stage it was going to next (`resume_stage`); one that came from `for-you` goes back there, its sign-off kept | |
 | waiting-options / build | every option is option-ready | waiting-options / compare when dispatched | |
 | waiting-options / compare | submitComparison | waiting-choice / compare | "{item}: choose between {n} options." |
 | waiting-choice / compare | Mason ticks an option | waiting-choice / choose when dispatched | |
@@ -168,6 +168,7 @@ The kernel allows only these. Anything else is refused, with this table's line f
 - **A repo whose note has a problem** (`wst check repos`, `skills\check-repo-notes`) gets nothing started: `dispatchAgent` refuses with the problem, and the `Queue` view's Machine table lists it (`Status.md`'s `repo_problems`).
 - **Releasing a slot.** Whenever an item stops holding its slot (any closer in the table that leaves it waiting for Mason or for options, `escalateToHuman`, `release`), its worktree must be detached: the stage detaches it as its last step, and the kernel runs `git -C {folder} checkout --detach` if it didn't (only if nothing is uncommitted there; otherwise the item is blocked with "uncommitted changes left in slot {slot}").
 - **Requeue after a rejected base** (`wst requeue <item> --kept <name> --reason "…"`): the dispatcher first renames the branch to `{branch}-on-rejected-base-{yyyymmdd}`; the kernel records that name in `previous_branch`, clears `branch`, `base`, `base_commit`, `stage`, `stage_state`, `holds` and the stage budgets, and sets `status: queued`. A running stage is never interrupted: the requeue waits for its closer.
+- **An item in `for-you` whose base has merged** counts as built on the main branch when its `base_commit` is in it: the tick sets `base`, and the merge takes in what's new. Only one whose base was rewritten before it merged is restacked from `for-you`.
 - **A restack that changes the code clears `signed_off`** (the table above), and tells Mason only if it had been ticked.
 
 ## Pushing (OQ-27)

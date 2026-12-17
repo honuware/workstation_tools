@@ -14,7 +14,7 @@ import { checkTurn, clearPutBack, claim, dispatchAgent, escalateToHuman, getGate
 import { blockNotice, folderFor, tickFingerprint } from './tick.ts';
 import { ownershipProblems, phasesBuiltMeanwhile, stageContext, stageMarkdown, validate } from './validator.ts';
 import { createTask, nightOf, recordFinding, routeOf } from './tasks.ts';
-import { makeWorld } from './testing/world.ts';
+import { makeWorld, writeItemNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 import { getSection, linkTarget, readNote, setProperties, setSection, withLock, writeText } from './vault.ts';
 import { localStamp, workflowDir } from './paths.ts';
@@ -452,6 +452,25 @@ describe('a closer', () => {
     fs.writeFileSync(file, setProperties(fs.readFileSync(file, 'utf8'), { resume_stage: 'walkthrough' }));
     const move = EFFECTS.submitRestack(item('Beta 1'), args('--code-changed', 'false'), '');
     expect(move.values).toMatchObject({ base_commit: moved, stage: 'walkthrough' });
+  });
+
+  it('restacks an item that waits for Mason only once its base has completed, and gives it back signed off (12/17)', () => {
+    task('Beta 1');
+    const { folder } = startBuild('Beta 1');
+    w.commit(folder, 'mine.txt', 'mine\n', 'Mine');
+    writeItemNote(w, 'Under', { status: 'active', stage: 'review', stage_state: 'running', branch: 'claude/app/under' }, 'Active');
+    const file = item('Beta 1').path;
+    fs.writeFileSync(file, setProperties(fs.readFileSync(file, 'utf8'), { status: 'for-you', stage: 'design', stage_state: 'done', signed_off: true, depends_on: ['[[Under]]'] }));
+    expect(() => planStage(item('Beta 1'), listItems(), 'restack')).toThrow(/once Under has completed/);
+    const under = item('Under').path;
+    fs.writeFileSync(under, setProperties(fs.readFileSync(under, 'utf8'), { status: 'completed' }));
+    const plan = planStage(item('Beta 1'), listItems(), 'restack');
+    expect(plan).toMatchObject({ stage: 'restack', status: 'active', values: { resume_stage: 'for-you' } });
+    fs.writeFileSync(file, setProperties(fs.readFileSync(file, 'utf8'), { status: 'active', stage: 'restack', stage_state: 'running', resume_stage: 'for-you' }));
+    const same = EFFECTS.submitRestack(item('Beta 1'), args('--code-changed', 'false'), '');
+    expect(same.values).toMatchObject({ status: 'for-you', stage_state: 'done', resume_stage: '' });
+    expect(same.values).not.toHaveProperty('signed_off');
+    expect(EFFECTS.submitRestack(item('Beta 1'), args('--code-changed', 'true'), '').values).toMatchObject({ stage: 'review', signed_off: false });
   });
 
   it('goes back to the stage it came from when a restack is started a second time', () => {

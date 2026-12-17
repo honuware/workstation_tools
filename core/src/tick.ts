@@ -15,7 +15,7 @@ import { collectBatches, sendDue } from './batch.ts';
 import { checkupsTurn, maybeCheckup } from './checkup.ts';
 import { creditSettings, mayStart, writeCreditStatus } from './credit.ts';
 import { loadGates } from './gatedefs.ts';
-import { revParse } from './git.ts';
+import { isAncestor, revParse } from './git.ts';
 import { comparisonFor, FINISHED, getRepo, list, listItems, num, openTweaks, prop, readStatus, waitsTooLong, writeStatus } from './items.ts';
 import type { Item } from './items.ts';
 import { newRunFolder, Refusal, writeItem } from './kernel.ts';
@@ -73,6 +73,27 @@ export function tickFingerprint(at: Date = now()): string {
   const mason = hash(items.map((i) => [i.name, prop(i, 'signed_off'), prop(i, 'priority'), prop(i, 'status'), list(i, 'depends_on'), openTweaks(i).length,
     list(i, 'options').length || prop(i, 'status') === 'waiting-choice' ? comparisonFor(i.name)?.ticked ?? '' : '']).sort());
   return `${kernel}:${mason}`;
+}
+
+/**
+ * An item that waits for Mason, built on an item that has since merged as it was: it is built on the main branch now,
+ * and its merge takes in what's new. Left on the old base it needed a restack, which starts only on an active item:
+ * on 12/17 two signed-off fixes could never have merged. Under the lock.
+ */
+export function settleMergedBases(dry = false): string[] {
+  const out: string[] = [];
+  const items = listItems();
+  for (const item of items) {
+    const base = prop(item, 'base');
+    if (prop(item, 'status') !== 'for-you' || !base || !prop(item, 'base_commit')) continue;
+    const under = items.find((i) => i.name !== item.name && prop(i, 'branch') === base);
+    if (!under || prop(under, 'status') !== 'completed') continue;
+    const repo = getRepo(linkTarget(item.props.repo));
+    if (base === repo.main || !isAncestor(repo.folder, prop(item, 'base_commit'), `refs/heads/${repo.main}`)) continue;
+    out.push(`${dry ? 'would settle' : 'settled'}: ${item.name} is built on ${repo.main} now that ${under.name} has merged`);
+    if (!dry) writeItem(item, { base: repo.main, waiting: '', waiting_since: '' });
+  }
+  return out;
 }
 
 /**
@@ -528,6 +549,7 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
 
     // What Mason ticked to file, and the filed issues he marked ready: before the fingerprint, as a new item is news.
     out.push(...withLock(() => fileIssues(dry)));
+    out.push(...withLock(() => settleMergedBases(dry)));
 
     // 1 and 2: the dispatcher, when something changed.
     const fingerprint = tickFingerprint(at);
