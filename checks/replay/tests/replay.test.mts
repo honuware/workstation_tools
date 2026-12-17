@@ -1,7 +1,8 @@
 // node --no-warnings --experimental-strip-types --test checks/replay/tests/replay.test.mts
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { onSlotDatabase, replayLine, usesUi } from '../run.mts';
+import { createServer } from 'node:http';
+import { onSlotDatabase, replayLine, uiPortTaken, usesUi } from '../run.mts';
 
 test('a script that reads REPLAY_UI_URL gets the site, whichever slot its fallback names', () => {
   const inSlotB = "const BASE = process.env.REPLAY_UI_URL || 'http://localhost:4220';";
@@ -28,4 +29,16 @@ test("a script written in another slot runs on this slot's database", () => {
   // Its own slot's, another app's, Mason's own, and a longer name are left as they are.
   assert.equal(onSlotDatabase(inSlotB, 'stream_ky_b'), inSlotB);
   for (const other of ["'stream_cf_b'", "'knottyyoga'", "'stream_ky_bookings'"]) assert.equal(onSlotDatabase(other, 'stream_ky_a'), other);
+});
+
+test("a site already answering on the slot's UI port isn't taken for the build's", async () => {
+  const stray = createServer((_req, res) => res.end('<app-root></app-root>'));
+  await new Promise<void>((done) => stray.listen(0, done));
+  const port = (stray.address() as { port: number }).port;
+  try {
+    assert.match(await uiPortTaken(port), new RegExp(`^REPLAY error: something already answers on port ${port}`));
+  } finally {
+    await new Promise((done) => stray.close(done));
+  }
+  assert.equal(await uiPortTaken(port), '');
 });

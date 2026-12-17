@@ -32,13 +32,26 @@ function position(folder: string): string {
   }
 }
 
+async function answers(port: number): Promise<boolean> {
+  try { return (await fetch(`http://localhost:${port}/`, { signal: AbortSignal.timeout(3000) })).ok; } catch { return false; }
+}
+
 async function waitForPort(port: number, seconds: number): Promise<boolean> {
   const deadline = Date.now() + seconds * 1000;
   while (Date.now() < deadline) {
-    try { if ((await fetch(`http://localhost:${port}/`, { signal: AbortSignal.timeout(3000) })).ok) return true; } catch { /* not yet */ }
+    if (await answers(port)) return true;
     await new Promise((r) => setTimeout(r, 2000));
   }
   return false;
+}
+
+/**
+ * Why the replay can't start its own ng serve, or ''. Something already answering on the slot's UI port isn't
+ * this build's site, and waiting for the port would take it as ours: on 12/16 a break-it session's patched copy
+ * of the UI, left serving on 4220, answered a replay of "the UI does not compile", which read as not reproduced.
+ */
+export async function uiPortTaken(port: number): Promise<string> {
+  return (await answers(port)) ? `REPLAY error: something already answers on port ${port} (a server left running?); it isn't this build's site, so nothing was replayed on it` : '';
 }
 
 function killTree(pid: number | undefined): void {
@@ -143,6 +156,8 @@ export async function main(argv: string[]): Promise<number> {
     const stream = JSON.parse(readFileSync(join(folder, 'stream.json'), 'utf8').replace(/^\uFEFF/, '')) as { ui?: { port?: number } };
     const uiPort = stream.ui?.port ?? 0;
     if (scripts.some((s) => usesUi(readFileSync(s, 'utf8'), uiPort))) {
+      const taken = await uiPortTaken(uiPort);
+      if (taken) { console.log(taken); return 2; }
       ui = spawn(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'serve:stream'], { cwd: join(folder, 'ui'), stdio: 'ignore', shell: process.platform === 'win32', windowsHide: true, detached: process.platform !== 'win32' });
       if (!(await waitForPort(uiPort, 240))) { console.log(`REPLAY error: ng serve didn't answer on ${uiPort}`); return 2; }
     }
