@@ -145,13 +145,15 @@ function checkMayStart(item: Item, repo: Repo): void {
 /**
  * Finish before starting: a new item takes a slot only when the items already started don't need them all. One
  * that waits for a batch has given its slot back for now, and wants it again in minutes: on 12/15 a new item
- * took Beta 12.4f's that way, one stage before its review. An urgent item may still go first. One that has waited
+ * took Beta 12.4f's that way, one stage before its review. An urgent item waits only for the urgent ones
+ * already started. One that has waited
  * over an hour isn't about to want its slot: on 12/16 five items stuck at design kept fourteen from starting, with
  * both slots empty, from 7:41 AM on.
  */
 export function checkTurn(item: Item, repo: Repo, items: Item[]): void {
-  if (prop(item, 'status') !== 'queued' || prop(item, 'priority').startsWith('1')) return;
-  const started = items.filter((i) => i.name !== item.name && ['active', 'waiting-batch'].includes(prop(i, 'status')) && prop(i, 'stage') !== 'ci' && !waitsTooLong(i, now()));
+  if (prop(item, 'status') !== 'queued') return;
+  const urgent = (i: Item): boolean => prop(i, 'priority').startsWith('1');
+  const started = items.filter((i) => i.name !== item.name && ['active', 'waiting-batch'].includes(prop(i, 'status')) && prop(i, 'stage') !== 'ci' && !waitsTooLong(i, now()) && (!urgent(item) || urgent(i)));
   if (started.length >= Math.max(repo.slots, 1)) throw new Refusal(`${item.name} waits its turn: ${started.map((i) => i.name).join(' and ')} started first and finish first.`);
 }
 

@@ -189,6 +189,13 @@ describe('dispatchAgent and claims', () => {
     set('A2', { waiting_since: since(5) });
     set('Now 1', { priority: '1 Urgent' });
     expect(dispatchAgent(args('Now 1', '--dry-run'))[0]).toMatch(/would dispatch Now 1/);
+    // It passes the others, not the urgent ones already started: those finish first too (the VAMP items, 12/16).
+    set('A1', { priority: '1 Urgent' });
+    expect(dispatchAgent(args('Now 1', '--dry-run'))[0]).toMatch(/would dispatch Now 1/);
+    set('A2', { priority: '1 Urgent' });
+    expect(() => dispatchAgent(args('Now 1'))).toThrow(/Now 1 waits its turn: A1 and A2 started first/);
+    set('A1', { priority: '' });
+    set('A2', { priority: '' });
     // Waiting for Mason isn't waiting for a slot: the next item starts.
     set('A2', { status: 'for-you', stage: '', stage_state: '' });
     expect(dispatchAgent(args('A3', '--dry-run'))[0]).toMatch(/would dispatch A3/);

@@ -144,7 +144,7 @@ database or volume; the tick keeps its answer in `Status.md`.
 
 ## Slots
 
-Two slots per repo, `a` and `b` (plan D1). A slot has a long-lived worktree,
+Two slots, `a` and `b` (plan D1), and `c` for the repos whose note says `slots: 3`. A slot has a long-lived worktree,
 `C:\Users\mason\wt\<short name>\<slot>`, with its own build tree, Linux volumes (the gates'
 names ending `-a`), ports (server +100 per slot, `ng serve` and walkthrough +10) and
 walkthrough database (`stream_<short>_<slot>`), all from the repo's note.

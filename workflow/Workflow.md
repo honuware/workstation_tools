@@ -314,7 +314,7 @@ The order the dispatcher picks in (D14):
 5. then its place in `Work items.md`;
 6. then `queued`, oldest first.
 
-**Finish before starting:** a `queued` item isn't started while the items already started (`active` or `waiting-batch`) need every slot, whatever the order above says; only a `1 Urgent` one may go first. An item that has waited on a batch for over an hour no longer counts: new ones start, so a batch that isn't coming never leaves the slots empty. `dispatchAgent` refuses it ("waits its turn"): record that as its waiting reason.
+**Finish before starting:** a `queued` item isn't started while the items already started (`active` or `waiting-batch`) need every slot, whatever the order above says; only a `1 Urgent` one may go first, and it waits for the urgent ones already started. An item that has waited on a batch for over an hour no longer counts: new ones start, so a batch that isn't coming never leaves the slots empty. `dispatchAgent` refuses it ("waits its turn"): record that as its waiting reason.
 
 The build queue uses the same levels for gate jobs (**Build queue**, below).
 
@@ -349,9 +349,9 @@ Notifications go to the desktop always, and to the phone when `notify.json` in t
 
 ## Slots and ports
 
-Two slots, `a` and `b` (OQ-7). A slot has a long-lived worktree per repo, `C:\Users\mason\wt\{repo_short}\{slot}`, which `dispatchAgent` makes the first time an item needs it. Each slot's numbers come from the repo note:
+As many slots as the repo note's `slots` says: `a`, `b` and `c` for Knotty Yoga and its libraries since 12/16, `a` and `b` elsewhere (OQ-7). They're the machine's, not a repo's: an item in slot `a` takes it for every repo. A slot has a long-lived worktree per repo, `C:\Users\mason\wt\{repo_short}\{slot}`, which `dispatchAgent` makes the first time an item needs it. Each slot's numbers come from the repo note:
 
-| Thing | Slot `a` (index 1) | Slot `b` (index 2) |
+| Thing (slot `c` is index 3, and so on) | Slot `a` (index 1) | Slot `b` (index 2) |
 |---|---|---|
 | Server port | `server_port` + 100 | `server_port` + 200 |
 | `ng serve` port | `ng_serve_port` + 10 | `ng_serve_port` + 20 |
