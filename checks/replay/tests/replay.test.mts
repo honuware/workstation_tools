@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { doesNotCompile, onSlotDatabase, replayLine, stopListener, uiPortTaken, usesUi } from '../run.mts';
+import { doesNotCompile, onSlotDatabase, replayBuild, replayLine, stopListener, uiPortTaken, usesUi } from '../run.mts';
 
 test('a script that reads REPLAY_UI_URL gets the site, whichever slot its fallback names', () => {
   const inSlotB = "const BASE = process.env.REPLAY_UI_URL || 'http://localhost:4220';";
@@ -59,4 +59,11 @@ test("a server an earlier session left on the slot's UI port is stopped", async 
   await ended;
   assert.match(said.join(), new RegExp(`stopped a server left on port ${port}, process ${stray.pid}`));
   assert.equal(await uiPortTaken(port), '');
+});
+
+test("a co-dev slot's replay builds with its honuware mounted, like its own build", () => {
+  const slot = { app: { name: 'knottyyoga' } as never, volume: 'ky-a-codev', honuware: 'C:/wt/server_components/a' };
+  const seen: unknown[][] = [];
+  replayBuild((...a: unknown[]) => { seen.push(a); return null; }, slot, 'C:/wt/ky/a');
+  assert.deepEqual(seen[0], [slot.app, 'C:/wt/ky/a', 'ky-a-codev', 'C:/wt/server_components/a']);
 });

@@ -20,6 +20,7 @@ import { option, TOOLS } from '../shared/slot.mts';
 
 type SlotServer = typeof import('../../streams/slot-server.mts');
 type Docker = typeof import('../../dev/docker.mts');
+type SlotOf = import('../../streams/slot-server.mts').Slot;
 
 function git(folder: string, ...args: string[]): string {
   return execFileSync('git', ['-C', folder, ...args], { encoding: 'utf8' }).trim();
@@ -153,6 +154,11 @@ async function replayOne(server: SlotServer, slot: ReturnType<SlotServer['readSl
   return replayLine(run.status, output, answers);
 }
 
+/** The slot's build, as its own build does it: a co-dev slot's volume is configured for the honuware it mounts. */
+export function replayBuild<T>(build: (app: SlotOf['app'], folder: string, volume: string, honuware?: string) => T, slot: Pick<SlotOf, 'app' | 'volume' | 'honuware'>, folder: string): T {
+  return build(slot.app, folder, slot.volume, slot.honuware);
+}
+
 export async function main(argv: string[]): Promise<number> {
   const folder = option(argv, 'slot');
   const scripts = option(argv, 'script').split('|').filter(Boolean);
@@ -172,7 +178,7 @@ export async function main(argv: string[]): Promise<number> {
       git(folder, '-c', 'advice.detachedHead=false', 'checkout', '--detach', commit);
       log(`STEP checkout exit=0 (${git(folder, 'rev-parse', '--short', 'HEAD')})`);
     }
-    const build = buildCommand(slot.app, folder, slot.volume);
+    const build = replayBuild(buildCommand, slot, folder);
     log(`> docker ${formatCommand(build.args)}`);
     const built = spawnSync('docker', build.args, { stdio: 'inherit' });
     log(`STEP build exit=${built.status ?? 1}`);
