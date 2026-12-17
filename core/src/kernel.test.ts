@@ -498,6 +498,15 @@ describe('a closer', () => {
     // A blocked merge doesn't hold up the others.
     fs.writeFileSync(file, setProperties(fs.readFileSync(file, 'utf8'), { status: 'blocked' }));
     expect(planStage(item('Second'), listItems(), '').stage).toBe('merge');
+    // Unless it's on master and not pushed: what's merged on top of it can't be pushed before it is (12/17, VAMP 2).
+    w.git(w.repo, 'checkout', '--quiet', '-b', 'claude/app/first');
+    w.commit(w.repo, 'first.txt', 'first\n', 'First');
+    w.git(w.repo, 'checkout', '--quiet', 'master');
+    expect(planStage(item('Second'), listItems(), '').stage).toBe('merge');
+    w.git(w.repo, 'merge', '--quiet', '--no-ff', '-m', 'Merge First', 'claude/app/first');
+    expect(() => planStage(item('Second'), listItems(), '')).toThrow(/First is merged into app but not pushed/);
+    w.git(w.repo, 'push', '--quiet', 'origin', 'master');
+    expect(planStage(item('Second'), listItems(), '').stage).toBe('merge');
   });
 
   it('goes back to the stage it came from when a restack is started a second time', () => {

@@ -83,6 +83,8 @@ export function planStage(item: Item, items: Item[], requested: string): Plan {
       // the two refused at its push (12/17: two fixes came free while VAMP 1 was merging).
       const under = items.find((i) => i.name !== item.name && linkTarget(i.props.repo) === repo && prop(i, 'status') === 'active' && prop(i, 'stage') === 'merge');
       if (under) throw new Refusal(`${under.name} is being merged into ${repo}; merges in ${repo} go one at a time.`);
+      const held = items.find((i) => i.name !== item.name && linkTarget(i.props.repo) === repo && mergedUnpushed(i));
+      if (held) throw new Refusal(`${held.name} is merged into ${repo} but not pushed (${prop(held, 'blocked_reason')}); a merge on top of it couldn't be pushed either.`);
       const merging = holdersOf(`merge:${repo}`, item.name, items);
       if (merging.length) throw new Refusal(`${merging[0].name}'s push to ${repo} isn't green yet; merges in ${repo} wait for it.`);
       plan = { stage: 'merge', status: 'active', key: 'signedOff', values: {} };
@@ -126,6 +128,17 @@ function hotClaims(item: Item, repo: Repo, items: Item[]): string[] {
   }
   for (const f of files) claims.push(f === 'everything' ? everything : `hot:${repo.name}:${f}`);
   return claims;
+}
+
+/**
+ * A blocked merge that's already on the main branch here and not on the remote's. One made on top of it carries its
+ * commits, and push.ts pushes an item's own only (12/17: VAMP 6 started on VAMP 2's, whose push a check had refused).
+ */
+export function mergedUnpushed(item: Item): boolean {
+  if (prop(item, 'status') !== 'blocked' || prop(item, 'stage') !== 'merge' || !prop(item, 'branch')) return false;
+  const repo = getRepo(linkTarget(item.props.repo));
+  const tip = revParse(repo.folder, `refs/heads/${prop(item, 'branch')}`);
+  return !!tip && isAncestor(repo.folder, tip, `refs/heads/${repo.main}`) && !isAncestor(repo.folder, tip, `origin/${repo.main}`);
 }
 
 /**
