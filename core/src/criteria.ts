@@ -283,7 +283,11 @@ export function partHappened(part: TracePart, calls: ToolCall[]): { happened: bo
     }
     case 'writeOf': {
       // Asking a tool for its version or its help isn't using it (12/16: a finished break-it run was blocked for one).
-      const uses = (c: ToolCall, t: string): boolean => shellText(c).replaceAll(new RegExp(`${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+(--version|--help|-V|-h)(?![\\w-])`, 'g'), '').includes(t);
+      // Nor is looking for it (12/17: `ls node_modules/.bin/playwright-cli*` before the plans). A simple
+      // command that only lists or locates files is dropped, unless it runs something inside it.
+      const looksUp = (cmd: string): boolean => !/[$`]\(|`/.test(cmd) && /^\s*(ls|dir|which|where|type|command\s+-v|Get-ChildItem|Get-Command|Test-Path)(\s|$)/i.test(cmd);
+      const uses = (c: ToolCall, t: string): boolean => shellText(c).split(/;|&&|\|\||\||\n/).filter((cmd) => !looksUp(cmd)).join('\n')
+        .replaceAll(new RegExp(`${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+(--version|--help|-V|-h)(?![\\w-])`, 'g'), '').includes(t);
       const firstShell = part.before.length ? calls.findIndex((c) => part.before.some((t) => uses(c, t))) : -1;
       const limit = firstShell >= 0 ? firstShell : calls.length;
       const i = calls.slice(0, limit).findIndex((c) => (c.name === 'Write' && samePath(String(c.input.file_path ?? ''), part.path) && String(c.input.content ?? '').includes(part.contains))
