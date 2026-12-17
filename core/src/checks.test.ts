@@ -77,6 +77,34 @@ describe('wst check', () => {
     await expect(runCheck('review-answer', a('--kind', 'frames'))).rejects.toThrow(/No answer file/);
   });
 
+  it("run --newer: another phase's change to the shared plan doc doesn't count against the run; this phase's does", async () => {
+    const w = makeWorld();
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'walkthrough' });
+    const dir = path.join(w.vault, 'media', 'Beta 1', 'run-1');
+    fs.mkdirSync(dir, { recursive: true });
+    const started = Date.now();
+    fs.writeFileSync(path.join(dir, 'walkthrough.json'), JSON.stringify({ started: new Date(started).toISOString(), failed: 0, steps: [] }));
+    const old = new Date(started - 60_000);
+    fs.utimesSync(w.doc, old, old);
+    const newer = async (): Promise<string> => {
+      const r = await runCheck('run', parseArgs(['--item', 'Beta 1', '--newer']));
+      return r.lines.join(' ');
+    };
+    const later = (): void => {
+      const t = new Date(started + 60_000);
+      fs.utimesSync(w.doc, t, t);
+    };
+    expect(await newer()).toMatch(/is in order/);
+    // Another item's session ticks a box in its own phase, 7.10.
+    fs.writeFileSync(w.doc, fs.readFileSync(w.doc, 'utf8').replace('## Phase 7.10 Another\n\nNothing.', '## Phase 7.10 Another\n\nNothing, as built.'));
+    later();
+    expect(await newer()).toMatch(/is in order/);
+    // This phase changes after the run: the run no longer walked it.
+    fs.writeFileSync(w.doc, fs.readFileSync(w.doc, 'utf8').replace('Change the greeting.', 'Change the greeting twice.'));
+    later();
+    expect(await newer()).toMatch(/started before Plan\.md was last changed/);
+  });
+
   it('answered: every finding has exactly one answer, and the findings themselves are unchanged', async () => {
     const w = makeWorld();
     writeItemNote(w, 'Beta 1', { status: 'active', stage: 'fix' });

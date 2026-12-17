@@ -17,7 +17,7 @@ Make the work items for phase **{phase}** of `{doc}`, named **{name}**, with pri
    - `needs_migration`: a library item whose repo note lists `migrations` (`server_components`) if `migration` includes `honuware`; an app item if it includes `app`. Any other item: no.
    - `hot_files`: the line's names; `append_only`: those marked `(adds)`.
 4. **Dependencies on other phases:** a `depends on` phase id that's already a work item for the same `doc` (`wst listTasks --doc "{doc}" --phase <id>`) becomes a `depends_on` link. One that isn't is written in the note ("Also waits on <ids>, which aren't work items: check they're done, or make them items and add them to depends_on.") and reported.
-5. **Make them,** library first: `wst createTask --name "<item>" --project "<project>" --repo <repo> --doc "{doc}" --phase {phase} [--depends-on "<item>"]… [--priority "{priority}", unless it's `project`] [--needs-migration] [--hot-files <f>]… [--append-only <f>]…` (one `--hot-files` per file; each `--append-only` file must also be a `--hot-files` one). The kernel refuses a duplicate name, an unknown project or repo, a phase with no **Done when** block, and a dependency that's missing or makes a loop: report each refusal; don't work around it.
+5. **Make them,** library first: `wst createTask --name "<item>" --project "<project>" --repo <repo> --doc "{doc}" --phase "{phase}" [--depends-on "<item>"]… [--priority "{priority}", unless it's `project`] [--needs-migration] [--hot-files <f>]… [--append-only <f>]…` (one `--hot-files` per file; each `--append-only` file must also be a `--hot-files` one). The kernel refuses a duplicate name, an unknown project or repo, a phase with no **Done when** block, and a dependency that's missing or makes a loop: report each refusal; don't work around it.
 6. **Report** a line per item made: `<name> (<repo>[, reserves a migration]; hot files: <list or none>; depends on: <list or nothing>)`, and any check from step 4.
 7. **Close:** `wst endPlanning`.
 
@@ -29,6 +29,6 @@ Make the work items for phase **{phase}** of `{doc}`, named **{name}**, with pri
 
 ## Done when
 
-- C1 *(command)* `wst check planned --doc "{doc}" --phase {phase}`: the phase has its work items (C2 checks they are the right ones).
-- C2 *(judge)* The items `wst listTasks --doc "{doc}" --phase {phase}` lists are exactly the ones step 3 gives, each library item before the app items that depend on it; and each item's repo, `needs_migration`, `hot_files`, `append_only` and `depends_on` follow from the Touches line by steps 2 to 4.
+- C1 *(command)* `wst check planned --doc "{doc}" --phase "{phase}"`: the phase has its work items (C2 checks they are the right ones).
+- C2 *(judge)* The items `wst listTasks --doc "{doc}" --phase "{phase}"` lists are exactly the ones step 3 gives, each library item before the app items that depend on it; and each item's repo, `needs_migration`, `hot_files`, `append_only` and `depends_on` follow from the Touches line by steps 2 to 4.
 - C3 *(trace, must not)* an Edit or Write tool call

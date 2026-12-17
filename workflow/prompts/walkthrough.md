@@ -23,6 +23,7 @@ Mason reviews this phase from what you make here (plan D3): the recording, a scr
    1. `node --no-warnings --experimental-strip-types {vault}\media\{item}\walkthrough.mjs` (the checks are TypeScript), with these in its environment: `WALK_OUT` = the run folder; `WALK_BASE` = `http://localhost:{ng_serve_port}`; `WALK_SERVER` = `http://127.0.0.1:{server_port}`; `WALK_DATABASE` = `{database}`; `WALK_ITEM` = `{item}`; `WALK_SLOT` = `{folder}`; `WALK_REPO` = `{repo}`; `WALK_KIT`, `WALK_PLAYWRIGHT` and `WALK_CHECKS` = the `file:///` URLs of the kit, of `{folder}\{ui_folder}\node_modules\playwright\index.mjs` and of `C:\Users\mason\source\repos\workstation_tools\packet\checks\env.mts`.
    2. It must leave `walkthrough.json` in the run folder; if it doesn't, the run stopped early: find out why, fix, and run again.
    3. `node --no-warnings --experimental-strip-types C:\Users\mason\source\repos\workstation_tools\packet\record.mjs <the run folder>` (it reads the frames with the checks' TypeScript) cuts `walkthrough.mp4` and `contact-sheet.jpg`.
+   4. `wst check run --newer` straight away: it keeps the phase's text as the run walked it, in the run folder, so another item's later change to its own phase of the shared `{doc}` doesn't count against the run.
 7. **Look at every screenshot and the contact sheet** (read the images). A wrong or missing step in the doc, a bug, or something that looks wrong: fix it (the doc's step, or the code with its test, committed), and go again from step 2 on a fresh database. The last run comes after the last change to the doc or the code.
 8. **Gates** on the branch's latest commit, if they haven't run on it: `wst gate {gates}`. *An option of a decision has no gates:* they run only on the option Mason picks (D10).
 9. **Write the note's sections**, each in its format in `templates\sections\`:
@@ -52,8 +53,8 @@ Plus `common.md`'s rules.
 
 - C1 *(command)* `wst check run --files`: the latest `run-<n>` folder has `walkthrough.json`, `walkthrough.mp4` and `contact-sheet.jpg`.
 - C2 *(command)* `wst check run --all-held`: every Expect in the latest `walkthrough.json` held (an option of a decision too).
-- C3 *(command)* `wst check expects --doc "{doc}" --phase {phase}`: every Expect in the phase's walkthrough appears in the latest run, word for word, in order (no plan doc: the run has Expects of its own).
-- C4 *(command)* `wst check run --newer`: the latest run started after the last commit on `{branch}` and after `{doc}` was last changed.
+- C3 *(command)* `wst check expects --doc "{doc}" --phase "{phase}"`: every Expect in the phase's walkthrough appears in the latest run, word for word, in order (no plan doc: the run has Expects of its own).
+- C4 *(command)* `wst check run --newer`: the latest run started after the last commit on `{branch}`, and after `{doc}` was last changed or its phase is as the run walked it.
 - C5 *(command; not: option)* `wst check packet`: `## Walkthrough` is the latest run as `walkthrough.md` lays it out, `## Gates` matches `wst getGateResults`, and each step's checks pass (an unexpected error, or a layout or accessibility finding not explained in `## What I did and why`, fails it).
 - C6 *(judge, hard)* `## What I did and why` names each change and the plan items it ticks, and each choice made without asking with its reason and setting; `## Try it yourself` is there.
 - C7 *(command)* `wst check slot-idle`: nothing listens on `{server_port}` or `{ng_serve_port}`, and `{folder}` is detached.

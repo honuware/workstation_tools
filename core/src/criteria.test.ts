@@ -293,3 +293,29 @@ describe('the plan-doc check (D5)', () => {
     expect(docProblems(doc, doc.replace('- a', '- [x] a'), '2')[0]).toMatch(/outside phase 2/);
   });
 });
+
+describe("the prompts' command criteria", () => {
+  it('keep a value with a space in it as one argument', () => {
+    // A phase is often "Phase 3", and a doc or an item's name has spaces: unquoted, the check gets "Phase" and "3".
+    const spaced = { phase: 'Phase 3', doc: 'C:\\a b\\Plan.md', item: 'VAMP 3 Email a class', name: 'VAMP 3 Email a class', option_of: 'VAMP 6 x' };
+    const dir = path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts');
+    const broken: string[] = [];
+    for (const f of fs.readdirSync(dir).filter((f) => f.endsWith('.md'))) {
+      for (const c of parseDoneWhen(fs.readFileSync(path.join(dir, f), 'utf8')).filter((c) => c.kind === 'command')) {
+        let clauses: ReturnType<typeof parseCommand> = [];
+        try {
+          clauses = parseCommand(c.text);
+        } catch {
+          continue; // not a stage's criterion (an example in a reference prompt)
+        }
+        for (const clause of clauses) {
+          const args = splitCommand(fillPlaceholders(clause.command, spaced, false).text);
+          for (const [k, v] of Object.entries(spaced)) {
+            if (clause.command.includes(`{${k}}`) && !args.some((a) => a.includes(v))) broken.push(`${f} ${c.id}: {${k}}`);
+          }
+        }
+      }
+    }
+    expect(broken).toEqual([]);
+  });
+});

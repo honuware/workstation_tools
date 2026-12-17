@@ -104,6 +104,33 @@ export function latestRun(item: string, vault = workVault(), previous = false): 
   return { number: n, folder, embed: `media/${item}/run-${n}`, data: JSON.parse(readText(path.join(folder, 'walkthrough.json'))) };
 }
 
+/**
+ * Whether the plan doc's text the run walked is still the doc's: the doc is unchanged since the run started,
+ * or its phase is. The doc is shared by every item of the plan, and another item's session changes its own
+ * phase while this one waits; only this phase's text is what the run walked. The phase as it stood is kept in
+ * the run folder (`plan-phase.md`) the first time the doc is seen unchanged since the run, so a later change to
+ * another phase doesn't count against the run, and a change to this one still does.
+ */
+function phaseUnchangedSince(run: Run, doc: string, phase: string | undefined, started: number): boolean {
+  const kept = path.join(run.folder, 'plan-phase.md');
+  let now: string | null = null;
+  if (phase) {
+    try {
+      const lines = readText(doc).split(/\r?\n/);
+      const s = phaseSection(lines, phase);
+      now = lines.slice(s.start, s.end).join('\n');
+    } catch {
+      now = null; // no such phase: only the whole doc's time can say
+    }
+  }
+  // Read before the time: a doc unchanged after the read was this text when the run started.
+  if (started >= fs.statSync(doc).mtimeMs) {
+    if (now !== null && !fs.existsSync(kept)) fs.writeFileSync(kept, now);
+    return true;
+  }
+  return now !== null && fs.existsSync(kept) && readText(kept) === now;
+}
+
 const pad = (n: number): string => String(n).padStart(2, '0');
 function runTime(iso: string): string {
   const d = new Date(iso);
@@ -356,7 +383,7 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
         const commit = Number(git(c.folder, 'log', '-1', '--format=%ct').stdout.trim()) * 1000;
         if (commit && started < commit) problems.push(`run-${run.number} started before the last commit.`);
         const doc = c.values.doc;
-        if (doc && fs.existsSync(doc) && started < fs.statSync(doc).mtimeMs) problems.push(`run-${run.number} started before ${path.basename(doc)} was last changed.`);
+        if (doc && fs.existsSync(doc) && !phaseUnchangedSince(run, doc, c.values.phase, started)) problems.push(`run-${run.number} started before ${path.basename(doc)} was last changed, and its phase isn't known to be as the run saw it.`);
       }
       return problems.length ? unmet(...problems) : met(`run-${run.number} is in order.`);
     },
