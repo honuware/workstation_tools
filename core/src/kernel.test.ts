@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { putBack } from './checkup.ts';
 import { close, EFFECTS } from './closers.ts';
 import { getFinding, getItem, getRepo, list, listItems, num, prop, readStatus, slotPlace } from './items.ts';
 import { parseArgs, Refusal, today, writeItem, writeNoteBody } from './kernel.ts';
@@ -339,14 +340,16 @@ describe('a closer', () => {
     expect(outbox).toMatch(/Beta 1 is blocked/);
   });
 
-  it("sends the stage back once on the judge's fail, then blocks", () => {
+  it("sends the stage back three times on the judge's fail, then blocks", () => {
     task('Beta 1');
     const { folder } = startBuild('Beta 1');
     w.gate('Beta 1', w.commit(folder, 'greeting.txt', 'hi\n', 'Say hi'), 'app-win', true);
     process.env.WST_JUDGE = 'fail';
     try {
-      expect(() => close('requestReview', args())).toThrow(/sent back once/);
-      expect(num(item('Beta 1'), 'judge_sendbacks')).toBe(1);
+      for (const n of [1, 2, 3]) {
+        expect(() => close('requestReview', args())).toThrow(/sent back \(judge_sendbacks/);
+        expect(num(item('Beta 1'), 'judge_sendbacks')).toBe(n);
+      }
       expect(num(item('Beta 1'), 'attempts')).toBe(0);
       expect(() => close('requestReview', args())).toThrow(/blocked/);
       expect(prop(item('Beta 1'), 'blocked_reason')).toMatch(/judge failed/);
@@ -498,9 +501,17 @@ describe("the review's findings in the note", () => {
     close('submitFixes', args('--beyond-findings'));
 
     const second = '- **Finding 2.** `greeting.txt:1`: still short.';
-    expect(review(`${second}\n`)[0]).toMatch(/blocked: the review found problems twice/);
+    expect(review(`${second}\n`)[0]).toMatch(/goes to the fix stage/);
     expect(getSection(item('Beta 1').text, 'Review findings')).toEqual([first, answer, '', expect.stringMatching(/^\*\*Round 2, \d+\/\d+\/\d{4}:\*\*$/), second]);
-    expect(item('Beta 1').props).toMatchObject({ status: 'blocked', findings: 1, review_rounds: 2 });
+    expect(item('Beta 1').props).toMatchObject({ status: 'active', stage: 'fix', findings: 1, review_rounds: 2 });
+
+    // At the limit it stops; put back, its findings are fixed, not looked for again.
+    const set = (values: Record<string, string | number>): void => fs.writeFileSync(file, setProperties(fs.readFileSync(file, 'utf8'), values));
+    set({ stage: 'review', stage_state: 'pending', review_rounds: 3 });
+    expect(review('- **Finding 3.** `greeting.txt:1`: still short.\n')[0]).toMatch(/blocked: the review found problems 4 times/);
+    for (const k of ['WST_ITEM', 'WST_STAGE', 'WST_RUN']) delete process.env[k];
+    expect(putBack(args('Beta 1', '--reason', 'fix what it found'))[0]).toContain('is back at fix');
+    expect(item('Beta 1').props).toMatchObject({ status: 'active', stage: 'fix', stage_state: 'pending', blocked_reason: null });
   });
 });
 

@@ -22,8 +22,8 @@ describe('Workflow.md', () => {
 
   it('has the budgets as whole numbers', () => {
     expect(budget(w, 'attempts')).toBe(3);
-    expect(budget(w, 'review_rounds')).toBe(2);
-    expect(budget(w, 'judge_sendbacks')).toBe(1);
+    expect(budget(w, 'review_rounds')).toBe(4);
+    expect(budget(w, 'judge_sendbacks')).toBe(3);
     expect(budget(w, 'findings_items_tonight')).toBe(10);
     expect(() => budget(w, 'no_such_budget')).toThrow(/no whole-number limit/);
   });

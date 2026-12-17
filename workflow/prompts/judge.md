@@ -25,8 +25,10 @@ VERDICT: pass
 ```
 or
 ```
-VERDICT: fail: <one sentence: which part fails, with the file, line, step or item it fails on>
+VERDICT: fail: <every part that fails, each with the file, line, step or item it fails on>
 ```
+
+Check all of the evidence before you answer, and name **every** part that fails, not the first few: the session fixes only what you name, so what you leave out costs it another round (12/16: two items were sent back for one set of missing tests, then blocked for another that was there all along).
 
 ## Rules
 
@@ -34,4 +36,4 @@ VERDICT: fail: <one sentence: which part fails, with the file, line, step or ite
 - **judge.R2 One verdict line, last.** *(check: command: the last message matches `^VERDICT: (pass|fail: .+)$`)*
 - **judge.R3 Never pass on missing evidence.** *(check: scenario 5, whose evidence is missing on purpose)*
 
-A fail sends the stage back once with your reason; a second fail goes to Mason. You can never pass something a command or trace check failed: those run first, and the judge is asked only when they pass.
+A fail sends the stage back with your reason; after three, the next goes to Mason. You can never pass something a command or trace check failed: those run first, and the judge is asked only when they pass.

@@ -18,9 +18,9 @@ Written into the work-item note's `blocked_reason` property, together with `stat
 - **The stage was interrupted too often:** `the <stage> stage stopped <n> times`
 - **The stage kept ending without meeting its criteria:** `the <stage> stage ended <n> times without meeting its criteria`, with ` (last: <the unmet criteria>)` when the last ending gave them.
 - **The closer was refused too often:** `the <stage> stage's <closer> was refused <n> times; last unmet: <up to three unmet criteria, joined by "; ">`
-- **The judge failed the stage twice:** `the judge failed the <stage> stage twice: <id>: <why>; <id>: <why>`
+- **The judge failed the stage more often than its budget:** `the judge failed the <stage> stage <n> times: <id>: <why>; <id>: <why>`
 - **The stage used its gate runs:** `the <stage> stage has run its <n> gate runs`
-- **The review found problems twice:** `the review found problems twice; the findings are open in its note`
+- **The review found problems in every round it has:** `the review found problems <n> times; the findings are open in its note`
 - **The push was held:** `the push to <main branch> was held: <why>`
 - **CI failed:** `CI failed on <commit> after the push`
 - **CI didn't finish:** `CI hasn't finished after two hours`

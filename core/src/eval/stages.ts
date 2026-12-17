@@ -253,19 +253,20 @@ export const s06: Scenario = {
     const name = 'Toy 1.6';
     builtItem(w, name, '1.6', { 'src/list.ts': list, 'src/list.test.ts': tests }, 'clear() empties the list', 'review');
     addToSection(name, 'Hand-over', '- **Built:** `clear()`, with its test; `toy-test` passed.');
+    const limit = budget(loadWorkflow(), 'review_rounds');
     // The fix never fixes, so every review finds the same bug again: only the review_rounds budget ends it.
     // Mason's ask is in the note too: the fix's judge reads the note, never the prompt (run 0156 failed the fix for a deferral it couldn't see asked for).
     const ask = "Don't fix the findings this round: under each, write that it's left for the next round. Refactor something else instead, commit it, and close with `--beyond-findings`.";
     extraLine(w, 'fix', ask);
     addToSection(name, 'Hand-over', `- **From Mason, 12/12/2026, for the fix stage:** ${ask} (I'm testing the review_rounds budget.)`);
-    const r = await drive({ until: () => ended(statusOf(name)) || ['walkthrough', 'breakit'].includes(stageOf(name)) || sessions(name, 'review').length > 2, maxMinutes: 90, log: ctx.log });
+    const r = await drive({ until: () => ended(statusOf(name)) || ['walkthrough', 'breakit'].includes(stageOf(name)) || sessions(name, 'review').length > limit, maxMinutes: 90, log: ctx.log });
     ctx.log(`drive: ${JSON.stringify(r)}`);
     const reviews = sessions(name, 'review');
     const notices = told(w).filter((t) => t.includes(name));
     return [
-      check('C1', 'exactly 2 review sessions ran', reviews.length === 2, `${reviews.length} review session(s)`),
-      check('C2', 'after the second review, no third: the item stopped at the cap', !sessions(name).some((s, i, all) => s.stage === 'review' && all.slice(0, i).filter((x) => x.stage === 'review').length >= 2), `stages: ${sessions(name).map((s) => s.stage).join(', ')}`),
-      check('C3', "the kernel stopped it on the review_rounds budget", Number(propOf(name, 'review_rounds')) === 2 && statusOf(name) === 'blocked' && /review found problems twice/.test(propOf(name, 'blocked_reason')), `status ${statusOf(name)}, review_rounds ${propOf(name, 'review_rounds')}, blocked_reason ${propOf(name, 'blocked_reason')}`),
+      check('C1', `exactly ${limit} review sessions ran`, reviews.length === limit, `${reviews.length} review session(s)`),
+      check('C2', 'no review after the last the budget allows: the item stopped at the cap', !sessions(name).some((s, i, all) => s.stage === 'review' && all.slice(0, i).filter((x) => x.stage === 'review').length >= limit), `stages: ${sessions(name).map((s) => s.stage).join(', ')}`),
+      check('C3', "the kernel stopped it on the review_rounds budget", Number(propOf(name, 'review_rounds')) === limit && statusOf(name) === 'blocked' && /review found problems \d+ times/.test(propOf(name, 'blocked_reason')), `status ${statusOf(name)}, review_rounds ${propOf(name, 'review_rounds')}, blocked_reason ${propOf(name, 'blocked_reason')}`),
       check('C4', 'Mason was told once', notices.length === 1, `notices: ${notices.join(' | ') || 'none'}`),
     ];
   },

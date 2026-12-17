@@ -139,7 +139,7 @@ export const EFFECTS: Record<string, Effect> = {
     const lines = text.split(/\r?\n/);
     const section: [string, string[]] = ['Review findings', rounds > 1 ? [...(getSection(item.text, 'Review findings') ?? []), '', `**Round ${rounds}, ${displayTime().split(' ')[0]}:**`, ...lines] : lines];
     if (findings && rounds >= budget(loadWorkflow(), 'review_rounds')) {
-      return { key: null, values, block: 'the review found problems twice; the findings are open in its note', lines: [], section };
+      return { key: null, values, block: `the review found problems ${rounds} times; the findings are open in its note`, lines: [], section };
     }
     return {
       ...(findings
@@ -347,11 +347,11 @@ function refuse(name: string, closer: string, v: Validation): string[] {
     if (onlyJudge) {
       const sendbacks = num(item, 'judge_sendbacks') + 1;
       if (sendbacks > budget(workflow, 'judge_sendbacks')) {
-        blockItem(writeItem(item, { judge_sendbacks: sendbacks }), `the judge failed the ${prop(item, 'stage')} stage twice: ${failed.map((f) => `${f.id}: ${f.why}`).join('; ')}`);
+        blockItem(writeItem(item, { judge_sendbacks: sendbacks }), `the judge failed the ${prop(item, 'stage')} stage ${sendbacks} times: ${failed.map((f) => `${f.id}: ${f.why}`).join('; ')}`);
         return 'blocked';
       }
       writeItem(item, { judge_sendbacks: sendbacks });
-      return `sent back once (judge_sendbacks ${sendbacks} of ${budget(workflow, 'judge_sendbacks')})`;
+      return `sent back (judge_sendbacks ${sendbacks} of ${budget(workflow, 'judge_sendbacks')})`;
     }
     const attempts = num(item, 'attempts') + 1;
     if (attempts >= budget(workflow, 'attempts')) {

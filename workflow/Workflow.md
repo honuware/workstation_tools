@@ -187,7 +187,7 @@ Then: `git push origin <commit>:refs/heads/{main}`, never with `--force`, never 
 
 | Budget | Property | Limit | When it runs out |
 |---|---|---|---|
-| Review rounds per item | `review_rounds` | 2 | blocked: "the review found problems twice; the findings are open in its note" |
+| Review rounds per item (VAMP 1's second review found six more real bugs: a second round isn't a loop) | `review_rounds` | 4 | blocked: "the review found problems 4 times; the findings are open in its note". Put back, it goes to the fix stage |
 | Attempts per stage (a refused closer, or a session that ended without its closer) | `attempts` | 3 | blocked: the unmet criteria |
 | Turns per session | (Claude Code) | **Stages** | counts one attempt |
 | Spend per session | (Claude Code) | **Stages** | counts one attempt |
@@ -195,7 +195,7 @@ Then: `git push origin <commit>:refs/heads/{main}`, never with `--force`, never 
 | Resumes per stage | `resumes` | 3 | blocked: "the {stage} stage stopped 3 times" |
 | Resume window | `session_started` | 48 hours | an interrupted session older than this is restarted (a new attempt), not resumed: its context is too old to trust |
 | Restacks per item per day | `restacks_today`, `restacks_on` | 4 | held until tomorrow; Mason is told |
-| Judge send-backs per stage | `judge_sendbacks` | 1 | blocked, with the judge's reason |
+| Judge send-backs per stage | `judge_sendbacks` | 3 | blocked, with the judge's reason |
 | `ci` checks after a push | `ci_checks` | 12 (two hours) | blocked: "CI hasn't finished after two hours" |
 | Spend per day, all streams | | none (OQ-25) | |
 | Break-it fix rounds per item *(OQ-29)* | `breakit_fix_rounds` | 1 | the finding stays open in `## Break it`; the item carries on to its walkthrough and goes to Mason with it listed |

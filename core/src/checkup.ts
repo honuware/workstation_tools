@@ -233,12 +233,14 @@ export function putBack(args: Args): string[] {
     }
     const run = prop(item, 'run');
     if (run && fs.existsSync(run)) fs.writeFileSync(path.join(run, 'put-back.json'), JSON.stringify({ at: localStamp(), note: reason }));
-    writeItem(item, {
-      ...STAGE_BUDGETS, status: prop(item, 'stage') ? 'active' : 'queued', stage_state: prop(item, 'stage') ? 'pending' : '', blocked_reason: '', waiting: '', waiting_since: '',
+    // A review that ran out of rounds left findings open: they get fixed, not found again by another review.
+    const fixes = /^the review found problems /.test(prop(item, 'blocked_reason'));
+    const after = writeItem(item, {
+      ...STAGE_BUDGETS, ...(fixes ? { stage: 'fix' } : {}), status: prop(item, 'stage') ? 'active' : 'queued', stage_state: prop(item, 'stage') ? 'pending' : '', blocked_reason: '', waiting: '', waiting_since: '',
     });
     writeState({ ...state, putBacks: { ...(state.putBacks ?? {}), [name]: [...before, localStamp()] } });
     appendJsonl(checkupRun() && path.join(checkupRun(), 'done.jsonl'), { at: localStamp(), did: 'putBack', item: name, reason });
-    return [`${name} is back at ${prop(item, 'stage') || 'the start'}; it goes on when a slot is free.`];
+    return [`${name} is back at ${prop(after, 'stage') || 'the start'}; it goes on when a slot is free.`];
   });
 }
 
