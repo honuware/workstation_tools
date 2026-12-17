@@ -174,6 +174,19 @@ function snapshot(run: string, item: Item, stage: string, head: string, mainTip:
 const OWN_CHECKOUT = new Set(['merge', 'choose']);
 
 /**
+ * A file stored with CRLFs, on a branch from before .gitattributes asked for LF, shows as changed though nobody
+ * touched it, whenever git reads it instead of trusting its time. On 12/16 that kept every item out of slot c.
+ * Writes such files again, and dates the index after them so git trusts the times. Leaves a real change alone.
+ */
+export function settleLineEndings(folder: string): void {
+  const changed = git(folder, 'diff', '--name-only', '-z', 'HEAD').stdout.split('\0').filter(Boolean);
+  if (!changed.length || git(folder, 'diff', '--quiet', '--ignore-cr-at-eol', 'HEAD').code !== 0) return;
+  git(folder, 'checkout', '--quiet', 'HEAD', '--', ...changed);
+  const after = new Date(Date.now() + 2000);
+  fs.utimesSync(path.resolve(folder, git(folder, 'rev-parse', '--git-path', 'index').stdout.trim()), after, after);
+}
+
+/**
  * Puts the slot where the stage starts. Explore, on the main branch detached: its settings (hostile)
  * deny `git checkout`, so the kernel moves it. Any other stage on an item that already has a branch,
  * on that branch: the slot is usually still there from the stage before, but not when the item comes
@@ -185,6 +198,7 @@ export function placeSlot(folder: string, branch: string, stage: string, main: s
   if (OWN_CHECKOUT.has(stage) || !fs.existsSync(path.join(folder, '.git'))) return;
   const target = stage === 'explore' ? main : branch;
   if (!target) return;
+  settleLineEndings(folder);
   if (stage !== 'explore') {
     if (!revParse(folder, `refs/heads/${branch}`)) return; // not made yet: the build makes it
     if (git(folder, 'symbolic-ref', '--quiet', '--short', 'HEAD').stdout.trim() === branch) return;
@@ -194,6 +208,7 @@ export function placeSlot(folder: string, branch: string, stage: string, main: s
   if (git(folder, 'status', '--porcelain', '--untracked-files=no').stdout.trim()) throw new Refusal(`The slot ${folder} has uncommitted changes, so it can't be put on ${target}.`);
   const r = stage === 'explore' ? git(folder, 'checkout', '--quiet', '--detach', main) : git(folder, 'checkout', '--quiet', branch);
   if (r.code !== 0) throw new Refusal(`Couldn't put the slot ${folder} on ${target}: ${(r.stderr || r.stdout).trim()}`);
+  settleLineEndings(folder);
 }
 
 /**

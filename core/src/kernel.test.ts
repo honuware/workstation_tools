@@ -10,7 +10,7 @@ import { parseArgs, Refusal, today, writeItem, writeNoteBody } from './kernel.ts
 import { stopHook } from './hooks.ts';
 import { loadWorkflow } from './definitions.ts';
 import { buildPrompt } from './sessions.ts';
-import { clearPutBack, claim, dispatchAgent, escalateToHuman, getGateResults, machineStatus, makeSlot, nextTime, planStage, recordDecision, sessionEnded } from './state.ts';
+import { clearPutBack, claim, dispatchAgent, escalateToHuman, getGateResults, machineStatus, makeSlot, nextTime, planStage, recordDecision, settleLineEndings, sessionEnded } from './state.ts';
 import { tickFingerprint } from './tick.ts';
 import { ownershipProblems, phasesBuiltMeanwhile, stageContext, stageMarkdown, validate } from './validator.ts';
 import { createTask, nightOf, recordFinding, routeOf } from './tasks.ts';
@@ -216,6 +216,31 @@ describe('dispatchAgent and claims', () => {
     dispatchAgent(args('Back 1', '--no-start'));
     expect(w.git(folder, 'symbolic-ref', '--short', 'HEAD').trim()).toBe('claude/ky/back-1');
     expect(fs.existsSync(path.join(folder, 'built.txt'))).toBe(true);
+  });
+
+  it("gives out as many slots as the repo's note says", () => {
+    const repo = path.join(w.vault, 'Repos', 'app.md');
+    fs.writeFileSync(repo, fs.readFileSync(repo, 'utf8').replace(/^slots: 2$/m, 'slots: 3'));
+    for (const n of ['A1', 'A2', 'A3', 'A4']) task(n);
+    for (const n of ['A1', 'A2', 'A3']) dispatchAgent(args(n));
+    expect(prop(item('A3'), 'slot')).toBe('c');
+    expect(() => dispatchAgent(args('A4'))).toThrow(/waits its turn|No free slot/);
+  });
+
+  it("doesn't take line endings git would change for uncommitted work, and leaves a real change alone", () => {
+    const folder = w.repo;
+    const status = (): string => w.git(folder, 'status', '--porcelain', '--untracked-files=no').trim();
+    w.commit(folder, 'run.cmd', 'one\r\ntwo\r\n', 'Stored with CRLFs');
+    w.commit(folder, '.gitattributes', '*.cmd text eol=crlf\n', 'Ask for LF in the repo');
+    const touch = (): void => fs.utimesSync(path.join(folder, 'run.cmd'), new Date(), new Date(Date.now() - 60_000));
+    touch();
+    expect(status()).toContain('run.cmd');
+    settleLineEndings(folder);
+    expect(status()).toBe('');
+    fs.writeFileSync(path.join(folder, 'run.cmd'), 'one\r\nthree\r\n');
+    settleLineEndings(folder);
+    expect(status()).toContain('run.cmd');
+    expect(fs.readFileSync(path.join(folder, 'run.cmd'), 'utf8')).toBe('one\r\nthree\r\n');
   });
 
   it('lets two items that only add to the same hot file share it', () => {

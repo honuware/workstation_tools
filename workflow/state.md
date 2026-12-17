@@ -34,7 +34,7 @@ The kernel checks every write against this file's tables: a property not listed,
 | `stage_state` | kernel | `pending`, `running`, `done`, or empty | |
 | `resume_stage` | kernel | a stage | Where a restack hands back to |
 | `not_before` | kernel | a time | Not dispatched before, refused by `dispatchAgent` (the `ci` stage's next check; a walkthrough stopped just before midnight); cleared when the stage starts |
-| `slot` | kernel | `a`, `b`, or empty | |
+| `slot` | kernel | `a`, `b`, `c`, `d`, `e`, `f`, `g`, `h`, `i`, `j`, or empty | No further than the repo note's `slots` |
 | `holds` | kernel | a list of claims (below) | What the item holds now |
 | `branch`, `base`, `base_commit` | kernel (from `dispatchAgent`; `submitRestack` moves `base_commit` to where the branch now sits on its base) | a `claude/...` branch; a branch; a full commit | D15 |
 | `honuware_branch` | kernel (from `dispatchAgent`) | a `claude/hw/...` branch, or empty | Co-dev |
