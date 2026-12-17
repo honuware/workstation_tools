@@ -127,16 +127,16 @@ The kernel allows only these. Anything else is refused, with this table's line f
 | active / breakit-review | submitBreakitReview, no findings, or its budget is spent | active / walkthrough | |
 | active / review, fix or breakit-review; waiting-batch / breakit | the item's hours are spent (**Budgets**) | active / walkthrough, with the checks it skips listed | |
 | **the next check** | `changed_steps` above 0, and the credit isn't spent | waiting-batch / design when a screenshot batch is still open, otherwise the design request is sent and it is waiting-batch / design | |
-| **the next check** | `changed_steps` 0, or the credit or the item's hours are spent | for-you / (the stage that was last) | "{item} is ready for you." (when the credit was spent: "{item} is ready for you; its design check was skipped because the month's credit is spent." and `skipped_checks` says which) |
-| waiting-batch / design | the design answer is in, defects above 0, `design_fix_rounds` 0, the item's hours not spent | active / design-fix | |
+| **the next check** | `changed_steps` 0, or the credit is spent | for-you / (the stage that was last) | "{item} is ready for you." (when the credit was spent: "{item} is ready for you; its design check was skipped because the month's credit is spent." and `skipped_checks` says which) |
+| waiting-batch / design | the design answer is in, defects above 0, `design_fix_rounds` 0 | active / design-fix | |
 | active / design-fix | submitDesignFixes | waiting-batch / design (the recheck) | |
-| waiting-batch / design | the answer is in, and there are no defects, a fix round has been made, or the item's hours are spent | for-you / design | "{item} is ready for you." (a defect still open is listed in `## Design`) |
+| waiting-batch / design | the answer is in, and there are no defects, or a fix round has been made | for-you / design | "{item} is ready for you." (a defect still open is listed in `## Design`) |
 | waiting-batch / any | a batch not back after its resend | the stage it was waiting to start, without that answer | |
 | queued / (none), an explore item | `dispatchAgent` | active / explore | |
 | active / explore | submitExplore | completed / explore | |
 | any / any | a finding of kind `security` is recorded | unchanged | "Security finding on {page}: {title}. It's in Findings." (at once, outside quiet hours) |
 | for-you / any | Mason adds unticked tweaks | for-you, then active / tweaks when dispatched | |
-| active / tweaks | submitTweaks | for-you / tweaks | "{item}: your tweaks are made; ready for you again." |
+| active / tweaks | submitTweaks | for-you / tweaks; the next check (above) when its design review was skipped | "{item}: your tweaks are made; ready for you again." |
 | for-you / any | Mason ticks `signed_off` | for-you, then active / merge when dispatched | |
 | active / merge | submitMerge (pushed) | active / ci | |
 | active / ci | submitCi `--state running` | active / ci, again in 10 minutes | |
@@ -203,7 +203,7 @@ Then: `git push origin <commit>:refs/heads/{main}`, never with `--force`, never 
 | Break-it fix rounds per item *(OQ-29)* | `breakit_fix_rounds` | 1 | the finding stays open in `## Break it`; the item carries on to its walkthrough and goes to Mason with it listed |
 | Reviews of that fix, per item *(OQ-29)* | `breakit_review_rounds` | 2 | the same: whatever the review last found stays open and listed |
 | Design fix rounds per item *(OQ-30)* | `design_fix_rounds` | 1 | each defect still open stays listed in `## Design`; the item goes to Mason |
-| Hours per item | `item_hours`, added up from its run folders | 4 | sessions' time since the item began, added up (waiting for Mason or for a turn doesn't count). Past it, no new round starts: break it, its fixes, the design review and its fix are skipped, `skipped_checks` and a line in the note say which, and the item goes to its walkthrough and then to Mason. The build, the code review's fixes and the walkthrough are never skipped |
+| Hours per item | `item_hours`, added up from its run folders | 4 | sessions' time since the item began, added up (waiting for Mason, for a turn, or in the build queue doesn't count). Past it, no new round starts: break it and its fixes are skipped, `skipped_checks` and a line in the note say which, and the item goes to its walkthrough and then to Mason. The build, the code review's fixes, the walkthrough, and the design review with its one round of fixes are never skipped for time |
 | New work items from findings, per night *(OQ-29)* | `Status.md`'s `findings_items_tonight`, `findings_night` | 10 | the rest wait with status `waiting-night-cap` in the *Findings* view, and are made the next night. A security finding is never held back |
 | A finding's replays | `replays` (on the finding) | 1 | not reproduced: dropped. It is replayed once, on a fresh database; there's no second try |
 | Batch resends | `batch_resends` | 1 | the stage goes on without that answer, and says so in its note |

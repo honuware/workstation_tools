@@ -84,15 +84,18 @@ function readFileArg(args: Args, name: string, run: string): string {
 
 // ---------------------------------------------------------------- the next check
 
-/** Workflow.md § Transitions, **the next check**: design when steps changed and the credit is there, otherwise Mason. */
+/**
+ * Workflow.md § Transitions, **the next check**: design when steps changed and the credit is there, otherwise Mason.
+ * The item's hours don't come into it: the review is a batch, and no session runs while it's out. They did until 12/17,
+ * and as it comes last, every item of VAMP's size went to Mason without one.
+ */
 function nextCheck(item: Item): Move {
   const changed = num(item, 'changed_steps');
   const credit = String(readStatus().credit_state ?? 'none') || 'none';
-  const late = changed > 0 && overHours(item);
-  if (changed > 0 && !late && (credit === 'ok' || credit === 'stepped-down')) {
+  if (changed > 0 && (credit === 'ok' || credit === 'stepped-down')) {
     return {
       key: 'nextCheckDesign',
-      values: { status: 'waiting-batch', stage: 'design', stage_state: 'done', waiting: 'waits for the design request (sent once its screenshot batches are in)', waiting_since: localStamp() },
+      values: { status: 'waiting-batch', stage: 'design', stage_state: 'done', waiting: 'waits for the design request (sent once its screenshot batches are in)', waiting_since: localStamp(), design_answered: '', skipped_checks: list(item, 'skipped_checks').filter((c) => c !== 'design') },
       lines: [`${item.name} waits for its design check.`],
     };
   }
@@ -101,8 +104,7 @@ function nextCheck(item: Item): Move {
     key: 'nextCheckForYou',
     values: { status: 'for-you', stage_state: 'done', skipped_checks: skipped, for_you_since: localStamp() },
     variant: changed > 0 && credit === 'spent' ? 1 : 0,
-    ...(late ? { note: overHoursLine('the design review') } : {}),
-    lines: [`${item.name} is ready for Mason${changed > 0 ? ` (design skipped: ${late ? "the item's hours are spent" : `the credit is ${credit === 'none' ? 'not linked yet' : credit}`})` : ''}.`],
+    lines: [`${item.name} is ready for Mason${changed > 0 ? ` (design skipped: the credit is ${credit === 'none' ? 'not linked yet' : credit})` : ''}.`],
   };
 }
 
@@ -226,7 +228,12 @@ export const EFFECTS: Record<string, Effect> = {
     };
   },
 
-  submitTweaks: (item) => ({ key: 'tweaks', due: [{ purpose: 'screenshots' }], values: { status: 'for-you', stage: 'tweaks', stage_state: 'done', for_you_since: localStamp() }, lines: [`${item.name}'s tweaks are made.`] }),
+  submitTweaks: (item) => {
+    // One that came to Mason without its design review has it now.
+    const next = list(item, 'skipped_checks').includes('design') && num(item, 'design_fix_rounds') === 0 ? nextCheck(item) : null;
+    if (next?.key === 'nextCheckDesign') return { ...next, due: [{ purpose: 'screenshots' }], lines: [`${item.name}'s tweaks are made; it has its design review before it goes back to Mason.`] };
+    return { key: 'tweaks', due: [{ purpose: 'screenshots' }], values: { status: 'for-you', stage: 'tweaks', stage_state: 'done', for_you_since: localStamp() }, lines: [`${item.name}'s tweaks are made.`] };
+  },
 
   submitRestack: (item, args) => {
     const changed = flag(args, 'code-changed');

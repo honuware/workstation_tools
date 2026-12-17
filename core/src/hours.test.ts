@@ -4,9 +4,11 @@ import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { EFFECTS } from './closers.ts';
 import { hoursLimit, itemHours, overHours } from './hours.ts';
-import { getItem } from './items.ts';
+import { getItem, writeStatus } from './items.ts';
 import { writeItem } from './kernel.ts';
+import { resultsLog } from './paths.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
+import { withLock } from './vault.ts';
 import type { World } from './testing/world.ts';
 
 const ITEM = 'Beta 1';
@@ -62,7 +64,18 @@ describe("an item's hours", () => {
     expect(EFFECTS.submitFixes(getItem(ITEM), { _: [], 'beyond-findings': true }, '')).toMatchObject({ values: { stage: 'review' } });
   });
 
-  it('spent: no break it, no more rounds, no design; the walkthrough and Mason come next, and the note says what was left out', () => {
+  it('leave out what its gates waited in the build queue, once when two waited together (12/17)', () => {
+    ran('beta-1-build-1', '2026-12-15T01:00:00', '2026-12-15T05:30:00');
+    const row = (joined: string, started: string, item = ITEM): string => [started, 'a', 'app-linux', '0', '10', 'passed', `C:\\queue\\logs\\${joined}_a_app-linux.log`, item, 'claude/app/beta-1', 'abc1234', ''].join('\t');
+    fs.mkdirSync(path.dirname(resultsLog()), { recursive: true });
+    fs.writeFileSync(resultsLog(), [row('2026-12-15_020000', '2026-12-15 02:40'), row('2026-12-15_022000', '2026-12-15 03:00'), row('2026-12-15_010000', '2026-12-15 05:00', 'Beta 2'),
+      row('2026-12-15_050000', '2026-12-15 06:00'), 'an older line'].join('\n') + '\n');
+    expect(itemHours(ITEM)).toBeCloseTo(3); // 4.5 hours, less 2:00 to 3:00 and 5:00 to the session's end.
+    writeItemNote(w, ITEM, { status: 'active', stage: 'build', stage_state: 'running' });
+    expect(overHours(getItem(ITEM))).toBe(false);
+  });
+
+  it('spent: no break it and no more rounds, but always its design review; the walkthrough and Mason come next, and the note says what was left out', () => {
     writeItemNote(w, ITEM, { status: 'active', stage: 'review', stage_state: 'running', changed_steps: 2 });
     const clean = { _: [], 'findings-file': findings('Nothing found.') };
     expect(EFFECTS.submitReview(getItem(ITEM), clean, '')).toMatchObject({ key: 'reviewClean', values: { stage: 'breakit' } });
@@ -77,7 +90,14 @@ describe("an item's hours", () => {
     expect(EFFECTS.submitReview(item, found, '')).toMatchObject({ key: 'reviewFound', values: { stage: 'fix' } });
     expect(EFFECTS.submitBreakitReview(item, found, '')).toMatchObject({ key: 'overTime', values: { stage: 'walkthrough' } });
     const walked = EFFECTS.submitWalkthrough(item, { _: [] }, '');
-    expect(walked).toMatchObject({ key: 'nextCheckForYou', values: { status: 'for-you', skipped_checks: ['design'] } });
-    expect(walked.note).toMatch(/without the design review/);
+    expect(walked).toMatchObject({ key: 'nextCheckForYou', values: { status: 'for-you', skipped_checks: ['design'] } }); // No credit.
+    expect(walked.note).toBeUndefined();
+    withLock(() => writeStatus({ credit_state: 'stepped-down' }));
+    const skippedIt = writeItem(item, { skipped_checks: ['breakit', 'design'] });
+    for (const move of [EFFECTS.submitWalkthrough(skippedIt, { _: [] }, ''), EFFECTS.submitTweaks(skippedIt, { _: [] }, '')]) {
+      expect(move).toMatchObject({ key: 'nextCheckDesign', due: [{ purpose: 'screenshots' }], values: { status: 'waiting-batch', stage: 'design', skipped_checks: ['breakit'] } });
+    }
+    // One that has had it isn't sent for another after a tweak.
+    expect(EFFECTS.submitTweaks(writeItem(getItem(ITEM), { skipped_checks: [] }), { _: [] }, '')).toMatchObject({ key: 'tweaks', values: { status: 'for-you' } });
   });
 });

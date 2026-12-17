@@ -1097,9 +1097,7 @@ export function advanceWaiting(at: Date, lines: string[]): void {
     if (stage === 'design') {
       if (!prop(item, 'design_answered')) continue;
       const due = num(item, 'design_defects') > 0 && num(item, 'design_fix_rounds') === 0;
-      const late = due && overHours(item);
-      if (late) noteLine(item, overHoursLine('the fixes of the design defects, which stay open'));
-      if (due && !late) moveOn(item, { status: 'active', stage: 'design-fix', stage_state: 'pending', design_answered: '' }, 'designDefects', lines);
+      if (due) moveOn(item, { status: 'active', stage: 'design-fix', stage_state: 'pending', design_answered: '' }, 'designDefects', lines);
       else moveOn(getItem(item.name), { status: 'for-you', stage: 'design', stage_state: 'done', for_you_since: localStamp(at), design_answered: '' }, 'designDone', lines);
     }
   }
