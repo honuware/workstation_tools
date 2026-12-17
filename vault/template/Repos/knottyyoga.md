@@ -172,7 +172,7 @@ exit /b %FAILED%
 
 ```bat
 @echo off
-docker run --rm --name {container} --cpuset-cpus={cpuset} -v "{repo_folder_docker}/ui:/src:ro" -v "{tools_folder_docker}/queue/linux:/tools:ro" -v {npm_cache_volume}:/root/.npm -e GATE_CHROMIUM=1 -e "GATE_STEP_1=test=npx ng test --watch=false --browsers=ChromeHeadlessNoSandbox" -e "GATE_STEP_2=tools=npm run test:tools" node:22-bookworm bash /tools/angular_gate.sh
+docker run --rm --name {container} --cpuset-cpus={cpuset} -v "{repo_folder_docker}/ui:/src:ro" -v "{tools_folder_docker}/queue/linux:/tools:ro" -v {npm_cache_volume}:/root/.npm -e GATE_CHROMIUM=1 -e "GATE_STEP_1=test=npx ng test --watch=false --browsers=ChromeHeadlessNoSandbox" -e "GATE_STEP_2=tools=npm run test:tools" -e "GATE_STEP_3=build=npx ng build" node:22-bookworm bash /tools/angular_gate.sh
 ```
 
 ### Count patterns
