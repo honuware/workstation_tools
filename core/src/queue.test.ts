@@ -418,6 +418,8 @@ for (const s of all) {
     expect(() => replaysGive('not reproduced', 'app', [extra, stops], { commit: 'HEAD', slot })).toThrow(/printed no "REPLAY reproduced"/);
     expect(replaysGive('not reproduced', 'app', [extra, fine], { commit: 'HEAD', slot }).map((r) => r.ok)).toEqual([true, true]);
     expect(fs.readFileSync(jobs, 'utf8')).toBe('xx');
+    // Where no result is an answer too, it doesn't stop the others'.
+    expect(replaysGive('reproduced', 'app', [bug, stops], { commit: 'HEAD', slot, noResultOk: true }).map((r) => r.ok)).toEqual([true, false]);
   }, 60_000);
 
   it('records several findings from one command, each with its own result', async () => {

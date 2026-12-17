@@ -902,7 +902,9 @@ Object.assign(CHECKS, {
         const first = replays.map((r) => r.commit).sort((a, b) => count(a) - count(b))[0];
         const scripts = replays.map((r) => r.script);
         const after = replaysGive('not reproduced', c.values.repo, scripts, { commit: 'HEAD', slot: c.folder });
-        const before = replaysGive('reproduced', c.values.repo, scripts, { commit: `${first}^`, slot: c.folder });
+        // No result there isn't the end of it: on code whose site doesn't compile, only the script about that can tell
+        // (12/16, VAMP 4); the others are asked again just before their own fix.
+        const before = replaysGive('reproduced', c.values.repo, scripts, { commit: `${first}^`, slot: c.folder, noResultOk: true });
         replays.forEach((r, i) => {
           if (!after[i].ok) problems.push(`${r.name} still reproduces on HEAD, with its fix ${r.commit} (log: ${after[i].log}).`);
           if (before[i].ok) return;

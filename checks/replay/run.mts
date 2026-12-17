@@ -7,10 +7,12 @@
 //   REPLAY not reproduced  the script passed
 // Several scripts run on the one build, each on a fresh database and a fresh server, each after a line
 // `REPLAY SCRIPT <path>`: on 12/15 the pilot built the server again for each of 84 replays.
+// A site that doesn't compile is a thing to find, so the scripts still run, with nothing on the UI port: one that
+// looks for the site itself fails as it should, and one that can't connect is an error (`replayLine`).
 // Anything that stops the replay itself (a build that fails, a server that doesn't answer) prints
 // `REPLAY error: …` and exits 2, so it is never mistaken for a result.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, cpSync, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -36,13 +38,34 @@ async function answers(port: number): Promise<boolean> {
   try { return (await fetch(`http://localhost:${port}/`, { signal: AbortSignal.timeout(3000) })).ok; } catch { return false; }
 }
 
-async function waitForPort(port: number, seconds: number): Promise<boolean> {
+/** Whether ng serve's output says the site doesn't compile: it then listens for a change, and never answers. */
+export const doesNotCompile = (output: string): boolean => /Application bundle generation failed/.test(output);
+
+/** Waits for ng serve: the site answers, or its output says it doesn't compile, or the time is up. */
+async function waitForSite(port: number, seconds: number, output: string): Promise<'answers' | 'does not compile' | 'nothing'> {
   const deadline = Date.now() + seconds * 1000;
   while (Date.now() < deadline) {
-    if (await answers(port)) return true;
+    if (await answers(port)) return 'answers';
+    if (doesNotCompile(readFileSync(output, 'utf8'))) return 'does not compile';
     await new Promise((r) => setTimeout(r, 2000));
   }
-  return false;
+  return 'nothing';
+}
+
+/**
+ * Stops what listens on the slot's own UI port. The port is the slot's alone, and the slot is this replay's while it
+ * runs, so it can only be a server an earlier session left behind (12/16: one hid VAMP 4's compile error, which blocked it).
+ */
+export function stopListener(port: number, log: (line: string) => void): void {
+  const pids = process.platform === 'win32'
+    ? (spawnSync('netstat', ['-ano', '-p', 'TCP'], { encoding: 'utf8', windowsHide: true }).stdout + spawnSync('netstat', ['-ano', '-p', 'TCPv6'], { encoding: 'utf8', windowsHide: true }).stdout)
+      .split(/\r?\n/).map((l) => l.trim().split(/\s+/)).filter((c) => c[3] === 'LISTENING' && c[1].endsWith(`:${port}`)).map((c) => Number(c[4]))
+    : spawnSync('lsof', ['-ti', `tcp:${port}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).stdout?.split(/\s+/).map(Number) ?? [];
+  for (const pid of new Set(pids.filter((p) => p > 0 && p !== process.pid))) {
+    log(`  (stopped a server left on port ${port}, process ${pid})`);
+    if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true });
+    else try { process.kill(pid); } catch { /* gone */ }
+  }
 }
 
 /**
@@ -142,6 +165,7 @@ export async function main(argv: string[]): Promise<number> {
   const slot = server.readSlot(folder);
   const back = commit ? position(folder) : '';
   let ui: ReturnType<typeof spawn> | null = null;
+  const serveLog = join(mkdtempSync(join(tmpdir(), 'wst-serve-')), 'ng-serve.log');
   try {
     if (commit) {
       if (git(folder, 'status', '--porcelain', '--untracked-files=no')) { console.log(`REPLAY error: ${folder} has uncommitted changes; a replay at ${commit} would lose them`); return 2; }
@@ -156,10 +180,18 @@ export async function main(argv: string[]): Promise<number> {
     const stream = JSON.parse(readFileSync(join(folder, 'stream.json'), 'utf8').replace(/^\uFEFF/, '')) as { ui?: { port?: number } };
     const uiPort = stream.ui?.port ?? 0;
     if (scripts.some((s) => usesUi(readFileSync(s, 'utf8'), uiPort))) {
+      if (await answers(uiPort)) {
+        stopListener(uiPort, log);
+        await new Promise((r) => setTimeout(r, 2000));
+      }
       const taken = await uiPortTaken(uiPort);
       if (taken) { console.log(taken); return 2; }
-      ui = spawn(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'serve:stream'], { cwd: join(folder, 'ui'), stdio: 'ignore', shell: process.platform === 'win32', windowsHide: true, detached: process.platform !== 'win32' });
-      if (!(await waitForPort(uiPort, 240))) { console.log(`REPLAY error: ng serve didn't answer on ${uiPort}`); return 2; }
+      const output = openSync(serveLog, 'w');
+      ui = spawn(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['run', 'serve:stream'], { cwd: join(folder, 'ui'), stdio: ['ignore', output, output], shell: process.platform === 'win32', windowsHide: true, detached: process.platform !== 'win32' });
+      closeSync(output);
+      const site = await waitForSite(uiPort, 240, serveLog);
+      if (site === 'nothing') { console.log(`REPLAY error: ng serve didn't answer on ${uiPort}`); return 2; }
+      if (site === 'does not compile') log(`  The site doesn't compile on this build, so nothing serves ${uiPort}:\n${(readFileSync(serveLog, 'utf8').match(/^.*\[ERROR\].*$/gm) ?? []).slice(0, 5).join('\n').replace(/^/gm, '  ')}`);
     }
     let code = 0;
     for (const script of scripts) {
@@ -175,6 +207,7 @@ export async function main(argv: string[]): Promise<number> {
     return 2;
   } finally {
     killTree(ui?.pid);
+    try { rmSync(dirname(serveLog), { recursive: true, force: true }); } catch { /* still closing */ }
     try { server.stopAll(slot, () => {}); } catch { /* best effort */ }
     if (back) git(folder, '-c', 'advice.detachedHead=false', 'checkout', back.match(/^[0-9a-f]{40}$/) ? '--detach' : '--quiet', back);
   }

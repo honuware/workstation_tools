@@ -459,9 +459,9 @@ function noResult(r: { log: string; exitCode: number }): string {
  * again there: the code and a script don't change, and a fix stage's check ran all 14 again at every try (the pilot,
  * 12/15). The same code under another commit id counts too. A result that isn't the wanted one is never kept. Two
  * checks asking at once (the session's own, and the Stop hook's when the session waits for it) take turns, so the
- * second reads what the first proved.
+ * second reads what the first proved. A script with no result stops it all, unless `noResultOk`: it's then just not ok.
  */
-export function replaysGive(want: 'reproduced' | 'not reproduced', repoName: string, scripts: string[], o: { commit: string; slot: string }): { ok: boolean; log: string }[] {
+export function replaysGive(want: 'reproduced' | 'not reproduced', repoName: string, scripts: string[], o: { commit: string; slot: string; noResultOk?: boolean }): { ok: boolean; log: string }[] {
   if (!scripts.length) return [];
   const code = git(o.slot, 'rev-parse', '--verify', '-q', `${o.commit}^{tree}`).stdout.trim() || o.commit;
   const keys = scripts.map((s) => [repoName, code, createHash('sha256').update(fs.readFileSync(s)).digest('hex'), want].join(' '));
@@ -502,7 +502,7 @@ export function replaysGive(want: 'reproduced' | 'not reproduced', repoName: str
       out[i] = { ok, log: ran[n].log };
     });
     // What the others proved is kept: the next try runs only the one that stopped.
-    if (none) throw new Refusal(noResult(none));
+    if (none && !o.noResultOk) throw new Refusal(noResult(none));
     return out;
   } finally {
     fs.rmSync(turn, { force: true });

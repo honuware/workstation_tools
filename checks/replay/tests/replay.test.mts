@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { onSlotDatabase, replayLine, uiPortTaken, usesUi } from '../run.mts';
+import { spawn } from 'node:child_process';
+import { doesNotCompile, onSlotDatabase, replayLine, stopListener, uiPortTaken, usesUi } from '../run.mts';
 
 test('a script that reads REPLAY_UI_URL gets the site, whichever slot its fallback names', () => {
   const inSlotB = "const BASE = process.env.REPLAY_UI_URL || 'http://localhost:4220';";
@@ -40,5 +41,22 @@ test("a site already answering on the slot's UI port isn't taken for the build's
   } finally {
     await new Promise((done) => stray.close(done));
   }
+  assert.equal(await uiPortTaken(port), '');
+});
+
+test("ng serve's own words say the site doesn't compile", () => {
+  assert.equal(doesNotCompile('Application bundle generation failed. [12.3 seconds]\nX [ERROR] TS2531: Object is possibly null'), true);
+  assert.equal(doesNotCompile('Application bundle generation complete. [12.3 seconds]'), false);
+});
+
+test("a server an earlier session left on the slot's UI port is stopped", async () => {
+  const stray = spawn(process.execPath, ['-e', "const s = require('node:http').createServer((q, r) => r.end('old')); s.listen(0, () => console.log(s.address().port));"], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const port = Number(await new Promise((done) => stray.stdout.once('data', (d) => done(String(d)))));
+  const ended = new Promise((done) => stray.once('exit', done));
+  assert.notEqual(await uiPortTaken(port), '');
+  const said: string[] = [];
+  stopListener(port, (l) => said.push(l));
+  await ended;
+  assert.match(said.join(), new RegExp(`stopped a server left on port ${port}, process ${stray.pid}`));
   assert.equal(await uiPortTaken(port), '');
 });
