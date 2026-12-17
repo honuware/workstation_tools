@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { buildCommand } from '../../dev/docker.mts';
 import { databaseCommands, helperArguments, readSlot, schedulerArguments, serverArguments, slotEnvironment, assertStreamDatabase } from '../slot-server.mts';
 import { containerMailSecrets, runArguments } from '../slot-mail.mts';
 
@@ -29,7 +30,19 @@ test('reads the slot: its port, database and the Linux volume its gate built (pi
   assert.equal(slot.port, 18180);
   assert.equal(slot.database, 'stream_ky_a');
   assert.equal(slot.volume, 'knottyyoga-linux-build-pinned-a');
-  assert.equal(readSlot(slotFolder({ honuwareCoDev: true })).volume, 'knottyyoga-linux-build-a');
+  const repos = { server_components: 'C:\\wt\\hw\\a' };
+  const coDev = readSlot(slotFolder({ honuwareCoDev: true, repos }));
+  assert.equal(coDev.volume, 'knottyyoga-linux-build-a');
+  // Its programs build with the library's checkout (12/16: it wasn't mounted).
+  assert.ok(buildCommand(coDev.app, coDev.folder, coDev.volume, coDev.honuware).args.some((a) => /hw\/a:\/honuware/.test(a)));
+  assert.equal(slot.honuware, undefined);
+  assert.throws(() => readSlot(slotFolder({ honuwareCoDev: true, repos: {} })), /no repos\.server_components/);
+});
+
+test("its builds wait in the queue at its item's priority", () => {
+  assert.equal(readSlot(slotFolder()).priority, 3);
+  assert.equal(readSlot(slotFolder({ priority: 1 })).priority, 1);
+  assert.equal(readSlot(slotFolder({ priority: 0 })).priority, 3);
 });
 
 test('the server listens on every address inside its container; Docker publishes it on 127.0.0.1 at the slot\'s port', () => {

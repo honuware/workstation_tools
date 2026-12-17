@@ -33,11 +33,15 @@ export const PASSED_THROUGH = ['HONUWARE_TEST_CLOCK'];
 export interface Slot {
   folder: string; slot: string; repo: string; app: App; short: string;
   port: number; database: string; volume: string; env: Record<string, string>;
+  /** Its item's, for the build queue: at a fixed High, another item's build went before VAMP 1's (12/16). */
+  priority: number;
+  /** Co-dev: the library checkout its programs build with. */
+  honuware?: string;
 }
 
 export function readSlot(folder: string): Slot {
   const stream = readStreamFile(folder) as ReturnType<typeof readStreamFile> & {
-    server?: { port: number; database: string }; linuxVolumes?: Record<string, string>; honuwareCoDev?: boolean;
+    server?: { port: number; database: string }; linuxVolumes?: Record<string, string>; honuwareCoDev?: boolean; priority?: number; repos?: Record<string, string>;
   };
   const app = appByRepo(stream.repo ?? '');
   if (!app) throw new Error(`${folder}: stream.json's repo '${stream.repo}' has no server.`);
@@ -46,7 +50,10 @@ export function readSlot(folder: string): Slot {
   const key = `${app.name}-${stream.honuwareCoDev ? 'codev' : 'pinned'}`;
   const volume = stream.linuxVolumes?.[key];
   if (!volume) throw new Error(`${folder}: stream.json has no linuxVolumes.${key}.`);
-  return { folder, slot: stream.slot, repo: app.name, app, short: app.short, port: stream.server.port, database: stream.server.database, volume, env: stream.env ?? {} };
+  const honuware = stream.honuwareCoDev ? stream.repos?.server_components : undefined;
+  if (stream.honuwareCoDev && !honuware) throw new Error(`${folder}: stream.json says co-dev, and has no repos.server_components.`);
+  const priority = [1, 2, 3, 4, 5].includes(stream.priority ?? 0) ? stream.priority! : 3;
+  return { priority, honuware, folder, slot: stream.slot, repo: app.name, app, short: app.short, port: stream.server.port, database: stream.server.database, volume, env: stream.env ?? {} };
 }
 
 /** A slot may only use, and drop, its own stream_* database (D8). */
@@ -139,8 +146,8 @@ export function makeDatabase(slot: Slot, log: (line: string) => void = console.l
  * was built last: a replay's older commit, or another item's code. About 20 seconds when nothing changed.
  */
 export async function buildPrograms(slot: Slot, log: (line: string) => void = console.log): Promise<void> {
-  const command = buildCommand(slot.app, slot.folder, slot.volume);
-  const hold = await enterQueue(`${slot.short}-build`, 2, log);
+  const command = buildCommand(slot.app, slot.folder, slot.volume, slot.honuware);
+  const hold = await enterQueue(`${slot.short}-build`, slot.priority, log);
   try {
     log(`> ${command.what}`);
     docker(command.args, log, true);
