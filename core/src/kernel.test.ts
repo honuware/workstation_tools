@@ -473,6 +473,21 @@ describe('a closer', () => {
     expect(EFFECTS.submitRestack(item('Beta 1'), args('--code-changed', 'true'), '').values).toMatchObject({ stage: 'review', signed_off: false });
   });
 
+  it('starts one merge at a time in a repo, also before the first has pushed (12/17)', () => {
+    const signed = { status: 'for-you', stage: 'design', stage_state: 'done', signed_off: true, base: 'master' };
+    writeItemNote(w, 'First', { ...signed, branch: 'claude/app/first' }, 'For you');
+    writeItemNote(w, 'Second', { ...signed, branch: 'claude/app/second' }, 'For you');
+    expect(planStage(item('Second'), listItems(), '').stage).toBe('merge');
+    const file = item('First').path;
+    for (const state of ['running', 'pending']) {
+      fs.writeFileSync(file, setProperties(fs.readFileSync(file, 'utf8'), { status: 'active', stage: 'merge', stage_state: state }));
+      expect(() => planStage(item('Second'), listItems(), '')).toThrow(/First is being merged into app/);
+    }
+    // A blocked merge doesn't hold up the others.
+    fs.writeFileSync(file, setProperties(fs.readFileSync(file, 'utf8'), { status: 'blocked' }));
+    expect(planStage(item('Second'), listItems(), '').stage).toBe('merge');
+  });
+
   it('goes back to the stage it came from when a restack is started a second time', () => {
     task('Beta 1');
     startBuild('Beta 1');

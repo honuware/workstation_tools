@@ -78,6 +78,10 @@ export function planStage(item: Item, items: Item[], requested: string): Plan {
       const repo = linkTarget(item.props.repo);
       const unmerged = [...dependenciesOf(item.name, items)].filter((d) => prop(items.find((i) => i.name === d) ?? { props: {} }, 'status') !== 'completed');
       if (unmerged.length) throw new Refusal(`${item.name} merges after what it's built on: ${unmerged.join(', ')} hasn't completed.`);
+      // The claim is taken by the push. Before it, a second merge would be made on the same commit, and the slower of
+      // the two refused at its push (12/17: two fixes came free while VAMP 1 was merging).
+      const under = items.find((i) => i.name !== item.name && linkTarget(i.props.repo) === repo && prop(i, 'status') === 'active' && prop(i, 'stage') === 'merge');
+      if (under) throw new Refusal(`${under.name} is being merged into ${repo}; merges in ${repo} go one at a time.`);
       const merging = holdersOf(`merge:${repo}`, item.name, items);
       if (merging.length) throw new Refusal(`${merging[0].name}'s push to ${repo} isn't green yet; merges in ${repo} wait for it.`);
       plan = { stage: 'merge', status: 'active', key: 'signedOff', values: {} };

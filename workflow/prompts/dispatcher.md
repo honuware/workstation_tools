@@ -36,7 +36,7 @@ A restack goes before the item's next stage, and only at a stage boundary (never
 - `queued` with no stage: skip it if its project is `paused`, or it's `waiting-decision` or `blocked`. Then its dependencies: each must be `completed`, or be in the same repo, have a branch and be past its build (`stage` isn't empty, and not `build` with `stage_state` other than `done`); a `rejected` or `dropped` one blocks it ("<dep> was rejected"); a missing one blocks it ("depends on '<dep>', which isn't a work item"); one still building makes it wait ("waits for <dep> to build"). Ready: **build** (an option item: **option**).
 - `stage_state: pending`: that stage, once its `not_before` (if it has one) has passed. Until then it waits: record its `waiting` again as the reason.
 - `for-you`: open tweaks → **tweaks**; else signed off → **merge**; else nothing (it waits for Mason, holding no slot).
-- a **merge** waits while anything in its `depends_on` hasn't completed ("signed off; merges after <dep>").
+- a **merge** waits while anything in its `depends_on` hasn't completed ("signed off; merges after <dep>"), and while another item in its repo is at `merge` or its CI isn't green ("signed off; merges after <that item>").
 - `waiting-options`: when every option item is `option-ready` (two or more) and there's no comparison yet → **compare** (no slot). Otherwise "its options are being built (A ready, B building)".
 - `waiting-choice`: when `comparison` is a letter → **choose** (no slot), with `--chosen <letter>`. Otherwise "waits for you to choose".
 - stage `ci` with `not_before` passed → **ci** (no slot).
