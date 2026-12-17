@@ -58,7 +58,9 @@ describe('wst wait', () => {
   it('says so when a command was stopped before it finished', () => {
     const gone = spawnSync(process.execPath, ['-e', '']).pid;
     record('1-1', { command: 'wst gate ky-item', pid: gone, started: 1 });
-    expect(wait()).toEqual({ code: 1, out: ['wst gate ky-item: stopped before it finished, with no result'] });
+    const r = wait();
+    expect(r.code).toBe(1);
+    expect(r.out).toEqual([expect.stringMatching(/^wst gate ky-item: stopped before it finished, with no result\. .*`timeout: 7200000`$/)]);
   });
 
   it('gives up before the shell call does, and keeps the command for the next wait', () => {

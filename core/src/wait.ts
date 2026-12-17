@@ -14,6 +14,7 @@ const MAX_MINUTES = 9;
 /** A command started just before the wait may not have written its record yet. */
 const GRACE_MS = 15_000;
 const LINES_SHOWN = 20;
+const STOPPED = 'stopped before it finished, with no result. If the shell stopped it after 10 minutes, start it again in the background with `timeout: 7200000`';
 
 interface Long { command: string; pid: number; started: number; ended?: string; code?: number; out?: string[]; told?: boolean; file: string }
 
@@ -94,7 +95,7 @@ function finished(all: Long[]): { code: number; out: string[] } {
   for (const { file } of all) {
     // Read once more: it may have written its end between the listing and the check that it's alive.
     const { file: _, ...l } = read(file);
-    out.push(`${l.command}: ${l.ended ? `exit ${l.code}` : 'stopped before it finished, with no result'}`, ...(l.out ?? []).slice(-LINES_SHOWN).map((x) => `  ${x}`));
+    out.push(`${l.command}: ${l.ended ? `exit ${l.code}` : STOPPED}`, ...(l.out ?? []).slice(-LINES_SHOWN).map((x) => `  ${x}`));
     failed ||= !l.ended || l.code !== 0;
     write(file, { ...l, told: true });
   }
