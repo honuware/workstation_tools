@@ -151,8 +151,16 @@ function checkMayStart(item: Item, repo: Repo): void {
  * both slots empty, from 7:41 AM on.
  */
 export function checkTurn(item: Item, repo: Repo, items: Item[]): void {
-  if (prop(item, 'status') !== 'queued') return;
   const urgent = (i: Item): boolean => prop(i, 'priority').startsWith('1');
+  // An urgent item between two stages (a batch out, a put-back) has its slot kept: another's walkthrough in it would
+  // hold it up for an hour (Mason, 12/16: VAMP 1 comes before everything else).
+  if (!urgent(item) && !holds(item).some((c) => c.startsWith('slot:'))) {
+    const between = items.filter((i) => i.name !== item.name && urgent(i) && linkTarget(i.props.repo) === repo.name && !prop(i, 'slot')
+      && ((prop(i, 'status') === 'active' && prop(i, 'stage') !== 'ci') || prop(i, 'status') === 'waiting-batch') && !waitsTooLong(i, now()));
+    const free = 'abcdefghij'.slice(0, Math.max(repo.slots, 1)).split('').filter((l) => !holdersOf(`slot:${l}`, item.name, items).length);
+    if (between.length && free.length <= between.length) throw new Refusal(`${item.name} waits its turn: the free slot is kept for ${between.map((i) => i.name).join(' and ')}, which is urgent.`);
+  }
+  if (prop(item, 'status') !== 'queued') return;
   const started = items.filter((i) => i.name !== item.name && ['active', 'waiting-batch'].includes(prop(i, 'status')) && prop(i, 'stage') !== 'ci' && !waitsTooLong(i, now()) && (!urgent(item) || urgent(i)));
   if (started.length >= Math.max(repo.slots, 1)) throw new Refusal(`${item.name} waits its turn: ${started.map((i) => i.name).join(' and ')} started first and finish first.`);
 }

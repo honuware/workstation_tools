@@ -315,7 +315,7 @@ The order the dispatcher picks in (D14):
 5. then its place in `Work items.md`;
 6. then `queued`, oldest first.
 
-**Finish before starting:** a `queued` item isn't started while the items already started (`active` or `waiting-batch`) need every slot, whatever the order above says; only a `1 Urgent` one may go first, and it waits for the urgent ones already started. An item that has waited on a batch for over an hour no longer counts: new ones start, so a batch that isn't coming never leaves the slots empty. `dispatchAgent` refuses it ("waits its turn"): record that as its waiting reason.
+**Finish before starting:** a `queued` item isn't started while the items already started (`active` or `waiting-batch`) need every slot, whatever the order above says; only a `1 Urgent` one may go first, and it waits for the urgent ones already started. An item that has waited on a batch for over an hour no longer counts: new ones start, so a batch that isn't coming never leaves the slots empty. A `1 Urgent` item between two stages (a batch out, or put back) has a slot kept for it: one that isn't urgent doesn't take the last free one, even to go on with its next stage. `dispatchAgent` refuses it ("waits its turn"): record that as its waiting reason.
 
 The build queue uses the same levels for gate jobs (**Build queue**, below).
 

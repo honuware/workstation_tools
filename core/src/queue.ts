@@ -438,7 +438,7 @@ export function runReplays(repoName: string, scripts: string[], o: { commit?: st
   for (let i = 0; i < scripts.length; i += together) {
     const some = scripts.slice(i, i + together);
     const filled = fillScript(catalog, { ...def, script: def.script.replaceAll('{replay_scripts}', some.join('|')).replaceAll('{replay_script}', some[0]).replaceAll('{replay_commit}', o.commit ?? '') }, settings);
-    const run = runQueuedJob(def.name, filled, def.lang, { stream: settings.name, priority: o.priority ?? 3 });
+    const run = runQueuedJob(def.name, filled, def.lang, { stream: settings.name, priority: o.priority ?? settings.priority });
     const text = readText(run.log);
     const parts = some.length > 1 ? text.split(/^REPLAY SCRIPT /m).slice(1) : [`${some[0]}\n${text}`];
     for (const script of some) {

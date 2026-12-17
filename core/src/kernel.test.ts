@@ -10,7 +10,7 @@ import { parseArgs, Refusal, today, writeItem, writeNoteBody } from './kernel.ts
 import { stopHook } from './hooks.ts';
 import { loadWorkflow } from './definitions.ts';
 import { buildPrompt } from './sessions.ts';
-import { clearPutBack, claim, dispatchAgent, escalateToHuman, getGateResults, machineStatus, makeSlot, nextTime, planStage, recordDecision, settleLineEndings, sessionEnded } from './state.ts';
+import { checkTurn, clearPutBack, claim, dispatchAgent, escalateToHuman, getGateResults, machineStatus, makeSlot, nextTime, planStage, recordDecision, settleLineEndings, sessionEnded } from './state.ts';
 import { tickFingerprint } from './tick.ts';
 import { ownershipProblems, phasesBuiltMeanwhile, stageContext, stageMarkdown, validate } from './validator.ts';
 import { createTask, nightOf, recordFinding, routeOf } from './tasks.ts';
@@ -199,6 +199,22 @@ describe('dispatchAgent and claims', () => {
     // Waiting for Mason isn't waiting for a slot: the next item starts.
     set('A2', { status: 'for-you', stage: '', stage_state: '' });
     expect(dispatchAgent(args('A3', '--dry-run'))[0]).toMatch(/would dispatch A3/);
+  });
+
+  it("keeps the last free slot for an urgent item between two stages, from a started one too (12/16, VAMP 1)", () => {
+    for (const n of ['Top', 'A1', 'A2']) task(n);
+    const set = (name: string, values: Parameters<typeof setProperties>[1]): void => withLock(() => writeText(item(name).path, setProperties(fs.readFileSync(item(name).path, 'utf8'), values)));
+    for (const n of ['Top', 'A1']) dispatchAgent(args(n));
+    set('A2', { status: 'active', stage: 'walkthrough', stage_state: 'pending', branch: 'claude/ky/a2', base: 'master' });
+    set('Top', { status: 'waiting-batch', stage: 'design', stage_state: 'done', slot: '', holds: [], waiting_since: localStamp() });
+    expect(() => checkTurn(item('A2'), getRepo('app'), listItems())).not.toThrow();
+    set('Top', { priority: '1 Urgent' });
+    expect(() => checkTurn(item('A2'), getRepo('app'), listItems())).toThrow(/A2 waits its turn: the free slot is kept for Top/);
+    // Its own slot is never taken from a started item, and the urgent one itself goes on.
+    expect(() => checkTurn(item('A1'), getRepo('app'), listItems())).not.toThrow();
+    expect(() => checkTurn(item('Top'), getRepo('app'), listItems())).not.toThrow();
+    set('A1', { status: 'for-you', stage_state: 'done', slot: '', holds: [] });
+    expect(() => checkTurn(item('A2'), getRepo('app'), listItems())).not.toThrow();
   });
 
   it('puts a fresh slot on the branch for a stage after the build, and refuses over uncommitted work', () => {
