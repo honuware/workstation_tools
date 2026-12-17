@@ -14,7 +14,7 @@ import { stateDir } from './paths.ts';
 import { budget, loadWorkflow } from './definitions.ts';
 import { browserSession, buildPrompt, modelName } from './sessions.ts';
 import { dispatchAgent } from './state.ts';
-import { afterDispatch, folderFor, maybeExplore, mediaCleanup, nightChecksDue, pruneRuns, stagesNow, syncFolders, tick, tickFingerprint, tickLock, windowsNightDue } from './tick.ts';
+import { afterDispatch, folderFor, maybeExplore, mediaCleanup, nightChecksDue, openFindings, pruneRuns, stagesNow, syncFolders, tick, tickFingerprint, tickLock, windowsNightDue } from './tick.ts';
 import { readNote, setProperties, withLock } from './vault.ts';
 
 const WST = path.join(import.meta.dirname, 'wst.ts');
@@ -222,6 +222,21 @@ describe('the idle check', () => {
 });
 
 describe('folders and the master list', () => {
+  it('counts only the break-it findings that nothing has settled (12/17: "12 still open", all fixed)', () => {
+    const w = makeWorld();
+    const line = (n: number, decision: string, ...answers: string[]): string[] => [`- **B${n}.** \`bug\` \`/x\` \`page\`: [[Finding ${n}]]`, `  - Decision: ${decision}`, ...answers.map((a) => `  - ${a}`)];
+    const body = ['## Break it', '', '### Findings', ...line(1, 'fix in the item, because small', '**Fixed** in `4be07a1`: done.'), ...line(2, 'fix in the item, because small', '**Not fixed:** too big.'),
+      ...line(3, 'new work item [[X]] at 4 Low, because a flow'), ...line(4, 'dropped: did not reproduce'), ...line(5, 'duplicate of [[Finding 1]]'), ...line(6, 'waiting for the night cap.'), '', '## Design', ''].join('\n');
+    expect(openFindings(body)).toBe(2);
+    expect(openFindings('## Break it\n\nPlans only.\n')).toBeNull();
+    const file = writeItemNote(w, 'Counted', { status: 'for-you', stage: 'walkthrough', stage_state: 'done', breakit_open: 6 }, 'For you');
+    fs.writeFileSync(file, `${fs.readFileSync(file, 'utf8').split(/^## /m)[0]}\n${body}`);
+    writeItemNote(w, 'Breaking', { status: 'active', stage: 'breakit', stage_state: 'running', breakit_open: 3 }, 'Active');
+    withLock(() => syncFolders(new Date('2026-12-17T03:00:00')));
+    expect(prop(getItem('Counted'), 'breakit_open')).toBe('2');
+    expect(prop(getItem('Breaking'), 'breakit_open')).toBe('3');
+  });
+
   it('moves each note to its folder and keeps Work items.md in step', () => {
     const w = makeWorld();
     writeItemNote(w, 'Ready', { status: 'for-you', stage: 'design', stage_state: 'done' }, 'Active');

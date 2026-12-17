@@ -18,7 +18,7 @@ import { loadGates } from './gatedefs.ts';
 import { revParse } from './git.ts';
 import { comparisonFor, FINISHED, getRepo, list, listItems, num, openTweaks, prop, readStatus, waitsTooLong, writeStatus } from './items.ts';
 import type { Item } from './items.ts';
-import { newRunFolder, Refusal } from './kernel.ts';
+import { newRunFolder, Refusal, writeItem } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { deliver, isQuiet, queueNotice } from './notify.ts';
 import type { Notice } from './notify.ts';
@@ -30,7 +30,7 @@ import type { SafetyHold } from './safetygate.ts';
 import { fileIssues } from './filed.ts';
 import { clearPutBack, machineStatus } from './state.ts';
 import { createTask } from './tasks.ts';
-import { asBool, asList, asString, linkTarget, ownerAlive, readNote, readText, selfStarted, withLock, writeText } from './vault.ts';
+import { asBool, asList, asString, getSection, linkTarget, ownerAlive, readNote, readText, selfStarted, withLock, writeText } from './vault.ts';
 
 const DAY = 24 * 3600_000;
 
@@ -152,11 +152,24 @@ export function folderFor(item: Item, at: Date = now()): string {
 
 const stateWord = (status: string): string => (status ? status[0].toUpperCase() + status.slice(1).replace(/-/g, ' ') : 'Queued');
 
+/**
+ * The item's break-it findings that nothing has settled: not fixed, dropped, a duplicate or an item of their own.
+ * Null before its note lists any. The count was only ever added to, so on 12/17 VAMP 1 came to Mason with "12 still
+ * open" and all 12 fixed.
+ */
+export function openFindings(text: string): number | null {
+  const findings = (getSection(text, 'Break it') ?? []).join('\n').split(/^(?=- \*\*B\d+\.\*\*)/m).filter((b) => /^- \*\*B\d+\.\*\*/.test(b));
+  if (!findings.length) return null;
+  return findings.filter((b) => !/^\s+- \*\*Fixed\*\*/m.test(b) && !/^\s+- Decision: (?:dropped|duplicate of|new work item)/m.test(b)).length;
+}
+
 /** Moves each note to its folder, and each comparison note once chosen; then Work items.md's lines. Under the lock. */
 export function syncFolders(at: Date = now(), dry = false): string[] {
   const out: string[] = [];
   const vault = workVault();
   for (const item of listItems()) {
+    const open = openFindings(item.text);
+    if (!dry && open !== null && String(open) !== prop(item, 'breakit_open')) writeItem(item, { breakit_open: open });
     const want = folderFor(item, at);
     const have = path.relative(vault, path.dirname(item.path));
     if (have === want) continue;
