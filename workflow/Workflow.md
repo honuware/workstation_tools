@@ -365,7 +365,7 @@ As many slots as the repo note's `slots` says: `a`, `b` and `c` for Knotty Yoga 
 
 `sessions` writes the slot's `stream.json` from these before each stage (its fields: `name`, `slot`, `repo`, `project`, `item`, `branch`, `priority`, `repos`, `honuwareCoDev`, `linuxVolumes`, `cpus` 12, `server`, `env`, `ui`), so the gates and the repos' own tools pick up the slot's numbers.
 
-An app item that depends on a library item (`server_components`) starts once that item has merged, and its build moves the app's pin to the merged version first. `dispatchAgent` refuses it before then.
+An app item that depends on a library item (`server_components`) starts once that item has been reviewed, and is built on its branch (co-dev): `dispatchAgent` sets `honuware_branch` and puts the library's slot of the same letter on it. The library half waits in `Active` until the app half is ready, so both come to Mason together, with the app half's recording. He signs off both; the library merges first, and the app's merge moves its pin to it. A library item that has already merged is used by its pin, which the build moves.
 
 ## Folders
 

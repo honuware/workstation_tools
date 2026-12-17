@@ -115,11 +115,21 @@ const pad = (n: number): string => String(n).padStart(2, '0');
 /** A `yyyy-MM-dd` date as the local day it names (alone, JavaScript reads it as UTC midnight: the day before, here). */
 const localDay = (s: string): Date => new Date(/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T00:00:00` : s);
 
-/** When Mason hears that an item is blocked: once the checkup has looked and left it, and not at all if it's going again. */
+/**
+ * A reviewed library half whose app half isn't ready: there's nothing to see yet, so it isn't Mason's. Both halves
+ * come together, with the app half's recording (12/16: VAMP 2's library came alone, and looked like no work at all).
+ */
+export function waitsForItsApp(item: Item, items: Item[] = listItems()): boolean {
+  if (prop(item, 'status') !== 'for-you' || !list(item, 'skipped_checks').includes('walkthrough') || asBool(item.props.signed_off)) return false;
+  const users = items.filter((i) => !FINISHED.has(prop(i, 'status')) && linkTarget(i.props.repo) !== linkTarget(item.props.repo) && list(i, 'depends_on').map(linkTarget).includes(item.name));
+  return users.length > 0 && !users.some((i) => prop(i, 'status') === 'for-you');
+}
+
+/** When Mason hears that a library half is ready (with its app half), or that an item is blocked: once the checkup has looked and left it, and not at all if it's going again. */
 export function blockNotice(n: Notice, at: Date): 'now' | 'later' | 'never' {
-  if (!n.key.startsWith('escalateBlocked:')) return 'now';
   const item = listItems().find((i) => i.name === n.item);
-  if (!item) return 'now';
+  if (item && n.key.startsWith('noWebsite')) return waitsForItsApp(item) ? 'later' : 'now';
+  if (!item || !n.key.startsWith('escalateBlocked:')) return 'now';
   return prop(item, 'status') !== 'blocked' ? 'never' : checkupsTurn(item, at) ? 'later' : 'now';
 }
 
@@ -133,6 +143,7 @@ export function folderFor(item: Item, at: Date = now()): string {
     const day = Number.isNaN(d.getTime()) ? at : d;
     return path.join('Completed', String(day.getFullYear()), pad(day.getMonth() + 1));
   }
+  if (waitsForItsApp(item)) return 'Active';
   if (['for-you', 'waiting-decision', 'waiting-choice'].includes(status)) return 'For you';
   if (status === 'blocked' && !checkupsTurn(item, at)) return 'For you';
   if (status === 'queued' || (status === 'blocked' && !prop(item, 'branch'))) return 'Queued';

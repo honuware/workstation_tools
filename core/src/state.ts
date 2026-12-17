@@ -232,6 +232,22 @@ export function makeSlot(repo: Repo, folder: string): void {
   if (r.code !== 0) throw new Refusal(`The slot ${folder} can't be made: ${(r.stderr || r.stdout).trim()}`);
 }
 
+/** The library whose apps can build on an unmerged branch of it (co-dev). */
+const CO_DEV_REPO = 'server_components';
+
+/** Puts the library's slot on the branch an app is built on, detached: the app's stages read it and never change it. */
+export function placeLibrary(library: Repo, slot: string, branch: string): void {
+  const { folder } = slotPlace(library, slot);
+  makeSlot(library, folder);
+  settleLineEndings(folder);
+  // Merged and deleted since: the main branch has it.
+  const tip = revParse(folder, `refs/heads/${branch}`) || revParse(folder, `refs/heads/${library.main}`);
+  if (revParse(folder, 'HEAD') === tip && git(folder, 'symbolic-ref', '-q', 'HEAD').code !== 0) return;
+  if (git(folder, 'status', '--porcelain', '--untracked-files=no').stdout.trim()) throw new Refusal(`The slot ${folder} has uncommitted changes, so it can't be put on ${branch}.`);
+  const r = git(folder, 'checkout', '--quiet', '--detach', tip);
+  if (r.code !== 0) throw new Refusal(`The slot ${folder} can't be put on ${branch}: ${(r.stderr || r.stdout).trim()}`);
+}
+
 export function headOf(folder: string): string {
   return folder && fs.existsSync(folder) ? revParse(folder, 'HEAD') : '';
 }
@@ -395,15 +411,22 @@ export function dispatchAgent(args: Args): string[] {
     const chosen = flag(args, 'chosen');
     if (chosen && plan.stage === 'choose' && comparisonFor(item.name)?.ticked !== chosen.toUpperCase()) throw new Refusal(`--chosen ${chosen}, but the comparison note has ${comparisonFor(item.name)?.ticked || 'nothing'} ticked.`);
 
+    let library = '';
     for (const d of list(item, 'depends_on').map(linkTarget)) {
       const dep = items.find((i) => i.name === d);
       if (!dep) throw new Refusal(`${item.name} depends on ${d}, which isn't a work item.`);
       // An option starts from its item's branch as the build left it when asking for options: the item is
       // waiting-options for exactly these, so it's as built as an option needs.
       const optionOfIt = linkTarget(item.props.option_of) === d && prop(dep, 'status') === 'waiting-options';
-      // A library half is merged first: the app builds on its merged version, by its pin.
+      // A reviewed library half is built on as it is, from its branch, so Mason gets one feature he can see, not a
+      // library with nothing to look at (12/16, VAMP 2). Only the gates of server_components' apps can do that.
       const depRepo = linkTarget(dep.props.repo);
-      if (depRepo !== linkTarget(item.props.repo) && prop(dep, 'status') !== 'completed') throw new Refusal(`${item.name} waits for ${d} to merge: it's in ${depRepo}, and ${item.name} builds on its merged version.`);
+      if (depRepo !== linkTarget(item.props.repo) && prop(dep, 'status') !== 'completed') {
+        if (depRepo !== CO_DEV_REPO) throw new Refusal(`${item.name} waits for ${d} to merge: it's in ${depRepo}, and ${item.name} builds on its merged version.`);
+        if (prop(dep, 'status') !== 'for-you' || !prop(dep, 'branch')) throw new Refusal(`${item.name} waits for ${d}, in ${depRepo}, to be built and reviewed.`);
+        if (library) throw new Refusal(`${item.name} depends on two unmerged items in ${depRepo}; make one depend on the other.`);
+        library = prop(dep, 'branch');
+      }
       if (!optionOfIt && !isBuilt(dep)) throw new Refusal(`${item.name} is built on ${d}, which hasn't been built yet.`);
     }
 
@@ -427,7 +450,7 @@ export function dispatchAgent(args: Args): string[] {
       values.branch = `claude/${project.shortName}/${itemSlug(item.name)}`;
       const stackedOn = list(item, 'depends_on')
         .map((d) => items.find((i) => i.name === linkTarget(d)))
-        .find((d) => d && prop(d, 'status') !== 'completed' && prop(d, 'branch'));
+        .find((d) => d && prop(d, 'status') !== 'completed' && prop(d, 'branch') && linkTarget(d.props.repo) === repo.name);
       // The dispatcher names the base (R5); without it, the one unmerged item it depends on, else the main branch.
       const base = baseFlag || (stackedOn ? prop(stackedOn, 'branch') : repo.main);
       const commit = revParse(repo.folder, base);
@@ -460,7 +483,10 @@ export function dispatchAgent(args: Args): string[] {
       placeholders.fix_commits = `${fixBase}..HEAD`;
       reviewFindings = fixFindingsText(item);
     }
+    if (library) values.honuware_branch = library;
     if (flag(args, 'honuware-branch')) values.honuware_branch = flag(args, 'honuware-branch');
+    // By its merge the library half is merged, and the merge stage moves the app's pin to it.
+    if (plan.stage === 'merge') values.honuware_branch = '';
 
     const folder = slot ? slotPlace(repo, slot).folder : repo.folder;
     if (dryRun) {
@@ -471,6 +497,8 @@ export function dispatchAgent(args: Args): string[] {
     }
     if (slot) makeSlot(repo, folder);
     if (slot) placeSlot(folder, String(values.branch ?? prop(item, 'branch')), plan.stage, repo.main);
+    const honuware = String(values.honuware_branch ?? prop(item, 'honuware_branch'));
+    if (slot && honuware) placeLibrary(getRepo(CO_DEV_REPO), slot, honuware);
     const run = newRunFolder(item.name, plan.stage);
     values.run = run;
     values.session = '';

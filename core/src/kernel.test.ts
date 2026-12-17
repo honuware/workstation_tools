@@ -11,7 +11,7 @@ import { stopHook } from './hooks.ts';
 import { loadWorkflow } from './definitions.ts';
 import { buildPrompt } from './sessions.ts';
 import { checkTurn, clearPutBack, claim, dispatchAgent, escalateToHuman, getGateResults, machineStatus, makeSlot, nextTime, planStage, recordDecision, settleLineEndings, sessionEnded } from './state.ts';
-import { tickFingerprint } from './tick.ts';
+import { blockNotice, folderFor, tickFingerprint } from './tick.ts';
 import { ownershipProblems, phasesBuiltMeanwhile, stageContext, stageMarkdown, validate } from './validator.ts';
 import { createTask, nightOf, recordFinding, routeOf } from './tasks.ts';
 import { makeWorld } from './testing/world.ts';
@@ -871,6 +871,40 @@ describe('findings (C6)', () => {
     // Built and waiting for Mason is enough in the same repo, not in another.
     set(library, { repo: '[[lib]]', status: 'for-you', stage: 'walkthrough', stage_state: 'done', branch: 'claude/lib/beta-1-hw' });
     expect(() => dispatchAgent(args(app))).toThrow(/waits for Beta 1 hw to merge: it's in lib/);
+  });
+
+  it('builds an app on the reviewed branch of its server_components half, and brings Mason both together (12/16, VAMP 2)', () => {
+    const library = path.join(w.root, 'library');
+    w.git(w.root, 'clone', '--quiet', w.repo, library);
+    const note = fs.readFileSync(path.join(w.vault, 'Repos', 'app.md'), 'utf8');
+    fs.writeFileSync(path.join(w.vault, 'Repos', 'server_components.md'), note.replace(/^folder: .*$/m, `folder: ${JSON.stringify(library)}`).replace('short_name: ky', 'short_name: hw').replace(/^# app$/m, '# server_components'));
+    w.git(library, 'checkout', '--quiet', '-b', 'claude/hw/beta-1-hw');
+    w.commit(library, 'csv.txt', 'csv\n', 'The library half');
+    const tip = w.git(library, 'rev-parse', 'HEAD').trim();
+    w.git(library, 'checkout', '--quiet', 'master');
+    const half = task('Beta 1 hw');
+    const app = task('Beta 1', '--depends-on', half);
+    const set = (n: string, v: Record<string, unknown>): void => withLock(() => writeText(item(n).path, setProperties(fs.readFileSync(item(n).path, 'utf8'), v as never)));
+    set(half, { repo: '[[server_components]]', status: 'active', stage: 'review', stage_state: 'running', branch: 'claude/hw/beta-1-hw' });
+    expect(() => dispatchAgent(args(app))).toThrow(/waits for Beta 1 hw, in server_components, to be built and reviewed/);
+    set(half, { status: 'for-you', stage: 'fix', stage_state: 'done', skipped_checks: ['breakit', 'walkthrough', 'design'] });
+    expect(folderFor(item(half))).toBe('Active');
+    expect(blockNotice({ at: '', item: half, key: 'noWebsite:run', text: '' }, new Date())).toBe('later');
+    dispatchAgent(args(app, '--no-start'));
+    expect(item(app).props).toMatchObject({ stage: 'build', honuware_branch: 'claude/hw/beta-1-hw', base: 'master' });
+    const folder = slotPlace(getRepo('server_components'), prop(item(app), 'slot')).folder;
+    expect(w.git(folder, 'rev-parse', 'HEAD').trim()).toBe(tip);
+    expect(JSON.parse(fs.readFileSync(path.join(slotPlace(getRepo('app'), prop(item(app), 'slot')).folder, 'stream.json'), 'utf8'))).toMatchObject({ honuwareCoDev: true, repos: { server_components: folder } });
+    set(app, { status: 'for-you', stage: 'design', stage_state: 'done', slot: '', holds: [] });
+    expect(folderFor(item(half))).toBe('For you');
+    expect(blockNotice({ at: '', item: half, key: 'noWebsite:run', text: '' }, new Date())).toBe('now');
+    // Signed off, the app still waits for the library to merge; then its merge uses the pin.
+    set(app, { signed_off: true });
+    expect(() => dispatchAgent(args(app))).toThrow(/merges after what it's built on: Beta 1 hw/);
+    set(half, { status: 'completed' });
+    dispatchAgent(args(app, '--no-start'));
+    expect(prop(item(app), 'stage')).toBe('merge');
+    expect(prop(item(app), 'honuware_branch')).toBe('');
   });
 
   it('replays a break-it finding in the slot break it ran in, unless another item has taken it since', () => {

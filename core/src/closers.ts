@@ -127,7 +127,7 @@ const toBreakit = (item: Item, key: TransitionKey, values: Record<string, Proper
       key: 'noWebsite',
       values: { ...values, status: 'for-you', stage_state: 'done', for_you_since: localStamp(), packet_base_commit: revParse(repo.folder, prop(item, 'base')) || prop(item, 'base_commit'),
         skipped_checks: [...new Set([...list(item, 'skipped_checks'), 'breakit', 'walkthrough', 'design'])] },
-      note: `${repo.name} has no website, so there was no break it, walkthrough or design check: the items that use this get them. What was built is under Hand-over, and what the review found under Review findings.`,
+      note: `${repo.name} has no website, so there was no break it, walkthrough or design check: the items that use this get them. What was built is under Hand-over, and what the review found under Review findings. If another item uses it, it waits in Active for that one, and you get both together: sign off both.`,
       lines: [`${said}${item.name} is ready for Mason: ${repo.name} has no website to check.`],
     };
   }

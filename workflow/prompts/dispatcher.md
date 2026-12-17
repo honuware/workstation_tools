@@ -49,7 +49,7 @@ A restack goes before the item's next stage, and only at a stage boundary (never
 - the branch of the one item it depends on in the same repo, if that item hasn't completed, its branch exists and it isn't merged into the main branch (`merge-base --is-ancestor <its branch> <main>` fails);
 - if two such items qualify, don't start it: `wst escalateToHuman --item <item> --reason "builds on two unmerged branches (<a>, <b>); make one depend on the other"`;
 - otherwise the repo's main branch.
-- **Another repo's item** (an app item that depends on a `server_components` one): it starts only once that item has `completed`, from its own repo's main branch. Until then its reason is "waits for <dep> to merge".
+- **Another repo's item** (an app item that depends on a `server_components` one): it starts once that item has been built and reviewed (`for-you`) or has `completed`, from its own repo's main branch; the kernel gives it the library's branch. Until then its reason is "waits for <dep> to be built and reviewed".
 Pass the base with `--base <branch>`; the kernel records the commit. *(check: kernel: `dispatchAgent` checks the base exists; scenario 12)*
 
 **dispatcher.R6 Priority** (`Workflow.md` § Priority). Order the candidates by:

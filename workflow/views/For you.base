@@ -2,6 +2,7 @@ filters:
   or:
     - and:
         - fileClass == "Work item"
+        - file.inFolder("For you")
         - or:
             - 'status == "for-you"'
             - 'status == "waiting-decision"'
@@ -11,7 +12,7 @@ filters:
         - 'kind == "comparison"'
         - file.inFolder("For you")
 formulas:
-  what_to_do: 'if(kind == "comparison", "Choose an option", if(status == "for-you", if(signed_off, "Signed off: merging", "Review the packet, then sign off or write tweaks"), if(status == "waiting-decision", "Answer under Decision needed", if(status == "waiting-choice", "Choose in its comparison note", "Blocked: " + blocked_reason))))'
+  what_to_do: 'if(kind == "comparison", "Choose an option", if(status == "for-you", if(signed_off, "Signed off: merging", if(skipped_checks && skipped_checks.contains("walkthrough"), "The library half, nothing to see: sign it off with the item that uses it", "Review the packet, then sign off or write tweaks")), if(status == "waiting-decision", "Answer under Decision needed", if(status == "waiting-choice", "Choose in its comparison note", "Blocked: " + blocked_reason))))'
   stale: 'if(packet_base_commit && packet_base_commit != base_commit, "recorded on an older base", "")'
   design_suggestions_line: 'if(design_suggestions > 0, design_suggestions + " design suggestion(s) under Design: tick the ones you want", "")'
   open_problems: 'if(design_defects > 0, design_defects + " design defect(s) still open", "") + if(breakit_open > 0, " " + breakit_open + " break-it finding(s) still open", "")'
