@@ -1,11 +1,11 @@
 // node --experimental-strip-types --test packet/tests/slot-mail.test.mts
 // Mailpit for each slot (plan 6b.3): D1's ports, the docker arguments, the secrets, and, when
-// Docker is there, a real Mailpit that takes a plain AUTH LOGIN (the way the server's mail helper
+// Docker is there, a real Mailpit that takes AUTH LOGIN over TLS (the way the server's mail helper
 // logs in) and whose API the kit's email check reads.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createConnection } from 'node:net';
+import { connect } from 'node:tls';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -35,11 +35,11 @@ test('no mail port is in a range Windows can reserve: this machine\'s dynamic ra
   }
 });
 
-test('Mailpit starts on 127.0.0.1 only, accepts any login without TLS, and the secrets point the server at it', () => {
+test('Mailpit starts on 127.0.0.1 only, accepts any login, over TLS, and the secrets point the server at it', () => {
   const args = runArguments('a');
   assert.equal(args[args.indexOf('--name') + 1], 'mailpit-a');
   assert.ok(args.includes('127.0.0.1:21125:1025') && args.includes('127.0.0.1:28125:8025'));
-  assert.ok(args.includes('MP_SMTP_AUTH_ACCEPT_ANY=1') && args.includes('MP_SMTP_AUTH_ALLOW_INSECURE=1'));
+  assert.ok(args.includes('MP_SMTP_AUTH_ACCEPT_ANY=1') && args.includes('MP_SMTP_REQUIRE_TLS=1') && args.includes('MP_SMTP_TLS_CERT=sans:mailpit-a') && args.includes('MP_SMTP_TLS_KEY=sans:mailpit-a'));
   assert.equal(args[args.length - 1], MAILPIT_IMAGE);
   const published = args.filter((_, i) => args[i - 1] === '-p');
   assert.equal(published.length, 2);
@@ -85,10 +85,10 @@ function dockerUp(): boolean {
   try { execFileSync('docker', ['image', 'inspect', MAILPIT_IMAGE], { stdio: 'ignore' }); return true; } catch { return false; }
 }
 
-/** What mailio does for `login`: connect in plain text, EHLO, AUTH LOGIN with the user and password, then submit. */
+/** What mailio does for `login`: connect with TLS (`smtps`, certificate unchecked), EHLO, AUTH LOGIN with the user and password, then submit. */
 function sendLikeMailio(port: number, user: string, password: string, subject: string, html: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    const socket = createConnection({ host: '127.0.0.1', port });
+    const socket = connect({ host: '127.0.0.1', port, rejectUnauthorized: false });
     const lines: string[] = [];
     const script = [
       ['EHLO localhost', /^250 /m], ['AUTH LOGIN', /^334 /m], [Buffer.from(user).toString('base64'), /^334 /m], [Buffer.from(password).toString('base64'), /^235 /m],
@@ -114,7 +114,7 @@ function sendLikeMailio(port: number, user: string, password: string, subject: s
   });
 }
 
-test('a real Mailpit takes the plain AUTH LOGIN the mail helper uses, and the kit\'s email check reads, checks and screenshots what arrived',
+test('a real Mailpit takes the AUTH LOGIN over TLS the mail helper uses, and the kit\'s email check reads, checks and screenshots what arrived',
   { skip: dockerUp() ? false : `Docker or ${MAILPIT_IMAGE} isn't there`, timeout: 120000 }, async () => {
     const slot = 'j';
     const { smtp, web } = await startMailpit(slot, () => undefined);

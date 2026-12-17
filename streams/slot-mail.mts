@@ -10,8 +10,9 @@
 // are outside both that range and Windows' default one (49152 up).
 //
 // The mail helper (honuware util/mail, mailio) is set to `login` and Mailpit is started to accept
-// any login without TLS (MP_SMTP_AUTH_ACCEPT_ANY, MP_SMTP_AUTH_ALLOW_INSECURE), so the
-// server's own `AUTH LOGIN` over a plain connection works as it is: no certificate needed.
+// any login, over TLS from the first byte with a certificate it makes itself (MP_SMTP_REQUIRE_TLS):
+// mailio's `smtps` opens the connection that way and doesn't check the certificate. A Mailpit
+// without TLS answered it "500 Syntax error", and no email arrived (12/17, VAMP 1's signed copy).
 // The database's mail secrets are then pointed at it (the placeholder password is what lets
 // the server start: it refuses an empty one).
 //
@@ -48,13 +49,14 @@ export function containerName(slot: string): string {
 export const MAIL_NETWORK = 'knotty-net';
 export const MAIL_CONTAINER_SMTP = 1025;
 
-/** docker's arguments to start a slot's Mailpit: ports on 127.0.0.1 only, any login accepted without TLS; no volume, so its mail goes with it. */
+/** docker's arguments to start a slot's Mailpit: ports on 127.0.0.1 only, any login accepted, TLS from the first byte; no volume, so its mail goes with it. */
 export function runArguments(slot: string): string[] {
   const { smtp, web } = mailPorts(slot);
   return [
     'run', '-d', '--name', containerName(slot), '--network', MAIL_NETWORK,
     '-p', `${MAIL_HOST}:${smtp}:1025`, '-p', `${MAIL_HOST}:${web}:8025`,
-    '-e', 'MP_SMTP_AUTH_ACCEPT_ANY=1', '-e', 'MP_SMTP_AUTH_ALLOW_INSECURE=1', '-e', 'MP_MAX_MESSAGES=500',
+    '-e', 'MP_SMTP_AUTH_ACCEPT_ANY=1', '-e', 'MP_SMTP_REQUIRE_TLS=1',
+    '-e', `MP_SMTP_TLS_CERT=sans:${containerName(slot)}`, '-e', `MP_SMTP_TLS_KEY=sans:${containerName(slot)}`, '-e', 'MP_MAX_MESSAGES=500',
     MAILPIT_IMAGE,
   ];
 }
