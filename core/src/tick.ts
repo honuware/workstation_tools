@@ -16,7 +16,7 @@ import { checkupsTurn, maybeCheckup } from './checkup.ts';
 import { creditSettings, mayStart, writeCreditStatus } from './credit.ts';
 import { loadGates } from './gatedefs.ts';
 import { isAncestor, revParse } from './git.ts';
-import { comparisonFor, FINISHED, getRepo, list, listItems, num, openTweaks, prop, readStatus, waitsTooLong, writeStatus } from './items.ts';
+import { comparisonFor, FINISHED, getRepo, list, listItems, num, openTweaks, prop, readStatus, slotPlace, waitsTooLong, writeStatus } from './items.ts';
 import type { Item } from './items.ts';
 import { newRunFolder, Refusal, writeItem } from './kernel.ts';
 import type { Args } from './kernel.ts';
@@ -28,7 +28,8 @@ import { claudeVersion, sessionState, startSession } from './sessions.ts';
 import { safetyHold } from './safetygate.ts';
 import type { SafetyHold } from './safetygate.ts';
 import { fileIssues } from './filed.ts';
-import { clearPutBack, machineStatus } from './state.ts';
+import { replayingIn } from './replays.ts';
+import { clearPutBack, machineStatus, mergeSlot } from './state.ts';
 import { createTask } from './tasks.ts';
 import { asBool, asList, asString, getSection, linkTarget, ownerAlive, readNote, readText, selfStarted, withLock, writeText } from './vault.ts';
 
@@ -37,6 +38,15 @@ const DAY = 24 * 3600_000;
 // ---------------------------------------------------------------- 1. anything to do?
 
 const hash = (v: unknown): string => createHash('sha1').update(JSON.stringify(v)).digest('hex').slice(0, 16);
+
+function mergeSlotReplaying(item: Item): boolean {
+  try {
+    const repo = getRepo(linkTarget(item.props.repo));
+    return replayingIn(slotPlace(repo, mergeSlot(repo)).folder);
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Two halves, `<kernel>:<mason>`. The kernel half: slots that are free while an item wants one, sessions
@@ -69,7 +79,9 @@ export function tickFingerprint(at: Date = now()): string {
   }).filter(Boolean).sort();
   // Once an item has waited on a batch too long, the new ones it held back may start (checkTurn).
   const letBy = items.filter((i) => waitsTooLong(i, at)).map((i) => i.name).sort();
-  const kernel = hash({ wanting, ended, notBefore, bases, ...(letBy.length ? { letBy } : {}), paused: machine.paused, limit: !!machine.usage_limit });
+  // A merge refused while a replay ran in the merges' slot is tried again once it's done.
+  const replaying = items.some((i) => prop(i, 'status') === 'for-you' && asBool(i.props.signed_off) && mergeSlotReplaying(i));
+  const kernel = hash({ wanting, ended, notBefore, bases, ...(replaying ? { replaying } : {}), ...(letBy.length ? { letBy } : {}), paused: machine.paused, limit: !!machine.usage_limit });
   const mason = hash(items.map((i) => [i.name, prop(i, 'signed_off'), prop(i, 'priority'), prop(i, 'status'), list(i, 'depends_on'), openTweaks(i).length,
     list(i, 'options').length || prop(i, 'status') === 'waiting-choice' ? comparisonFor(i.name)?.ticked ?? '' : '']).sort());
   return `${kernel}:${mason}`;

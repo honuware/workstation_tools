@@ -80,6 +80,15 @@ describe('the sorting request', () => {
     const sorting = allRecords().find((r) => r.purpose === 'sorting')!;
     expect(fs.readFileSync(sorting.file, 'utf8')).toContain(`${ITEM}, phase 7.9`);
   });
+
+  it('is sent for an item made from a finding, which has no phase (12/17)', async () => {
+    const file = writeItemNote(w, ITEM, { status: 'completed', stage: 'ci', stage_state: 'done', doc: '', phase: '' }, 'Active');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/## Opportunities for improvement\s*\n[^#]*/, '## Opportunities for improvement\n\n- **O1** A sticky header would help on long pages.\n\n'));
+    queueDue('sorting', ITEM);
+    expect((await sendDue(later(1))).join('\n')).not.toMatch(/has no value/);
+    expect(dueRequests()).toEqual([]);
+    expect(fs.readFileSync(allRecords()[0].file, 'utf8')).toContain(`${ITEM}, phase (none)`);
+  });
 });
 
 describe("the design answer's form", () => {

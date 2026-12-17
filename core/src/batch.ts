@@ -24,7 +24,8 @@ import type { TransitionKey } from './transitions.ts';
 import type { Args } from './kernel.ts';
 import { overHours, overHoursLine } from './hours.ts';
 import { runsDir, displayTime, localStamp, now, stateDir, toolsDir, workflowDir, workVault } from './paths.ts';
-import { recordDecision } from './state.ts';
+import { replaysDir } from './replays.ts';
+import { mergeSlot, recordDecision } from './state.ts';
 import { createTask } from './tasks.ts';
 import { linkTarget, ownerAlive, readTable, readText, setSection, VaultError, withLock } from './vault.ts';
 import type { PropertyValue } from './vault.ts';
@@ -499,7 +500,7 @@ function sortingPlan(item: Item): Planned[] {
   const read = (f: string): string => (fs.existsSync(f) ? readText(f) : '');
   const values = {
     entries, design_rules: read(path.join(workflowDir(), 'Design rules.md')), house_rules: read(path.join(workflowDir(), 'House rules.md')) || '(none)',
-    proposed_decided: read(path.join(workVault(), 'Proposed rules.md')) || '(none)', item: item.name, phase: prop(item, 'phase'),
+    proposed_decided: read(path.join(workVault(), 'Proposed rules.md')) || '(none)', item: item.name, phase: prop(item, 'phase') || '(none)',
   };
   return [{ request: buildRequest(def, 'sorting', values), meta: { custom_id: 'sorting', request: def.name, model: def.model } }];
 }
@@ -565,7 +566,7 @@ export async function sendDue(at: Date = now()): Promise<string[]> {
   return lines;
 }
 
-const replayMark = (finding: string): string => path.join(batchesDir(), 'replays', `${finding.replace(/[^\w.-]+/g, '_')}.json`);
+const replayMark = (finding: string): string => path.join(replaysDir(), `${finding.replace(/[^\w.-]+/g, '_')}.json`);
 
 /** A bug or security finding with a script and no replay result yet; one whose replay already ran and failed to answer isn't waited on. */
 function needsReplay(name: string): boolean {
@@ -614,7 +615,12 @@ export function spareSlot(repoName: string): string | null {
   const made = 'abcdefghij'.slice(0, Math.max(repo.slots, 1)).split('').filter((l) => fs.existsSync(slotPlace(repo, l).folder));
   if (!made.length) return '';
   const free = made.find((l) => !listItems().some((i) => linkTarget(i.props.repo) === repoName && list(i, 'holds').includes(`slot:${l}`)));
-  return free ? slotPlace(repo, free).folder : null;
+  if (free) return slotPlace(repo, free).folder;
+  // The merges' slot, idle while a push's CI runs: three long stages held every other one for an hour (12/17). A merge
+  // doesn't start in it while a replay runs there (state.ts chooseSlot).
+  const merges = mergeSlot(repo);
+  const folder = slotPlace(repo, merges).folder;
+  return fs.existsSync(folder) && !listItems().some((i) => list(i, 'holds').includes(`slot:${merges}`)) ? folder : null;
 }
 
 /** Starts `wst replay <findings>` in the background, once, all of them on one build (it queues like any gate). */
@@ -647,7 +653,7 @@ function startReplays(names: string[]): void {
       detached: true, stdio: 'ignore', windowsHide: true, env: { ...process.env, WST_ITEM: '', WST_STAGE: '', WST_RUN: '' },
     });
     child.unref();
-    for (const name of some) fs.writeFileSync(replayMark(name), JSON.stringify({ pid: child.pid ?? 0, started: Date.now(), at: localStamp() }));
+    for (const name of some) fs.writeFileSync(replayMark(name), JSON.stringify({ pid: child.pid ?? 0, started: Date.now(), at: localStamp(), slot: folder }));
   }
 }
 

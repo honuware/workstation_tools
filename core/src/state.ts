@@ -20,6 +20,7 @@ import {
 import type { Args } from './kernel.ts';
 import { decideFinding } from './tasks.ts';
 import { displayTime, dryRunOnCopy, localStamp, now, stateDir, workVault } from './paths.ts';
+import { replayingIn } from './replays.ts';
 import { sessionState, startSession, writeStreamJson } from './sessions.ts';
 import { assertTransitionsMatch } from './transitions.ts';
 import type { TransitionKey } from './transitions.ts';
@@ -134,7 +135,7 @@ function hotClaims(item: Item, repo: Repo, items: Item[]): string[] {
 export const mergeSlot = (repo: Repo): string => 'abcdefghij'[Math.min(Math.max(repo.slots, 1), 9)];
 
 function chooseSlot(item: Item, repo: Repo, requested: string, items: Item[], stage: string): string {
-  if (stage === 'merge' && !requested && !holdersOf(`slot:${mergeSlot(repo)}`, item.name, items).length) return mergeSlot(repo);
+  if (stage === 'merge' && !requested && !holdersOf(`slot:${mergeSlot(repo)}`, item.name, items).length && !replayingIn(slotPlace(repo, mergeSlot(repo)).folder)) return mergeSlot(repo);
   const letters = 'abcdefghij'.slice(0, Math.max(repo.slots, 1)).split('');
   const own = holds(item).find((c) => c.startsWith('slot:'))?.slice(5);
   const candidates = requested ? [requested] : own ? [own, ...letters.filter((l) => l !== own)] : letters;

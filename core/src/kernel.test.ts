@@ -988,6 +988,22 @@ describe('findings (C6)', () => {
     expect(spareSlot('app')).toBe(b);
     set(task('Beta 3'), { slot: 'b', holds: ['slot:b'] });
     expect(spareSlot('app')).toBeNull();
+    // The merges' slot, once it's made and while no merge has it; and no merge starts in it under a replay (12/17).
+    const c = w.slot('c');
+    expect(spareSlot('app')).toBe(c);
+    w.git(w.repo, 'branch', 'claude/app/signed');
+    const signed = task('Signed');
+    set(signed, { status: 'for-you', stage: 'design', stage_state: 'done', signed_off: true, branch: 'claude/app/signed', base: 'master' });
+    const before = tickFingerprint();
+    const marks = path.join(w.state, 'batches', 'replays');
+    fs.mkdirSync(marks, { recursive: true });
+    fs.writeFileSync(path.join(marks, 'x.json'), JSON.stringify({ pid: process.ppid, slot: c }));
+    expect(tickFingerprint()).not.toBe(before);
+    expect(() => dispatchAgent(args(signed))).toThrow(/No free slot/);
+    fs.rmSync(path.join(marks, 'x.json'));
+    dispatchAgent(args(signed));
+    expect(prop(item(signed), 'slot')).toBe('c');
+    expect(spareSlot('app')).toBeNull();
   });
 
   it('leaves the finding open, and goes on, when the kernel refuses a triage answer\'s call', () => {
