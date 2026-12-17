@@ -56,6 +56,14 @@ describe("the judge's tool-calls.txt", () => {
     for (const r of ['R4 What each item needs', 'R6 Priority', 'R7 Filling']) expect(ruleFor(dispatcher, 'C4', c4.text)).toContain(`dispatcher.${r}`);
   });
 
+  it("gives the CI judge the rule for a manual job nobody started (VAMP 3's image:builder on 12/17)", () => {
+    const ci = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', 'ci.md'), 'utf8');
+    const c2 = parseDoneWhen(ci).find((c) => c.id === 'C2')!;
+    const rule = ruleFor(ci, 'C2', c2.text);
+    expect(rule).toContain('ci.R3');
+    expect(rule).toMatch(/manual job nobody started[^*]*reports `success`[^*]*doesn't count/);
+  });
+
   it('adds the files the session wrote in its run folder, not the kernel\'s', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-run-'));
     for (const f of ['breakit.md', 'surface.md', 'prompt.md', 'start-note.md', 'finding.md', 'wst.jsonl']) fs.writeFileSync(path.join(dir, f), 'x');
