@@ -150,6 +150,21 @@ describe('wst check, after a break-it fix', () => {
     expect((await runCheck('finding-fixed', parseArgs(['--item', 'Beta 1']))).ok).toBe(true);
   });
 
+  it("an option of an item made from a finding has no plan doc either: its own Expects do", async () => {
+    const w = makeWorld();
+    writeItemNote(w, 'Beta 0', { status: 'active', stage: 'breakit' });
+    const body = path.join(w.root, 'friction.md');
+    fs.writeFileSync(body, 'Remove gives no second chance.');
+    const name = withLock(() => recordFinding(parseArgs(['--kind', 'friction', '--source', 'explore', '--page', '/', '--element', 'button:Remove', '--title', 'Remove at one press', '--body-file', body])));
+    writeItemNote(w, 'Beta 1', { status: 'waiting-options', stage: 'build', doc: '', phase: '', finding: `[[${name}]]` });
+    writeItemNote(w, 'Beta 1 option A', { status: 'active', stage: 'walkthrough', doc: '', phase: '', option_of: '[[Beta 1]]', option: 'A' });
+    const dir = path.join(w.vault, 'media', 'Beta 1 option A', 'run-1');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'walkthrough.json'), JSON.stringify({ started: new Date().toISOString(), steps: [{ id: 'A1', text: 'Open it', expects: [{ text: 'Remove asks first', ok: true }] }] }));
+    // 12/17: option A of a finding's item finished its walkthrough and was blocked here, reading a file called none.
+    expect((await runCheck('expects', parseArgs(['--item', 'Beta 1 option A', '--doc', 'none', '--phase', 'none']))).ok).toBe(true);
+  });
+
   it('packet --if-ui-changed: a changed test file changes nothing a person sees', async () => {
     const w = makeWorld();
     const slot = w.slot('a');

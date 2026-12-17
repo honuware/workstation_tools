@@ -392,8 +392,8 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
     what: "every Expect in the phase's walkthrough is in the run, word for word, in order",
     run(args) {
       const c = context(args);
-      if (!prop(c.item, 'doc') && prop(c.item, 'finding')) {
-        // An item made from a finding has no plan doc: its script is the walkthrough, so there's nothing to compare it with.
+      if (!prop(c.item, 'doc') && fromFinding(c.item)) {
+        // An item made from a finding (or an option of one) has no plan doc: its script is the walkthrough, so there's nothing to compare it with.
         const count = (latestRun(c.item.name)?.data.steps ?? []).flatMap((st) => st.expects ?? []).length;
         return count ? met(`No plan doc (the item came from a finding); the run has ${count} Expects of its own.`) : unmet('The latest walkthrough run has no Expect.');
       }
@@ -707,6 +707,18 @@ function answerText(args: Args): { file: string; text: string } {
 function requestText(args: Args, answerFile: string): string | null {
   const file = flag(args, 'request') || path.join(path.dirname(answerFile), 'request.md');
   return fs.existsSync(file) ? readText(file) : null;
+}
+
+/** An item came from a finding, or is an option built for an item that did (options carry no finding of their own). */
+function fromFinding(item: Item): boolean {
+  if (prop(item, 'finding')) return true;
+  const parent = linkTarget(item.props.option_of);
+  if (!parent) return false;
+  try {
+    return !!prop(getItem(parent), 'finding');
+  } catch {
+    return false;
+  }
 }
 
 const REVIEW_FORMS: Record<string, { verdicts: string[]; list: string; line: RegExp; quoted: boolean }> = {
