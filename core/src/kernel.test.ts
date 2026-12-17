@@ -907,6 +907,23 @@ describe('findings (C6)', () => {
     expect(prop(item(app), 'honuware_branch')).toBe('');
   });
 
+  it("builds an item stacked on a co-dev item on that item's library branch too (12/17, VAMP 5)", () => {
+    const library = path.join(w.root, 'library');
+    w.git(w.root, 'clone', '--quiet', w.repo, library);
+    const note = fs.readFileSync(path.join(w.vault, 'Repos', 'app.md'), 'utf8');
+    fs.writeFileSync(path.join(w.vault, 'Repos', 'server_components.md'), note.replace(/^folder: .*$/m, `folder: ${JSON.stringify(library)}`).replace('short_name: ky', 'short_name: hw').replace(/^# app$/m, '# server_components'));
+    w.git(library, 'checkout', '--quiet', '-b', 'claude/hw/beta-1-hw');
+    w.commit(library, 'csv.txt', 'csv\n', 'The library half');
+    w.git(library, 'checkout', '--quiet', 'master');
+    w.git(w.repo, 'branch', 'claude/ky/beta-1');
+    const lower = task('Beta 1');
+    const upper = task('Beta 2', '--depends-on', lower);
+    const set = (n: string, v: Record<string, unknown>): void => withLock(() => writeText(item(n).path, setProperties(fs.readFileSync(item(n).path, 'utf8'), v as never)));
+    set(lower, { status: 'for-you', stage: 'design', stage_state: 'done', branch: 'claude/ky/beta-1', honuware_branch: 'claude/hw/beta-1-hw' });
+    dispatchAgent(args(upper, '--no-start'));
+    expect(item(upper).props).toMatchObject({ stage: 'build', base: 'claude/ky/beta-1', honuware_branch: 'claude/hw/beta-1-hw' });
+  });
+
   it('replays a break-it finding in the slot break it ran in, unless another item has taken it since', () => {
     const name = task('Beta 1');
     const folder = w.slot('a');

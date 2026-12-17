@@ -427,6 +427,13 @@ export function dispatchAgent(args: Args): string[] {
         if (library) throw new Refusal(`${item.name} depends on two unmerged items in ${depRepo}; make one depend on the other.`);
         library = prop(dep, 'branch');
       }
+      // Stacked on an unmerged item of its own repo that builds on a library branch, it builds on that branch
+      // too: its base needs what the library half adds (12/17, VAMP 5 on VAMP 2's csv_writer.h).
+      const inherited = depRepo === linkTarget(item.props.repo) && prop(dep, 'status') !== 'completed' ? prop(dep, 'honuware_branch') : '';
+      if (inherited) {
+        if (library && library !== inherited) throw new Refusal(`${item.name} would build on two library branches, ${library} and ${inherited}; make one depend on the other.`);
+        library = inherited;
+      }
       if (!optionOfIt && !isBuilt(dep)) throw new Refusal(`${item.name} is built on ${d}, which hasn't been built yet.`);
     }
 
