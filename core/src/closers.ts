@@ -116,10 +116,25 @@ const to = (stage: string, key: TransitionKey, extra: Record<string, PropertyVal
   lines: line ? [line] : [],
 });
 
-/** The code is reviewed: break it next, or straight to the walkthrough when the item's hours are spent. */
-const toBreakit = (item: Item, key: TransitionKey, values: Record<string, PropertyValue> = {}, said = ''): Move => (overHours(item)
-  ? { ...to('walkthrough', 'overTime', { ...values, skipped_checks: [...new Set([...list(item, 'skipped_checks'), 'breakit'])] }, `${said}${item.name} goes to its walkthrough; its hours are spent, so break it is skipped.`), note: overHoursLine('break it') }
-  : to('breakit', key, values, `${said}${item.name} goes to break it.`));
+/**
+ * The code is reviewed: break it next, or straight to the walkthrough when the item's hours are spent. A repo with no
+ * website has no page to break or walk through, so it's Mason's next: on 12/16 VAMP 2's library half couldn't start.
+ */
+const toBreakit = (item: Item, key: TransitionKey, values: Record<string, PropertyValue> = {}, said = ''): Move => {
+  const repo = getRepo(linkTarget(item.props.repo));
+  if (!repo.ngServePort) {
+    return {
+      key: 'noWebsite',
+      values: { ...values, status: 'for-you', stage_state: 'done', for_you_since: localStamp(), packet_base_commit: revParse(repo.folder, prop(item, 'base')) || prop(item, 'base_commit'),
+        skipped_checks: [...new Set([...list(item, 'skipped_checks'), 'breakit', 'walkthrough', 'design'])] },
+      note: `${repo.name} has no website, so there was no break it, walkthrough or design check: the items that use this get them. What was built is under Hand-over, and what the review found under Review findings.`,
+      lines: [`${said}${item.name} is ready for Mason: ${repo.name} has no website to check.`],
+    };
+  }
+  return overHours(item)
+    ? { ...to('walkthrough', 'overTime', { ...values, skipped_checks: [...new Set([...list(item, 'skipped_checks'), 'breakit'])] }, `${said}${item.name} goes to its walkthrough; its hours are spent, so break it is skipped.`), note: overHoursLine('break it') }
+    : to('breakit', key, values, `${said}${item.name} goes to break it.`);
+};
 
 export const EFFECTS: Record<string, Effect> = {
   requestReview: (item) => to('review', 'requestReview', {}, `${item.name} goes to code review.`),

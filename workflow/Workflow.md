@@ -114,6 +114,7 @@ The kernel allows only these. Anything else is refused, with this table's line f
 | active / review | submitReview, findings above 0 | active / fix | |
 | active / review | submitReview, no findings | active / breakit | |
 | active / fix | submitFixes | active / breakit | |
+| active / review or fix | the review found nothing, or submitFixes, in a repo with no website (no `ng_serve_port` in its note) | for-you / (the stage that was last), with the checks it skips listed | "{item} is ready for you." |
 | active / fix | submitFixes `--beyond-findings` | active / review | |
 | active / walkthrough | submitWalkthrough, an option | option-ready / walkthrough | |
 | active / walkthrough | submitWalkthrough | the next check (below) | |

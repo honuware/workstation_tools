@@ -15,6 +15,7 @@ export const T = {
   reviewFound: ['active / review', 'submitReview, findings above 0', 'active / fix'],
   reviewClean: ['active / review', 'submitReview, no findings', 'active / breakit'],
   fixes: ['active / fix', 'submitFixes', 'active / breakit'],
+  noWebsite: ['active / review or fix', 'the review found nothing, or submitFixes, in a repo with no website (no `ng_serve_port` in its note)', 'for-you / (the stage that was last), with the checks it skips listed'],
   fixesBeyond: ['active / fix', 'submitFixes `--beyond-findings`', 'active / review'],
   walkthroughOption: ['active / walkthrough', 'submitWalkthrough, an option', 'option-ready / walkthrough'],
   walkthrough: ['active / walkthrough', 'submitWalkthrough', 'the next check (below)'],

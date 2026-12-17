@@ -54,7 +54,7 @@ The kernel checks every write against this file's tables: a property not listed,
 | `breakit_open` | kernel (from the findings) | a whole number | Break-it findings recorded for this item and not yet fixed, dropped or made work items |
 | `design_defects`, `design_suggestions` | kernel (from `submitDesign`) | whole numbers | Defects still open in `## Design`; suggestions not yet ticked. The *For you* view shows the second |
 | `design_answered` | kernel | a batch id, `skipped`, or empty | The design request this round was answered by (or skipped); the waiting design stage moves on only once it's set, and it's cleared when the item moves on |
-| `skipped_checks` | kernel | a list of `design`, `screenshots`, `breakit` | Checks the item went on without, because the credit was spent or a batch didn't come back; each has a line in its note |
+| `skipped_checks` | kernel | a list of `design`, `screenshots`, `breakit`, `walkthrough` | Checks the item went on without, because the credit or its hours were spent, a batch didn't come back, or its repo has no website; each has a line in its note |
 | `merge_commit`, `pushed_commit`, `ci_state` | kernel | commits; `running`, `green`, `red` | |
 | `blocked_reason` | kernel | one sentence (`templates\sections\blocked-reason.md`) | |
 | `waiting`, `waiting_since` | kernel (from the dispatcher's `recordDecision --waiting`) | one sentence; a time | Why it isn't running now ("waits for a slot"); cleared when a stage starts. The Queue view shows it |

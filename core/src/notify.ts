@@ -27,7 +27,7 @@ const isHeld = (n: Notice, at: Date): boolean => !n.urgent && (isQuiet(at) || n.
 /** What a held notice counts as in the summary line. */
 export function heldKind(key: string): 'ready' | 'decision' | 'blocked' | 'merged' | 'other' {
   const k = key.split(':')[0];
-  if (['nextCheckForYou', 'designDone', 'tweaks', 'walkthroughOption'].includes(k)) return 'ready';
+  if (['nextCheckForYou', 'noWebsite', 'designDone', 'tweaks', 'walkthroughOption'].includes(k)) return 'ready';
   if (['escalateDecision', 'comparison'].includes(k)) return 'decision';
   if (['escalateBlocked', 'ciRed', 'blocked'].includes(k)) return 'blocked';
   if (k === 'ciGreen') return 'merged';

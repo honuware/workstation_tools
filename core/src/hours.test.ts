@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { EFFECTS } from './closers.ts';
 import { hoursLimit, itemHours, overHours } from './hours.ts';
 import { getItem } from './items.ts';
+import { writeItem } from './kernel.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 
@@ -45,6 +46,20 @@ describe("an item's hours", () => {
     fs.utimesSync(record, at, at);
     expect(itemHours(ITEM, new Date('2026-12-15T12:00:00'))).toBeCloseTo(3);
     expect(hoursLimit()).toBe(4);
+  });
+
+  it('a repo with no website: a reviewed item comes to Mason, with nothing to break or walk through', () => {
+    const repo = path.join(w.vault, 'Repos', 'app.md');
+    writeItemNote(w, ITEM, { status: 'active', stage: 'fix', stage_state: 'running' });
+    expect(EFFECTS.submitFixes(getItem(ITEM), { _: [] }, '')).toMatchObject({ values: { stage: 'breakit' } });
+    fs.writeFileSync(repo, fs.readFileSync(repo, 'utf8').replace(/^ng_serve_port: .*$/m, 'ng_serve_port:'));
+    for (const move of [EFFECTS.submitFixes(getItem(ITEM), { _: [] }, ''), EFFECTS.submitReview(getItem(ITEM), { _: [], 'findings-file': findings('Nothing found.') }, '')]) {
+      expect(move).toMatchObject({ key: 'noWebsite', values: { status: 'for-you', stage_state: 'done', skipped_checks: ['breakit', 'walkthrough', 'design'] } });
+      expect(move.note).toContain('app has no website');
+      expect(writeItem(getItem(ITEM), move.values).props).toMatchObject({ status: 'for-you', skipped_checks: ['breakit', 'walkthrough', 'design'] });
+      writeItem(getItem(ITEM), { status: 'active', stage_state: 'running', skipped_checks: [] });
+    }
+    expect(EFFECTS.submitFixes(getItem(ITEM), { _: [], 'beyond-findings': true }, '')).toMatchObject({ values: { stage: 'review' } });
   });
 
   it('spent: no break it, no more rounds, no design; the walkthrough and Mason come next, and the note says what was left out', () => {
