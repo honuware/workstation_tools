@@ -243,6 +243,18 @@ describe('dispatchAgent and claims', () => {
     expect(() => dispatchAgent(args('A4'))).toThrow(/waits its turn|No free slot/);
   });
 
+  it('gives a signed-off merge the slot after the others, so it never waits for one; a build never gets it (12/17)', () => {
+    for (const n of ['A1', 'A2', 'A3', 'Signed']) task(n);
+    for (const n of ['A1', 'A2']) dispatchAgent(args(n));
+    expect(() => dispatchAgent(args('A3'))).toThrow(/waits its turn|No free slot/);
+    w.git(w.repo, 'branch', 'claude/app/signed');
+    const file = item('Signed').path;
+    fs.writeFileSync(file, setProperties(fs.readFileSync(file, 'utf8'), { status: 'for-you', stage: 'design', stage_state: 'done', signed_off: true, branch: 'claude/app/signed', base: 'master' }));
+    dispatchAgent(args('Signed'));
+    expect(item('Signed').props).toMatchObject({ stage: 'merge', stage_state: 'running', slot: 'c' });
+    expect(() => dispatchAgent(args('A3', '--slot', 'c'))).toThrow(/has slots a, b, not c/);
+  });
+
   it("doesn't take line endings git would change for uncommitted work, and leaves a real change alone", () => {
     const folder = w.repo;
     const status = (): string => w.git(folder, 'status', '--porcelain', '--untracked-files=no').trim();

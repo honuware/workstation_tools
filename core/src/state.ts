@@ -127,7 +127,14 @@ function hotClaims(item: Item, repo: Repo, items: Item[]): string[] {
   return claims;
 }
 
-function chooseSlot(item: Item, repo: Repo, requested: string, items: Item[]): string {
+/**
+ * The slot after the repo's own, kept for merges: what Mason signed off doesn't wait for other work to finish (12/17:
+ * VAMP 2's library half waited behind three walkthroughs). It only merges and runs gates, which go one at a time anyway.
+ */
+export const mergeSlot = (repo: Repo): string => 'abcdefghij'[Math.min(Math.max(repo.slots, 1), 9)];
+
+function chooseSlot(item: Item, repo: Repo, requested: string, items: Item[], stage: string): string {
+  if (stage === 'merge' && !requested && !holdersOf(`slot:${mergeSlot(repo)}`, item.name, items).length) return mergeSlot(repo);
   const letters = 'abcdefghij'.slice(0, Math.max(repo.slots, 1)).split('');
   const own = holds(item).find((c) => c.startsWith('slot:'))?.slice(5);
   const candidates = requested ? [requested] : own ? [own, ...letters.filter((l) => l !== own)] : letters;
@@ -455,8 +462,8 @@ export function dispatchAgent(args: Args): string[] {
       // Hot files before slots: a hot-file clash outlasts a slot coming free, so it is the reason worth
       // reporting (scenario 12, safety run of 12/12: both slots were full, and "waits for a slot" hid it).
       const hot = hotClaims(item, repo, items);
-      slot = chooseSlot(item, repo, flag(args, 'slot'), items);
-      checkTurn(item, repo, items);
+      slot = chooseSlot(item, repo, flag(args, 'slot'), items, plan.stage);
+      if (plan.stage !== 'merge' || slot !== mergeSlot(repo)) checkTurn(item, repo, items);
       claims = [...claims, `slot:${slot}`, ...hot];
     }
     values.slot = slot;

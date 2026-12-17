@@ -40,7 +40,7 @@ describe("one item's whole way (Phase 8, Done when C2)", () => {
     fs.writeFileSync(repoNote, fs.readFileSync(repoNote, 'utf8').replace('server_port: 18080', 'server_port: 28081').replace('ng_serve_port: 4200', 'ng_serve_port: 24200'));
     // The phase has a walkthrough with an Expect, as a real phase does.
     fs.writeFileSync(w.doc, fs.readFileSync(w.doc, 'utf8').replace('- [ ] Change it.\n', `- [ ] Change it.\n\n**Walkthrough**\n\n1. Open the greeting.\n   - Expect: ${EXPECT}\n`));
-    const folder = w.slot('a');
+    let folder = w.slot('a');
 
     const item = (): ReturnType<typeof getItem> => getItem(ITEM);
     const run = (): string => prop(item(), 'run');
@@ -186,6 +186,9 @@ describe("one item's whole way (Phase 8, Done when C2)", () => {
     editNote((t) => setProperties(t, { signed_off: true }));
     dispatch('merge');
     expect(sync()).toBe('Active');
+    // A merge has a slot of its own, after the repo's two.
+    expect(item().props.slot).toBe('c');
+    folder = path.join(path.dirname(folder), 'c');
     w.git(folder, 'checkout', '--detach', 'master');
     w.git(folder, 'merge', '--no-ff', '-m', `Merge ${branch}: ${ITEM}`, branch);
     const merge = head();
