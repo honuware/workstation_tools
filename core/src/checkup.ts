@@ -10,7 +10,7 @@ import path from 'node:path';
 import { allRecords, batchesDir, dueRequests } from './batch.ts';
 import { gatesPassedOn, groupGates, readGateRows } from './gates.ts';
 import { git, isAncestor, revParse } from './git.ts';
-import { getItem, getRepo, list, listItems, prop } from './items.ts';
+import { getItem, getRepo, list, listItems, prop, readStatus } from './items.ts';
 import type { Item, Repo } from './items.ts';
 import { appendJsonl, flag, itemName, newRunFolder, Refusal, STAGE_BUDGETS, writeItem } from './kernel.ts';
 import type { Args } from './kernel.ts';
@@ -25,6 +25,8 @@ const TOOLS = 'workstation_tools';
 const FIX_GATES = 'tools-item';
 const FIX_ITEM = 'Hourly checkup';
 const EVERY_MS = 60 * 60_000;
+/** An item that has just blocked is looked at this soon after the last look, not at the next hour (Mason, 12/16: VAMP 1 sat for two). */
+const SOON_MS = 10 * 60_000;
 /** A stage's record silent this long: longer than any one gate may take with a wait in the queue. */
 const QUIET_MS = 2 * 60 * 60_000;
 /** How often the checkup may put one item back before it's left for Mason. */
@@ -68,6 +70,28 @@ function stuckOnBatch(i: Item, at: Date): Trouble | null {
   return { item: i.name, key: `stuck:${i.name}:${last}`, what: `waiting on a batch at ${prop(i, 'stage')}, but none is out, and nothing has come or gone since ${displayTime(new Date(last))}`, again: true };
 }
 
+/** A blocked item's key. Put back and blocked by the same thing again is new trouble: the put-back didn't work. */
+function blockedKey(i: Item, putBacks: Record<string, string[]>): string {
+  const times = putBacks[i.name]?.length ?? 0;
+  return `blocked:${i.name}:${short(prop(i, 'blocked_reason') || 'no reason given')}${times ? `:${times}` : ''}`;
+}
+
+/**
+ * Whether a blocked item is still the checkup's to look at, so not Mason's yet: its note stays out of `For you` and he
+ * isn't told (12/16: "Or put things in a folder so I know they need to be acted on"). Red CI is his at once, and so is
+ * everything while no checkup is running: paused, the usage limit, or none for two hours.
+ */
+export function checkupsTurn(item: Item, at: Date = now()): boolean {
+  if (prop(item, 'status') !== 'blocked' || prop(item, 'stage') === 'ci' || process.env.WST_CHECKUP === 'off') return false;
+  const state = readState();
+  if (!state.last || ago(state.last, at) >= 2 * EVERY_MS) return false;
+  const status = readStatus();
+  if (String(status.paused ?? '') === 'true' || new Date(String(status.usage_limit_until ?? '')).getTime() > at.getTime()) return false;
+  const key = blockedKey(item, state.putBacks ?? {});
+  if (!state.seen?.[key]) return true;
+  return !!state.run && !!state.keys?.includes(key) && sessionState(state.run, at).state === 'alive';
+}
+
 /** The trouble nobody is on, now. Each has a key, so the same trouble isn't looked at as if it were new. */
 export function troubles(at: Date = now()): Trouble[] {
   const items = listItems();
@@ -76,9 +100,7 @@ export function troubles(at: Date = now()): Trouble[] {
   for (const i of items) {
     if (prop(i, 'status') === 'blocked') {
       const why = prop(i, 'blocked_reason') || 'no reason given';
-      // Put back and blocked by the same thing again is new trouble: the put-back didn't work.
-      const times = putBacks[i.name]?.length ?? 0;
-      out.push({ item: i.name, key: `blocked:${i.name}:${short(why)}${times ? `:${times}` : ''}`, what: `blocked at ${prop(i, 'stage') || 'the start'}: ${why}` });
+      out.push({ item: i.name, key: blockedKey(i, putBacks), what: `blocked at ${prop(i, 'stage') || 'the start'}: ${why}` });
     }
     const stuck = prop(i, 'status') === 'waiting-batch' ? stuckOnBatch(i, at) : null;
     if (stuck) out.push(stuck);
@@ -157,10 +179,13 @@ function prepareFolder(repo: Repo, at: Date): { folder: string; branch: string }
 
 // ---------------------------------------------------------------- the tick's part
 
-/** Once an hour: starts a checkup if there's trouble no checkup has looked at, or work one looked at that still isn't moving. `wait` runs it in this process (tests). */
+/** Once an hour, or soon after an item blocks: starts a checkup if there's trouble no checkup has looked at, or work one looked at that still isn't moving. `wait` runs it in this process (tests). */
 export function maybeCheckup(at: Date, o: { dry?: boolean; noStart?: boolean; wait?: boolean; held?: () => boolean } = {}): string[] {
   const state = readState();
-  if (state.last && at.getTime() - new Date(state.last).getTime() < EVERY_MS) return [];
+  if (state.last && ago(state.last, at) < EVERY_MS) {
+    const justBlocked = ago(state.last, at) >= SOON_MS && troubles(at).some((t) => t.key.startsWith('blocked:') && !state.seen?.[t.key]);
+    if (!justBlocked) return [];
+  }
   const earlier = state.run ? sessionState(state.run, at).state : 'none';
   if (earlier === 'alive') return [];
   const seen = { ...(state.seen ?? {}) };

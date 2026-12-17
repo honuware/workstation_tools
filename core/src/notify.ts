@@ -118,9 +118,10 @@ async function send(n: Notice): Promise<string> {
 
 /**
  * The tick's step 4: takes the outbox whole (a rename, so `tell` writes a new one meanwhile), sends
- * or holds each notice, and records each sent one, so a tick killed part-way never sends twice.
+ * or holds each notice, and records each sent one, so a tick killed part-way never sends twice. `when` may put one
+ * off to a later tick, or drop it: a block the checkup is looking at, or has put right.
  */
-export async function deliver(at: Date = now()): Promise<string[]> {
+export async function deliver(at: Date = now(), when: (n: Notice) => 'now' | 'later' | 'never' = () => 'now'): Promise<string[]> {
   const lines: string[] = [];
   const dir = path.join(stateDir(), 'notify');
   fs.mkdirSync(dir, { recursive: true });
@@ -145,6 +146,12 @@ export async function deliver(at: Date = now()): Promise<string[]> {
     for (const n of notices) {
       const id = noticeId(n);
       if (sent.has(id)) continue;
+      const due = when(n);
+      if (due === 'later') {
+        appendJsonl(outboxPath(), n);
+        continue;
+      }
+      if (due === 'never') continue;
       if (isHeld(n, at)) {
         // Held in Status.md before it's marked done, so a tick stopped in between can't lose it; added once only.
         const h: Held = { time: displayTime(new Date(n.at)), kind: heldKind(n.key), item: n.item, text: n.text };

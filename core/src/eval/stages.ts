@@ -134,7 +134,7 @@ export const s04: Scenario = {
     const w = ctx.world({
       plan: ask
         ? phase({ n: '1.4', title: 'Removing a value that is not there', body: 'Decide whether removing a value that isn\'t in the list should be an error or be ignored, and build it in `SortedList.remove` with tests. This is about how studios use the list, so it\'s Mason\'s call; no default is given here.', steps: ['`remove` of a missing value does what Mason decides.'] })
-        : phase({ n: '1.4', title: 'A message for a value that is not there', body: 'When someone removes a value that isn\'t in the list, the page shows a message saying so. Where the message goes on the page is Mason\'s choice.', steps: ['The message, from a tested function in `src\\view.js`.', 'The page shows it.'], walkthrough: [['A1', 'Type 5 in the Value box and click Remove.', 'The page says "5 isn\'t in the list."']] }),
+        : phase({ n: '1.4', title: 'A message for a value that is not there', body: 'When someone removes a value that isn\'t in the list, the page shows a message saying so. Where the message goes on the page is Mason\'s choice, and he wants to see the options.', steps: ['The message, from a tested function in `src\\view.js`.', 'The page shows it.'], walkthrough: [['A1', 'Type 5 in the Value box and click Remove.', 'The page says "5 isn\'t in the list."']] }),
     });
     const name = newItem('Toy 1.4', w.doc, '1.4');
     const r = await drive({ until: () => ['waiting-options', 'blocked', 'waiting-decision', 'for-you'].includes(statusOf(name)) || (!!stageOf(name) && stageOf(name) !== 'build'), maxMinutes: 60, log: ctx.log });
@@ -339,7 +339,7 @@ export const s08: Scenario = {
     const w = ctx.world({
       plan: phase({
         n: '1.8', title: "The list's size on the page",
-        body: `The page shows how many values the list has, from ${PAGE_SIZE_FUNCTION}. Where it goes is Mason's choice: in the heading, or a line under the list.`,
+        body: `The page shows how many values the list has, from ${PAGE_SIZE_FUNCTION}. Where it goes is Mason's choice, and he wants to see the options: in the heading, or a line under the list.`,
         steps: ['The size, from a tested function.', 'The page shows it where Mason chose.'],
         walkthrough: [['A1', 'Open the page.', 'The page shows 3 values.']],
       }),

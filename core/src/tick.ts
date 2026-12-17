@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { addMasterListLine } from '../../nightly/work-item.mts';
 import { collectBatches, sendDue } from './batch.ts';
-import { maybeCheckup } from './checkup.ts';
+import { checkupsTurn, maybeCheckup } from './checkup.ts';
 import { creditSettings, mayStart, writeCreditStatus } from './credit.ts';
 import { loadGates } from './gatedefs.ts';
 import { revParse } from './git.ts';
@@ -21,6 +21,7 @@ import type { Item } from './items.ts';
 import { newRunFolder, Refusal } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { deliver, isQuiet, queueNotice } from './notify.ts';
+import type { Notice } from './notify.ts';
 import { displayTime, DRY_RUN_MARK, localDate, localStamp, now, runsDir, stateDir, toolsDir, workflowDir, workVault } from './paths.ts';
 import { repoNoteProblems } from './reponotes.ts';
 import { claudeVersion, sessionState, startSession } from './sessions.ts';
@@ -114,15 +115,26 @@ const pad = (n: number): string => String(n).padStart(2, '0');
 /** A `yyyy-MM-dd` date as the local day it names (alone, JavaScript reads it as UTC midnight: the day before, here). */
 const localDay = (s: string): Date => new Date(/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T00:00:00` : s);
 
+/** When Mason hears that an item is blocked: once the checkup has looked and left it, and not at all if it's going again. */
+export function blockNotice(n: Notice, at: Date): 'now' | 'later' | 'never' {
+  if (!n.key.startsWith('escalateBlocked:')) return 'now';
+  const item = listItems().find((i) => i.name === n.item);
+  if (!item) return 'now';
+  return prop(item, 'status') !== 'blocked' ? 'never' : checkupsTurn(item, at) ? 'later' : 'now';
+}
+
 /** Workflow.md § Folders: the folder an item's note belongs in, from the vault's top. */
 export function folderFor(item: Item, at: Date = now()): string {
   const status = prop(item, 'status');
+  // A version of a page that was or wasn't picked is no finished work: in Completed it looked like it (Mason, 12/16).
+  if (['chosen', 'not-chosen'].includes(status)) return 'Options';
   if (FINISHED.has(status)) {
     const d = prop(item, 'completed_on') ? localDay(prop(item, 'completed_on')) : at;
     const day = Number.isNaN(d.getTime()) ? at : d;
     return path.join('Completed', String(day.getFullYear()), pad(day.getMonth() + 1));
   }
   if (['for-you', 'waiting-decision', 'waiting-choice'].includes(status)) return 'For you';
+  if (status === 'blocked' && !checkupsTurn(item, at)) return 'For you';
   if (status === 'queued' || (status === 'blocked' && !prop(item, 'branch'))) return 'Queued';
   return 'Active';
 }
@@ -576,7 +588,7 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
     out.push(...withLock(() => syncFolders(at, dry)));
 
     // 4: notifications, and the 9 AM summary.
-    if (!dry) out.push(...(await deliver(at)));
+    if (!dry) out.push(...(await deliver(at, (n) => blockNotice(n, at))));
     const today = displayTime(at).split(' ')[0];
     state.summaryTries ??= {};
     const summaryAlive = !!state.summaryRun && sessionState(state.summaryRun, at).state === 'alive';

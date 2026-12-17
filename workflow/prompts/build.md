@@ -28,7 +28,7 @@ If the item's note has a `finding` property, the item came from triage (`createT
 
 ## A choice only Mason can make, that he'd want to see
 
-A layout, a flow, which page something lives on (D10's third kind). Don't pick, and don't ask. Have the `wst-workflow:decision-options` agent frame it (give it the phase, the choice and the files).
+A layout, a flow, which page something lives on (D10's third kind). **Unless the phase or the note says Mason wants to choose or see it, build the one you'd pick** and go on; in `## Hand-over`, under *For the walkthrough*, give the others in a line each, so the packet says he can have one by asking for it under *Anything you'd like different?* (12/16: three versions of one page held a slot for hours, for a choice he didn't want to be asked for). When it does say so: don't pick, and don't ask. Have the `wst-workflow:decision-options` agent frame it (give it the phase, the choice and the files).
 - **If it says *show*:**
   1. First build everything every option will need, whichever is chosen: the logic, the data, and the wiring that gets it to the page (an import, a call that refreshes it), with their tests. Each option then adds only where and how it shows, and its judge refuses anything the other options would also need (option.R1). Commit it all: the options start from the branch as it is.
   2. Write in `## Hand-over` what's built so far and what's left after the choice.

@@ -25,7 +25,7 @@ export function isLong(argv: string[], closers: string[]): boolean {
   if (rest.includes('--help')) return false;
   if (command === 'gate') return !rest.some((a) => ['--status', '--list'].includes(a));
   if (command === 'check') return LONG_CHECKS.has(rest[0] ?? '');
-  return command === 'replay' || closers.includes(command ?? '');
+  return command === 'replay' || command === 'replayAgain' || closers.includes(command ?? '');
 }
 
 /** Records that this process runs `argv`; the answer records how it ended. Commands it starts itself aren't recorded. */

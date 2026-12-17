@@ -14,7 +14,7 @@ import { getItem, prop } from './items.ts';
 import { appendJsonl, parseArgs, Refusal } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { localStamp } from './paths.ts';
-import { gateCommand, holdQueue, normalizeGateArgs, replayCommand } from './queue.ts';
+import { gateCommand, holdQueue, normalizeGateArgs, replayAgain, replayCommand } from './queue.ts';
 import { creditKey, runSession, saveClaudeToken } from './sessions.ts';
 import {
   claim, dispatchAgent, escalateToHuman, getGateResults, getTaskStatus, listTasks, pause, recordDecision, release, report, requeue, sessionEnded,
@@ -57,6 +57,7 @@ const COMMANDS: Record<string, (args: Args, argv: string[]) => Outcome> = {
   resume: () => ok(pause(false)),
   gate: (_a, argv) => gateCommand(parseArgs(normalizeGateArgs(argv))),
   replay: (a) => replayCommand(a),
+  replayAgain: (a) => replayAgain(a),
   wait: (a) => waitCommand(a),
   holdQueue: (a) => holdQueue(a),
   creditKey: () => ok(creditKey()),

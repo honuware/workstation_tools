@@ -59,6 +59,18 @@ describe('a command the guard refused', () => {
   });
 });
 
+describe('a notice that depends on what happens next', () => {
+  it('is kept for a later tick, dropped, or sent', async () => {
+    const w = makeWorld();
+    for (const key of ['wait', 'gone', 'send']) queueNotice({ item: 'Beta 1', key, text: key });
+    const when = (n: { key: string }): 'now' | 'later' | 'never' => (n.key === 'wait' ? 'later' : n.key === 'gone' ? 'never' : 'now');
+    await deliver(new Date('2026-12-12T10:00:00'), when);
+    expect(sent(w).map((n) => n.text)).toEqual(['send']);
+    await deliver(new Date('2026-12-12T10:10:00'));
+    expect(sent(w).map((n) => n.text)).toEqual(['send', 'wait']);
+  });
+});
+
 describe('once only', () => {
   it('never sends a notice twice, even when a tick died after sending it', async () => {
     const w = makeWorld();

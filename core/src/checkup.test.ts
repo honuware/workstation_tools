@@ -4,11 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { batchesDir, queueDue } from './batch.ts';
-import { checkupFolder, MAX_PUT_BACKS, maybeCheckup, mergeCheckup, protectedFiles, protectedSections, putBack, recordCheckup, reportProblems, troubles } from './checkup.ts';
+import { checkupFolder, checkupsTurn, MAX_PUT_BACKS, maybeCheckup, mergeCheckup, protectedFiles, protectedSections, putBack, recordCheckup, reportProblems, troubles } from './checkup.ts';
 import { getItem, prop, writeStatus } from './items.ts';
 import { parseArgs } from './kernel.ts';
 import { outboxPath } from './paths.ts';
-import { tick } from './tick.ts';
+import { blockNotice, folderFor, tick } from './tick.ts';
 import { lastAttempt } from './state.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
 import { withLock } from './vault.ts';
@@ -131,13 +131,37 @@ describe('when a checkup starts', () => {
   it('starts none when nothing is wrong, one for new trouble, and never two for the same', () => {
     expect(maybeCheckup(AT, { wait: true })).toEqual([]);
     blocked('A', 'C3 refused');
-    // Within the hour: not yet.
-    expect(maybeCheckup(later(0.5), { wait: true })).toEqual([]);
-    expect(maybeCheckup(later(1), { wait: true })[0]).toContain('1 thing(s)');
+    // Minutes after the last look: not yet. Ten minutes after it: an item that has just blocked doesn't wait the hour.
+    expect(maybeCheckup(later(0.1), { wait: true })).toEqual([]);
+    expect(maybeCheckup(later(0.5), { wait: true })[0]).toContain('1 thing(s)');
     expect(maybeCheckup(later(2), { wait: true })).toEqual([]);
     // Blocked again for something else: that's new.
     blocked('A', 'C6 refused');
     expect(maybeCheckup(later(3), { wait: true })[0]).toContain('1 thing(s)');
+  });
+
+  it('keeps a blocked item from Mason until a checkup has looked at it, then puts it in For you (12/16)', () => {
+    const where = (hours: number): string[] => [folderFor(getItem('A'), later(hours)), blockNotice({ at: '', item: 'A', key: 'escalateBlocked:run', text: '' }, later(hours))];
+    blocked('A', 'C3 refused', { branch: 'claude/ky/a' });
+    // No checkup has run yet: nobody is coming, so it's his at once.
+    expect(where(0)).toEqual(['For you', 'now']);
+    blocked('B', 'C9 refused');
+    maybeCheckup(AT, { wait: true });
+    blocked('A', 'C6 refused', { branch: 'claude/ky/a' });
+    expect(checkupsTurn(getItem('A'), later(0.1))).toBe(true);
+    expect(where(0.1)).toEqual(['Active', 'later']);
+    maybeCheckup(later(0.5), { wait: true });
+    expect(where(0.6)).toEqual(['For you', 'now']);
+    // Going again: there's nothing to tell him.
+    blocked('A', '', { status: 'active', branch: 'claude/ky/a' });
+    expect(where(0.6)).toEqual(['Active', 'never']);
+    // Red CI and a paused workflow don't wait for a checkup.
+    blocked('A', 'CI is red', { stage: 'ci' });
+    expect(checkupsTurn(getItem('A'), later(0.6))).toBe(false);
+    blocked('A', 'C7 refused');
+    expect(checkupsTurn(getItem('A'), later(0.6))).toBe(true);
+    withLock(() => writeStatus({ paused: true }));
+    expect(checkupsTurn(getItem('A'), later(0.6))).toBe(false);
   });
 
   it('looks once more at what an interrupted checkup never finished, and only once more', () => {

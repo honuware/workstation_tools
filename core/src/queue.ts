@@ -509,6 +509,43 @@ export function replaysGive(want: 'reproduced' | 'not reproduced', repoName: str
   }
 }
 
+/**
+ * wst replayAgain "<finding>" --reason "<what was wrong with the first replay>" [--script <corrected .mjs>]: for the
+ * break-it fix stage. A finding dropped because its replay was wrong, or a replay that can't tell, held items up for
+ * Mason (12/16, VAMP 1 and 4). What counts is the proof: on the code the finding was found on, the script must fail.
+ * Then the finding is to be fixed here, and a corrected script takes the recorded one's place (kept as .first.mjs).
+ */
+export function replayAgain(args: Args): { code: number; out: string[] } {
+  const reason = flag(args, 'reason').trim();
+  if (!args._[0] || !reason || reason === 'true') throw new Refusal('replayAgain needs the finding and --reason "<what was wrong with the first replay>".', 2);
+  const finding = getFinding(String(args._[0]));
+  const item = getItem(linkTarget(finding.props.related_item) || '(none)');
+  if (process.env.WST_ITEM && process.env.WST_ITEM !== item.name) throw new Refusal(`${finding.name} is ${item.name}'s finding, not yours.`);
+  if (prop(item, 'stage') !== 'breakit-fix' || prop(item, 'stage_state') !== 'running' || !prop(item, 'slot')) throw new Refusal(`replayAgain is the break-it fix stage's, in its slot; ${item.name} is at ${prop(item, 'stage') || 'no stage'} (${prop(item, 'stage_state')}).`);
+  const dropped = prop(finding, 'status') === 'dropped';
+  if (dropped && !prop(finding, 'decision').startsWith('dropped: did not reproduce')) throw new Refusal(`${finding.name} was dropped for another reason (${prop(finding, 'decision') || 'by Mason'}): that stands.`);
+  if (!prop(finding, 'replay_script')) throw new Refusal(`${finding.name} has no replay script: its steps show it.`);
+  const recorded = path.join(workVault(), prop(finding, 'replay_script'));
+  const given = flag(args, 'script');
+  if (given && !fs.existsSync(given)) throw new Refusal(`--script ${given} doesn't exist.`);
+  const repoName = linkTarget(item.props.repo);
+  const commit = prop(finding, 'found_commit');
+  if (!commit) throw new Refusal(`${finding.name} doesn't say which commit it was found on.`);
+  const r = runReplays(repoName, [given || recorded], { commit, slot: slotPlace(getRepo(repoName), prop(item, 'slot')).folder })[0];
+  if (!r.line) throw new Refusal(noResult(r));
+  if (!r.reproduced) throw new Refusal(`It doesn't reproduce on ${commit}, the code it was found on, so nothing changes (log: ${r.log}).`);
+  withLock(() => {
+    if (given) {
+      const first = recorded.replace(/(\.\w+)$/, '.first$1');
+      if (!fs.existsSync(first)) fs.copyFileSync(recorded, first);
+      fs.copyFileSync(given, recorded);
+    }
+    writeFinding(getFinding(finding.name), { reproduced: 'reproduced', ...(dropped ? { decision: 'fixed in the item', status: 'open' } : {}) },
+      `replayed again${given ? ' with a corrected script' : ''} on ${commit}: reproduced (${reason})`, dropped ? `the first replay was wrong: ${reason}` : '');
+  });
+  return { code: 0, out: ['reproduced', dropped ? `${finding.name} is to be fixed in the item: answer it under \`## Break it\`.` : `${finding.name}: the corrected script is its replay now.`, `log: ${r.log}`] };
+}
+
 /** A repo's gates share a prefix (`ky-`): its replay gate is `<prefix>replay`. */
 function catalogPrefix(catalog: Catalog, repoName: string): string {
   const shortName = catalog.notes.get(repoName)?.shortName ?? '';

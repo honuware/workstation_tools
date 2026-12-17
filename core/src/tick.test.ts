@@ -230,7 +230,12 @@ describe('folders and the master list', () => {
     const at = new Date('2026-12-11T14:00:00');
     // The 1st, read as the local day (not UTC midnight, the day before here).
     expect(folderFor(getItem('Done'), at)).toBe(path.join('Completed', '2026', '12'));
+    // A version of a page that was or wasn't picked isn't finished work (Mason, 12/16: three sat in Completed, never signed off).
+    writeItemNote(w, 'Page (option A)', { status: 'chosen', completed_on: '2026-12-11' }, path.join('Completed', '2026', '12'));
+    expect(folderFor(getItem('Page (option A)'), at)).toBe('Options');
     const out = withLock(() => syncFolders(at));
+    expect(fs.existsSync(path.join(w.vault, 'Options', 'Page (option A).md'))).toBe(true);
+    expect(getItem('Page (option A)').path).toContain(path.join('Options', 'Page'));
     expect(out).toContain(`Ready: Active → For you`);
     expect(fs.existsSync(path.join(w.vault, 'For you', 'Ready.md'))).toBe(true);
     expect(fs.existsSync(path.join(w.vault, 'Completed', '2026', '12', 'Done.md'))).toBe(true);

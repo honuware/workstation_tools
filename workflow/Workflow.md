@@ -217,7 +217,7 @@ What the break-it and explore sessions, and the design stage, produce (D18 §3).
 - **Kinds:** `security`, `bug`, `friction`, `dead end`, `design`, as `Personas.md` § What counts as a finding defines them. A *gap* (a missing feature, persona 8) is not a kind: it goes in `Gaps.md` and never becomes a work item by itself (`templates\sections\gap-note.md`).
 - **Fingerprint:** `{kind}|{page}|{element}`, lower case: the route as the person sees it (`/my/membership`), and the element by its role and name (`button:Confirm`, `field:email`), or `page` when the finding is about the page. `wst recordFinding` refuses a second **open** finding with the same fingerprint, whoever finds it, so the same dead end isn't reported every night.
 - **Recording:** `wst recordFinding --kind <kind> --persona <n> --page <route> --element <e> --source breakit|explore --replay <script> --title "…" --body-file <path>`. A bug or security finding needs a replay script; friction, a dead end and a design finding need the steps in words. `--replaces "<finding>"` corrects one the same stage recorded wrongly: it's dropped as a duplicate of the new one. Triage gets every break-it finding of the item that has no decision yet, an earlier run's too.
-- **Replaying:** `wst replay <finding>` (kernel) runs the replay script, through the build queue, on a fresh `stream_*` database, sets `reproduced` to `reproduced` or `not reproduced`, and a finding that didn't reproduce is `dropped`. A bug counts only with `reproduced` (the validator checks). `wst replay --finding <finding> --commit <commit>` replays it against a given commit's build without changing the finding: the build stage of an item made from a finding uses it to show its regression test fails before the fix and passes after (`build.md` C10).
+- **Replaying:** `wst replay <finding>` (kernel) runs the replay script, through the build queue, on a fresh `stream_*` database, sets `reproduced` to `reproduced` or `not reproduced`, and a finding that didn't reproduce is `dropped`. `wst replayAgain` (the break-it fix stage's) puts right one whose first replay was wrong: it must fail on the code it was found on. A bug counts only with `reproduced` (the validator checks). `wst replay --finding <finding> --commit <commit>` replays it against a given commit's build without changing the finding: the build stage of an item made from a finding uses it to show its regression test fails before the fix and passes after (`build.md` C10).
 - **Triage** (`prompts\triage.md`) is run on every recorded finding, as a batch request, once it has been replayed. Its priority for a work item comes from the kind:
 
 | Kind | Priority of the work item it becomes | Tells Mason |
@@ -374,10 +374,12 @@ The tick keeps each item note in the folder its properties say, and its line in 
 | Status | Folder |
 |---|---|
 | queued | `Queued\` |
-| active, waiting-options, waiting-batch, option-ready; blocked with a branch | `Active\` |
-| blocked without a branch | `Queued\` |
+| active, waiting-options, waiting-batch, option-ready; blocked with a branch, until the checkup has looked at it | `Active\` |
+| blocked without a branch, until then | `Queued\` |
+| blocked, once the checkup has looked and left it to Mason | `For you\` |
 | for-you, waiting-decision, waiting-choice | `For you\` |
-| completed, rejected, dropped, chosen, not-chosen | `Completed\{yyyy}\{MM}\`, by `completed_on` |
+| completed, rejected, dropped | `Completed\{yyyy}\{MM}\`, by `completed_on` |
+| chosen, not-chosen (an item's options, once one is picked) | `Options\` |
 
 Comparison notes go in `For you\` while open, and to `Completed\{yyyy}\{MM}\` once chosen. Media never moves: `media\{item}\run-{n}\`, embedded by its path from the vault's top.
 

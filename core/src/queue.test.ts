@@ -12,7 +12,7 @@ import type { GateRow } from './gates.ts';
 import { getFinding, getRepo, prop } from './items.ts';
 import { parseArgs } from './kernel.ts';
 import { effectivePriority, jobMinutes, normalizeGateArgs, queueOrder, refuseOtherWindowsGates, replaysGive } from './queue.ts';
-import { ownerAlive, selfStarted } from './vault.ts';
+import { ownerAlive, selfStarted, setProperties, withLock } from './vault.ts';
 import type { Ticket } from './queue.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
@@ -306,6 +306,42 @@ describe('wst replay', () => {
     expect(again.out).toMatch(/replayed already/);
     expect(prop(getFinding('2026-12-11 bug The card overflows'), 'replays')).toBe('1');
   }, 60_000);
+
+  it('replayAgain takes back a wrong drop and a broken script, only on proof, only for the break-it fix stage', async () => {
+    const w = makeWorld();
+    addGates(w);
+    const slot = w.slot('a');
+    const head = w.git(w.repo, 'rev-parse', 'HEAD').trim();
+    const name = '2026-12-11 bug Wrongly dropped';
+    finding(w, name, 'wrong.mjs', 0);
+    const set = (more: Record<string, string>): void => withLock(() => {
+      const f = getFinding(name);
+      fs.writeFileSync(f.path, setProperties(f.text, more));
+    });
+    set({ related_item: '[[Beta 1]]', found_commit: head, status: 'dropped', reproduced: 'not reproduced', decision: 'dropped: did not reproduce' });
+    const beta = (stage: string): string => writeItemNote(w, 'Beta 1', { status: 'active', stage, stage_state: 'running', slot: 'a', holds: ['slot:a'] }, 'Active');
+    const script = path.join(w.root, 'right.mjs');
+    fs.writeFileSync(script, 'process.exit(1);\n');
+    const ask = (...more: string[]): ReturnType<typeof wst> => wst(['replayAgain', name, '--reason', 'it read another server', ...more], slot);
+    const state = (): string[] => ['reproduced', 'status', 'decision'].map((k) => prop(getFinding(name), k));
+    beta('breakit');
+    expect((await ask('--script', script)).out).toMatch(/is the break-it fix stage's/);
+    beta('breakit-fix');
+    // The recorded script still passes on the code it was found on: no proof, so nothing changes.
+    const same = await ask();
+    expect(same.code).toBe(1);
+    expect(same.out).toMatch(/doesn't reproduce/);
+    expect(state()).toEqual(['not reproduced', 'dropped', 'dropped: did not reproduce']);
+    const right = await ask('--script', script);
+    expect(right.code, right.out).toBe(0);
+    expect(state()).toEqual(['reproduced', 'open', 'fixed in the item']);
+    const dir = path.join(w.vault, 'media', 'explore', '2026-12-11');
+    expect(fs.readFileSync(path.join(dir, 'wrong.mjs'), 'utf8')).toContain('exit(1)');
+    expect(fs.readFileSync(path.join(dir, 'wrong.first.mjs'), 'utf8')).toContain('exit(0)');
+    // One Mason dropped stays dropped.
+    set({ status: 'dropped', decision: '' });
+    expect((await ask()).out).toMatch(/that stands/);
+  }, 90_000);
 
   it("runs in the item's own slot, and refuses the default one while another item works there", async () => {
     const w = makeWorld();

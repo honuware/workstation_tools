@@ -6,7 +6,7 @@ import { workVault, worktreeRoot } from './paths.ts';
 import { asList, asNumber, asString, getSection, linkTarget, readNote, setProperties, VaultError, writeText } from './vault.ts';
 import type { Properties, PropertyValue } from './vault.ts';
 
-export const ITEM_FOLDERS = ['Queued', 'Active', 'For you', 'Completed'];
+export const ITEM_FOLDERS = ['Queued', 'Active', 'For you', 'Options', 'Completed'];
 export const FINISHED = new Set(['completed', 'rejected', 'dropped', 'chosen', 'not-chosen']);
 /** Statuses that hold no slot (Workflow.md § Transitions). */
 export const HOLDS_NO_SLOT = new Set(['for-you', 'waiting-decision', 'waiting-options', 'waiting-choice', 'waiting-batch', 'option-ready', 'blocked']);

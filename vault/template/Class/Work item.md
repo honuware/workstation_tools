@@ -27,7 +27,7 @@ fields:
   - name: depends_on
     type: MultiFile
     options:
-      dvQueryString: dv.pages('"Queued" or "Active" or "For you" or "Completed"').where(p => p.fileClass == "Work item" && p.file.path != current.file.path)
+      dvQueryString: dv.pages('"Queued" or "Active" or "For you" or "Options" or "Completed"').where(p => p.fileClass == "Work item" && p.file.path != current.file.path)
       customRendering: page.file.name
     path: ""
     id: wiDep1
