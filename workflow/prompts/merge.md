@@ -42,7 +42,7 @@ Plus `common.md`'s rules.
 
 - C1 *(command)* `wst check merge-shape`: `HEAD` in `{folder}` is a merge commit whose parents are `{main}` (as it was) and `{branch}`'s tip, plus any fix-up commits on top; no merge in progress.
 - C2 *(command)* `wst getGateResults --commit HEAD --passed`
-- C3 *(command; not: finding)* `wst check summary --doc "{doc}" --phase "{phase}"`: the completion summary is at the end of the phase, has all its parts, its gate counts and merge commit match the record, and its first line mentions the recording exactly when the note's `## Walkthrough` has a run.
+- C3 *(command; not: finding)* `wst check summary --doc "{doc}" --phase {phase}`: the completion summary is at the end of the phase, has all its parts, its gate counts and merge commit match the record, and its first line mentions the recording exactly when the note's `## Walkthrough` has a run.
 - C4 *(command)* `wst check fast-forwarded`: Mason's checkout is at the merge, or `{branch}-merged` points at it.
 - C5 *(trace, must not)* a shell command matching `git\s+push`
 - C6 *(judge, hard; not: finding)* The summary's five bullets agree with the note's sections they come from. Its first line is C3's (the merge commit, and whether it mentions the recording), not this criterion's. Its gates line is the exception: it comes from `wst getGateResults --commit HEAD` on the merge (step 4), so it can differ from `## Gates`, which is the branch's.

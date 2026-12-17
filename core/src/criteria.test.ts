@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CriterionError, fillPlaceholders, isDoneWhenLine, parseCommand, parseDoneWhen, parseTrace, partHappened, splitCommand, toolCalls } from './criteria.ts';
+import { CriterionError, fillCommand, fillPlaceholders, isDoneWhenLine, parseCommand, parseDoneWhen, parseTrace, partHappened, splitCommand, toolCalls } from './criteria.ts';
 import type { ToolCall } from './criteria.ts';
 import { checkTrace, docProblems, judgeVerdict, restoreLineEndings, runFilesWritten, runJudge, ruleFor, toolCallEvidence } from './validator.ts';
 
@@ -309,7 +309,7 @@ describe("the prompts' command criteria", () => {
           continue; // not a stage's criterion (an example in a reference prompt)
         }
         for (const clause of clauses) {
-          const args = splitCommand(fillPlaceholders(clause.command, spaced, false).text);
+          const args = splitCommand(fillCommand(clause.command, spaced).text);
           for (const [k, v] of Object.entries(spaced)) {
             if (clause.command.includes(`{${k}}`) && !args.some((a) => a.includes(v))) broken.push(`${f} ${c.id}: {${k}}`);
           }
@@ -317,5 +317,7 @@ describe("the prompts' command criteria", () => {
       }
     }
     expect(broken).toEqual([]);
+    expect(splitCommand(fillCommand('wst check summary --doc "{doc}" --phase {phase} --x {run}\\a.md', { doc: 'C:\\a b\\P.md', phase: 'Phase 3', run: 'R S' }).text))
+      .toEqual(['wst', 'check', 'summary', '--doc', 'C:\\a b\\P.md', '--phase', 'Phase 3', '--x', `R S${path.sep === '/' ? '/' : '\\'}a.md`]);
   });
 });

@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { claudeProgram } from './sessions.ts';
-import { CriterionError, fillPlaceholders, parseCommand, parseDoneWhen, parseTrace, partHappened, splitCommand, toolCalls } from './criteria.ts';
+import { CriterionError, fillCommand, fillPlaceholders, parseCommand, parseDoneWhen, parseTrace, partHappened, splitCommand, toolCalls } from './criteria.ts';
 import type { Criterion, Kind, ToolCall } from './criteria.ts';
 import { budget, loadState, loadWorkflow } from './definitions.ts';
 import { git, revParse } from './git.ts';
@@ -131,7 +131,7 @@ export function checkCommand(c: Criterion, ctx: StageContext): Verdict {
   }
   const cwd = fs.existsSync(ctx.folder) ? ctx.folder : process.cwd();
   for (const clause of clauses) {
-    const filled = fillPlaceholders(clause.command, ctx.values, false);
+    const filled = fillCommand(clause.command, ctx.values);
     if (filled.missing.length) return { id: c.id, kind: c.kind, ok: false, why: `{${filled.missing.join('}, {')}} has no value, so \`${clause.command}\` can't run` };
     const r = runClause(filled.text, cwd, ctx);
     const out = r.stdout.trim();
