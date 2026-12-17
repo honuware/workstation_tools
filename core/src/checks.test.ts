@@ -239,3 +239,20 @@ describe('the usage limit', () => {
     }
   });
 });
+
+describe('wst check summary', () => {
+  it("reads this item's summary at the end of the phase, not an earlier item's in the same phase", async () => {
+    const w = makeWorld();
+    const slot = w.slot('a');
+    const head = w.git(slot, 'rev-parse', 'HEAD').slice(0, 7);
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'merge', slot: 'a', branch: 'claude/b/beta-1' });
+    const parts = ['- Built: it.', '- Choices made without asking: none.', '- Code review: clean.', '- Your tweaks: none.', '- Gates on the merged tree: none.'];
+    const summary = (item: string, sha: string): string[] => [`**Completed 12/17/2026** (${item}, merged as \`${sha}\`; [the work item's note](obsidian://open?vault=Agent%20Work&file=x)):`, ...parts, ''];
+    // 12/17: Phase 2 had VAMP 2 CSV exports hw's summary, then VAMP 2 CSV exports' own; the check read the first.
+    const doc = fs.readFileSync(w.doc, 'utf8').replace('- C1 *(command)* `git status`\n', ['- C1 *(command)* `git status`', '', ...summary('Beta 1 hw', '1234567'), ...summary('Beta 1', head)].join('\n'));
+    fs.writeFileSync(w.doc, doc);
+    const r = await runCheck('summary', parseArgs(['--item', 'Beta 1']));
+    expect(r.lines.join(' ')).toMatch(/in order/);
+    expect(r.ok).toBe(true);
+  });
+});

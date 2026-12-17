@@ -484,7 +484,9 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
       const lines = readText(doc).split(/\r?\n/);
       const s = phaseSection(lines, phase);
       const body = lines.slice(s.start, s.end);
-      const at = body.findIndex((l) => /^\*\*Completed \d+\/\d+\/\d{4}\*\* \(/.test(l));
+      // The last one: a phase two items build (a server_components item, then the app's) has a summary
+      // for each, and this item's is the one at the end. 12/17: VAMP 2 CSV exports was refused for its hw item's.
+      const at = body.findLastIndex((l) => /^\*\*Completed \d+\/\d+\/\d{4}\*\* \(/.test(l));
       if (at < 0) return unmet(`No "**Completed …**" line in phase ${phase}.`);
       const summary = body.slice(at).join('\n').trimEnd();
       const problems: string[] = [];
