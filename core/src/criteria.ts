@@ -326,7 +326,7 @@ export function fillCommand(text: string, values: Record<string, string>): { tex
   const quoted = text.replace(PLACEHOLDER, (all, name: string, backslash: string | undefined, at: number) => {
     const v = values[name];
     const inQuotes = (text.slice(0, at).match(/"/g) ?? []).length % 2 === 1;
-    return v && /\s/.test(v) && !inQuotes && !v.includes('"') ? `"{${name}}"${backslash ?? ''}` : all;
+    return v && /\s/.test(v) && !inQuotes && !v.includes('"') ? `"{${name}}${backslash ?? ''}"` : all;
   });
   return fillPlaceholders(quoted, values, false);
 }
