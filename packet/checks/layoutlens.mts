@@ -69,6 +69,20 @@ function run(exe: string, args: string[]): Promise<string> {
   });
 }
 
+/**
+ * LayoutLens serves the page to its browser on any free port, and on Windows that can be one a browser refuses
+ * (12/17: 6669, which ended VAMP 1's recording at its second step). It picks another each time, so ask again.
+ */
+export async function scanAgainOnBadPort(scan: () => Promise<string>, tries = 5): Promise<string> {
+  for (let n = 1; ; n++) {
+    try {
+      return await scan();
+    } catch (error) {
+      if (n >= tries || !/ERR_UNSAFE_PORT/.test((error as Error).message)) throw error;
+    }
+  }
+}
+
 /** Runs the scan on the page at `mobile` and `desktop`. A snapshot per viewport is kept in `folder` (next to the capture). */
 export async function runLayoutlens(page: any, folder: string, name: string, viewports: LayoutLensViewport[] = ['mobile', 'desktop']): Promise<Finding[]> {
   const exe = layoutlensExecutable();
@@ -80,7 +94,7 @@ export async function runLayoutlens(page: any, folder: string, name: string, vie
   writeFileSync(file, await snapshotHtml(page));
   const out: Finding[] = [];
   for (const viewport of viewports) {
-    const report = parseLayoutlensOutput(await run(exe, layoutlensArgs(file, viewport)));
+    const report = parseLayoutlensOutput(await scanAgainOnBadPort(() => run(exe, layoutlensArgs(file, viewport))));
     out.push(...layoutlensFindings(report, viewport));
   }
   return out;

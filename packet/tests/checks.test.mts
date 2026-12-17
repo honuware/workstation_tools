@@ -25,7 +25,7 @@ import {
   promoteBaselines, seenDecision, sha256Hex, readSeen,
 } from '../checks/baselines.mts';
 import type { SeenRecord } from '../checks/baselines.mts';
-import { layoutlensArgs, layoutlensFindings, parseLayoutlensOutput } from '../checks/layoutlens.mts';
+import { layoutlensArgs, layoutlensFindings, parseLayoutlensOutput, scanAgainOnBadPort } from '../checks/layoutlens.mts';
 import { judgeSamples } from '../checks/slow-phone.mts';
 import { desktopOnlyFinding, desktopOnlyLabels } from '../checks/page-checks.mts';
 import { frameTimes, sheetCells } from '../checks/review.mts';
@@ -405,4 +405,17 @@ test('cspell, from the repo under test, flags a misspelling in a changed templat
   assert.deepEqual(result.words.map((w) => w.word), ['clas']);
   assert.equal(result.findings[0].source, 'spelling');
   assert.match(result.findings[0].detail, /isn't in the dictionary or knottyyoga's word list/);
+});
+
+test('LayoutLens is asked again when its own port is one browsers refuse, and only then', async () => {
+  let calls = 0;
+  const badThen = (bad: number) => async (): Promise<string> => { if (++calls <= bad) throw new Error('layoutlens failed\nPage.goto: net::ERR_UNSAFE_PORT at http://127.0.0.1:6669/'); return '{}'; };
+  assert.equal(await scanAgainOnBadPort(badThen(2)), '{}');
+  assert.equal(calls, 3);
+  calls = 0;
+  await assert.rejects(scanAgainOnBadPort(badThen(9)), /ERR_UNSAFE_PORT/);
+  assert.equal(calls, 5);
+  calls = 0;
+  await assert.rejects(scanAgainOnBadPort(async () => { calls++; throw new Error('layoutlens failed: no such file'); }), /no such file/);
+  assert.equal(calls, 1);
 });
