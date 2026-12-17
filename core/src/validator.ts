@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { claudeProgram } from './sessions.ts';
 import { CriterionError, fillPlaceholders, parseCommand, parseDoneWhen, parseTrace, partHappened, splitCommand, toolCalls } from './criteria.ts';
 import type { Criterion, Kind, ToolCall } from './criteria.ts';
-import { loadState, loadWorkflow } from './definitions.ts';
+import { budget, loadState, loadWorkflow } from './definitions.ts';
 import { git, revParse } from './git.ts';
 import { itemHistory, runHistory } from './history.ts';
 import { getProject, getRepo, getItem, listItems, prop, slotPlace } from './items.ts';
@@ -47,7 +47,7 @@ function parentQuestion(item: Item): string {
 
 /** Workflow.md § Placeholders for an item, plus what its run folder's placeholders.json adds. */
 export function placeholderValues(item: Item | null, run: string): Record<string, string> {
-  const v: Record<string, string> = { vault: workVault(), workflow: workflowDir(), run, now: displayTime() };
+  const v: Record<string, string> = { vault: workVault(), workflow: workflowDir(), run, now: displayTime(), gate_runs_limit: String(budget(loadWorkflow(), 'gate_runs')) };
   if (item) {
     const p = (k: string): string => prop(item, k);
     Object.assign(v, {
@@ -298,12 +298,15 @@ export function runJudge(c: Criterion, ctx: StageContext, calls: ToolCall[]): Ve
 
 /**
  * The verdict in a judge's answer: its last line, `VERDICT: pass` or `VERDICT: fail: <why>`, also
- * when the model set it in bold. Without one, the refusal quotes that last line (what the judge did
+ * when the model set it in bold or joined it onto its last sentence. Without one, the refusal quotes that last line (what the judge did
  * say) before anything on stderr, which a warning from Claude Code can fill.
  */
 export function judgeVerdict(c: Criterion, stdout: string, stderr: string): Verdict {
   const last = (stdout.trim().split(/\r?\n/).filter((l) => l.trim()).pop() ?? '').trim();
-  const bare = last.replace(/^(\*\*|__)(.*)\1$/, '$2').trim();
+  // `--output-format text` joins the judge's turns with nothing between them: a verdict right after its
+  // last sentence ends (`…before giving the verdict.VERDICT: pass`) is still its verdict line.
+  const tail = last.match(/^(?:.*?[.!?)]\s*)?((?:\*\*|__)?VERDICT: .*)$/)?.[1] ?? last;
+  const bare = tail.replace(/^(\*\*|__)(.*)\1$/, '$2').trim();
   const m = bare.match(/^VERDICT: (pass|fail: (.+))$/);
   if (!m) {
     const said = [last && `its last line: ${last.slice(0, 200)}`, stderr.trim() && `stderr: ${stderr.trim().slice(0, 200)}`].filter(Boolean).join('; ');

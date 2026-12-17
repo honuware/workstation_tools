@@ -115,6 +115,12 @@ describe("the judge's verdict", () => {
     expect(judgeVerdict(criterion, 'VERDICT: fail: the Hand-over explains its reasoning (rule 7)', '')).toMatchObject({ ok: false, why: 'the Hand-over explains its reasoning (rule 7)' });
   });
 
+  it("takes a verdict joined onto the judge's last sentence, as text output joins its turns (VAMP 4's C9 on 12/16)", () => {
+    expect(judgeVerdict(criterion, 'Checking the gate counts against the evidence before giving the verdict.VERDICT: pass', '')).toMatchObject({ ok: true, why: '' });
+    expect(judgeVerdict(criterion, 'I read the diff.**VERDICT: fail: no test for cart**', '')).toMatchObject({ ok: false, why: 'no test for cart' });
+    expect(judgeVerdict(criterion, 'I would not write VERDICT: pass here', '').why).toMatch(/didn't answer with a verdict line/);
+  });
+
   it("without one, quotes what the judge said before a warning on stderr (2.1.347's settings warning hid it)", () => {
     const v = judgeVerdict(criterion, 'The note looks fine to me.', 'Permission allow rule (settings.json): Write(//**) is not matched');
     expect(v.ok).toBe(false);

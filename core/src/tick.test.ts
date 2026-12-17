@@ -11,7 +11,7 @@ import { parseArgs } from './kernel.ts';
 import { creditWorld, makeWorld, writeItemNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 import { stateDir } from './paths.ts';
-import { loadWorkflow } from './definitions.ts';
+import { budget, loadWorkflow } from './definitions.ts';
 import { browserSession, buildPrompt, modelName } from './sessions.ts';
 import { dispatchAgent } from './state.ts';
 import { afterDispatch, folderFor, maybeExplore, mediaCleanup, nightChecksDue, pruneRuns, stagesNow, syncFolders, tick, tickFingerprint, tickLock, windowsNightDue } from './tick.ts';
@@ -249,6 +249,16 @@ describe("a commit's signature", () => {
     writeItemNote(w, 'Beta 1', { status: 'active', stage: 'review', stage_state: 'running', slot: 'a', branch: 'claude/ky/beta-1', base: 'master', base_commit: 'abc' }, 'Active');
     const def = loadWorkflow().stages.get('review')!;
     expect(buildPrompt(def, getItem('Beta 1'), 'C:/run', { model_name: 'never this' })).toContain(`Co-Authored-By: ${modelName(def.model)} <noreply@anthropic.com>`);
+  });
+});
+
+describe("the build prompt's gate runs", () => {
+  it("are the gate_runs budget, not a number of its own (VAMP 4 stopped at 6 of 10 on 12/16)", () => {
+    const w = makeWorld();
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'build', stage_state: 'running', slot: 'a', branch: 'claude/ky/beta-1', base: 'master', base_commit: 'abc' }, 'Active');
+    const workflow = loadWorkflow();
+    const prompt = buildPrompt(workflow.stages.get('build')!, getItem('Beta 1'), 'C:/run');
+    expect(prompt).toContain(`At most ${budget(workflow, 'gate_runs')} runs in this stage.`);
   });
 });
 

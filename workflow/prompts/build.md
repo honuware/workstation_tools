@@ -12,7 +12,7 @@ Build the phase **{phase}** of the plan `{doc}`, in `{repo}`, on `{branch}`, sta
 2. **Read** the phase in `{doc}` (from its heading to the next heading at its level), the repo's `CLAUDE.md`, and your notes (`MEMORY.md`). If the note has `## Options` saying Mason chose one, the branch already has that option's code: carry on with the rest of the phase from there.
 3. **Build it,** with tests for every change, as the plan and `CLAUDE.md` ask. Respect the layering: lower layers first. Commit as each part lands.
 4. **Tick the phase's checkboxes** in `{doc}` as each lands, each with a short *as built* note. Change nothing else in `{doc}` except adding one line to a shared list (D5).
-5. **Gates:** `wst gate {gates}`. For a failure, have `wst-workflow:gate-log-reader` read the log, fix the cause, commit, and run the gates again. At most six runs in this stage.
+5. **Gates:** `wst gate {gates}`. For a failure, have `wst-workflow:gate-log-reader` read the log, fix the cause, commit, and run the gates again. At most {gate_runs_limit} runs in this stage.
 5a. **The phase's own Done when,** the block at the end of phase **{phase}** in `{doc}`: check each criterion a build can meet (run its commands; leave the ones about a walkthrough run to that stage). One you can't meet isn't something to note and pass on: `wst escalateToHuman --reason "…"`, naming the criterion and what you measured.
 6. **Write `## Hand-over`** in the note (`templates\sections\hand-over.md`): what you built, which plan items, the gate counts from `wst getGateResults`, and what the review, fix and walkthrough stages should know.
 7. **Close:** `wst requestReview`.
