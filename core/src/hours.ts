@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { budget, loadWorkflow } from './definitions.ts';
+import { prop } from './items.ts';
 import type { Item } from './items.ts';
 import { now, resultsLog, runsDir } from './paths.ts';
 import { readText } from './vault.ts';
@@ -64,8 +65,15 @@ export function itemHours(itemName: string, at: Date = now()): number {
   return ms / 3_600_000;
 }
 
-export const hoursLimit = (): number => budget(loadWorkflow(), 'item_hours');
+/** A budget, or its small-item limit (`{name}_small`) for an item with `size: small` (Workflow.md § Small items). */
+export function itemBudget(item: Item | null, name: string): number {
+  const workflow = loadWorkflow();
+  const small = item && prop(item, 'size') === 'small' ? workflow.budgets.get(`${name}_small`) : undefined;
+  return small ?? budget(workflow, name);
+}
 
-export const overHours = (item: Item): boolean => itemHours(item.name) >= hoursLimit();
+export const hoursLimit = (item: Item | null = null): number => itemBudget(item, 'item_hours');
 
-export const overHoursLine = (skipped: string): string => `Its ${hoursLimit()} hours are spent, so it comes to you without ${skipped}. Ask for it under "Anything you'd like different?" if you want it.`;
+export const overHours = (item: Item): boolean => itemHours(item.name) >= hoursLimit(item);
+
+export const overHoursLine = (skipped: string, item: Item | null = null): string => `Its ${hoursLimit(item)} hours are spent, so it comes to you without ${skipped}. Ask for it under "Anything you'd like different?" if you want it.`;

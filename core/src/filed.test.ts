@@ -74,7 +74,7 @@ describe('filing', () => {
     fs.writeFileSync(plan, setProperties(fs.readFileSync(plan, 'utf8'), { ready: true, priority: '2 High' }));
     expect(withLock(() => fileIssues())).toEqual(["queued: Fix Free events can't be booked"]);
     const made = getItem("Fix Free events can't be booked");
-    expect(made.props).toMatchObject({ status: 'queued', priority: '2 High', phase: '1', doc: plan, repo: '[[app]]' });
+    expect(made.props).toMatchObject({ status: 'queued', priority: '2 High', phase: '1', doc: plan, repo: '[[app]]', size: 'small' });
     expect(list(made, 'depends_on')).toEqual(['[[Beta 1]]']);
     expect(prop(readNote(plan) as never, 'work_item')).toBe("[[Fix Free events can't be booked]]");
     expect(withLock(() => fileIssues())).toEqual([]);
@@ -92,6 +92,8 @@ describe('filing', () => {
     for (const title of ['The menu hides', 'Gift cards']) fs.writeFileSync(filed(title), setProperties(fs.readFileSync(filed(title), 'utf8'), { ready: true }));
     expect(withLock(() => fileIssues()).sort()).toEqual(['queued: Build Gift cards', 'queued: Fix The menu hides']);
     expect(getItem('Build Gift cards').props).toMatchObject({ status: 'queued', phase: '1', doc: filed('Gift cards'), repo: '[[app]]' });
+    expect(getItem('Build Gift cards').props.size ?? null).toBeNull();
+    expect(getItem('Fix The menu hides').props).toMatchObject({ size: 'small' });
     expect(prop(readNote(filed('The menu hides')) as never, 'work_item')).toBe('[[Fix The menu hides]]');
   });
 

@@ -12,6 +12,8 @@ Mason reviews this phase from what you make here (plan D3): the recording, a scr
    - If the phase needs the scheduler: also the same with `scheduler` in place of `start` (`wst-scheduler-ky-a` for slot a, signed in to the slot's server).
    - A test helper command on the slot's database: `node --experimental-strip-types C:\Users\mason\source\repos\workstation_tools\streams\slot-server.mts helper {folder} <arguments>`.
 4. **Serve the UI** in the background: `npm run serve:stream` in `{folder}\{ui_folder}`. It serves against the slot's server on `{ng_serve_port}`, from `stream.json`.
+**A small item** (`{size}` = `small`, Workflow.md § Small items): walk through only what the fix changed, the before-and-after a reviewer needs to see it works, in as few steps as that takes (usually 3 to 6), not a tour of the feature around it.
+
 5. **Write the walkthrough script** at `{vault}\media\{item}\walkthrough.mjs`, with the kit (`C:\Users\mason\source\repos\workstation_tools\packet\walkthrough-kit.mjs`; its header shows the shape). An item made from a finding has no plan doc (`{doc}` is `none`): write its walkthrough in the script itself, from the finding's steps, with an Expect for what's now right. Otherwise it is a literal transcription of the phase's walkthrough in `{doc}`, phase **{phase}**:
    - one script line per written click, field, choice and wait, each with a comment quoting its doc step. A click, field or wait the doc doesn't have is a bug in the doc or in the script;
    - `walk.part` for each Part, `walk.step` for each step, `walk.expect` for **every** Expect, word for word, and `walk.shot` at each step worth seeing;

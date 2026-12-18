@@ -70,7 +70,7 @@ function fillTemplate(values: Record<string, string>): string {
   return template.replace(/\{\{([a-z_]+)\}\}/g, (_, k: string) => values[k] ?? '');
 }
 
-const CREATE_TASK_FLAGS = new Set(['name', 'project', 'repo', 'doc', 'phase', 'depends-on', 'hot-files', 'append-only', 'priority', 'touches', 'needs-migration', 'finding', 'kind', 'persona', 'start-data', 'note', 'because']);
+const CREATE_TASK_FLAGS = new Set(['name', 'project', 'repo', 'doc', 'phase', 'depends-on', 'hot-files', 'append-only', 'priority', 'touches', 'needs-migration', 'finding', 'kind', 'persona', 'start-data', 'note', 'because', 'size']);
 
 /** createTask: makes a work item note in Queued\ from the template, and returns its name. */
 export function createTask(args: Args): string {
@@ -137,6 +137,9 @@ export function createTask(args: Args): string {
   let priority = flag(args, 'priority') ? priorityText(flag(args, 'priority')) : '';
   if (finding) priority = workflow.findingPriority.get(prop(finding, 'kind')) ?? '';
   if (kind === 'explore') priority = '5 Someday';
+  // Workflow.md § Small items: a fix of one finding or one filed bug takes the light path unless it says otherwise.
+  const size = flag(args, 'size') || (finding ? 'small' : '');
+  if (!['', 'small', 'full'].includes(size)) throw new Refusal(`--size is small or full, not '${size}'.`);
 
   // The night cap on work items from findings (Workflow.md § Budgets); a security finding is never held.
   if (finding && prop(finding, 'kind') !== 'security') {
@@ -180,6 +183,7 @@ export function createTask(args: Args): string {
     queued: localStamp(),
   };
   if (priority) values.priority = priority;
+  if (size === 'small') values.size = 'small';
   if (finding) values.finding = `[[${finding.name}]]`;
   if (kind === 'explore') {
     values.kind = 'explore';

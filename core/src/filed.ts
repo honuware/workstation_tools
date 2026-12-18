@@ -74,7 +74,7 @@ function fileIssue(item: Item, noticed: string, title: string, repo: string): st
   const text = readTemplate('Filed issue.md').replace(/\{\{([a-z_]+)\}\}/g, (_, k: string) => values[k] ?? '');
   fs.mkdirSync(filedDir(), { recursive: true });
   writeText(path.join(filedDir(), `${name}.md`), setProperties(text, {
-    fileClass: 'Filed issue', ready: false, priority: '', repo: `[[${repo || linkTarget(item.props.repo)}]]`, filed_from: `[[${item.name}]]`, filed_on: date, problem: '', work_item: '',
+    fileClass: 'Filed issue', ready: false, priority: '', size: 'small', repo: `[[${repo || linkTarget(item.props.repo)}]]`, filed_from: `[[${item.name}]]`, filed_on: date, problem: '', work_item: '',
   }));
   return name;
 }
@@ -129,6 +129,8 @@ function queueReady(dry: boolean): string[] {
       const from = listItems().find((i) => i.name === linkTarget(note.props.filed_from));
       const args: Args = { _: [], name: `${asString(note.props.kind) === 'Feature' ? 'Build' : 'Fix'} ${title}`, repo: linkTarget(note.props.repo), doc: file, phase: '1' };
       if (asString(note.props.priority)) args.priority = asString(note.props.priority);
+      // Workflow.md § Small items: a bug is small unless the note says `size: full`; a feature is full unless it says small.
+      args.size = asString(note.props.size) || (asString(note.props.kind) === 'Feature' ? 'full' : 'small');
       // What was noticed may be in code that isn't merged yet.
       if (from && !ENDED.has(prop(from, 'status'))) args['depends-on'] = from.name;
       const name = createTask(args);

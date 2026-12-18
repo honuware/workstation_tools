@@ -6,6 +6,7 @@ doc:
 phase:
 depends_on:
 priority:
+size:
 hot_files:
 append_only:
 needs_migration: false

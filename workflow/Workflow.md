@@ -202,14 +202,20 @@ Then: `git push origin <commit>:refs/heads/{main}`, never with `--force`, never 
 | Spend per day, all streams | | none (OQ-25) | |
 | Break-it fix rounds per item *(OQ-29)* | `breakit_fix_rounds` | 1 | the finding stays open in `## Break it`; the item carries on to its walkthrough and goes to Mason with it listed |
 | Reviews of that fix, per item *(OQ-29)* | `breakit_review_rounds` | 2 | the same: whatever the review last found stays open and listed |
+| Reviews of that fix, a small item (Mason, 12/18) | `breakit_review_rounds_small` | 1 | the same |
 | Design fix rounds per item *(OQ-30)* | `design_fix_rounds` | 1 | each defect still open stays listed in `## Design`; the item goes to Mason |
 | Hours per item | `item_hours`, added up from its run folders | 4 | sessions' time since the item began, added up (waiting for Mason, for a turn, or in the build queue doesn't count). Past it, no new round starts: break it and its fixes are skipped, `skipped_checks` and a line in the note say which, and the item goes to its walkthrough and then to Mason. The build, the code review's fixes, the walkthrough, and the design review with its one round of fixes are never skipped for time |
+| Hours per small item (Mason, 12/18) | `item_hours_small` | 2 | as Hours per item |
 | New work items from findings, per night *(OQ-29)* | `Status.md`'s `findings_items_tonight`, `findings_night` | 10 | the rest wait with status `waiting-night-cap` in the *Findings* view, and are made the next night. A security finding is never held back |
 | A finding's replays | `replays` (on the finding) | 1 | not reproduced: dropped. It is replayed once, on a fresh database; there's no second try |
 | Batch resends | `batch_resends` | 1 | the stage goes on without that answer, and says so in its note |
 | An explore run | **Stages** | 1.50 USD, 40 turns | counts as the run's one attempt; the findings it recorded stand |
 
 `attempts`, `gate_runs`, `resumes` and `judge_sendbacks` start again at 0 with each new stage.
+
+## Small items
+
+Mason, 12/18: overnight every item, however small, took 2½ to 5 hours of a slot, and his 16 small fixes waited behind four bigger ones. An item with `size: small` (createTask sets it for one made from a finding or a filed bug; a filed note's own `size` decides, and a feature is `full` unless it says small) takes the light path: break it with one persona and one review of its fixes (`breakit_review_rounds_small`), a walkthrough of only what the fix changed, and 2 hours (`item_hours_small`) before break it is skipped. The build, the code review and its fixes, the gates, the walkthrough and the design review are the same as any item's. Mason sets `size: full` on one that deserves the whole path.
 
 ## Findings
 

@@ -1095,7 +1095,7 @@ export function advanceWaiting(at: Date, lines: string[]): void {
       const fixInItem = mine.filter((r) => r.purpose === 'triage').some((r) => fs.existsSync(path.join(batchesDir(), r.id, 'triage.jsonl'))
         && readText(path.join(batchesDir(), r.id, 'triage.jsonl')).includes('"outcome":"fix in the item"'));
       const late = fixInItem && overHours(item);
-      if (late) noteLine(item, overHoursLine("the fixes of break it's findings, which stay open"));
+      if (late) noteLine(item, overHoursLine("the fixes of break it's findings, which stay open", item));
       if (fixInItem && !late) moveOn(item, { status: 'active', stage: 'breakit-fix', stage_state: 'pending' }, 'triageInItem', lines);
       else moveOn(getItem(item.name), { status: 'active', stage: 'walkthrough', stage_state: 'pending' }, late ? 'overTime' : 'triageNoneInItem', lines);
       continue;

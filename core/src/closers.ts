@@ -12,7 +12,7 @@ import { comparisonFor, getItem, getRepo, list, listFindings, listItems, num, pr
 import type { Item } from './items.ts';
 import { appendJsonl, flag, flags, holds, itemName, Refusal, releaseSlot, STAGE_BUDGETS, tell, today, writeItem, writeNoteBody } from './kernel.ts';
 import type { Args } from './kernel.ts';
-import { overHours, overHoursLine } from './hours.ts';
+import { itemBudget, overHours, overHoursLine } from './hours.ts';
 import { displayTime, localStamp, now } from './paths.ts';
 import { queueDue } from './batch.ts';
 import type { Purpose } from './batch.ts';
@@ -135,7 +135,7 @@ const toBreakit = (item: Item, key: TransitionKey, values: Record<string, Proper
     };
   }
   return overHours(item)
-    ? { ...to('walkthrough', 'overTime', { ...values, skipped_checks: [...new Set([...list(item, 'skipped_checks'), 'breakit'])] }, `${said}${item.name} goes to its walkthrough; its hours are spent, so break it is skipped.`), note: overHoursLine('break it') }
+    ? { ...to('walkthrough', 'overTime', { ...values, skipped_checks: [...new Set([...list(item, 'skipped_checks'), 'breakit'])] }, `${said}${item.name} goes to its walkthrough; its hours are spent, so break it is skipped.`), note: overHoursLine('break it', item) }
     : to('breakit', key, values, `${said}${item.name} goes to break it.`);
 };
 
@@ -204,12 +204,12 @@ export const EFFECTS: Record<string, Effect> = {
     const current = getSection(item.text, 'Break it') ?? [];
     const section = [...current, '', `**Review of the fixes, round ${rounds}, ${displayTime().split(' ')[0]}:**`, ...text.split(/\r?\n/)];
     const late = overHours(item);
-    if (findings && !late && rounds < budget(loadWorkflow(), 'breakit_review_rounds')) {
+    if (findings && !late && rounds < itemBudget(item, 'breakit_review_rounds')) {
       return { ...to('breakit-fix', 'breakitReviewFound', { breakit_review_rounds: rounds }, `${findings} finding(s) on the fixes: back to the break-it fix.`), section: ['Break it', section] };
     }
     return {
       ...to('walkthrough', findings && late ? 'overTime' : 'breakitReviewDone', { breakit_review_rounds: rounds }, `${item.name} goes to its walkthrough.`),
-      section: ['Break it', section], ...(findings && late ? { note: overHoursLine('the fix of what the last review found') } : {}),
+      section: ['Break it', section], ...(findings && late ? { note: overHoursLine('the fix of what the last review found', item) } : {}),
     };
   },
   submitDesignFixes: (item) => ({

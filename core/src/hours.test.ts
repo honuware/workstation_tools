@@ -50,6 +50,23 @@ describe("an item's hours", () => {
     expect(hoursLimit()).toBe(4);
   });
 
+  it('a small item has 2 hours and one review of its break-it fixes; a full one has 4 and two (Mason, 12/18)', () => {
+    writeItemNote(w, ITEM, { status: 'active', stage: 'breakit-review', stage_state: 'running', size: 'small' });
+    const found = { _: [], 'findings-file': findings('- **Finding 1.** `a.ts:1`: wrong.') };
+    expect(hoursLimit(getItem(ITEM))).toBe(2);
+    expect(EFFECTS.submitBreakitReview(getItem(ITEM), found, '')).toMatchObject({ key: 'breakitReviewDone', values: { stage: 'walkthrough', breakit_review_rounds: 1 } });
+    writeItemNote(w, ITEM, { status: 'active', stage: 'breakit-review', stage_state: 'running', size: 'full' });
+    expect(hoursLimit(getItem(ITEM))).toBe(4);
+    expect(EFFECTS.submitBreakitReview(getItem(ITEM), found, '')).toMatchObject({ key: 'breakitReviewFound', values: { stage: 'breakit-fix', breakit_review_rounds: 1 } });
+    // Two and a half hours: over a small item's limit, within a full one's.
+    ran('beta-1-build-1', '2026-12-15T01:00:00', '2026-12-15T03:30:00');
+    expect(overHours(getItem(ITEM))).toBe(false);
+    writeItemNote(w, ITEM, { status: 'active', stage: 'review', stage_state: 'running', size: 'small', changed_steps: 2 });
+    const small = getItem(ITEM);
+    expect(overHours(small)).toBe(true);
+    expect(EFFECTS.submitReview(small, { _: [], 'findings-file': findings('Nothing found.') }, '').note).toMatch(/Its 2 hours are spent/);
+  });
+
   it('a repo with no website: a reviewed item comes to Mason, with nothing to break or walk through', () => {
     const repo = path.join(w.vault, 'Repos', 'app.md');
     writeItemNote(w, ITEM, { status: 'active', stage: 'fix', stage_state: 'running' });

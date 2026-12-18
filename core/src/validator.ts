@@ -55,7 +55,7 @@ export function placeholderValues(item: Item | null, run: string): Record<string
       item: item.name, note: item.path, doc: p('doc') || 'none', phase: p('phase') || 'none', slot: p('slot'), branch: p('branch'), base: p('base'), base_commit: p('base_commit'),
       honuware_branch: p('honuware_branch'), option_of: linkTarget(item.props.option_of), option: p('option'), option_text: p('option_text'),
       // An option item's question is its parent's (requestOptions writes it there).
-      finding: linkTarget(item.props.finding), question: p('options_question') || parentQuestion(item), chosen: p('chosen_option').split(':')[0], merge_commit: p('merge_commit'), pushed_commit: p('pushed_commit'),
+      finding: linkTarget(item.props.finding), question: p('options_question') || parentQuestion(item), chosen: p('chosen_option').split(':')[0], size: p('size') || 'full', merge_commit: p('merge_commit'), pushed_commit: p('pushed_commit'),
     });
     const repoName = linkTarget(item.props.repo);
     if (repoName) {

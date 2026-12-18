@@ -23,6 +23,7 @@ The kernel checks every write against this file's tables: a property not listed,
 | `finding` | createTask (from triage's `createTask --finding`) | a link to a note in `Findings\`, or empty | An item made from a finding has no `doc` or `phase`: its plan is the finding's body, and its Done when is that the finding's replay passes on the branch and the gates pass |
 | `depends_on` | createTask | links to work items | Built on, or waits for (D15) |
 | `priority` | Mason | empty, or `1 Urgent` … `5 Someday` | Empty means the project's |
+| `size` | Mason | empty, `small` or `full` | `small`: the light path (Workflow.md § Small items). createTask sets it for an item made from a finding or a filed bug |
 | `hot_files` | createTask | names from the Touches line, or `everything` | D7 |
 | `append_only` | createTask | a subset of `hot_files` | The ones it only adds to |
 | `needs_migration` | createTask | `true`, `false` | |

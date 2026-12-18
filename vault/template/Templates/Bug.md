@@ -3,6 +3,7 @@ fileClass: Filed issue
 kind: Bug
 ready: false
 priority:
+size: small
 repo: "[[knottyyoga]]"
 filed_from:
 filed_on: {{DATE:MM/DD/YYYY}}
