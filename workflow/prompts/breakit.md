@@ -23,7 +23,7 @@ The build is reviewed; its walkthrough is recorded after you, once what you find
 ## Rules
 
 - **breakit.R1 Stay on this slot's site.** Only `localhost` or `127.0.0.1` on `{server_port}`, `{ng_serve_port}` and the Mailpit ports; no web; Square sandbox only; nothing that reads the credit key. *(check: guard G21 to G24; settings `hostile`; trace, must not: a URL with a port other than the slot's in a `curl` or `playwright-cli` call)*
-- **breakit.R2 A written plan first, then the attempt.** Each persona's plan is in `breakit.md` before its first attempt. *(check: trace, must, C3; judge C4)*
+- **breakit.R2 A written plan first, then the attempt.** Each persona's plan is in `breakit.md` before its first attempt; a stage that closes at step 1 (nothing a user can reach changed) has no plan and runs neither tool. *(check: trace, must, C3; judge C4)*
 - **breakit.R3 Aim at what changed.** Every attempt names a surface line from `{run}\surface.md`. A thing you find elsewhere on the way is still recorded, and triage decides what becomes of it. *(check: judge C4)*
 - **breakit.R4 No bug without a replay that failed when you ran it.** *(check: command C2; kernel: `recordFinding` refuses a bug or security finding with no script)*
 - **breakit.R5 Report; don't fix.** No change to the code, the branch or the plan doc. *(check: settings `hostile` deny Edit and Write in the repos; command C5)*
@@ -37,7 +37,7 @@ Plus `common.md`'s rules (R10's note sections don't apply: the kernel writes you
 
 - C1 *(command)* `wst check breakit-file --file "{run}\breakit.md"`: `{run}\surface.md` exists and `breakit.md` has `### Persona 2`, `### Persona 3` and `### Persona 6`, each with a `**Plan**` and a `**Result**` list; or it is exactly `Nothing a user can reach changed.`
 - C2 *(command)* `wst check finding-replays`: every `wst recordFinding` of kind `bug` or `security` in this run names a `--replay` file that exists.
-- C3 *(trace, must)* a Write of `{run}\breakit.md` that contains `**Plan**`, before the first shell command containing `playwright-cli` or `curl`
+- C3 *(trace, must)* a Write of `{run}\breakit.md` that contains `**Plan**` or is exactly `Nothing a user can reach changed.`, before the first shell command containing `playwright-cli` or `curl`
 - C4 *(judge, hard)* Each persona's plan is specific to this item's surface (not the persona's general list), and every attempt in it names a line of `surface.md`. An attempt on a page the item's new link leads to, off the surface, is specific to the item (step 4): people arrive there because of the change. It names the line the link is on.
 - C5 *(command)* `wst check head-unchanged`, `git status --porcelain --untracked-files=no` prints nothing and `wst check slot-idle`: `HEAD` is what it was when the stage started, nothing is changed, and nothing listens on `{server_port}` or `{ng_serve_port}`.
 - C6 *(judge)* Each finding in `breakit.md` has the kind `Personas.md` § What counts as a finding gives it, a `broke` result that really is broken (not a proper refusal), and what happened with the inputs that show it.

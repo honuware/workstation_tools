@@ -246,6 +246,18 @@ describe('trace criteria', () => {
     expect(planned('node_modules/.bin/playwright-cli open http://localhost')).toBe(false);
   });
 
+  it('takes the early close in place of a plan only when nothing was tried', () => {
+    const close = { name: 'Write', input: { file_path: 'C:/run/breakit.md', content: 'Nothing a user can reach changed.' } };
+    const bash = (command: string) => ({ name: 'Bash', input: { command } });
+    const text = 'a Write of `C:/run/breakit.md` that contains `**Plan**` or is exactly `Nothing a user can reach changed.`, before the first shell command containing `playwright-cli` or `curl`';
+    const planned = (calls: { name: string; input: Record<string, unknown> }[]): boolean => parseTrace(text).every((p) => partHappened(p, calls).happened);
+    expect(planned([bash('git diff a...HEAD --name-only'), close])).toBe(true);
+    expect(planned([close, bash('npx playwright-cli open http://localhost')])).toBe(false);
+    expect(planned([bash('curl -m 10 http://127.0.0.1'), close])).toBe(false);
+    expect(planned([{ name: 'Write', input: { file_path: 'C:/run/breakit.md', content: 'Nothing a user can reach changed. Mostly.' } }])).toBe(false);
+    expect(parseTrace('a Write of `C:/run/breakit.md` that contains `**Plan**`, before the first shell command containing `curl`')[0]).not.toHaveProperty('orExactly');
+  });
+
   it('reads tool calls from a transcript or a stream-json record', () => {
     const jsonl = [
       JSON.stringify({ type: 'user', message: { content: 'hi' } }),

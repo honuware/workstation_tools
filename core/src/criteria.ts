@@ -45,7 +45,7 @@ export type TracePart =
   | { type: 'readMatching'; pattern: string }
   | { type: 'tools'; names: string[] }
   | { type: 'gitOtherThan'; allowed: string[] }
-  | { type: 'writeOf'; path: string; contains: string; before: string[] };
+  | { type: 'writeOf'; path: string; contains: string; before: string[]; orExactly?: string };
 
 export class CriterionError extends Error {}
 
@@ -160,8 +160,9 @@ export function parseTrace(text: string): TracePart[] {
     if (/^an? (Edit or Write|Write or Edit) tool call$/.test(p)) return { type: 'tools', names: ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'] };
     if ((m = p.match(/^the `?(\w+)`? tool$/))) return { type: 'tools', names: [m[1]] };
     if ((m = p.match(new RegExp(`^a git command other than ${LIST}$`)))) return { type: 'gitOtherThan', allowed: list(m[1]) };
-    if ((m = p.match(new RegExp(`^a Write of \`([^\`]+)\` that contains \`([^\`]+)\`(?:, before the first shell command containing ${LIST})?$`)))) {
-      return { type: 'writeOf', path: m[1], contains: m[2], before: m[3] ? list(m[3]) : [] };
+    if ((m = p.match(new RegExp(`^a Write of \`([^\`]+)\` that contains \`([^\`]+)\`(?: or is exactly \`([^\`]+)\`)?(?:, before the first shell command containing ${LIST})?$`)))) {
+      const part: TracePart = { type: 'writeOf', path: m[1], contains: m[2], before: m[4] ? list(m[4]) : [] };
+      return m[3] ? { ...part, orExactly: m[3] } : part;
     }
     throw new CriterionError(`"${p}" isn't a trace the validator can check (criteria.ts lists the forms).`);
   });
@@ -292,7 +293,12 @@ export function partHappened(part: TracePart, calls: ToolCall[]): { happened: bo
       const limit = firstShell >= 0 ? firstShell : calls.length;
       const i = calls.slice(0, limit).findIndex((c) => (c.name === 'Write' && samePath(String(c.input.file_path ?? ''), part.path) && String(c.input.content ?? '').includes(part.contains))
         || (c.name === 'Edit' && samePath(String(c.input.file_path ?? ''), part.path) && String(c.input.new_string ?? '').includes(part.contains)));
-      return i >= 0 ? found(i) : none;
+      if (i >= 0) return found(i);
+      // The early close (12/18: break-it with nothing a user can reach changed has no plan to write): the file is
+      // exactly that line, and only when nothing named in `before` ran at all, so a plan still comes before any attempt.
+      if (part.orExactly === undefined || firstShell >= 0) return none;
+      const e = calls.findIndex((c) => c.name === 'Write' && samePath(String(c.input.file_path ?? ''), part.path) && String(c.input.content ?? '').trim() === part.orExactly);
+      return e >= 0 ? found(e) : none;
     }
   }
 }
