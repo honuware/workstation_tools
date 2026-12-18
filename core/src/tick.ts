@@ -136,8 +136,9 @@ export function afterDispatch(run = ''): void {
   // what it was started for is still news, so the next tick starts another.
   const endFile = run && path.join(run, 'end.json');
   if (endFile && fs.existsSync(endFile)) {
-    const end = JSON.parse(readText(endFile)) as { exit?: number; turns?: number };
-    if (Number(end.exit) !== 0 && !Number(end.turns)) kernel = 'dispatcher-never-ran';
+    const end = JSON.parse(readText(endFile)) as { exit?: number; turns?: number; interrupted?: boolean };
+    // One the usage limit stopped saw nothing either: it starts again once the limit is over.
+    if ((Number(end.exit) !== 0 && !Number(end.turns)) || end.interrupted) kernel = 'dispatcher-never-ran';
   }
   writeStatus({ dispatcher_running: '', fingerprint: `${kernel}:${stored.split(':')[1] ?? ''}` });
 }

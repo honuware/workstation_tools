@@ -164,6 +164,11 @@ describe('the idle check', () => {
     fs.writeFileSync(path.join(run, 'end.json'), JSON.stringify({ exit: 0, turns: 12 }));
     withLock(() => afterDispatch(run));
     expect(String(readStatus().fingerprint)).toBe(tickFingerprint());
+    // One the usage limit stopped, with a turn (12/17, 6:22 PM): still news.
+    withLock(() => writeStatus({ dispatcher_running: run }));
+    fs.writeFileSync(path.join(run, 'end.json'), JSON.stringify({ exit: 1, turns: 1, interrupted: true }));
+    withLock(() => afterDispatch(run));
+    expect(String(readStatus().fingerprint)).not.toBe(tickFingerprint());
   });
 
   it('starts no dispatcher when nothing changed, and one when something did', async () => {

@@ -19,7 +19,8 @@ import { getItem, getProject, getRepo, listItems, num, prop, readStatus, slotPla
 import type { Item, Repo } from './items.ts';
 import { appendJsonl, Refusal } from './kernel.ts';
 import { localStamp, now, toolsDir, workflowDir, workVault } from './paths.ts';
-import { sessionEnded } from './state.ts';
+import { resetTime } from './hooks.ts';
+import { recordUsageLimit, sessionEnded } from './state.ts';
 import { afterDispatch } from './tick.ts';
 import { placeholderValues } from './validator.ts';
 import { asList, getSection, linkTarget, ownerAlive, phaseSection, readNote, readText, selfStarted, withLock } from './vault.ts';
@@ -490,7 +491,7 @@ export function readSessionRecord(run: string): SessionRecord | null {
   }
 }
 
-export interface SessionResult { exit: number; turns: number; spend: number; subtype: string; isError: boolean; text: string }
+export interface SessionResult { exit: number; turns: number; spend: number; subtype: string; isError: boolean; text: string; apiError: string }
 
 /** The stream-json record's last result message, from byte `from` on (a resumed run's own part). */
 export function sessionResult(run: string, from = 0): SessionResult | null {
@@ -502,7 +503,7 @@ export function sessionResult(run: string, from = 0): SessionResult | null {
     if (!line.includes('"type":"result"') && !line.includes('"type": "result"')) continue;
     try {
       const m = JSON.parse(line);
-      if (m.type === 'result') found = { exit: 0, turns: Number(m.num_turns ?? 0), spend: Number(m.total_cost_usd ?? 0), subtype: String(m.subtype ?? ''), isError: !!m.is_error, text: String(m.result ?? '') };
+      if (m.type === 'result') found = { exit: 0, turns: Number(m.num_turns ?? 0), spend: Number(m.total_cost_usd ?? 0), subtype: String(m.subtype ?? ''), isError: !!m.is_error, text: String(m.result ?? ''), apiError: String(m.api_error ?? '') };
     } catch {
       /* a line cut short */
     }
@@ -572,6 +573,14 @@ export function runSession(run: string): void {
     limitedUntil = String(JSON.parse(readText(path.join(run, 'usage-limit.json'))).until ?? '');
   } catch {
     limitedUntil = '';
+  }
+  // Refused at its first request, it never stops, so no StopFailure hook says so: the result does. On 12/17 the
+  // dispatcher was refused that way at 6:22 PM, counted as having run, and nothing started again until 8:37.
+  if (!limitedUntil && result?.apiError === 'usage_limit_reached') {
+    const until = resetTime(result.text, now()) ?? new Date(now().getTime() + 3600_000);
+    withLock(() => recordUsageLimit(until));
+    limitedUntil = localStamp(until);
+    fs.writeFileSync(path.join(run, 'usage-limit.json'), JSON.stringify({ until: limitedUntil, at: localStamp() }));
   }
   const usageLimit = !!limitedUntil;
   const head = fs.existsSync(path.join(record.cwd, '.git')) ? revParse(record.cwd, 'HEAD') : '';

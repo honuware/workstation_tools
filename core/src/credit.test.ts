@@ -173,6 +173,7 @@ describe("a session's environment (8.1, Pays with)", () => {
       "const child = execSync(`\"${process.execPath}\" -e \"process.stdout.write(process.env.ANTHROPIC_API_KEY ?? 'none')\"`, { encoding: 'utf8' });",
       "fs.appendFileSync(out, JSON.stringify({ key: process.env.ANTHROPIC_API_KEY ?? null, token: process.env.CLAUDE_CODE_OAUTH_TOKEN ?? null, helperKey, child, args, stage: process.env.WST_STAGE ?? '' }) + '\\n');",
       "if (process.env.FAKE_LIMIT) fs.writeFileSync(process.env.WST_RUN + '/usage-limit.json', JSON.stringify({ until: '2026-12-10T15:00:00' }));",
+      "if (process.env.FAKE_REFUSED) { process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', is_error: true, num_turns: 1, total_cost_usd: 0, api_error: 'usage_limit_reached', result: \"You've hit your weekly limit · resets Dec 19, 11am (America/Los_Angeles)\" }) + '\\n'); process.exit(1); }",
       "if (!process.env.FAKE_NO_RESULT) process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', num_turns: 1, total_cost_usd: 0.05, result: 'done' }) + '\\n');",
     ].join('\n'));
     process.env.WST_CLAUDE = file;
@@ -185,6 +186,18 @@ describe("a session's environment (8.1, Pays with)", () => {
     delete process.env.FAKE_CLAUDE_OUT;
     delete process.env.FAKE_LIMIT;
     delete process.env.FAKE_NO_RESULT;
+    delete process.env.FAKE_REFUSED;
+  });
+
+  it('records the usage limit when claude is refused at its first request, which no StopFailure hook reports (12/17)', () => {
+    const w = creditWorld();
+    process.env.WST_NOW = '2026-12-17T18:22:00';
+    fakeClaude(w);
+    process.env.FAKE_REFUSED = '1';
+    const run = newRunFolder('dispatcher', 'dispatcher');
+    startSession({ item: null, stage: 'summary', run, cwd: w.root, wait: true });
+    expect(String(readStatus().usage_limit_until)).toBe('2026-12-17T19:22:00');
+    expect(JSON.parse(fs.readFileSync(path.join(run, 'end.json'), 'utf8'))).toMatchObject({ interrupted: true, reason: 'stopped by the usage limit (until 2026-12-17T19:22:00)' });
   });
 
   it("gives a credit session the key through apiKeyHelper only, a plan session none, and counts the credit session's spend", () => {
