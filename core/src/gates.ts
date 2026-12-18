@@ -108,9 +108,15 @@ export function gatesPassedOn(rows: GateRow[], commit: string, required: string[
   return { ok: true, why: `passed on ${commit.slice(0, 7)}: ${onCommit.map((r) => r.gate).join(', ')}` };
 }
 
-/** The note's Gates section (Get-GateLines): each gate's latest line, and whether it ran on the branch's latest commit. */
+/**
+ * The note's Gates section (Get-GateLines): each gate's latest line on the branch's latest commit (or on code it covers
+ * that hasn't changed since), else its latest line anywhere, and whether it ran on that commit. A run on a commit the
+ * branch has since been reset away from isn't the branch's result: a design-fix stage took a commit out, its gate
+ * failed, it put the commit back, and the Gates section was held to the failure on the commit no longer there, while
+ * `wst gate` found HEAD already passed and ran nothing (12/17).
+ */
 export function gateLines(rows: GateRow[], commit: string, same: SameCode = onlyCommit): string[] {
-  const latest = latestPerGate(rows);
+  const latest = latestPerGate(rows).map((r) => (commit && latestPerGate(rows.filter((o) => o.gate === r.gate && same(o.gate, o.commit, commit)))[0]) || r);
   if (!latest.length) return ["No gate has run on this item's branch yet."];
   return latest.map((r) => {
     const where = !r.commit

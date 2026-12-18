@@ -202,6 +202,11 @@ describe("a passed gate, until what it covers changes (the pilot, 12/15: 14 of 2
       `- server-gate 5 passed (on \`${tested}\`; nothing it covers has changed since)`,
       `- ui-gate 5 passed (on \`${tested}\`; the branch has moved on since, so this needs a rerun)`,
     ]);
+    // A later failure on a commit the branch was reset away from isn't the branch's result.
+    expect(gateLines([...rows, row('ui-gate', head), row('ui-gate', tested, false)], head, same)).toEqual([
+      `- server-gate 5 passed (on \`${tested}\`; nothing it covers has changed since)`,
+      `- ui-gate 5 passed (on \`${head}\`)`,
+    ]);
     // A failure on the same code after the pass is the one that counts.
     expect(gatesPassedOn([...rows, row('server-gate', head, false)], head, ['server-gate'], same).ok).toBe(false);
     // Put back as it was, the code is what passed.
