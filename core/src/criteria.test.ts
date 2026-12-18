@@ -64,6 +64,13 @@ describe("the judge's tool-calls.txt", () => {
     expect(rule).toMatch(/manual job nobody started[^*]*reports `success`[^*]*doesn't count/);
   });
 
+  it("lets design-fix keep what a gate needs to pass, as its step 4 says (The waiver's lint fix on 12/17)", () => {
+    const designFix = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', 'design-fix.md'), 'utf8');
+    const c4 = parseDoneWhen(designFix).find((c) => c.id === 'C4')!;
+    expect(c4.text).toMatch(/only what the defects need, and what a gate needs to pass that R2 allows/);
+    expect(ruleFor(designFix, 'C4', c4.text)).toMatch(/design-fix\.R2[^\n]*a gate needs to pass[^\n]*changes no behaviour/);
+  });
+
   it('adds the files the session wrote in its run folder, not the kernel\'s', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-run-'));
     for (const f of ['breakit.md', 'surface.md', 'prompt.md', 'start-note.md', 'finding.md', 'wst.jsonl']) fs.writeFileSync(path.join(dir, f), 'x');
