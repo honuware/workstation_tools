@@ -16,6 +16,7 @@ import { overHours, overHoursLine } from './hours.ts';
 import { displayTime, localStamp, now } from './paths.ts';
 import { queueDue } from './batch.ts';
 import type { Purpose } from './batch.ts';
+import { isNothingFound } from './checks.ts';
 import { recordCheckup } from './checkup.ts';
 import { sendSummary } from './notify.ts';
 import { pushMerge } from './push.ts';
@@ -149,7 +150,7 @@ export const EFFECTS: Record<string, Effect> = {
 
   submitReview: (item, args, run) => {
     const text = readFileArg(args, 'findings-file', run);
-    const findings = text === 'Nothing found.' ? 0 : countFindings(text, /^- \*\*Finding \d+\.\*\*/);
+    const findings = isNothingFound(text) ? 0 : countFindings(text, /^- \*\*Finding \d+\.\*\*/);
     const rounds = num(item, 'review_rounds') + 1;
     const values = { findings, review_rounds: rounds };
     // The kernel copies the findings into the note (review-findings.md): a later round goes after the earlier ones.
@@ -198,7 +199,7 @@ export const EFFECTS: Record<string, Effect> = {
 
   submitBreakitReview: (item, args, run) => {
     const text = readFileArg(args, 'findings-file', run);
-    const findings = text === 'Nothing found.' ? 0 : countFindings(text, /^- \*\*Finding \d+\.\*\*/);
+    const findings = isNothingFound(text) ? 0 : countFindings(text, /^- \*\*Finding \d+\.\*\*/);
     const rounds = num(item, 'breakit_review_rounds') + 1;
     const current = getSection(item.text, 'Break it') ?? [];
     const section = [...current, '', `**Review of the fixes, round ${rounds}, ${displayTime().split(' ')[0]}:**`, ...text.split(/\r?\n/)];

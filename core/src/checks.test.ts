@@ -117,6 +117,24 @@ describe('wst check', () => {
   });
 });
 
+describe('wst check findings-file', () => {
+  it("a clean review may say under 'Nothing found.' how each finding's steps behave now, but never hide a finding there", async () => {
+    const w = makeWorld();
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'breakit-review' });
+    const file = path.join(w.root, 'findings.md');
+    const check = async (text: string): Promise<{ ok: boolean; lines: string[] }> => {
+      fs.writeFileSync(file, text);
+      return runCheck('findings-file', parseArgs(['--item', 'Beta 1', '--file', file]));
+    };
+    expect((await check('Nothing found.\n')).ok).toBe(true);
+    // 12/18: the judge twice couldn't tell a clean break-it review had walked B1's steps; the one line had no room to say.
+    expect((await check('Nothing found.\n\nB1: Tab now reaches each booking name; the spec "real links" fails without 2dc00ef.\n')).ok).toBe(true);
+    const hidden = await check('Nothing found.\n- **Finding 1.** `a.ts:1`: wrong.\n');
+    expect(hidden.ok).toBe(false);
+    expect(hidden.lines.join(' ')).toMatch(/one or the other/);
+  });
+});
+
 describe('wst check, after a break-it fix', () => {
   it('fix-replays: a fixed friction finding has no replay to run, so it needs none', async () => {
     const w = makeWorld();

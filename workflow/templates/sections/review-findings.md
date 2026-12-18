@@ -10,7 +10,7 @@ Written under `## Review findings` in the work-item note: the code review stage 
 2. The location is the repo-relative path and the line on the branch's `HEAD`: `` `server/knottyyoga_server/src/business_logic/payment/payment_helper.cpp:412` ``. Several places: the main one first, the others in the text.
 3. What goes wrong says the inputs that show it and what happens with them ("a product id that doesn't exist answers 500 with …"), and which rule or plan item it breaks when it's one (`CLAUDE.md`'s "Endpoints are thin", 12.4f's "Test per refusal").
 4. Only real problems: a bug, a broken `CLAUDE.md` rule, a missing test for changed behaviour, something the plan asks for that isn't there. No style preferences, no praise, no summary.
-5. If there's nothing, the whole section is the one line `Nothing found.`
+5. If there's nothing, the whole section is the one line `Nothing found.` A break-it review's may have notes under it: how each finding's own steps behave now, never a `- **Finding N.**` line.
 6. The note's `findings` property is the number of top-level bullets (0 for `Nothing found.`).
 7. A second review round adds its findings after the first round's, continuing the numbering, under a line `**Round 2, 12/11/2026:**`; the first round's lines are left as they are.
 

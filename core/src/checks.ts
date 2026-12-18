@@ -255,6 +255,11 @@ const ANSWER =/^\s{2,}- (\*\*Fixed\*\* in `[0-9a-f]{7,40}`|\*\*Not fixed:\*\*)/;
  */
 export const LITERAL_STYLE = /style=|\[style\.|\b(font-family|font-weight|font-size|line-height|letter-spacing)\s*:(?!\s*(?:var\(|\$|inherit|initial|unset))[^;]+|#[0-9a-fA-F]{3,8}\b|\b(rgb|rgba|hsl|hsla)\(/;
 
+/** A clean review's findings file: its first line is `Nothing found.`; any lines after it are its notes. */
+export function isNothingFound(text: string): boolean {
+  return text.trim().split(/\r?\n/)[0].trim() === 'Nothing found.';
+}
+
 export const CHECKS: Record<string, { what: string; run: Check }> = {
   'head-unchanged': {
     what: "HEAD is what it was when the stage started",
@@ -294,7 +299,11 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
       const file = flag(args, 'file');
       if (!file || !fs.existsSync(file)) return unmet(`${file || '--file'} doesn't exist.`);
       const text = readText(file).trim();
-      if (text === 'Nothing found.') return met('Nothing found.');
+      // A clean break-it review says under it how each finding's own steps behave now (breakit-review.R4): with
+      // only the one line, its judge twice couldn't tell the review had checked them (12/18). Never a finding there.
+      if (isNothingFound(text)) {
+        return /^- \*\*Finding \d+\.\*\*/m.test(text) ? unmet('"Nothing found." and a "- **Finding N.**" line: it\'s one or the other.') : met('Nothing found.');
+      }
       const lines = text.split(/\r?\n/);
       const bullets = lines.filter((l) => /^- /.test(l));
       const good = bullets.filter((l) => /^- \*\*Finding \d+\.\*\* `[^`]+:\d+`/.test(l));

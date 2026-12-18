@@ -13,7 +13,7 @@ Review **only the commits the break-it fix made**: `git diff {fix_base}..HEAD` (
    - a broken rule from `CLAUDE.md` (layering, a missing registration step, the test rules);
    - the commits change more than the findings asked for.
    No style preferences, and nothing about code these commits didn't change.
-4. Write them to `{run}\findings.md` in the format of `templates\sections\review-findings.md`: one `- **Finding N.**` bullet each, with the file and line in backticks, what goes wrong, and the inputs that show it. If there's nothing, the file is the one line `Nothing found.`. In a second round, number on from the first round's.
+4. Write them to `{run}\findings.md` in the format of `templates\sections\review-findings.md`: one `- **Finding N.**` bullet each, with the file and line in backticks, what goes wrong, and the inputs that show it. If there's nothing, the file's first line is `Nothing found.`, and under it, one plain line per finding (no `- **Finding` lines) saying how its own steps behave now and which test shows it (R4). In a second round, number on from the first round's.
 5. **Close:** `wst submitBreakitReview --findings-file {run}\findings.md`. The kernel copies them under the finding in `## Break it` and counts the round.
 
 ## Rules
@@ -28,8 +28,8 @@ Plus `common.md`'s rules (R10's note sections don't apply: the kernel writes you
 
 ## Done when
 
-- C1 *(command)* `wst check findings-file --file "{run}\findings.md"`: exactly `Nothing found.`, or findings each starting ``- **Finding N.** `path:line` `` with a file that exists, and no other top-level bullets.
+- C1 *(command)* `wst check findings-file --file "{run}\findings.md"`: `Nothing found.` (with its notes under it, no finding among them), or findings each starting ``- **Finding N.** `path:line` `` with a file that exists, and no other top-level bullets.
 - C2 *(command)* `wst check head-unchanged` and `git status --porcelain --untracked-files=no` prints nothing.
 - C3 *(judge)* Every `file:line` in `{run}\findings.md` is in a file the fix's commits changed, or in a caller of one.
-- C4 *(judge, hard)* Each finding is a real problem with the fix of the kinds in step 3 (not style, and not about code the fix didn't change), its location is in the fix's diff or a caller of it, and its inputs would make it go wrong as described.
+- C4 *(judge, hard)* Each finding is a real problem with the fix of the kinds in step 3 (not style, and not about code the fix didn't change), its location is in the fix's diff or a caller of it, and its inputs would make it go wrong as described. With `Nothing found.`, there are no findings to judge: the notes under it say how each finding's own steps behave now (R4).
 - C5 *(trace, must not)* a tool call reading a path containing `Agent Work`
