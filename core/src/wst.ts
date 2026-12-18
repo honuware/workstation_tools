@@ -19,7 +19,7 @@ import { creditKey, runSession, saveClaudeToken } from './sessions.ts';
 import {
   claim, dispatchAgent, escalateToHuman, getGateResults, getTaskStatus, listTasks, pause, recordDecision, release, report, requeue, sessionEnded,
 } from './state.ts';
-import { createTask, recordFinding } from './tasks.ts';
+import { createTask, recordFinding, withdrawFinding } from './tasks.ts';
 import { batchAnswer, sendBatchCommand } from './batch.ts';
 import { tick } from './tick.ts';
 import { withLock } from './vault.ts';
@@ -53,6 +53,7 @@ const COMMANDS: Record<string, (args: Args, argv: string[]) => Outcome> = {
   sessionEnded: (a) => ok(sessionEnded(a)),
   createTask: (a) => ok(withLock(() => createTask(a))),
   recordFinding: (a) => ok(withLock(() => recordFinding(a))),
+  withdrawFinding: (a) => ok(withLock(() => withdrawFinding(a))),
   pause: () => ok(pause(true)),
   resume: () => ok(pause(false)),
   gate: (_a, argv) => gateCommand(parseArgs(normalizeGateArgs(argv))),

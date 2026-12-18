@@ -13,7 +13,7 @@ import { buildPrompt } from './sessions.ts';
 import { checkTurn, clearPutBack, claim, dispatchAgent, escalateToHuman, getGateResults, machineStatus, makeSlot, nextTime, planStage, recordDecision, settleLineEndings, sessionEnded } from './state.ts';
 import { blockNotice, folderFor, tickFingerprint } from './tick.ts';
 import { ownershipProblems, phasesBuiltMeanwhile, stageContext, stageMarkdown, validate } from './validator.ts';
-import { createTask, nightOf, recordFinding, routeOf } from './tasks.ts';
+import { createTask, nightOf, recordFinding, routeOf, withdrawFinding } from './tasks.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 import { getSection, linkTarget, readNote, setProperties, setSection, withLock, writeText } from './vault.ts';
@@ -897,6 +897,25 @@ describe('findings (C6)', () => {
     fs.writeFileSync(path.join(again, 'breakit.md'), 'Nothing a user can reach changed.');
     const effect = EFFECTS.submitBreakit(item(name), args('--file', path.join(again, 'breakit.md')), again);
     expect(effect.due).toEqual([{ purpose: 'triage', findings: [right] }]);
+  });
+
+  it('withdraws a finding the break-it stage recorded that is not one, so it goes to no triage (the booking page, 12/18)', () => {
+    const name = task('Beta 1');
+    const { run } = startBuild(name);
+    const body = path.join(w.root, 'wrap.md');
+    fs.writeFileSync(body, 'Each date wraps onto three lines.');
+    process.env.WST_STAGE = 'breakit';
+    const look = withLock(() => recordFinding(args('--kind', 'design', '--source', 'breakit', '--page', '/shop/service/1', '--element', 'page', '--title', 'Dates wrap', '--body-file', body)));
+    const kept = withLock(() => recordFinding(args('--kind', 'friction', '--source', 'breakit', '--page', '/shop/service/1', '--element', 'button:next week', '--title', 'Next week is far', '--body-file', body)));
+    expect(num(item(name), 'breakit_open')).toBe(2);
+    expect(() => withdrawFinding(args(look))).toThrow(/--reason/);
+    withLock(() => withdrawFinding(args(look, '--reason', 'a look that blocks nothing')));
+    expect(getFinding(look).props).toMatchObject({ status: 'dropped' });
+    expect(num(item(name), 'breakit_open')).toBe(1);
+    expect(() => withdrawFinding(args(look, '--reason', 'again'))).toThrow(/already decided/);
+    fs.writeFileSync(path.join(run, 'breakit.md'), 'One finding.');
+    const effect = EFFECTS.submitBreakit(item(name), args('--file', path.join(run, 'breakit.md')), run);
+    expect(effect.due).toEqual([{ purpose: 'triage', findings: [kept] }]);
   });
 
   it("starts a stage's budgets again when Mason puts a blocked item back", () => {

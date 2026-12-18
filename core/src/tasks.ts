@@ -443,6 +443,31 @@ export function recordFinding(args: Args): string {
   return name;
 }
 
+/**
+ * withdrawFinding: one this stage recorded that isn't a finding at all (a look that blocks nothing, the judge's C6),
+ * dropped before triage. `--replaces` only swaps it for another; with no way to take it back, the booking page's
+ * break-it was blocked over the one leftover (12/18). Only an open, undecided one this item's stage recorded.
+ */
+export function withdrawFinding(args: Args): string {
+  const findingName = String(args._[0] ?? '').trim();
+  const reason = flag(args, 'reason').trim();
+  if (!findingName || !reason) throw new Refusal("withdrawFinding needs the finding's note name and --reason (why it isn't a finding).");
+  const source = flag(args, 'source') || 'breakit';
+  const finding = getFinding(findingName);
+  // The positional is the finding, not the item: the item is this session's own (or --item).
+  const item = source === 'breakit' ? itemName({ ...args, _: [] }) : '';
+  if (prop(finding, 'source') !== source || linkTarget(finding.props.related_item) !== item) throw new Refusal(`withdrawFinding is for a finding this stage recorded; ${finding.name} isn't.`);
+  if (prop(finding, 'status') !== 'open' || prop(finding, 'decision')) throw new Refusal(`${finding.name} is already decided (${prop(finding, 'decision') || prop(finding, 'status')}): it can't be withdrawn.`);
+  writeFinding(finding, { decision: `dropped: withdrawn by ${source}`, status: 'dropped', triaged_date: displayTime().split(' ')[0] }, `withdrawn by ${source}: ${reason}`, reason, false);
+  if (item) {
+    const it = getItem(item);
+    writeItem(it, { breakit_open: Math.max(0, Number(prop(it, 'breakit_open') || 0) - 1) });
+  }
+  const run = runFolder(item ? getItem(item) : null);
+  if (run) appendJsonl(path.join(run, 'findings.jsonl'), { at: localStamp(), name: finding.name, withdrawn: reason });
+  return `${finding.name} withdrawn: it goes to no triage. Take it out of the report's Findings.`;
+}
+
 /** recordDecision on a finding (triage): its decision, and the status that goes with it. */
 export function decideFinding(findingName: string, decision: string, because = ''): void {
   const finding = getFinding(findingName);
