@@ -493,9 +493,25 @@ function triagePlan(names: string[]): Planned[] {
   });
 }
 
+/**
+ * The entries of an item's Opportunities for improvement that are to be sorted: each `- **O<n>**` line with its nested
+ * lines, less those withdrawn (a nested `- Withdrawn:` line). An entry is never removed or renumbered, so the only way
+ * a stage takes back one that isn't one is to withdraw it (12/18: a walkthrough told its entry wasn't one deleted it,
+ * then was refused for deleting it, and was blocked).
+ */
+export function opportunityEntries(text: string): string {
+  const section = text.match(/^## Opportunities for improvement\s*\n([\s\S]*?)(?=^## |(?![\s\S]))/m)?.[1] ?? '';
+  const blocks: string[][] = [];
+  for (const line of section.split(/\r?\n/)) {
+    if (/^- \*\*O\d+\*\*/.test(line)) blocks.push([line]);
+    else if (/^\s+\S/.test(line) && blocks.length) blocks[blocks.length - 1].push(line);
+  }
+  return blocks.filter((b) => !b.slice(1).some((l) => /^\s+- Withdrawn:/.test(l))).map((b) => b.join('\n')).join('\n');
+}
+
 function sortingPlan(item: Item): Planned[] {
   const def = requestDefs().get('sorting your tweaks')!;
-  const entries = item.text.match(/^## Opportunities for improvement\s*\n([\s\S]*?)(?=^## |(?![\s\S]))/m)?.[1]?.trim();
+  const entries = opportunityEntries(item.text);
   if (!entries) return [];
   const read = (f: string): string => (fs.existsSync(f) ? readText(f) : '');
   const values = {

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { appendSeen } from '../../packet/checks/baselines.mts';
-import { allRecords, buildRequest, cacheOrderProblems, parseDesignAnswer, collectBatches, dueRequests, promptParts, queueDue, readRecord, requestCost, requestDefs, screenshotPlan, seenFile, sendBatch, sendDue, sendingMark } from './batch.ts';
+import { allRecords, buildRequest, cacheOrderProblems, parseDesignAnswer, collectBatches, dueRequests, opportunityEntries, promptParts, queueDue, readRecord, requestCost, requestDefs, screenshotPlan, seenFile, sendBatch, sendDue, sendingMark } from './batch.ts';
 import { getFinding, getItem, list, prop } from './items.ts';
 import { parseArgs } from './kernel.ts';
 import { recordFinding } from './tasks.ts';
@@ -79,6 +79,12 @@ describe('the sorting request', () => {
     expect(lines.join('\n')).not.toMatch(/has no value/);
     const sorting = allRecords().find((r) => r.purpose === 'sorting')!;
     expect(fs.readFileSync(sorting.file, 'utf8')).toContain(`${ITEM}, phase 7.9`);
+  });
+
+  it('leaves out a withdrawn entry, and goes not at all when every entry is withdrawn (12/18)', () => {
+    const text = '## Opportunities for improvement\n\n- **O1** (caught by the walkthrough) Focus moved. *Where:* A3.\n  - Withdrawn: no step caught it.\n- **O2** (caught by the walkthrough) The doc\'s step 1 was wrong. *Where:* A1.\n\n## Next\n';
+    expect(opportunityEntries(text)).toBe("- **O2** (caught by the walkthrough) The doc's step 1 was wrong. *Where:* A1.");
+    expect(opportunityEntries(text.replace(/- \*\*O2\*\*.*\n/, ''))).toBe('');
   });
 
   it('is sent for an item made from a finding, which has no phase (12/17)', async () => {

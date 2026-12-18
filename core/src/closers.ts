@@ -14,7 +14,7 @@ import { appendJsonl, flag, flags, holds, itemName, Refusal, releaseSlot, STAGE_
 import type { Args } from './kernel.ts';
 import { itemBudget, overHours, overHoursLine } from './hours.ts';
 import { displayTime, localStamp, now } from './paths.ts';
-import { queueDue } from './batch.ts';
+import { opportunityEntries, queueDue } from './batch.ts';
 import type { Purpose } from './batch.ts';
 import { isNothingFound } from './checks.ts';
 import { recordCheckup } from './checkup.ts';
@@ -469,8 +469,8 @@ function submitMerge(item: Item): string[] {
   apply(item, {
     key: 'merge',
     // The item's Opportunities for improvement go to the sorting request (Proposed rules.md).
-    // (Entries only: the template's italic placeholder line isn't one.)
-    due: (getSection(item.text, 'Opportunities for improvement') ?? []).some((l) => /^- \*\*O\d+\*\*/.test(l)) ? [{ purpose: 'sorting' }] : [],
+    // (Entries only, less those withdrawn: the template's italic placeholder line isn't one.)
+    due: opportunityEntries(item.text) ? [{ purpose: 'sorting' }] : [],
     values: { status: 'active', stage: 'ci', stage_state: 'pending', merge_commit: result.merge, pushed_commit: result.commit, ci_state: 'running', ci_checks: 0, holds: [...keep(item), `merge:${repo.name}`] },
     lines: [],
   });
