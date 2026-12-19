@@ -163,6 +163,23 @@ describe('taking the queue', () => {
       else process.env.WORKSTATION_TOOLS_STATE = before;
     }
   });
+
+  it("a wst dev part (holdQueue) waits for a quiet machine in line too (12/19: a dev build held three High gates behind CI)", async () => {
+    const state = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-queue-'));
+    const child = spawn(process.execPath, ['--no-warnings', '--experimental-strip-types', WST, 'holdQueue', '--job', 'ky-build', '--stream', 'dev', '--priority', '2', '--min-free-gb', '100000'], {
+      env: { ...process.env, WORKSTATION_TOOLS_STATE: state, WST_QUEUE_QUIET: '0' }, windowsHide: true,
+    });
+    let out = '';
+    child.stdout.on('data', (d) => (out += d));
+    child.stderr.on('data', (d) => (out += d));
+    try {
+      for (let i = 0; i < 300 && !/Waiting for the machine/.test(out); i++) await new Promise((r) => setTimeout(r, 100));
+      expect(out).toMatch(/Waiting for the machine: .*needs 100000/);
+      expect(fs.existsSync(path.join(state, 'queue', 'running.json'))).toBe(false);
+    } finally {
+      child.kill();
+    }
+  }, 60_000);
 });
 
 describe('the gates, from the repo notes', () => {

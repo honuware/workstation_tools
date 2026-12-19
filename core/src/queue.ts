@@ -417,9 +417,12 @@ export function holdQueue(args: Args): { code: number; out: string[] } {
   const job = flag(args, 'job') || 'dev';
   const priority = Number(flag(args, 'priority') || 3);
   const say = (l: string): void => void process.stdout.write(l + '\n');
-  const handle = enterQueue(job, { stream: flag(args, 'stream') || 'dev', priority, say });
+  const minFreeGB = flag(args, 'min-free-gb') ? Number(flag(args, 'min-free-gb')) : undefined;
+  // Like a gate (runQueuedJob), it waits for a quiet machine first in line: on 12/19 a dev build held the queue
+  // while the pushed item's CI ran, and three High gates waited behind it.
+  const handle = enterQueue(job, { stream: flag(args, 'stream') || 'dev', priority, say, ready: quietCheck({ minFreeGB, say }) });
   try {
-    waitQuiet({ minFreeGB: flag(args, 'min-free-gb') ? Number(flag(args, 'min-free-gb')) : undefined, say });
+    waitQuiet({ minFreeGB, say });
     say('WST-QUEUE-READY');
     try {
       fs.readFileSync(0);
