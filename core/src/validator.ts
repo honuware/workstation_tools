@@ -111,13 +111,21 @@ export function sessionCalls(run: string, transcriptPath = ''): ToolCall[] {
 
 const WST_ENTRY = (): string => path.join(toolsDir(), 'core', 'src', 'wst.ts');
 
-function runClause(command: string, cwd: string, ctx: StageContext): { code: number; stdout: string; stderr: string } {
+/**
+ * How long one command of a Done when may run. The Stop hook answers within its 10 minutes. A closer runs in the
+ * background under `wst wait`, and its `wst check fix-replays` builds and replays two commits through the queue: 40
+ * minutes on 12/19, when a 10-minute cap stopped it halfway, refused the closer, and the stage spent 47 minutes
+ * replaying it all again.
+ */
+export const clauseTimeoutMs = { stopHook: 600_000, closer: 7_200_000 };
+
+function runClause(command: string, cwd: string, ctx: StageContext, timeout: number): { code: number; stdout: string; stderr: string } {
   const argv = splitCommand(command);
   const [program, ...rest] = argv;
   const env = { ...process.env, WST_STAGE: ctx.stage, WST_RUN: ctx.run, WST_ITEM: ctx.item?.name ?? '' };
   const r = program === 'wst'
-    ? spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', WST_ENTRY(), ...rest], { cwd, encoding: 'utf8', env, windowsHide: true, timeout: 600_000 })
-    : spawnSync(program, rest, { cwd, encoding: 'utf8', env, windowsHide: true, timeout: 600_000 });
+    ? spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', WST_ENTRY(), ...rest], { cwd, encoding: 'utf8', env, windowsHide: true, timeout })
+    : spawnSync(program, rest, { cwd, encoding: 'utf8', env, windowsHide: true, timeout });
   if (r.error) return { code: 127, stdout: '', stderr: r.error.message };
   return { code: r.status ?? 1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
 }
@@ -135,7 +143,7 @@ export function whatItSaid(output: string): string {
   return [`(${lines.length - SAID_LINES} lines before)`, ...lines.slice(-SAID_LINES)].join(' / ');
 }
 
-export function checkCommand(c: Criterion, ctx: StageContext): Verdict {
+export function checkCommand(c: Criterion, ctx: StageContext, timeoutMs = clauseTimeoutMs.stopHook): Verdict {
   let clauses;
   try {
     clauses = parseCommand(c.text);
@@ -146,7 +154,7 @@ export function checkCommand(c: Criterion, ctx: StageContext): Verdict {
   for (const clause of clauses) {
     const filled = fillCommand(clause.command, ctx.values);
     if (filled.missing.length) return { id: c.id, kind: c.kind, ok: false, why: `{${filled.missing.join('}, {')}} has no value, so \`${clause.command}\` can't run` };
-    const r = runClause(filled.text, cwd, ctx);
+    const r = runClause(filled.text, cwd, ctx, timeoutMs);
     const out = r.stdout.trim();
     const said = whatItSaid(r.stderr || r.stdout);
     const e = clause.expect;
@@ -499,7 +507,7 @@ export function validate(ctx: StageContext, options: { judges: boolean; transcri
   }
   const verdicts: Verdict[] = [];
   for (const c of criteria) {
-    if (c.kind === 'command') verdicts.push(checkCommand(c, ctx));
+    if (c.kind === 'command') verdicts.push(checkCommand(c, ctx, options.judges ? clauseTimeoutMs.closer : clauseTimeoutMs.stopHook));
     else if (c.kind === 'trace') verdicts.push(checkTrace(c, ctx, calls));
   }
   const markdown = stageMarkdown(ctx);

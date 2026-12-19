@@ -4,7 +4,8 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CriterionError, fillCommand, fillPlaceholders, isDoneWhenLine, parseCommand, parseDoneWhen, parseTrace, partHappened, splitCommand, toolCalls } from './criteria.ts';
 import type { ToolCall } from './criteria.ts';
-import { checkTrace, docProblems, judgeVerdict, restoreLineEndings, runFilesWritten, runJudge, ruleFor, toolCallEvidence, whatItSaid } from './validator.ts';
+import type { StageContext } from './validator.ts';
+import { checkCommand, checkTrace, clauseTimeoutMs, docProblems, judgeVerdict, restoreLineEndings, runFilesWritten, runJudge, ruleFor, toolCallEvidence, whatItSaid } from './validator.ts';
 
 describe("the judge's tool-calls.txt", () => {
   // Native paths: the gate runs on Linux too, where a C:\ path is one name.
@@ -380,5 +381,22 @@ describe("a failed command's verdict", () => {
     const said = whatItSaid(Array.from({ length: 50 }, (_, i) => `line ${i}`).join('\n'));
     expect(said).toMatch(/^\(30 lines before\) \/ line 30 \//);
     expect(said).toMatch(/line 49$/);
+  });
+});
+
+describe("a Done when command's time", () => {
+  it("lets a closer's long check run past the Stop hook's 10 minutes (fix-replays, stopped halfway on 12/19)", () => {
+    const saved = { ...clauseTimeoutMs };
+    try {
+      clauseTimeoutMs.stopHook = 300;
+      clauseTimeoutMs.closer = 20_000;
+      const node = 'node';
+      const c = { id: 'C3', kind: 'command' as const, text: `\`${node} -e "setTimeout(()=>{},1500)"\``, qualifiers: [] } as unknown as Parameters<typeof checkCommand>[0];
+      const ctx = { item: null, stage: 'breakit-fix', closer: 'submitBreakitFixes', promptFile: '', run: '', folder: os.tmpdir(), values: {}, conditions: new Set<string>() } as StageContext;
+      expect(checkCommand(c, ctx).ok).toBe(false);
+      expect(checkCommand(c, ctx, clauseTimeoutMs.closer).ok).toBe(true);
+    } finally {
+      Object.assign(clauseTimeoutMs, saved);
+    }
   });
 });
