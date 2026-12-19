@@ -149,4 +149,22 @@ describe('what is already known (Mason, 12/18)', () => {
     expect(known).toMatch(/- \[\[Free events can't be booked\]\]: A free event \(price \\\$0\) shows no way to book it/);
     expect(known).toMatch(/## Open findings\n\nnone/);
   });
+
+  it('lists under each unfinished item the problems it covers, also those folded into it from dropped items (12/19)', () => {
+    writeItemNote(w, 'Fix Phone pages', { status: 'queued' });
+    writeItemNote(w, 'Fix Carousel overflows', { status: 'dropped', decision: "dropped 12/18 at Mason's request: folded into [[Fix Phone pages]]" }, 'Completed');
+    writeItemNote(w, 'Fix Photo strip overflows', { status: 'dropped', decision: 'dropped 12/18: a duplicate of [[Fix Carousel overflows]]' }, 'Completed');
+    writeItemNote(w, 'Fix Old thing', { status: 'completed', completed_on: '2026-12-01' }, 'Completed');
+    const filed = (name: string, workItem: string, seen: string): void => {
+      fs.mkdirSync(path.join(w.vault, 'Filed'), { recursive: true });
+      fs.writeFileSync(path.join(w.vault, 'Filed', `${name}.md`), `---\nfileClass: Filed issue\nwork_item: "[[${workItem}]]"\n---\n# ${name}\n\n**Noticed** while working on [[VAMP 3]], 12/16/2026: ${seen}\n`);
+    };
+    filed('Carousel overflows', 'Fix Carousel overflows', 'The home page carousel runs past a phone screen.');
+    filed('Photo strip overflows', 'Fix Photo strip overflows', 'The photo strip is wider than a 320 px phone.');
+    filed('Old thing', 'Fix Old thing', 'Something long fixed.');
+    const known = knownIssues(ITEM);
+    expect(known).toContain('- [[Fix Phone pages]]\n  - [[Carousel overflows]]: The home page carousel runs past a phone screen.\n  - [[Photo strip overflows]]: The photo strip is wider than a 320 px phone.');
+    expect(known).not.toContain('Something long fixed');
+    expect(known).not.toMatch(/^- \[\[Carousel overflows\]\]/m);
+  });
 });

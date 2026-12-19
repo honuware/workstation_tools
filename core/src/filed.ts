@@ -61,16 +61,34 @@ const cleanTitle = (title: string): string => title.replace(/[\\/:*?"<>|#^[\]]/g
  * changed**, each with a box to file it again. A stage names a known one on its `Already known` line instead.
  */
 export function knownIssues(except = ''): string {
-  const items = listItems().filter((i) => i.name !== except && !FINISHED.has(prop(i, 'status'))).map((i) => `- [[${i.name}]]`);
+  const all = listItems();
+  const byName = new Map(all.map((i) => [i.name, i]));
+  // The unfinished item a filed problem ended up in: a dropped item whose decision names another (a duplicate, or
+  // one folded into a group, 12/18) is followed to it. The group's title doesn't say what it covers; this does.
+  const liveItem = (name: string): Item | undefined => {
+    let at = byName.get(name);
+    for (let hop = 0; hop < 5 && at && prop(at, 'status') === 'dropped'; hop++) {
+      const next = prop(at, 'decision').match(/\[\[([^\]|]+)/)?.[1];
+      at = next ? byName.get(linkTarget(next)) : undefined;
+    }
+    return at && !FINISHED.has(prop(at, 'status')) ? at : undefined;
+  };
+  const covers = new Map<string, string[]>();
   const filed: string[] = [];
   if (fs.existsSync(filedDir())) {
     for (const f of fs.readdirSync(filedDir()).filter((x) => x.endsWith('.md'))) {
       const note = readNote(path.join(filedDir(), f));
-      if (asString(note.props.fileClass) !== 'Filed issue' || asString(note.props.work_item)) continue;
+      if (asString(note.props.fileClass) !== 'Filed issue') continue;
       const seen = note.text.match(/^\*\*Noticed\*\* while working on .*?: (.*)$/m)?.[1] ?? '';
-      filed.push(`- [[${path.basename(f, '.md')}]]${seen ? `: ${seen.slice(0, 200)}` : ''}`);
+      const line = `[[${path.basename(f, '.md')}]]${seen ? `: ${seen.slice(0, 200)}` : ''}`;
+      const workItem = asString(note.props.work_item);
+      if (!workItem) { filed.push(`- ${line}`); continue; }
+      const target = liveItem(linkTarget(workItem));
+      if (target && seen) covers.set(target.name, [...(covers.get(target.name) ?? []), line]);
     }
   }
+  const items = all.filter((i) => i.name !== except && !FINISHED.has(prop(i, 'status')))
+    .map((i) => [`- [[${i.name}]]`, ...(covers.get(i.name) ?? []).map((c) => `  - ${c}`)].join('\n'));
   const findings = listFindings().filter((f) => ['open', 'queued', 'waiting-night-cap'].includes(prop(f, 'status'))).map((f) => `- [[${f.name}]]`);
   const part = (title: string, lines: string[]): string => `## ${title}\n\n${lines.length ? lines.join('\n') : 'none'}\n`;
   return [
