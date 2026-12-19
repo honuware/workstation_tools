@@ -888,6 +888,14 @@ Object.assign(CHECKS, {
       const problems: string[] = [];
       const after = replaysGive('not reproduced', c.values.repo, scripts, { commit: 'HEAD', slot: c.folder })[0];
       if (!after.ok) problems.push(`${f.name} still reproduces on HEAD (log: ${after.log}).`);
+      // HEAD is the same code as the base: its replay there is the one just run. A second build of the same code
+      // would only wait in the queue (2 hours on 12/19, header avatar) or, flaky, pass a fix that changed nothing.
+      const tree = (commit: string): string => git(c.folder, 'rev-parse', '--verify', '-q', `${commit}^{tree}`).stdout.trim();
+      if (base && tree('HEAD') && tree('HEAD') === tree(base)) {
+        return unmet(after.ok
+          ? `HEAD is the same code as ${base.slice(0, 7)}, and ${f.name} doesn't reproduce there: it was already fixed before the item started (log: ${after.log}).`
+          : `HEAD is the same code as ${base.slice(0, 7)}: nothing is fixed yet (log: ${after.log}).`);
+      }
       const before = replaysGive('reproduced', c.values.repo, scripts, { commit: base, slot: c.folder })[0];
       if (!before.ok) problems.push(`${f.name} doesn't reproduce on ${base.slice(0, 7)}, so the replay doesn't test the fix (log: ${before.log}).`);
       return problems.length ? unmet(...problems) : met(`The replay reproduces it on ${base.slice(0, 7)} and not on HEAD.`);

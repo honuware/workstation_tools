@@ -10,7 +10,9 @@ import { describe, expect, it } from 'vitest';
 import { fillScript, loadGates, resolveGates, streamSettings } from './gatedefs.ts';
 import { gateLines, gatesPassedOn, groupGates, readGateRows, sameCode } from './gates.ts';
 import type { GateRow } from './gates.ts';
+import { runCheck } from './checks.ts';
 import { getFinding, getRepo, prop } from './items.ts';
+import { recordFinding } from './tasks.ts';
 import { parseArgs } from './kernel.ts';
 import { effectivePriority, enterQueue, exitQueue, jobMinutes, normalizeGateArgs, queueOrder, refuseOtherWindowsGates, replaysGive } from './queue.ts';
 import { ownerAlive, selfStarted, setProperties, withLock } from './vault.ts';
@@ -423,6 +425,25 @@ describe('wst replay', () => {
     w.commit(slot, 'x.txt', 'x', 'Another commit');
     expect(replaysGive('not reproduced', 'app', [script], { commit: 'HEAD', slot })[0].ok).toBe(true);
     expect(runs()).toBe(5);
+  }, 60_000);
+
+  it("finding-fixed on an item with no change from its base builds once, not twice (12/19, header avatar: 2 hours queued)", async () => {
+    const w = makeWorld();
+    addGates(w);
+    const slot = w.slot('a');
+    const ran = path.join(w.root, 'ran.txt');
+    const script = path.join(w.root, 'avatar.mjs');
+    fs.writeFileSync(script, `import fs from 'node:fs';\nfs.appendFileSync(${JSON.stringify(ran)}, 'x');\nprocess.exit(0);\n`);
+    writeItemNote(w, 'Beta 0', { status: 'active', stage: 'breakit' });
+    const body = path.join(w.root, 'avatar.md');
+    fs.writeFileSync(body, 'The avatar asks and gets a 400.');
+    const finding = withLock(() => recordFinding(parseArgs(['--kind', 'bug', '--source', 'explore', '--page', '/', '--element', 'img:avatar', '--title', 'Avatar 400', '--body-file', body, '--replay', script])));
+    const base = w.git(slot, 'rev-parse', 'HEAD');
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'build', slot: 'a', doc: '', phase: '', finding: `[[${finding}]]`, base_commit: base });
+    const r = await runCheck('finding-fixed', parseArgs(['--item', 'Beta 1']));
+    expect(r.ok).toBe(false);
+    expect(r.lines.join(' ')).toMatch(/same code as .*already fixed before the item started/);
+    expect(fs.readFileSync(ran, 'utf8').length).toBe(1);
   }, 60_000);
 
   it('two checks asking for the same replay at once run it once; a stopped one holds nobody up', async () => {
