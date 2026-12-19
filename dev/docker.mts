@@ -56,7 +56,8 @@ function sourceMounts(repoFolder: string, volume: string, honuwareFolder?: strin
 export function buildCommand(app: App, repoFolder: string, volume: string, honuwareFolder?: string): DockerCommand {
   return {
     what: `build every ${app.name} program (${programs(app).join(', ')}) in ${volume}`,
-    args: ['run', '--rm', '--name', `wst-dev-${app.name}-build`, `--cpuset-cpus=0-${CPUS - 1}`, '-e', `JOBS=${CPUS}`,
+    // Named for its volume: two slots' builds can run at once (12/19), and 12/18's collided on one name.
+    args: ['run', '--rm', '--name', `wst-build-${volume}`, `--cpuset-cpus=0-${CPUS - 1}`, '-e', `JOBS=${CPUS}`,
       ...sourceMounts(repoFolder, volume, honuwareFolder), '-v', toolsMount(), '-w', '/src',
       app.image, 'bash', '/tools/build.sh', app.buildFunction, ...programs(app)],
     env: {},

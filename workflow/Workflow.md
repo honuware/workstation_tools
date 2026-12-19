@@ -332,7 +332,7 @@ The build queue uses the same levels for gate jobs (**Build queue**, below).
 
 ## Build queue
 
-One heavy job at a time on this machine, for every session and every repo (D2). `wst gate <gates>` queues the gates; `wst gate --status` and `--list` show the queue. A session starts its gates, replays and closers in the background with a 2-hour `timeout` (the shell's own stops them after 10 minutes), and `wst wait` answers the moment the last of them ends (each keeps a record in its run's `long` folder). The gate commands themselves are in each repo note's `## Gates`.
+At most **2** heavy jobs at once on this machine, for every session and every repo (D2; one at a time until 12/19, when Docker's memory went from 16 to 32 GB and Mason asked for two). `wst gate <gates>` queues the gates; `wst gate --status` and `--list` show the queue. A session starts its gates, replays and closers in the background with a 2-hour `timeout` (the shell's own stops them after 10 minutes), and `wst wait` answers the moment the last of them ends (each keeps a record in its run's `long` folder). The gate commands themselves are in each repo note's `## Gates`.
 
 - **Order:** a job carries its item's effective priority (Mason's own runs: `3 Normal` unless he gives `--priority`); oldest first among equals; a job moves up one level for every 2 hours it waits, never above `1 Urgent`. A running job is never stopped for another.
 - **A time limit:** a job is stopped, with everything it started, after **four times the gate's longest passing run on record**, never under 20 minutes or over 2 hours (2 hours with no record), and its result says so. A hung one would otherwise hold the queue for good.
@@ -342,6 +342,10 @@ One heavy job at a time on this machine, for every session and every repo (D2). 
   - `node` running `ng test`, `ng build`, `ng lint`, Karma, vitest or `playwright test` (not `ng serve`);
   - any Docker container except the ones always running: `gitlab-runner`, `knotty-postgres-docker`, `mailpit-*`, `wst-server-*`, `wst-scheduler-*`, `wst-scratch-*` (a slot's or `wst dev`'s servers and Mailpit, and a test's throwaway database);
   - and at least **10 GB** of memory free.
+  - **A second job beside a running one:** the queue's own containers don't count as work outside it:
+  - the queue's own containers: `wq-*`, `wst-build-*`, `wst-dev-*`, `wst-db-*`, `wst-helper-*`;
+  - instead of Windows' free memory, at least **14 GB** of Docker's memory not used by its containers (`docker info` less `docker stats`), since Docker's share is capped and mostly cache;
+  - and a Windows job (`*-win`) runs alone: it never starts beside another job, and none starts beside it.
   It gives up after **3 hours** of waiting, with what was still busy.
 - **One log per job**, kept 30 days, and one result line in `results.log`: time, gate, repo, branch, commit, result, counts, log path. `wst getGateResults` reads it.
 

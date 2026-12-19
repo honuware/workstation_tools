@@ -18,7 +18,7 @@ import { git, gitOut } from './git.ts';
 import { getFinding, getItem, getRepo, list, listItems, num, prop, slotPlace } from './items.ts';
 import { appendJsonl, ctx, flag, Refusal, writeItem } from './kernel.ts';
 import type { Args } from './kernel.ts';
-import { dockerContainers, freeMemoryGB, heavyWork, processes, quietRules, runningFrom } from './machine.ts';
+import { dockerContainers, dockerHeadroomGB, freeMemoryGB, heavyWork, processes, quietRules, runningFrom } from './machine.ts';
 import { displayTime, localStamp, now, resultsLog, stateDir, toolsDir, workVault } from './paths.ts';
 import { blockItem } from './state.ts';
 import { writeFinding } from './tasks.ts';
@@ -64,12 +64,31 @@ export function waitingTickets(removeDead = false): Ticket[] {
   return queueOrder(alive);
 }
 
-export function runningJob(): Ticket | null {
-  const file = path.join(queueDir(), 'running.json');
-  return fs.existsSync(file) ? readTicket(file) : null;
+/** A lane's lock file: `running.json` for the first, `running-<n>.json` for the others (12/19: two jobs at once). */
+export const laneFile = (lane: number): string => path.join(queueDir(), lane === 1 ? 'running.json' : `running-${lane}.json`);
+
+/** The jobs running now, each lane's live holder, less this process. */
+export function runningJobs(exceptPid = 0): Ticket[] {
+  const out: Ticket[] = [];
+  for (let lane = 1; lane <= Math.max(quietRules().lanes, 2); lane++) {
+    const file = laneFile(lane);
+    const t = fs.existsSync(file) ? readTicket(file) : null;
+    if (t && Number(t.pid) !== exceptPid) out.push(t);
+  }
+  return out;
 }
 
-export interface QueueHandle { running: string; job: string }
+export function runningJob(): Ticket | null {
+  return runningJobs()[0] ?? null;
+}
+
+/** A Windows job (`*-win`) runs alone: it compiles on this machine itself, not in Docker's memory. */
+export const isWindowsJob = (job: string): boolean => /-win$/.test(job);
+
+/** Whether a job may run beside these: neither it nor any of them is a Windows job. */
+export const mayJoin = (job: string, others: Pick<Ticket, 'job'>[]): boolean => !others.length || (!isWindowsJob(job) && !others.some((o) => isWindowsJob(o.job)));
+
+export interface QueueHandle { running: string; job: string; lane: number }
 
 /** `ready`: asked once the job is first in line; until it answers true, the job waits there without taking the queue. */
 export interface EnterOptions { stream?: string; priority?: number; log?: string; maxWaitMinutes?: number; say?: (line: string) => void; ready?: () => boolean }
@@ -85,20 +104,26 @@ export function enterQueue(job: string, o: EnterOptions = {}): QueueHandle {
   const record = { job, stream: o.stream ?? 'master', priority: o.priority ?? 3, pid: process.pid, started: selfStarted(), since: since.toISOString(), log: o.log ?? '' };
   fs.writeFileSync(`${ticket}.partial`, JSON.stringify(record));
   fs.renameSync(`${ticket}.partial`, ticket);
-  const running = path.join(queueDir(), 'running.json');
   const deadline = Date.now() + (o.maxWaitMinutes ?? 600) * 60_000;
   let said = false;
+  let running = '';
+  let lane = 0;
   try {
     for (;;) {
       const order = waitingTickets(true);
-      if (order[0]?.file === name && (o.ready?.() ?? true)) {
+      // The first free lane, and only beside jobs it may run with (a Windows job runs alone).
+      lane = 0;
+      for (let n = 1; n <= quietRules().lanes && !lane; n++) if (!(fs.existsSync(laneFile(n)) && readTicket(laneFile(n)))) lane = n;
+      if (lane && !mayJoin(job, runningJobs())) lane = 0;
+      running = lane ? laneFile(lane) : '';
+      if (lane && order[0]?.file === name && (o.ready?.() ?? true)) {
         let got = false;
         try {
           fs.writeFileSync(running, JSON.stringify({ ...record, since: new Date().toISOString() }), { flag: 'wx' });
           got = true;
         } catch {
           // Its holder died without letting go: take it aside, unless someone else just did.
-          if (fs.existsSync(running) && !runningJob()) {
+          if (fs.existsSync(running) && !readTicket(running)) {
             const aside = `${running}.${process.pid}.dead`;
             try {
               fs.renameSync(running, aside);
@@ -127,7 +152,7 @@ export function enterQueue(job: string, o: EnterOptions = {}): QueueHandle {
   } finally {
     fs.rmSync(ticket, { force: true });
   }
-  return { running, job };
+  return { running, job, lane };
 }
 
 export function exitQueue(h: QueueHandle): void {
@@ -143,6 +168,9 @@ export function exitQueue(h: QueueHandle): void {
  * after the wait (or at once with noWait).
  */
 export function quietCheck(o: { minFreeGB?: number; noWait?: boolean; say?: (l: string) => void } = {}): () => boolean {
+  // With another queue job running, its containers are the queue's own, and what limits a second job is Docker's
+  // memory, not Windows': Docker's share is capped (.wslconfig) and mostly cache (12/19: 7.8 GB free in Windows,
+  // 24 GB held by Docker, 3.3 GB of it used by containers).
   if (process.env.WST_QUEUE_QUIET === '1') return () => true;
   const rules = quietRules();
   const minFree = o.minFreeGB ?? rules.minFreeGB;
@@ -152,9 +180,15 @@ export function quietCheck(o: { minFreeGB?: number; noWait?: boolean; say?: (l: 
   return () => {
     if (lookedAt && Date.now() - lookedAt < 15_000) return false;
     lookedAt = Date.now();
-    const reasons = heavyWork(processes(), dockerContainers(), rules, new Set([process.pid]));
-    const free = freeMemoryGB();
-    if (free < minFree) reasons.push(`only ${free.toFixed(1)} GB free, needs ${minFree}`);
+    const beside = runningJobs(process.pid).length > 0;
+    const reasons = heavyWork(processes(), dockerContainers(), rules, new Set([process.pid]), beside);
+    if (beside) {
+      const room = dockerHeadroomGB();
+      if (room < rules.secondJobGB) reasons.push(`Docker has ${room.toFixed(1)} GB its containers don't use, a second job needs ${rules.secondJobGB}`);
+    } else {
+      const free = freeMemoryGB();
+      if (free < minFree) reasons.push(`only ${free.toFixed(1)} GB free, needs ${minFree}`);
+    }
     if (!reasons.length) return true;
     const said = reasons.join('; ');
     if (o.noWait) throw new Refusal(`Not starting, the machine is busy: ${said}`);
@@ -370,8 +404,9 @@ function recordNight(gate: GateDef, catalog: Catalog, s: StreamSettings, run: Jo
 
 export function queueStatusLines(): string[] {
   const lines: string[] = [];
-  const r = runningJob();
-  lines.push(r ? `Running: ${r.job} for ${r.stream}, priority ${priorityName(r.priority)}, since ${displayTime(new Date(r.since))}. Log: ${r.log}` : 'Running: nothing');
+  const running = runningJobs();
+  for (const r of running) lines.push(`Running: ${r.job} for ${r.stream}, priority ${priorityName(r.priority)}, since ${displayTime(new Date(r.since))}. Log: ${r.log}`);
+  if (!running.length) lines.push('Running: nothing');
   for (const w of waitingTickets()) {
     const level = effectivePriority(w.priority, w.since);
     lines.push(`Waiting: ${w.job} for ${w.stream}, priority ${priorityName(level)}${level !== w.priority ? ` (raised from ${priorityName(w.priority)} after waiting)` : ''}, since ${displayTime(new Date(w.since))}`);

@@ -14,7 +14,8 @@ import { runCheck } from './checks.ts';
 import { getFinding, getRepo, prop } from './items.ts';
 import { recordFinding } from './tasks.ts';
 import { parseArgs } from './kernel.ts';
-import { effectivePriority, enterQueue, exitQueue, jobMinutes, normalizeGateArgs, queueOrder, refuseOtherWindowsGates, replaysGive } from './queue.ts';
+import { effectivePriority, enterQueue, exitQueue, jobMinutes, mayJoin, normalizeGateArgs, queueOrder, refuseOtherWindowsGates, replaysGive, runningJobs } from './queue.ts';
+import { heavyWork, quietRules, usedGB } from './machine.ts';
 import { ownerAlive, selfStarted, setProperties, withLock } from './vault.ts';
 import type { Ticket } from './queue.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
@@ -274,11 +275,59 @@ describe("a passed gate, until what it covers changes (the pilot, 12/15: 14 of 2
   });
 });
 
+/** Runs fn with environment variables set, then puts them back. */
+async function withEnv<T>(vars: Record<string, string>, fn: () => Promise<T> | T): Promise<T> {
+  const before = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, vars);
+  try { return await fn(); } finally { for (const [k, v] of Object.entries(before)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
+}
+
+describe('two jobs at once (Mason, 12/19)', () => {
+  it("reads the lanes, the queue's own containers and the second job's memory from Workflow.md", () => {
+    const r = quietRules();
+    expect(r.lanes).toBe(2);
+    expect(r.secondJobGB).toBe(14);
+    expect(r.queueContainers).toEqual(['wq-*', 'wst-build-*', 'wst-dev-*', 'wst-db-*', 'wst-helper-*']);
+  });
+
+  it("doesn't count the queue's own containers as outside work beside a running job, but still counts CI's and Mason's", () => {
+    const containers = ['wq-ky-linux-a', 'wst-build-knottyyoga-linux-build-pinned-c', 'runner-abc-build', 'knotty-postgres-docker'];
+    expect(heavyWork([], containers, quietRules())).toEqual(['container wq-ky-linux-a', 'container wst-build-knottyyoga-linux-build-pinned-c', 'container runner-abc-build']);
+    expect(heavyWork([], containers, quietRules(), new Set(), true)).toEqual(['container runner-abc-build']);
+  });
+
+  it("adds up docker stats' memory", () => {
+    expect(usedGB(['3.289GiB / 31.34GiB', '30.54MiB / 31.34GiB', '512KiB / 31.34GiB', ''].join('\n'))).toBeCloseTo(3.289 + 30.54 / 1024 + 512 / 1024 / 1024, 4);
+  });
+
+  it('lets a second job in beside a Linux one, never beside or as a Windows job', () => withEnv({ WST_QUEUE_LANES: '2', WORKSTATION_TOOLS_STATE: fs.mkdtempSync(path.join(os.tmpdir(), 'wst-lanes-')) }, () => {
+    expect(mayJoin('ky-linux', [])).toBe(true);
+    expect(mayJoin('ky-linux', [{ job: 'ky-ui-linux' }])).toBe(true);
+    expect(mayJoin('ky-win', [{ job: 'ky-linux' }])).toBe(false);
+    expect(mayJoin('ky-linux', [{ job: 'ky-ui-win' }])).toBe(false);
+    const first = enterQueue('ky-linux', { ready: () => true });
+    const second = enterQueue('ky-replay', { ready: () => true });
+    expect([first.lane, second.lane]).toEqual([1, 2]);
+    expect(runningJobs().map((r) => r.job)).toEqual(['ky-linux', 'ky-replay']);
+    expect(() => enterQueue('ky-ui-linux', { ready: () => true, maxWaitMinutes: 0.02 })).toThrow(/Gave up waiting/);
+    exitQueue(first);
+    exitQueue(second);
+    const windows = enterQueue('ky-win', { ready: () => true });
+    expect(() => enterQueue('ky-linux', { ready: () => true, maxWaitMinutes: 0.02 })).toThrow(/Gave up waiting/);
+    exitQueue(windows);
+    expect(runningJobs()).toEqual([]);
+  }));
+});
+
 describe('wst gate', () => {
-  it('runs two gates started at once one after the other, and records each', async () => {
+  it('runs two gates started at once side by side with two lanes, and one after the other with one', async () => {
+    const both = makeWorld();
+    addGates(both);
+    await withEnv({ WST_QUEUE_LANES: '2' }, () => Promise.all([wst(['gate', 'app-slow'], both.root), wst(['gate', 'app-slow', '-Priority', '2'], both.root)]));
+    expect(fs.readFileSync(path.join(both.root, 'order.txt'), 'utf8').split(/\r?\n/).map((l) => l.trim()).filter(Boolean)).toEqual(['start', 'start', 'end', 'end']);
     const w = makeWorld();
     addGates(w);
-    const [a, b] = await Promise.all([wst(['gate', 'app-slow'], w.root), wst(['gate', 'app-slow', '-Priority', '2'], w.root)]);
+    const [a, b] = await withEnv({ WST_QUEUE_LANES: '1' }, () => Promise.all([wst(['gate', 'app-slow'], w.root), wst(['gate', 'app-slow', '-Priority', '2'], w.root)]));
     expect(a.code, a.out).toBe(0);
     expect(b.code, b.out).toBe(0);
     expect(a.out).toContain('app slow: 3 passed');
