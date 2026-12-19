@@ -11,7 +11,7 @@ import type { Criterion, Kind, ToolCall } from './criteria.ts';
 import { budget, loadState, loadWorkflow } from './definitions.ts';
 import { git, revParse } from './git.ts';
 import { itemHistory, runHistory } from './history.ts';
-import { getProject, getRepo, getItem, listItems, prop, slotPlace } from './items.ts';
+import { getProject, getRepo, getItem, listFindings, listItems, prop, slotPlace } from './items.ts';
 import type { Item } from './items.ts';
 import { markdownProblems } from './markdown.ts';
 import { displayTime, toolsDir, workflowDir, workVault } from './paths.ts';
@@ -263,7 +263,31 @@ function evidence(ctx: StageContext, calls: ToolCall[]): string[] {
   write('tool-calls.txt', calls.map((c, i) => toolCallEvidence(c, i + 1, ctx.run)).join('\n'));
   // What the session wrote in its run folder, as it stands at the close (break it's breakit.md, say).
   for (const name of runFilesWritten(ctx.run)) write(`run-${name}`, readText(path.join(ctx.run, name)));
+  if (ctx.item) for (const f of itemFindingsEvidence(ctx.item.name)) write(f.name, f.text);
   return files;
+}
+
+/**
+ * The item's findings, each note whole with its replay script: what a finding asks for is in its steps and replay,
+ * not only its title. Without them, a judge sent a break-it fix back three times for fixing inputs the findings'
+ * own steps named, saying no evidence showed them (Server errors shown as raw codes, 12/19).
+ */
+export function itemFindingsEvidence(itemName: string): { name: string; text: string }[] {
+  const out: { name: string; text: string }[] = [];
+  let findings: Item[] = [];
+  try {
+    findings = listFindings().filter((f) => linkTarget(prop(f, 'related_item')) === itemName);
+  } catch {
+    return out;
+  }
+  for (const [n, f] of findings.entries()) {
+    const stem = `finding-${n + 1}`;
+    out.push({ name: `${stem}.md`, text: `<!-- ${f.name} -->\n${readText(f.path)}` });
+    const rel = prop(f, 'replay_script');
+    const script = rel ? path.join(workVault(), rel) : '';
+    if (script && fs.existsSync(script)) out.push({ name: `${stem}-replay${path.extname(script)}.txt`, text: `// ${rel}\n${readText(script)}` });
+  }
+  return out;
 }
 
 const cut = (s: string, limit: number): string => (s.length <= limit ? s : `${s.slice(0, limit)}\n   … (${s.length - limit} more characters)`);
