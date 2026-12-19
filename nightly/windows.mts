@@ -125,7 +125,7 @@ export function holdNotification(outbox: string, item: string, text: string, at:
 }
 
 function git(folder: string, args: string[]): string {
-  const r = spawnSync('git', ['-C', folder, ...args], { encoding: 'utf8' });
+  const r = spawnSync('git', ['-C', folder, ...args], { encoding: 'utf8', windowsHide: true });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')} in ${folder} failed: ${(r.stderr || r.stdout).trim()}`);
   return r.stdout.trim();
 }
@@ -139,7 +139,8 @@ export interface Options {
 
 export function runGateThroughQueue(gate: string, folder: string): { stdout: string; status: number } {
   const g = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', join(TOOLS, 'core', 'src', 'wst.ts'), 'gate', gate, '--stream', folder, '--priority', String(PRIORITY)],
-    { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    // windowsHide: the tick starts this run with no console, so a child without it opens a window on Mason's desktop (12/19).
+    { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true });
   return { stdout: g.stdout ?? '', status: g.status ?? 1 };
 }
 
@@ -214,7 +215,7 @@ export async function runNight(o: Options, log: (l: string) => void = console.lo
       const hash = lockHash(ui);
       if (existsSync(join(ui, 'package.json')) && (!existsSync(join(ui, 'node_modules')) || state[r.repo]?.uiLock !== hash)) {
         log(`  npm ci in ${ui}`);
-        const ci = spawnSync('cmd', ['/c', 'npm ci'], { cwd: ui, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+        const ci = spawnSync('cmd', ['/c', 'npm ci'], { cwd: ui, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true });
         if (ci.status !== 0) log(`  npm ci failed (exit ${ci.status}); the UI gate will say how`);
         else state[r.repo] = { ...state[r.repo], uiLock: hash };
       }

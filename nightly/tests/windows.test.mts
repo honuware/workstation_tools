@@ -165,6 +165,13 @@ test("a repo that can't be checked out says so in the Night report and the 9 AM 
   assert.equal(JSON.parse(readFileSync(join(s.state, 'windows.json'), 'utf8')).knottyyoga.lastRun, s.green);
 });
 
+test('everything the night run starts has its window hidden: the tick starts it with no console (12/19)', () => {
+  const source = readFileSync(new URL('../windows.mts', import.meta.url), 'utf8');
+  const calls = source.match(/spawnSync\([^;]*?\}\)/gs) ?? [];
+  assert.ok(calls.length >= 3, 'git, the gates and npm ci');
+  for (const call of calls) assert.match(call, /windowsHide: true/, call.slice(0, 80));
+});
+
 test('a green night records the commit as the last green one', async () => {
   const s = scratch();
   const code = await runNight({ vault: s.vault, state: s.state, held: s.held, repos: ['knottyyoga'], worktrees: { ky: s.repo }, force: false, dryRun: false,
