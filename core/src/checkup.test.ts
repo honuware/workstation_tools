@@ -22,6 +22,8 @@ let w: World;
 beforeEach(() => {
   w = makeWorld();
   process.env.WST_NOW = '2026-12-16T03:40:00';
+  // The regular look has its own tests; elsewhere a quiet hour stays quiet.
+  process.env.WST_CHECKUP_REVIEW = 'off';
   const claude = path.join(w.root, 'claude.mjs');
   fs.writeFileSync(claude, "import fs from 'node:fs'; fs.readFileSync(0); console.log(JSON.stringify({ type: 'result', num_turns: 1, total_cost_usd: 0, subtype: 'success' }));\n");
   process.env.WST_CLAUDE = claude;
@@ -31,7 +33,7 @@ beforeEach(() => {
   ].join('\n'));
 });
 afterEach(() => {
-  for (const k of ['WST_NOW', 'WST_CLAUDE', 'WST_RUN', 'WST_ITEM']) delete process.env[k];
+  for (const k of ['WST_NOW', 'WST_CLAUDE', 'WST_RUN', 'WST_ITEM', 'WST_CHECKUP_REVIEW']) delete process.env[k];
 });
 
 const blocked = (name: string, why: string, more: Record<string, unknown> = {}): string =>
@@ -51,6 +53,48 @@ const report = (run: string, forYou = 'nothing.'): string => {
   fs.writeFileSync(file, `# Checkup\n\n## A\n- **What was wrong:** a check read <Mod>: too strict.\n- **What I did:** put it back.\n- **For you:** ${forYou}\n`);
   return file;
 };
+
+describe('work that is moving too slowly (Mason, 12/19)', () => {
+  it('finds a stage that has run over three hours, though its record is busy', () => {
+    const run = path.join(w.root, 'slow-run');
+    fs.mkdirSync(run);
+    fs.writeFileSync(path.join(run, 'session.json'), JSON.stringify({ started: '2026-12-16T00:20:00' }));
+    fs.writeFileSync(path.join(run, 'runner.json'), JSON.stringify({ pid: process.pid }));
+    fs.writeFileSync(path.join(run, 'session.jsonl'), '');
+    fs.utimesSync(path.join(run, 'session.jsonl'), later(-0.1), later(-0.1));
+    fs.writeFileSync(path.join(run, 'start.json'), JSON.stringify({ at: '2026-12-16T01:00:00' }));
+    writeItemNote(w, 'B', { status: 'active', stage: 'breakit-fix', stage_state: 'running', run, session_started: '2026-12-16T03:30:00' }, 'Active');
+    expect(troubles(AT)).toEqual([]);
+    const t = troubles(later(0.5));
+    expect(t.map((x) => x.key)).toEqual([`slow:${run}`]);
+    expect(t[0].what).toMatch(/breakit-fix stage has been running since .*, over 3 hours/);
+  });
+
+  it("finds signed-off items whose waiting line hasn't moved in 90 minutes, once per repo, and not while one merges", () => {
+    const signed = { status: 'for-you', stage: 'design', stage_state: 'done', signed_off: true, waiting: 'signed off; merges after X' };
+    writeItemNote(w, 'Later', { ...signed, waiting_since: '2026-12-16T02:00:00' }, 'For you');
+    writeItemNote(w, 'First', { ...signed, waiting_since: '2026-12-16T01:00:00' }, 'For you');
+    writeItemNote(w, 'Fresh', { ...signed, repo: '[[other]]', waiting_since: '2026-12-16T03:00:00' }, 'For you');
+    const t = troubles(AT);
+    expect(t.map((x) => x.item)).toEqual(['First']);
+    expect(t[0].what).toContain('2 item(s) in app waiting to merge');
+    writeItemNote(w, 'Merging', { status: 'active', stage: 'merge', stage_state: 'running' }, 'Active');
+    expect(troubles(AT)).toEqual([]);
+  });
+
+  it('looks anyway every two hours while there is work, under its own heading, and not with nothing to do', () => {
+    process.env.WST_CHECKUP_REVIEW = 'on';
+    expect(maybeCheckup(AT, { dry: true })).toEqual([]);
+    writeItemNote(w, 'Q', { status: 'queued' });
+    const run = inCheckup();
+    const t = JSON.parse(fs.readFileSync(path.join(run, 'troubles.json'), 'utf8'));
+    expect(t).toMatchObject([{ heading: 'The regular look' }]);
+    expect(fs.readFileSync(path.join(run, 'placeholders.json'), 'utf8')).toContain('**The regular look:** nothing above was found');
+    expect(reportProblems('## The queue\n- **What was wrong:** x\n- **What I did:** x\n- **For you:** x\n', t)).toEqual(['no "## The regular look" section']);
+    expect(maybeCheckup(later(1.5), { dry: true })).toEqual([]);
+    expect(maybeCheckup(later(2), { dry: true })).toEqual(['would start a checkup: 1 thing(s) to look at']);
+  });
+});
 
 describe('what counts as trouble', () => {
   it('finds a blocked item, and a running stage that has gone quiet, and nothing in healthy work', () => {

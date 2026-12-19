@@ -18,7 +18,7 @@ import { escapeTags } from './markdown.ts';
 import { queueNotice } from './notify.ts';
 import { displayTime, localStamp, now, stateDir, toolsDir, workVault, worktreeRoot } from './paths.ts';
 import { excludeStreamJson, sessionState, startSession } from './sessions.ts';
-import { getSection, readText, withLock, writeText } from './vault.ts';
+import { asBool, getSection, linkTarget, readText, withLock, writeText } from './vault.ts';
 
 /** The repo the checkup may fix, the gates a fix must pass (Linux only, as every change; Windows is nightly), and the name its gate results go by. */
 const TOOLS = 'workstation_tools';
@@ -29,6 +29,12 @@ const EVERY_MS = 60 * 60_000;
 const SOON_MS = 10 * 60_000;
 /** A stage's record silent this long: longer than any one gate may take with a wait in the queue. */
 const QUIET_MS = 2 * 60 * 60_000;
+/** A stage still running this long after it started is slow, even if its record isn't quiet: one retrying a check that can't pass (12/18, break-it fixes whose replays ended with no result). */
+const SLOW_MS = 3 * 60 * 60_000;
+/** A signed-off item whose waiting line hasn't changed this long isn't merging: the line moves with each merge (12/18, ten items behind one rule). */
+const MERGE_WAIT_MS = 90 * 60_000;
+/** With nothing found, a checkup still looks this often while there's work (Mason, 12/19: "every one to two hours … make sure stuff is making progress"). */
+export const REVIEW_MS = 2 * 60 * 60_000;
 /** How often the checkup may put one item back before it's left for Mason. */
 export const MAX_PUT_BACKS = 3;
 /** How many checkups look at work that still isn't moving before it's Mason's. */
@@ -50,7 +56,10 @@ export const protectedSections = (before: string, after: string): string[] =>
 // ---------------------------------------------------------------- what's wrong
 
 /** `again`: work that isn't moving. Looked at again each hour it still isn't (MAX_LOOKS), as a checkup that found one cause may have left another. */
-export interface Trouble { item: string; key: string; what: string; again?: boolean }
+export interface Trouble { item: string; key: string; what: string; again?: boolean; heading?: string }
+
+/** The report's section for a trouble: its heading, else its item, else the queue. */
+export const sectionOf = (t: Trouble): string => t.heading || t.item || 'The queue';
 
 const short = (s: string): string => createHash('sha256').update(s).digest('hex').slice(0, 10);
 
@@ -112,7 +121,20 @@ export function troubles(at: Date = now()): Trouble[] {
     } catch {
       last = new Date(prop(i, 'session_started')).getTime() || at.getTime();
     }
-    if (at.getTime() - last >= QUIET_MS) out.push({ item: i.name, key: `quiet:${run}`, what: `its ${prop(i, 'stage')} session is running but has written nothing since ${displayTime(new Date(last))}` });
+    if (at.getTime() - last >= QUIET_MS) {
+      out.push({ item: i.name, key: `quiet:${run}`, what: `its ${prop(i, 'stage')} session is running but has written nothing since ${displayTime(new Date(last))}` });
+      continue;
+    }
+    const began = stageStart(run) || new Date(prop(i, 'session_started')).getTime();
+    if (began && at.getTime() - began >= SLOW_MS) out.push({ item: i.name, key: `slow:${run}`, what: `its ${prop(i, 'stage')} stage has been running since ${displayTime(new Date(began))}, over ${SLOW_MS / 3600_000} hours, without finishing: find what it keeps waiting on or retrying`, again: true });
+  }
+  // Signed off but not merging: the oldest such item in each repo, once its waiting line has stood still.
+  const merging = new Set(items.filter((i) => ['merge'].includes(prop(i, 'stage')) && prop(i, 'status') === 'active').map((i) => linkTarget(i.props.repo)));
+  const waiting = items.filter((i) => prop(i, 'status') === 'for-you' && asBool(i.props.signed_off) && !merging.has(linkTarget(i.props.repo)) && prop(i, 'waiting_since') && ago(prop(i, 'waiting_since'), at) >= MERGE_WAIT_MS)
+    .sort((a, b) => prop(a, 'waiting_since').localeCompare(prop(b, 'waiting_since')));
+  for (const repo of new Set(waiting.map((i) => linkTarget(i.props.repo)))) {
+    const first = waiting.filter((i) => linkTarget(i.props.repo) === repo);
+    out.push({ item: first[0].name, key: `merge-wait:${repo}:${short(prop(first[0], 'waiting') || 'none')}`, what: `signed off, with ${first.length} item(s) in ${repo} waiting to merge, and nothing has merged past "${prop(first[0], 'waiting') || 'no reason given'}" since ${displayTime(new Date(prop(first[0], 'waiting_since')))}`, again: true });
   }
   // The queue stopped: work that's due, nothing running, and nothing started in an hour.
   const due = items.filter((i) => ['active', 'queued'].includes(prop(i, 'status')) && prop(i, 'stage_state') !== 'running' && !(new Date(prop(i, 'not_before')).getTime() > at.getTime()));
@@ -122,9 +144,26 @@ export function troubles(at: Date = now()): Trouble[] {
   return out;
 }
 
+/** When a stage's run started (its start.json), or 0. */
+function stageStart(run: string): number {
+  try { return new Date(JSON.parse(readText(path.join(run, 'start.json'))).at).getTime() || 0; } catch { return 0; }
+}
+
+/** With nothing else found: a regular look while there's work, at most every REVIEW_MS since the last session. */
+export function regularLook(state: { sessionAt?: string }, at: Date): Trouble | null {
+  if (process.env.WST_CHECKUP_REVIEW === 'off') return null;
+  if (state.sessionAt && ago(state.sessionAt, at) < REVIEW_MS) return null;
+  const work = listItems().filter((i) => ['active', 'queued', 'waiting-batch'].includes(prop(i, 'status')) || (prop(i, 'status') === 'for-you' && asBool(i.props.signed_off)));
+  if (!work.length) return null;
+  return {
+    item: '', heading: 'The regular look', key: `review:${localStamp(at)}`,
+    what: `nothing above was found, but ${work.length} item(s) are under way: a regular look (every ${REVIEW_MS / 3600_000} hours). Check that work is moving, not just that nothing is marked blocked: items reaching For you, signed-off items merging, each running stage's last steps (a check it keeps retrying, a gate that ends without a result), and the build queue's recent results`,
+  };
+}
+
 // ---------------------------------------------------------------- its own record
 
-interface CheckupState { last?: string; run?: string; keys?: string[]; seen?: Record<string, string>; looks?: Record<string, number>; putBacks?: Record<string, string[]> }
+interface CheckupState { last?: string; sessionAt?: string; run?: string; keys?: string[]; seen?: Record<string, string>; looks?: Record<string, number>; putBacks?: Record<string, string[]> }
 const stateFile = (): string => path.join(stateDir(), 'checkup.json');
 
 function readState(): CheckupState {
@@ -183,6 +222,7 @@ function prepareFolder(repo: Repo, at: Date): { folder: string; branch: string }
 export function maybeCheckup(at: Date, o: { dry?: boolean; noStart?: boolean; wait?: boolean; held?: () => boolean } = {}): string[] {
   const state = readState();
   if (state.last && ago(state.last, at) < EVERY_MS) {
+    // (The regular look waits for the hourly one: it's never sooner than this.)
     const justBlocked = ago(state.last, at) >= SOON_MS && troubles(at).some((t) => t.key.startsWith('blocked:') && !state.seen?.[t.key]);
     if (!justBlocked) return [];
   }
@@ -196,6 +236,7 @@ export function maybeCheckup(at: Date, o: { dry?: boolean; noStart?: boolean; wa
   const all = troubles(at);
   const fresh = all.filter((t) => !looked(t) || (t.again && looked(t) < MAX_LOOKS))
     .map((t) => (looked(t) ? { ...t, what: `${t.what}. A checkup looked at this at ${displayTime(new Date(seen[t.key].replace(/^again /, '')))} and it still isn't moving, so what it put right wasn't the whole cause (its report is in Checkups.md)` } : t));
+  if (!fresh.length) { const look = regularLook(state, at); if (look) fresh.push(look); }
   if (o.dry) return fresh.length ? [`would start a checkup: ${fresh.length} thing(s) to look at`] : [];
   // What the last look left still not moving is Mason's: told once, never left in silence.
   for (const t of all.filter((x) => x.again && looked(x) === MAX_LOOKS)) {
@@ -213,12 +254,12 @@ export function maybeCheckup(at: Date, o: { dry?: boolean; noStart?: boolean; wa
   for (const t of fresh) looks[t.key] = looked(t) + 1;
   for (const t of fresh) seen[t.key] = `${earlier === 'interrupted' && (state.keys ?? []).includes(t.key) ? 'again ' : ''}${localStamp(at)}`;
   // Recorded before it starts: a tick killed between the two misses one checkup rather than starting it twice.
-  writeState({ ...state, last: localStamp(at), run, keys: fresh.map((t) => t.key), seen, looks });
+  writeState({ ...state, last: localStamp(at), sessionAt: localStamp(at), run, keys: fresh.map((t) => t.key), seen, looks });
   const repo = toolsRepo();
   const place = repo ? prepareFolder(repo, at) : { folder: '(none)', branch: '(none)' };
   fs.writeFileSync(path.join(run, 'troubles.json'), JSON.stringify(fresh, null, 2));
   fs.writeFileSync(path.join(run, 'placeholders.json'), JSON.stringify({
-    troubles: fresh.map((t) => `- **${t.item || 'The queue'}:** ${t.what}`).join('\n'),
+    troubles: fresh.map((t) => `- **${sectionOf(t)}:** ${t.what}`).join('\n'),
     fix_folder: place.folder, fix_branch: place.branch, put_backs: String(MAX_PUT_BACKS),
   }, null, 2));
   startSession({ item: null, stage: 'checkup', run, cwd: repo ? place.folder : toolsDir(), wait: o.wait });
@@ -302,7 +343,7 @@ export function mergeCheckup(): string[] {
 export function reportProblems(text: string, list: Trouble[]): string[] {
   const out: string[] = [];
   const sections = text.split(/^## /m).slice(1);
-  for (const name of new Set(list.map((t) => t.item || 'The queue'))) {
+  for (const name of new Set(list.map(sectionOf))) {
     const s = sections.find((x) => x.split(/\r?\n/)[0].trim() === name);
     if (!s) {
       out.push(`no "## ${name}" section`);
