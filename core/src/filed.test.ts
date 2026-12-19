@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { addFileBoxes, fileIssues, noticedBullets, titleFrom } from './filed.ts';
+import { addFileBoxes, fileIssues, knownIssues, noticedBullets, titleFrom } from './filed.ts';
 import { getItem, list, listItems, prop } from './items.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
@@ -125,5 +125,28 @@ describe('filing', () => {
     expect(problems()).toEqual([]);
     change(file, '- It works.', '- It works well.');
     expect(problems().join()).toMatch(/What I did and why/);
+  });
+});
+
+describe('what is already known (Mason, 12/18)', () => {
+  it('gets no checkbox on its Already known line', () => {
+    const text = '## What I did and why\n\n**Noticed, not changed:**\n- Already known: **B1** button-name, [[Fix Name the show password button]].\n- The footer is blue.\n\n## Walkthrough\n';
+    const boxed = addFileBoxes(text);
+    expect(boxed).toContain('- Already known: **B1** button-name, [[Fix Name the show password button]].\n- The footer is blue.\n  - [ ] File work item: The footer is blue\n');
+    expect(boxed.match(/File work item/g)).toHaveLength(1);
+  });
+
+  it("lists the unfinished items, the filed notes not queued yet with what was seen, and the open findings, not the stage's own item", () => {
+    writeItemNote(w, 'Fix The menu hides', { status: 'queued' });
+    writeItemNote(w, 'Fix Long gone', { status: 'completed', completed_on: '2026-12-01' }, 'Completed');
+    change(note({ status: 'completed', signed_off: true }), '- [ ] File work item: Free', '- [x] File work item: Free');
+    withLock(() => fileIssues());
+    const known = knownIssues(ITEM);
+    expect(known).toContain('- [[Fix The menu hides]]');
+    expect(known).not.toContain(`[[${ITEM}]]`);
+    expect(known).not.toContain('Long gone');
+    expect(knownIssues('Fix The menu hides')).not.toContain('[[Fix The menu hides]]');
+    expect(known).toMatch(/- \[\[Free events can't be booked\]\]: A free event \(price \\\$0\) shows no way to book it/);
+    expect(known).toMatch(/## Open findings\n\nnone/);
   });
 });

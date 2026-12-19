@@ -213,6 +213,10 @@ Then: `git push origin <commit>:refs/heads/{main}`, never with `--force`, never 
 
 `attempts`, `gate_runs`, `resumes` and `judge_sendbacks` start again at 0 with each new stage.
 
+## The next stage at once
+
+Mason, 12/18: a stage waited a median 5 minutes for the dispatcher to start the next one, one in ten 18 minutes: 12 slot-hours that day. Each tick, before the dispatcher, the kernel starts an item's next stage itself (`chainStages`) when the dispatcher would have nothing to decide: the stage is `pending` and one of review, fix, breakit, breakit-fix, breakit-review, walkthrough or design-fix; the item holds its slot; its `not_before` has passed; it is built on its repo's main branch, so it can't need a restack; nothing in its `depends_on` is rejected or dropped; and no waiting item has a higher priority that its slot should go to (dispatcher.R7). Not while paused, under the usage limit, or held for a new Claude Code version. A refusal (a turn, a budget) is left to the dispatcher, which records it as usual.
+
 ## Small items
 
 Mason, 12/18: overnight every item, however small, took 2½ to 5 hours of a slot, and his 16 small fixes waited behind four bigger ones. An item with `size: small` (createTask sets it for one made from a finding or a filed bug; a filed note's own `size` decides, and a feature is `full` unless it says small) takes the light path: break it with one persona and one review of its fixes (`breakit_review_rounds_small`), a walkthrough of only what the fix changed, and 2 hours (`item_hours_small`) before break it is skipped. The build, the code review and its fixes, the gates, the walkthrough and the design review are the same as any item's. Mason sets `size: full` on one that deserves the whole path.

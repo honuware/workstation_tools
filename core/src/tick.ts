@@ -16,9 +16,9 @@ import { checkupsTurn, maybeCheckup } from './checkup.ts';
 import { creditSettings, mayStart, writeCreditStatus } from './credit.ts';
 import { loadGates } from './gatedefs.ts';
 import { isAncestor, revParse } from './git.ts';
-import { comparisonFor, FINISHED, getRepo, list, listItems, num, openTweaks, prop, readStatus, slotPlace, waitsTooLong, writeStatus } from './items.ts';
+import { comparisonFor, FINISHED, getProject, getRepo, list, listItems, num, openTweaks, prop, readStatus, slotPlace, waitsTooLong, writeStatus } from './items.ts';
 import type { Item } from './items.ts';
-import { newRunFolder, Refusal, writeItem } from './kernel.ts';
+import { newRunFolder, parseArgs, Refusal, writeItem } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { deliver, isQuiet, queueNotice } from './notify.ts';
 import type { Notice } from './notify.ts';
@@ -29,7 +29,7 @@ import { safetyHold } from './safetygate.ts';
 import type { SafetyHold } from './safetygate.ts';
 import { fileIssues } from './filed.ts';
 import { replayingIn } from './replays.ts';
-import { clearPutBack, machineStatus, mergeSlot } from './state.ts';
+import { clearPutBack, dispatchAgent, machineStatus, mergeSlot } from './state.ts';
 import { createTask } from './tasks.ts';
 import { asBool, asList, asString, getSection, linkTarget, ownerAlive, readNote, readText, selfStarted, withLock, writeText } from './vault.ts';
 
@@ -344,6 +344,61 @@ function writeTick(s: TickState): void {
   fs.renameSync(`${tickFile()}.partial`, tickFile());
 }
 
+// ---------------------------------------------------------------- the next stage at once
+
+/** The stages an item goes straight on to in the slot it holds (Workflow.md § The next stage at once). */
+const CHAIN = new Set(['review', 'fix', 'breakit', 'breakit-fix', 'breakit-review', 'walkthrough', 'design-fix']);
+
+/**
+ * Items whose next stage starts at once, without waiting for the dispatcher (Mason, 12/18: a stage waited a median 5
+ * minutes for it, one in ten 18, 12 slot-hours that day). Only the plain case, where the dispatcher has nothing to
+ * decide: pending, in the slot the item holds, due, built on its repo's main branch (no restack), nothing it depends
+ * on rejected or dropped, and no waiting item of a higher priority that its slot should go to (dispatcher.R7).
+ */
+export function chainable(items: Item[], at: Date = now()): Item[] {
+  const rank = (i: Item): number => {
+    let p = prop(i, 'priority');
+    if (!p) {
+      try {
+        p = getProject(linkTarget(i.props.project)).priority;
+      } catch {
+        p = '';
+      }
+    }
+    return Number(p.charAt(0)) || 3;
+  };
+  const waiting = items.filter((i) => prop(i, 'status') === 'queued' || (prop(i, 'status') === 'active' && prop(i, 'stage_state') === 'pending' && !prop(i, 'slot')));
+  return items.filter((i) => {
+    if (prop(i, 'status') !== 'active' || prop(i, 'stage_state') !== 'pending' || !prop(i, 'slot') || !CHAIN.has(prop(i, 'stage'))) return false;
+    const due = prop(i, 'not_before');
+    if (due && new Date(due) > at) return false;
+    if (prop(i, 'base') && prop(i, 'base') !== getRepo(linkTarget(i.props.repo)).main) return false;
+    const deps = list(i, 'depends_on').map(linkTarget).map((d) => items.find((x) => x.name === d));
+    if (deps.some((d) => d && ['rejected', 'dropped'].includes(prop(d, 'status')))) return false;
+    return !waiting.some((o) => o.name !== i.name && rank(o) < rank(i));
+  });
+}
+
+/** Starts each chainable item's next stage; a refusal is left for the dispatcher, which records it. */
+export function chainStages(dry = false): string[] {
+  const out: string[] = [];
+  for (const i of chainable(listItems())) {
+    const stage = prop(i, 'stage');
+    if (dry) {
+      out.push(`would start ${i.name}'s ${stage} at once`);
+      continue;
+    }
+    try {
+      dispatchAgent(parseArgs([i.name, '--stage', stage]));
+      out.push(`${i.name}'s ${stage} started at once`);
+    } catch (e) {
+      if (!(e instanceof Refusal)) throw e;
+      out.push(`${i.name}'s ${stage} left for the dispatcher: ${e.message}`);
+    }
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- night checks
 
 /** The night gates due: nightly ones once a night, weekly ones once in seven, in the hours from 1 to 6 AM. */
@@ -563,6 +618,8 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
     // What Mason ticked to file, and the filed issues he marked ready: before the fingerprint, as a new item is news.
     out.push(...withLock(() => fileIssues(dry)));
     out.push(...withLock(() => settleMergedBases(dry)));
+    // The next stage of an item in its own slot, at once (Workflow.md § The next stage at once).
+    if (!limited && String(readStatus().paused ?? '') !== 'true' && !safetyHold(claudeVersion(), { dry: true }).hold) out.push(...chainStages(dry));
 
     // 1 and 2: the dispatcher, when something changed.
     const fingerprint = tickFingerprint(at);

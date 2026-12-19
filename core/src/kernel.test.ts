@@ -1164,3 +1164,41 @@ describe('the Stop hook', () => {
     expect(list(item('Beta 1'), 'holds')).toEqual(['slot:a']);
   });
 });
+
+describe('the next stage at once (Mason, 12/18)', () => {
+  it("starts the pending stage of an item in its own slot, with what's already known in its run", async () => {
+    const { chainable, chainStages } = await import('./tick.ts');
+    task('Beta 1');
+    task('Beta 2');
+    const { folder } = startBuild('Beta 1');
+    w.gate('Beta 1', w.commit(folder, 'greeting.txt', 'hi\n', 'Say hi'), 'app-win', true);
+    close('requestReview', args());
+    for (const k of ['WST_ITEM', 'WST_STAGE', 'WST_RUN']) process.env[k] = '';
+    expect(chainable(listItems()).map((i) => i.name)).toEqual(['Beta 1']);
+    expect(chainStages()).toEqual(["Beta 1's review started at once"]);
+    const it = item('Beta 1');
+    expect(it.props).toMatchObject({ stage: 'review', stage_state: 'running', slot: 'a' });
+    const known = fs.readFileSync(path.join(prop(it, 'run'), 'known-issues.md'), 'utf8');
+    expect(known).toContain('- [[Beta 2]]');
+    expect(known).not.toContain('[[Beta 1]]');
+    expect(chainable(listItems())).toEqual([]);
+  });
+
+  it('leaves to the dispatcher one built on another branch, one not yet due, and one whose slot higher-priority work waits for', async () => {
+    const { chainable } = await import('./tick.ts');
+    const pending = { status: 'active', stage: 'walkthrough', stage_state: 'pending', slot: 'a', base: 'master' };
+    writeItemNote(w, 'Beta 1', pending, 'Active');
+    expect(chainable(listItems()).map((i) => i.name)).toEqual(['Beta 1']);
+    writeItemNote(w, 'Beta 1', { ...pending, base: 'claude/app/beta-0' }, 'Active');
+    expect(chainable(listItems())).toEqual([]);
+    writeItemNote(w, 'Beta 1', { ...pending, not_before: '2099-01-01T00:00:00' }, 'Active');
+    expect(chainable(listItems())).toEqual([]);
+    writeItemNote(w, 'Beta 1', { ...pending, stage: 'merge' }, 'Active');
+    expect(chainable(listItems())).toEqual([]);
+    writeItemNote(w, 'Beta 1', { ...pending, priority: '3 Normal' }, 'Active');
+    writeItemNote(w, 'Beta 2', { status: 'queued', priority: '2 High' });
+    expect(chainable(listItems())).toEqual([]);
+    writeItemNote(w, 'Beta 2', { status: 'queued', priority: '4 Low' });
+    expect(chainable(listItems()).map((i) => i.name)).toEqual(['Beta 1']);
+  });
+});

@@ -18,6 +18,7 @@ import {
   appendJsonl, ctx, dependenciesOf, flag, holdersOf, holds, itemName, newRunFolder, Refusal, releaseSlot, runFolder, STAGE_BUDGETS, tell, today, writeItem, writeNoteBody,
 } from './kernel.ts';
 import type { Args } from './kernel.ts';
+import { knownIssues } from './filed.ts';
 import { decideFinding } from './tasks.ts';
 import { displayTime, dryRunOnCopy, localStamp, now, stateDir, workVault } from './paths.ts';
 import { replayingIn } from './replays.ts';
@@ -200,6 +201,7 @@ export function checkTurn(item: Item, repo: Repo, items: Item[]): void {
 /** The stage's starting copies (D17: the section and plan-doc checks compare against them). */
 function snapshot(run: string, item: Item, stage: string, head: string, mainTip: string): void {
   fs.copyFileSync(item.path, path.join(run, 'start-note.md'));
+  fs.writeFileSync(path.join(run, 'known-issues.md'), knownIssues(item.name));
   const doc = prop(item, 'doc');
   const hasDoc = !!doc && fs.existsSync(doc);
   if (hasDoc) fs.copyFileSync(doc, path.join(run, 'start-doc.md'));

@@ -5,7 +5,7 @@
 // He also makes one himself, with QuickAdd from the vault's Templates\Bug.md or Feature.md: step 2 is the same.
 import fs from 'node:fs';
 import path from 'node:path';
-import { getRepo, listItems, prop } from './items.ts';
+import { FINISHED, getRepo, listFindings, listItems, prop } from './items.ts';
 import type { Item } from './items.ts';
 import { writeNoteBody } from './kernel.ts';
 import type { Args } from './kernel.ts';
@@ -55,11 +55,41 @@ export function titleFrom(text: string): string {
 /** Fit for a file name and a link to it. */
 const cleanTitle = (title: string): string => title.replace(/[\\/:*?"<>|#^[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 70).trim().replace(/\.+$/, '');
 
+/**
+ * What's already known, for a stage's run folder (`known-issues.md`): the unfinished work items, the filed notes not
+ * yet queued, and the open findings. Mason, 12/18: item after item listed the same problems under **Noticed, not
+ * changed**, each with a box to file it again. A stage names a known one on its `Already known` line instead.
+ */
+export function knownIssues(except = ''): string {
+  const items = listItems().filter((i) => i.name !== except && !FINISHED.has(prop(i, 'status'))).map((i) => `- [[${i.name}]]`);
+  const filed: string[] = [];
+  if (fs.existsSync(filedDir())) {
+    for (const f of fs.readdirSync(filedDir()).filter((x) => x.endsWith('.md'))) {
+      const note = readNote(path.join(filedDir(), f));
+      if (asString(note.props.fileClass) !== 'Filed issue' || asString(note.props.work_item)) continue;
+      const seen = note.text.match(/^\*\*Noticed\*\* while working on .*?: (.*)$/m)?.[1] ?? '';
+      filed.push(`- [[${path.basename(f, '.md')}]]${seen ? `: ${seen.slice(0, 200)}` : ''}`);
+    }
+  }
+  const findings = listFindings().filter((f) => ['open', 'queued', 'waiting-night-cap'].includes(prop(f, 'status'))).map((f) => `- [[${f.name}]]`);
+  const part = (title: string, lines: string[]): string => `## ${title}\n\n${lines.length ? lines.join('\n') : 'none'}\n`;
+  return [
+    '# Already known',
+    '',
+    'Under **Noticed, not changed**, a problem one of these already names is not a new bullet: it goes on the one `Already known` line (`templates\\sections\\what-i-did-and-why.md`).',
+    '',
+    part('Work items not finished', items),
+    part('Filed, not queued yet', filed),
+    part('Open findings', findings),
+  ].join('\n');
+}
+
 /** Every bullet of a note that waits for Mason has its checkbox, also one the stage left out. */
 export function addFileBoxes(text: string): string {
   const nl = text.includes('\r\n') ? '\r\n' : '\n';
   const lines = text.split(/\r?\n/);
-  for (const b of noticedBullets(lines).reverse()) if (b.box < 0) lines.splice(b.end + 1, 0, `  - [ ] File work item: ${titleFrom(b.text)}`);
+  // The Already known line names problems that are already items, filed notes or findings: nothing to file again.
+  for (const b of noticedBullets(lines).reverse()) if (b.box < 0 && !/^\**Already known\b/i.test(b.text)) lines.splice(b.end + 1, 0, `  - [ ] File work item: ${titleFrom(b.text)}`);
   return lines.join(nl);
 }
 
