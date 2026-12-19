@@ -3,6 +3,7 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -11,7 +12,7 @@ import { gateLines, gatesPassedOn, groupGates, readGateRows, sameCode } from './
 import type { GateRow } from './gates.ts';
 import { getFinding, getRepo, prop } from './items.ts';
 import { parseArgs } from './kernel.ts';
-import { effectivePriority, jobMinutes, normalizeGateArgs, queueOrder, refuseOtherWindowsGates, replaysGive } from './queue.ts';
+import { effectivePriority, enterQueue, exitQueue, jobMinutes, normalizeGateArgs, queueOrder, refuseOtherWindowsGates, replaysGive } from './queue.ts';
 import { ownerAlive, selfStarted, setProperties, withLock } from './vault.ts';
 import type { Ticket } from './queue.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
@@ -130,6 +131,35 @@ describe('the order jobs run in', () => {
     expect(ownerAlive(parent)).toBe(true);
     expect(ownerAlive(parent, Date.now() - 3_600_000 * 24 * 365)).toBe(false);
     expect(ownerAlive(999_999_999)).toBe(false);
+  });
+});
+
+describe('taking the queue', () => {
+  it("waits first in line for a quiet machine, so a higher-priority job that comes meanwhile goes first (12/19: a Someday crawl held five High gates)", () => {
+    const state = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-queue-'));
+    const before = process.env.WORKSTATION_TOOLS_STATE;
+    process.env.WORKSTATION_TOOLS_STATE = state;
+    try {
+      const waiting = path.join(state, 'queue', 'waiting');
+      let asked = 0;
+      // The machine is busy while the crawl is first in line; a High gate arrives meanwhile.
+      const ready = (): boolean => {
+        asked++;
+        if (asked === 1) fs.writeFileSync(path.join(waiting, '29991231235959999-1.json'), JSON.stringify({ job: 'ky-linux', stream: 'e', priority: 2, pid: process.pid, started: selfStarted(), since: new Date().toISOString() }));
+        return false;
+      };
+      expect(() => enterQueue('night-monkey-crawl', { priority: 5, maxWaitMinutes: 0.03, ready })).toThrow(/Gave up waiting/);
+      expect(asked).toBe(1);
+      expect(fs.existsSync(path.join(state, 'queue', 'running.json'))).toBe(false);
+      // Once quiet, first in line takes it.
+      fs.rmSync(waiting, { recursive: true, force: true });
+      const h = enterQueue('night-monkey-crawl', { priority: 5, ready: () => true });
+      expect(JSON.parse(fs.readFileSync(h.running, 'utf8')).job).toBe('night-monkey-crawl');
+      exitQueue(h);
+    } finally {
+      if (before === undefined) delete process.env.WORKSTATION_TOOLS_STATE;
+      else process.env.WORKSTATION_TOOLS_STATE = before;
+    }
   });
 });
 

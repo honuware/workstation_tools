@@ -71,7 +71,8 @@ export function runningJob(): Ticket | null {
 
 export interface QueueHandle { running: string; job: string }
 
-export interface EnterOptions { stream?: string; priority?: number; log?: string; maxWaitMinutes?: number; say?: (line: string) => void }
+/** `ready`: asked once the job is first in line; until it answers true, the job waits there without taking the queue. */
+export interface EnterOptions { stream?: string; priority?: number; log?: string; maxWaitMinutes?: number; say?: (line: string) => void; ready?: () => boolean }
 
 /** Waits for the job's turn and takes the queue. Release with exitQueue (a crash releases it by dying). */
 export function enterQueue(job: string, o: EnterOptions = {}): QueueHandle {
@@ -90,7 +91,7 @@ export function enterQueue(job: string, o: EnterOptions = {}): QueueHandle {
   try {
     for (;;) {
       const order = waitingTickets(true);
-      if (order[0]?.file === name) {
+      if (order[0]?.file === name && (o.ready?.() ?? true)) {
         let got = false;
         try {
           fs.writeFileSync(running, JSON.stringify({ ...record, since: new Date().toISOString() }), { flag: 'wx' });
@@ -137,25 +138,37 @@ export function exitQueue(h: QueueHandle): void {
   }
 }
 
-/** Returns once nothing heavy runs outside the queue and enough memory is free; refuses after the wait (or at once with noWait). */
-export function waitQuiet(o: { minFreeGB?: number; noWait?: boolean; say?: (l: string) => void } = {}): void {
-  if (process.env.WST_QUEUE_QUIET === '1') return;
+/**
+ * Whether nothing heavy runs outside the queue and enough memory is free, looked at once every 15 seconds; refuses
+ * after the wait (or at once with noWait).
+ */
+export function quietCheck(o: { minFreeGB?: number; noWait?: boolean; say?: (l: string) => void } = {}): () => boolean {
+  if (process.env.WST_QUEUE_QUIET === '1') return () => true;
   const rules = quietRules();
   const minFree = o.minFreeGB ?? rules.minFreeGB;
   const start = Date.now();
   let last = '';
-  for (;;) {
+  let lookedAt = 0;
+  return () => {
+    if (lookedAt && Date.now() - lookedAt < 15_000) return false;
+    lookedAt = Date.now();
     const reasons = heavyWork(processes(), dockerContainers(), rules, new Set([process.pid]));
     const free = freeMemoryGB();
     if (free < minFree) reasons.push(`only ${free.toFixed(1)} GB free, needs ${minFree}`);
-    if (!reasons.length) return;
+    if (!reasons.length) return true;
     const said = reasons.join('; ');
     if (o.noWait) throw new Refusal(`Not starting, the machine is busy: ${said}`);
     if (Date.now() - start > rules.maxWaitMinutes * 60_000) throw new Refusal(`Gave up after ${rules.maxWaitMinutes} minutes. Still busy: ${said}`);
     if (said !== last) o.say?.(`Waiting for the machine: ${said}`);
     last = said;
-    sleep(15_000);
-  }
+    return false;
+  };
+}
+
+/** Returns once nothing heavy runs outside the queue and enough memory is free; refuses after the wait (or at once with noWait). */
+export function waitQuiet(o: { minFreeGB?: number; noWait?: boolean; say?: (l: string) => void } = {}): void {
+  const quiet = quietCheck(o);
+  while (!quiet()) sleep(1_000);
 }
 
 /** The environment for a script the kernel runs: never the credit key (D18), whoever called. */
@@ -218,7 +231,9 @@ export function runQueuedJob(job: string, script: string, lang: 'bat' | 'sh', o:
   const t = localStamp();
   const stamp = `${t.slice(0, 10)}_${t.slice(11).replace(/:/g, '')}`;
   const log = path.join(logs, `${stamp}_${`${o.stream ?? 'master'} ${job}`.replace(/[^\w.-]+/g, '_')}.log`);
-  const handle = enterQueue(job, { ...o, log });
+  // It waits for a quiet machine first in line, not holding the queue: on 12/19 a Someday crawl took the queue,
+  // then waited 25 minutes for CI to end, and would have gone before the five High gates that came meanwhile.
+  const handle = enterQueue(job, { ...o, log, ready: quietCheck({ minFreeGB: o.minFreeGB, noWait: o.noWait, say: o.say }) });
   try {
     waitQuiet({ minFreeGB: o.minFreeGB, noWait: o.noWait, say: o.say });
     const started = new Date();
