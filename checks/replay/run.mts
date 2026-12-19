@@ -90,6 +90,19 @@ export function usesUi(script: string, uiPort: number): boolean {
 }
 
 /**
+ * A script's text with that of the scripts it imports from its own folder (`./lib.mjs`), and theirs: a break-it
+ * session's helpers often read REPLAY_UI_URL for every script (12/19: a replay importing it from lib.mjs got no
+ * ng serve, and ended "ERR_CONNECTION_REFUSED" with no result, twice).
+ */
+export function withLocalImports(script: string, seen = new Set<string>()): string {
+  if (seen.has(script) || !existsSync(script)) return '';
+  seen.add(script);
+  const text = readFileSync(script, 'utf8');
+  const local = [...text.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)['"](\.{1,2}\/[^'"]+)['"]/g)].map((m) => join(dirname(script), m[1]));
+  return [text, ...local.map((f) => withLocalImports(f, seen))].join('\n');
+}
+
+/**
  * The line a finished script gives. A script that couldn't connect, or couldn't load, while the server still
  * answers has shown nothing: an error, not a bug (the pilot, 12/15: 14 of them read as "reproduced" with no
  * site running). One that brought the server down has found something.
@@ -197,7 +210,7 @@ export async function main(argv: string[]): Promise<number> {
     if (built.status !== 0) { console.log('REPLAY error: the build failed'); return 2; }
     const stream = JSON.parse(readFileSync(join(folder, 'stream.json'), 'utf8').replace(/^\uFEFF/, '')) as { ui?: { port?: number } };
     const uiPort = stream.ui?.port ?? 0;
-    if (scripts.some((s) => usesUi(readFileSync(s, 'utf8'), uiPort))) {
+    if (scripts.some((s) => usesUi(withLocalImports(s), uiPort))) {
       if (await answers(uiPort)) {
         stopListener(uiPort, log);
         await new Promise((r) => setTimeout(r, 2000));

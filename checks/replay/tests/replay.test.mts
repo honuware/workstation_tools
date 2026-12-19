@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { doesNotCompile, onSlotDatabase, replayBuild, replayLine, stopListener, uiPortTaken, usesUi } from '../run.mts';
+import { doesNotCompile, onSlotDatabase, replayBuild, replayLine, stopListener, uiPortTaken, usesUi, withLocalImports } from '../run.mts';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -87,4 +87,15 @@ test("a co-dev slot's replay builds with its honuware mounted, like its own buil
   const seen: unknown[][] = [];
   replayBuild((...a: unknown[]) => { seen.push(a); return null; }, slot, 'C:/wt/ky/a');
   assert.deepEqual(seen[0], [slot.app, 'C:/wt/ky/a', 'ky-a-codev', 'C:/wt/server_components/a']);
+});
+
+test('a script whose helper reads REPLAY_UI_URL gets the site (12/19: lib.mjs held it, and the replay ended with no result)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'replay-imports-'));
+  writeFileSync(join(dir, 'lib.mjs'), "import './more.mjs';\nexport const UI = process.env.REPLAY_UI_URL || 'http://localhost:4240';\n");
+  writeFileSync(join(dir, 'more.mjs'), "import './lib.mjs';\n");
+  const script = join(dir, 'today.mjs');
+  writeFileSync(script, "import { UI, signIn } from './lib.mjs';\nawait signIn(UI);\n");
+  assert.equal(usesUi(withLocalImports(script), 4230), true);
+  writeFileSync(join(dir, 'api.mjs'), "import { execFileSync } from 'node:child_process';\nawait fetch(`${process.env.REPLAY_SERVER_URL}/api/me`);\n");
+  assert.equal(usesUi(withLocalImports(join(dir, 'api.mjs')), 4230), false);
 });
