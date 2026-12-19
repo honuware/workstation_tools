@@ -109,6 +109,29 @@ describe('filing', () => {
     expect(getItem('VAMP 11 Rooms').props).toMatchObject({ doc: w.doc, phase: 'Phase 7.10', depends_on: ['[[VAMP 10 Weekly]]'] });
   });
 
+  it("moves a note out of Filed once its work is done, and keeps it while a dropped item's replacement is unfinished (Mason, 12/19)", () => {
+    fs.mkdirSync(path.join(w.vault, 'Filed'), { recursive: true });
+    const write = (title: string, workItem: string): void => fs.writeFileSync(filed(title), ['---', 'fileClass: Filed issue', 'kind: Bug', 'ready: true', 'repo: "[[app]]"', `work_item: "[[${workItem}]]"`, '---', `# ${title}`, ''].join('\n'));
+    const done = path.join('Completed', '2026', '12');
+    writeItemNote(w, 'Fix Done', { status: 'completed' }, done);
+    writeItemNote(w, 'Fix Dup', { status: 'dropped', decision: 'Same as [[Fix Group]].' }, done);
+    writeItemNote(w, 'Fix Group', { status: 'active' }, 'Active');
+    writeItemNote(w, 'Fix Dropped', { status: 'dropped', decision: 'Not wanted.' }, done);
+    writeItemNote(w, 'Fix Running', { status: 'active' }, 'Active');
+    for (const [t, i] of [['Done', 'Fix Done'], ['Dup', 'Fix Dup'], ['Dropped', 'Fix Dropped'], ['Running', 'Fix Running']]) write(t, i);
+    expect(withLock(() => fileIssues(true)).sort()).toEqual([`would move Done: Filed → ${done}`, `would move Dropped: Filed → ${done}`]);
+    expect(fs.existsSync(filed('Done'))).toBe(true);
+    expect(withLock(() => fileIssues()).sort()).toEqual([`moved Done: Filed → ${done}`, `moved Dropped: Filed → ${done}`]);
+    expect(fs.readdirSync(path.join(w.vault, 'Filed')).sort()).toEqual(['Dup.md', 'Running.md']);
+    expect(fs.existsSync(path.join(w.vault, done, 'Done.md'))).toBe(true);
+    expect(listItems().map((i) => i.name)).not.toContain('Done');
+    // The group finishes, and tick moves it: its duplicate's note follows.
+    fs.renameSync(path.join(w.vault, 'Active', 'Fix Group.md'), path.join(w.vault, done, 'Fix Group.md'));
+    const group = path.join(w.vault, done, 'Fix Group.md');
+    fs.writeFileSync(group, setProperties(fs.readFileSync(group, 'utf8'), { status: 'completed' }));
+    expect(withLock(() => fileIssues())).toEqual([`moved Dup: Filed → ${done}`]);
+  });
+
   it('says on the note why one can\'t be queued, and queues it once that\'s put right', () => {
     const file = note({ status: 'completed', signed_off: true });
     change(file, '- [ ] File work item: Free', '- [x] File work item: Free');

@@ -3,6 +3,8 @@
 //      note in Filed\, where he adds what he wants.
 //   2. He ticks `ready` on it: the kernel makes a queued work item whose plan is that note.
 // He also makes one himself, with QuickAdd from the vault's Templates\Bug.md or Feature.md: step 2 is the same.
+//   3. Once its work is done, the note moves out of Filed\ to its work item's folder in Completed\, so Filed\ shows
+//      only what's new or still being worked on (Mason, 12/19).
 import fs from 'node:fs';
 import path from 'node:path';
 import { FINISHED, getRepo, listFindings, listItems, prop } from './items.ts';
@@ -150,7 +152,40 @@ export function fileIssues(dry = false): string[] {
     const text = lines.join(nl);
     if (!dry && text !== item.text) writeNoteBody(item, () => text);
   }
-  return [...out, ...queueReady(dry)];
+  return [...out, ...queueReady(dry), ...retireFiled(dry)];
+}
+
+/**
+ * Moves each filed note whose work is done out of Filed\, next to the item that finished it in Completed\. Mason,
+ * 12/19: 73 of Filed's notes were for finished items, and the new ones were hard to find among them. A dropped item
+ * is followed to the one its decision names (a duplicate, or one folded into a group): while that one is unfinished,
+ * the note stays, as `knownIssues` reads it there.
+ */
+function retireFiled(dry: boolean): string[] {
+  if (!fs.existsSync(filedDir())) return [];
+  const byName = new Map(listItems().map((i) => [i.name, i]));
+  const completed = path.join(workVault(), 'Completed');
+  const out: string[] = [];
+  for (const f of fs.readdirSync(filedDir()).filter((x) => x.endsWith('.md'))) {
+    const file = path.join(filedDir(), f);
+    const note = readNote(file);
+    if (asString(note.props.fileClass) !== 'Filed issue' || !asString(note.props.work_item)) continue;
+    let at = byName.get(linkTarget(note.props.work_item));
+    for (let hop = 0; hop < 5 && at && prop(at, 'status') === 'dropped'; hop++) {
+      const next = byName.get(linkTarget(prop(at, 'decision').match(/\[\[([^\]|]+)/)?.[1] ?? ''));
+      if (!next) break;
+      at = next;
+    }
+    if (!at || !FINISHED.has(prop(at, 'status'))) continue;
+    const folder = path.dirname(at.path);
+    // Only where tick has put the finished item; it isn't there yet on the tick that finishes it.
+    if (path.relative(completed, folder).startsWith('..')) continue;
+    const target = path.join(folder, f);
+    if (fs.existsSync(target)) continue;
+    out.push(`${dry ? 'would move' : 'moved'} ${path.basename(f, '.md')}: Filed → ${path.relative(workVault(), folder)}`);
+    if (!dry) fs.renameSync(file, target);
+  }
+  return out;
 }
 
 function repoExists(name: string): boolean {
