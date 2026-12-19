@@ -122,6 +122,19 @@ function runClause(command: string, cwd: string, ctx: StageContext): { code: num
   return { code: r.status ?? 1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
 }
 
+/**
+ * What a failed command said, for its verdict: every line up to SAID_LINES, else the last SAID_LINES and how many
+ * came before. A `wst check` prints each problem it found, and a stage that sees only some of them fixes those and
+ * spends its next attempt on the ones it wasn't shown (run 12/18: the packet's ## Walkthrough line was hidden behind
+ * ## Gates' three, and the item blocked on it).
+ */
+const SAID_LINES = 20;
+export function whatItSaid(output: string): string {
+  const lines = output.trim().split(/\r?\n/).filter((l) => l.trim());
+  if (lines.length <= SAID_LINES) return lines.join(' / ');
+  return [`(${lines.length - SAID_LINES} lines before)`, ...lines.slice(-SAID_LINES)].join(' / ');
+}
+
 export function checkCommand(c: Criterion, ctx: StageContext): Verdict {
   let clauses;
   try {
@@ -135,7 +148,7 @@ export function checkCommand(c: Criterion, ctx: StageContext): Verdict {
     if (filled.missing.length) return { id: c.id, kind: c.kind, ok: false, why: `{${filled.missing.join('}, {')}} has no value, so \`${clause.command}\` can't run` };
     const r = runClause(filled.text, cwd, ctx);
     const out = r.stdout.trim();
-    const said = (r.stderr || r.stdout).trim().split(/\r?\n/).slice(-3).join(' / ');
+    const said = whatItSaid(r.stderr || r.stdout);
     const e = clause.expect;
     if (e === 'ok' && r.code !== 0) return { id: c.id, kind: c.kind, ok: false, why: `\`${filled.text}\` exited ${r.code}${said ? `: ${said}` : ''}` };
     if (e === 'fails' && r.code === 0) return { id: c.id, kind: c.kind, ok: false, why: `\`${filled.text}\` succeeded; it should fail` };

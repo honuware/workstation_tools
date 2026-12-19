@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CriterionError, fillCommand, fillPlaceholders, isDoneWhenLine, parseCommand, parseDoneWhen, parseTrace, partHappened, splitCommand, toolCalls } from './criteria.ts';
 import type { ToolCall } from './criteria.ts';
-import { checkTrace, docProblems, judgeVerdict, restoreLineEndings, runFilesWritten, runJudge, ruleFor, toolCallEvidence } from './validator.ts';
+import { checkTrace, docProblems, judgeVerdict, restoreLineEndings, runFilesWritten, runJudge, ruleFor, toolCallEvidence, whatItSaid } from './validator.ts';
 
 describe("the judge's tool-calls.txt", () => {
   // Native paths: the gate runs on Linux too, where a C:\ path is one name.
@@ -359,5 +359,26 @@ describe("the prompts' command criteria", () => {
     expect(broken).toEqual([]);
     expect(splitCommand(fillCommand('wst check summary --doc "{doc}" --phase {phase} --x {run}\\a.md', { doc: 'C:\\a b\\P.md', phase: 'Phase 3', run: 'R S' }).text))
       .toEqual(['wst', 'check', 'summary', '--doc', 'C:\\a b\\P.md', '--phase', 'Phase 3', '--x', `R S${path.sep === '/' ? '/' : '\\'}a.md`]);
+  });
+});
+
+describe("a failed command's verdict", () => {
+  it('shows every problem a check printed, not only its last three lines', () => {
+    // 12/18: `wst check packet` printed the ## Walkthrough problem and ## Gates' three lines; the verdict showed only ## Gates.
+    const packet = [
+      '## Walkthrough isn\'t run-2 as walkthrough.md lays it out; first difference at its line 5: expected "Spelling: nothing unknown in 2 changed files.", found "### Part A".',
+      "## Gates isn't the queue's record; it should read:",
+      '- knottyyoga ui Linux: 5966 passed (on `51a50fba`; nothing it covers has changed since)',
+      '- knottyyoga Linux (pinned 4646999): 6970 passed (on `2a7fda94`)',
+    ].join('\n');
+    const said = whatItSaid(packet);
+    expect(said).toContain('## Walkthrough isn\'t run-2');
+    expect(said).toContain('(on `2a7fda94`)');
+  });
+
+  it('keeps the end of a long output and says how much came before', () => {
+    const said = whatItSaid(Array.from({ length: 50 }, (_, i) => `line ${i}`).join('\n'));
+    expect(said).toMatch(/^\(30 lines before\) \/ line 30 \//);
+    expect(said).toMatch(/line 49$/);
   });
 });
