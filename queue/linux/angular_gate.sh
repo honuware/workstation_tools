@@ -3,6 +3,7 @@
 # mounted read-only at /src and copied to /work without node_modules or build output.
 #   GATE_CHROMIUM    1 to install Chromium (Karma needs it; Vitest doesn't)
 #   GATE_STEP_1..n   "name=command", run in order; each prints "STEP <name> exit=<code>"
+#   GATE_INCLUDE     a spec file or glob (wst gate --filter): only the step named test runs, on those specs
 pkgs=rsync
 [ "$GATE_CHROMIUM" = 1 ] && pkgs="rsync chromium"
 apt-get update -qq > /dev/null && apt-get install -y -qq --no-install-recommends $pkgs > /dev/null
@@ -28,6 +29,10 @@ while true; do
   [ -z "$step" ] && break
   name="${step%%=*}"
   command="${step#*=}"
+  if [ -n "$GATE_INCLUDE" ]; then
+    [ "$name" != test ] && { i=$((i + 1)); continue; }
+    case "$command" in npm\ *) command="$command -- --include=$GATE_INCLUDE" ;; *) command="$command --include=$GATE_INCLUDE" ;; esac
+  fi
   bash -c "$command"
   code=$?
   echo "STEP $name exit=$code"

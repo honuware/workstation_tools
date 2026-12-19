@@ -1,6 +1,6 @@
 // The build queue and `wst gate` (8.3): the order jobs run in, the gates read from a repo note, two
 // gates started at once running one after the other (Done when C3), and `wst replay` (C5).
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -223,6 +223,36 @@ describe("a closer's gates check", () => {
     expect(gatesPassedOn([row('ky-linux'), row('ky-ui-linux')], 'de36afcc', ky).ok).toBe(true);
     expect(gatesPassedOn([row('ky-linux')], 'de36afcc', ky)).toEqual({ ok: false, why: 'not run on de36afc: ky-ui-linux' });
     expect(gatesPassedOn([row('ky-linux'), row('ky-ui-linux', false)], 'de36afcc', ky).ok).toBe(false);
+  });
+});
+
+describe('one spec file through the queue (12/19: a stage ran Karma by hand to try one, holding the second lane)', () => {
+  it("fills every Angular Linux gate's filter, and only when there is one", () => {
+    const w = makeWorld();
+    const template = path.join(import.meta.dirname, '..', '..', 'vault', 'template', 'Repos');
+    for (const file of fs.readdirSync(template).filter((x) => x.endsWith('.md'))) fs.copyFileSync(path.join(template, file), path.join(w.vault, 'Repos', file));
+    const c = loadGates();
+    for (const name of ['ky-ui-linux', 'cf-ui-linux', 'hwui-linux']) {
+      const gate = c.gates.get(name)!;
+      const filled = fillScript(c, gate, streamSettings(null), { filter: 'src/app/portal/payroll/*.spec.ts' });
+      expect(filled, name).toContain(' -e "GATE_INCLUDE=src/app/portal/payroll/*.spec.ts" -e ');
+      expect(fillScript(c, gate, streamSettings(null)), name).not.toContain('GATE_INCLUDE');
+    }
+  });
+
+  it('runs only the test step, on the specs asked for', () => {
+    const script = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'queue', 'linux', 'angular_gate.sh'), 'utf8').replace(/\r\n/g, '\n');
+    // The step loop alone: setup and npm ci need a container.
+    const loop = script.slice(script.indexOf('failed=0'));
+    const run = (env: Record<string, string>): string => {
+      const r = spawnSync('bash', ['-c', loop], { encoding: 'utf8', env: { ...process.env, ...env }, windowsHide: true });
+      return r.stdout.replace(/\r/g, '');
+    };
+    const steps = { GATE_STEP_1: 'test=echo ng test', GATE_STEP_2: 'lint=echo lint', GATE_STEP_3: 'npmtest=echo npm' };
+    expect(run(steps)).toBe('ng test\nSTEP test exit=0\nlint\nSTEP lint exit=0\nnpm\nSTEP npmtest exit=0\n');
+    expect(run({ ...steps, GATE_INCLUDE: 'src/a.spec.ts' })).toBe('ng test --include=src/a.spec.ts\nSTEP test exit=0\n');
+    expect(run({ GATE_STEP_1: 'test=npm test', GATE_INCLUDE: 'src/a.spec.ts' }).split('\n').at(-2)).toBe('STEP test exit=1');
+    expect(run({ GATE_STEP_1: 'test=echo npm', GATE_INCLUDE: 'x' })).toBe('npm --include=x\nSTEP test exit=0\n');
   });
 });
 

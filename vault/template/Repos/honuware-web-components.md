@@ -33,6 +33,7 @@ The build queue (`wst gate`, plan 8.3) reads this section: it fills in the place
 | `{repo_folder}` | The honuware-web-components checkout being built (the Angular workspace is the repo's root) | stream.json `repos.honuware-web-components` in a slot; without a stream.json, this note's `folder` |
 | `{repo_folder_docker}` | `{repo_folder}` with each `\` turned into `/` and no trailing slash | Derived |
 | `{npm_cache_volume}` | The npm cache volume | stream.json `linuxVolumes.npm-cache`; default `workstation-tools-npm-cache` (machine-wide) |
+| `{karma_filter}` | With a test filter (`wst gate <ui gate> --filter <spec file or glob>`): a space, then `-e "GATE_INCLUDE=` and the filter and `"`; `angular_gate.sh` then runs only the `test` step, on those specs. Otherwise nothing | The caller (`wst gate --filter`) |
 | `{cpus}` | How many CPUs a build may use | stream.json `cpus`; default `12` (machine setting, measured in the plan's 0.2) |
 | `{cpuset}` | `0-` followed by `{cpus}` minus one (`0-11`) | Derived |
 | `{stream}` | The stream's name | stream.json `name`; without a stream.json, `master` |
@@ -82,7 +83,7 @@ exit /b %FAILED%
 
 ```bat
 @echo off
-docker run --rm --name {container} --cpuset-cpus={cpuset} -v "{repo_folder_docker}:/src:ro" -v "{tools_folder_docker}/queue/linux:/tools:ro" -v {npm_cache_volume}:/root/.npm -e GATE_CHROMIUM=1 -e "GATE_STEP_1=test=npm test" -e "GATE_STEP_2=lint=npm run lint" -e "GATE_STEP_3=build=npm run build" node:22-bookworm bash /tools/angular_gate.sh
+docker run --rm --name {container} --cpuset-cpus={cpuset} -v "{repo_folder_docker}:/src:ro" -v "{tools_folder_docker}/queue/linux:/tools:ro" -v {npm_cache_volume}:/root/.npm{karma_filter} -e GATE_CHROMIUM=1 -e "GATE_STEP_1=test=npm test" -e "GATE_STEP_2=lint=npm run lint" -e "GATE_STEP_3=build=npm run build" node:22-bookworm bash /tools/angular_gate.sh
 ```
 
 ### Count patterns

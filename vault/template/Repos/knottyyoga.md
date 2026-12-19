@@ -48,6 +48,7 @@ The build queue (`wst gate`, plan 8.3) reads this section: it fills in the place
 | `{tools_folder_docker}` | workstation_tools' folder, slash form (`C:/Users/mason/source/repos/workstation_tools`) | The folder `gate.ps1` runs from (the `workstation_tools` note's `folder`) |
 | `{vsdevcmd}` | `C:\Program Files\Microsoft Visual Studio\18\Community\Common7\Tools\VsDevCmd.bat` | Machine setting |
 | `{filter_arg}` | With a test filter: a space, then `--gtest_filter=` and the filter. Otherwise nothing | The caller (`wst gate --filter`) |
+| `{karma_filter}` | With a test filter (`wst gate <ui gate> --filter <spec file or glob>`): a space, then `-e "GATE_INCLUDE=` and the filter and `"`; `angular_gate.sh` then runs only the `test` step, on those specs. Otherwise nothing | The caller (`wst gate --filter`) |
 | `{tools_folder}` | workstation_tools' folder, as it is | The folder `wst` runs from |
 | `{asan_volume}` | The sanitizer build volume: `knottyyoga-linux-build-asan` | stream.json `linuxVolumes.knottyyoga-asan`; else that default |
 | `{night_slot}` | The slot a night check or a replay runs in: the stream.json's folder, else slot `b` (`C:\Users\mason\wt\ky\b`) | stream.json; the replay's `--slot` |
@@ -172,7 +173,7 @@ exit /b %FAILED%
 
 ```bat
 @echo off
-docker run --rm --name {container} --cpuset-cpus={cpuset} -v "{repo_folder_docker}/ui:/src:ro" -v "{tools_folder_docker}/queue/linux:/tools:ro" -v {npm_cache_volume}:/root/.npm -e GATE_CHROMIUM=1 -e "GATE_STEP_1=test=npx ng test --watch=false --browsers=ChromeHeadlessNoSandbox" -e "GATE_STEP_2=tools=npm run test:tools" -e "GATE_STEP_3=build=npx ng build" -e "GATE_STEP_4=lint=npx ng lint" node:22-bookworm bash /tools/angular_gate.sh
+docker run --rm --name {container} --cpuset-cpus={cpuset} -v "{repo_folder_docker}/ui:/src:ro" -v "{tools_folder_docker}/queue/linux:/tools:ro" -v {npm_cache_volume}:/root/.npm{karma_filter} -e GATE_CHROMIUM=1 -e "GATE_STEP_1=test=npx ng test --watch=false --browsers=ChromeHeadlessNoSandbox" -e "GATE_STEP_2=tools=npm run test:tools" -e "GATE_STEP_3=build=npx ng build" -e "GATE_STEP_4=lint=npx ng lint" node:22-bookworm bash /tools/angular_gate.sh
 ```
 
 ### Count patterns

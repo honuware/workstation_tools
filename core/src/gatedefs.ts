@@ -256,6 +256,8 @@ export function fillScript(catalog: Catalog, gate: GateDef, s: StreamSettings, o
     tools_folder_docker: dockerPath(toolsDir()),
     tools_linux_docker: dockerPath(path.join(toolsDir(), 'queue', 'linux')),
     filter_arg: o.filter ? ` --gtest_filter=${o.filter}` : '',
+    // An Angular gate's filter: one spec file or a glob, its test step only (12/19: a stage ran Karma by hand to try one).
+    karma_filter: o.filter ? ` -e "GATE_INCLUDE=${o.filter}"` : '',
     night_slot: s.file ? path.dirname(s.file) : path.join(worktreeRoot(), note.shortName, 'b'),
   };
   // A "Filled with" cell that is one code span is a template of other placeholders (build_folder) or a value (vsdevcmd).
