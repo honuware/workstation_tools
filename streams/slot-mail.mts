@@ -108,7 +108,7 @@ export async function startMailpit(slot: string, log: (line: string) => void = c
   docker(runArguments(slot));
   const url = `http://${MAIL_HOST}:${ports.web}/livez`;
   for (let i = 0; i < 60; i++) {
-    try { if ((await fetch(url)).ok) { log(`Mailpit ${containerName(slot)}: mail in at ${MAIL_HOST}:${ports.smtp}, web page and API at http://${MAIL_HOST}:${ports.web}`); return ports; } } catch { /* not up yet */ }
+    try { if ((await fetch(url, { signal: AbortSignal.timeout(3000) })).ok) { log(`Mailpit ${containerName(slot)}: mail in at ${MAIL_HOST}:${ports.smtp}, web page and API at http://${MAIL_HOST}:${ports.web}`); return ports; } } catch { /* not up yet */ }
     await new Promise((r) => setTimeout(r, 500));
   }
   throw new Error(`${containerName(slot)} didn't answer at ${url} within 30 seconds.`);

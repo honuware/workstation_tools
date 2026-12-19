@@ -4,6 +4,27 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { doesNotCompile, onSlotDatabase, replayBuild, replayLine, stopListener, uiPortTaken, usesUi } from '../run.mts';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+test('a replay waiting only on an unreferenced timer is held open until the wait ends (12/18: exit 0, no REPLAY line)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'keepalive-'));
+  const run = pathToFileURL(join(import.meta.dirname, '..', 'run.mts')).href;
+  const child = (held: boolean): string => {
+    const file = join(dir, `${held}.mts`);
+    const wait = 'new Promise<string>((r) => { setTimeout(() => r("settled"), 300).unref(); })';
+    writeFileSync(file, held
+      // As run.mts awaits: through .then, not a top-level await (which Node ends with exit 13, not silently).
+      ? `const { keepAlive } = await import('${run}');\nkeepAlive(() => ${wait}).then((v) => console.log(v));\n`
+      : `${wait}.then((v) => console.log(v));\n`);
+    return execFileSync(process.execPath, ['--no-warnings', '--experimental-strip-types', file], { encoding: 'utf8', timeout: 30_000 }).trim();
+  };
+  assert.equal(child(false), '', 'unheld, Node ends the process before the timer fires');
+  assert.equal(child(true), 'settled');
+});
 
 test('a script that reads REPLAY_UI_URL gets the site, whichever slot its fallback names', () => {
   const inSlotB = "const BASE = process.env.REPLAY_UI_URL || 'http://localhost:4220';";

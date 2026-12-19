@@ -159,6 +159,18 @@ export function replayBuild<T>(build: (app: SlotOf['app'], folder: string, volum
   return build(slot.app, folder, slot.volume, slot.honuware);
 }
 
+/**
+ * Runs the work with the process held open until it settles. Node ends a process whose event loop has nothing
+ * left to wait on, with exit code 0 and no output, even while a promise is still pending: on 12/18 every replay of
+ * several scripts ended that way while the slot's Mailpit started (a fetch to a port Docker was still opening, with
+ * only AbortSignal.timeout's unreferenced timer behind it), printed no REPLAY line, skipped its clean-up, and the
+ * gate read exit 0. Held open, the pending wait times out and the replay goes on, or says what stopped it.
+ */
+export async function keepAlive<T>(work: () => Promise<T>): Promise<T> {
+  const hold = setInterval(() => {}, 60_000);
+  try { return await work(); } finally { clearInterval(hold); }
+}
+
 export async function main(argv: string[]): Promise<number> {
   const folder = option(argv, 'slot');
   const scripts = option(argv, 'script').split('|').filter(Boolean);
@@ -220,5 +232,8 @@ export async function main(argv: string[]): Promise<number> {
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
+  let settled = false;
+  // Never again an exit 0 with no REPLAY line: whatever ends the process before main has, says so and exits 2.
+  process.on('exit', (code) => { if (!settled) { console.log('REPLAY error: the replay ended before it had a result'); process.exitCode = code || 2; } });
+  keepAlive(() => main(process.argv.slice(2))).then((code) => { settled = true; process.exitCode = code; }, (e) => { settled = true; console.log(`REPLAY error: ${(e as Error).message.split(/\r?\n/)[0]}`); process.exitCode = 2; });
 }
