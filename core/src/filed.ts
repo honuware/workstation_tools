@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { FINISHED, getRepo, listFindings, listItems, prop } from './items.ts';
 import type { Item } from './items.ts';
-import { writeNoteBody } from './kernel.ts';
+import { flags, writeNoteBody } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { displayTime } from './paths.ts';
 import { workVault } from './paths.ts';
@@ -175,12 +175,19 @@ function queueReady(dry: boolean): string[] {
       if (dry) { out.push(`would queue: ${title}`); continue; }
       before = note.text;
       const from = listItems().find((i) => i.name === linkTarget(note.props.filed_from));
-      const args: Args = { _: [], name: `${asString(note.props.kind) === 'Feature' ? 'Build' : 'Fix'} ${title}`, repo: linkTarget(note.props.repo), doc: file, phase: '1' };
+      // A note may point at a phase of a plan doc instead of carrying its own plan, with the item's name and what the
+      // phase's Touches line gives (12/19: VAMP's priority 2 phases, made ready to queue but not queued).
+      const own = (k: string): string => asString(note.props[k]);
+      const many = (k: string): string[] => (Array.isArray(note.props[k]) ? (note.props[k] as unknown[]).map((x) => linkTarget(String(x))).filter(Boolean) : own(k) ? [linkTarget(own(k))] : []);
+      const args: Args = { _: [], name: own('name') || `${own('kind') === 'Feature' ? 'Build' : 'Fix'} ${title}`, repo: linkTarget(note.props.repo), doc: own('doc') || file, phase: own('phase') || '1' };
+      if (own('project')) args.project = linkTarget(own('project'));
+      for (const [prop, flag] of [['depends_on', 'depends-on'], ['hot_files', 'hot-files'], ['append_only', 'append-only']] as const) if (many(prop).length) args[flag] = many(prop);
+      if (asBool(note.props.needs_migration)) args['needs-migration'] = true;
       if (asString(note.props.priority)) args.priority = asString(note.props.priority);
       // Workflow.md § Small items: a bug is small unless the note says `size: full`; a feature is full unless it says small.
       args.size = asString(note.props.size) || (asString(note.props.kind) === 'Feature' ? 'full' : 'small');
       // What was noticed may be in code that isn't merged yet.
-      if (from && !ENDED.has(prop(from, 'status'))) args['depends-on'] = from.name;
+      if (from && !ENDED.has(prop(from, 'status'))) args['depends-on'] = [...flags(args, 'depends-on'), from.name];
       const name = createTask(args);
       writeText(file, setProperties(before, { work_item: `[[${name}]]`, problem: '' }), before);
       out.push(`queued: ${name}`);

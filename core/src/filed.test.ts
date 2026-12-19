@@ -97,6 +97,18 @@ describe('filing', () => {
     expect(prop(readNote(filed('The menu hides')) as never, 'work_item')).toBe('[[Fix The menu hides]]');
   });
 
+  it("queues a note that points at a plan doc's phase, with its name, project, dependencies, hot files and migration (12/19: VAMP's P2)", () => {
+    fs.mkdirSync(path.join(w.vault, 'Filed'), { recursive: true });
+    const write = (title: string, props: string[]): void => fs.writeFileSync(filed(title), ['---', 'fileClass: Filed issue', 'kind: Feature', 'ready: false', 'repo: "[[app]]"', ...props, '---', `# ${title}`, '', 'The plan is the phase named above.', ''].join('\n'));
+    write('VAMP 10 Weekly', ['name: VAMP 10 Weekly', `doc: ${JSON.stringify(w.doc)}`, 'phase: Phase 7.9', 'needs_migration: true', 'hot_files:', '  - create_database.cpp', '  - web_app.cpp', 'append_only:', '  - create_database.cpp']);
+    write('VAMP 11 Rooms', ['name: VAMP 11 Rooms', `doc: ${JSON.stringify(w.doc)}`, 'phase: Phase 7.10', 'depends_on:', '  - "[[VAMP 10 Weekly]]"']);
+    expect(withLock(() => fileIssues())).toEqual([]);
+    for (const t of ['VAMP 11 Rooms', 'VAMP 10 Weekly']) fs.writeFileSync(filed(t), setProperties(fs.readFileSync(filed(t), 'utf8'), { ready: true }));
+    expect(withLock(() => fileIssues()).sort()).toEqual(['queued: VAMP 10 Weekly', 'queued: VAMP 11 Rooms']);
+    expect(getItem('VAMP 10 Weekly').props).toMatchObject({ doc: w.doc, phase: 'Phase 7.9', needs_migration: true, hot_files: ['create_database.cpp', 'web_app.cpp'], append_only: ['create_database.cpp'] });
+    expect(getItem('VAMP 11 Rooms').props).toMatchObject({ doc: w.doc, phase: 'Phase 7.10', depends_on: ['[[VAMP 10 Weekly]]'] });
+  });
+
   it('says on the note why one can\'t be queued, and queues it once that\'s put right', () => {
     const file = note({ status: 'completed', signed_off: true });
     change(file, '- [ ] File work item: Free', '- [x] File work item: Free');
