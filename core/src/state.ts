@@ -86,8 +86,11 @@ export function planStage(item: Item, items: Item[], requested: string): Plan {
       if (under) throw new Refusal(`${under.name} is being merged into ${repo}; merges in ${repo} go one at a time.`);
       const held = items.find((i) => i.name !== item.name && linkTarget(i.props.repo) === repo && mergedUnpushed(i));
       if (held) throw new Refusal(`${held.name} is merged into ${repo} but not pushed (${prop(held, 'blocked_reason')}); a merge on top of it couldn't be pushed either.`);
-      const merging = holdersOf(`merge:${repo}`, item.name, items);
-      if (merging.length) throw new Refusal(`${merging[0].name}'s push to ${repo} isn't green yet; merges in ${repo} wait for it.`);
+      // A pushed merge whose CI is still running doesn't hold the line (12/18): the next push's pipeline covers its
+      // commits too (GitLab cancels the older one), and the ci stage judges a superseded push by it. A red or
+      // blocked one does: what's pushed on top of a failing master would fail with it.
+      const merging = holdersOf(`merge:${repo}`, item.name, items).filter((h) => !(prop(h, 'status') === 'active' && prop(h, 'stage') === 'ci' && prop(h, 'ci_state') !== 'red'));
+      if (merging.length) throw new Refusal(`${merging[0].name}'s push to ${repo} isn't green (${prop(merging[0], 'blocked_reason') || prop(merging[0], 'status')}); merges in ${repo} wait until it is.`);
       plan = { stage: 'merge', status: 'active', key: 'signedOff', values: {} };
     } else throw new Refusal(`${item.name} is waiting for you: no unticked tweaks, and not signed off.`);
   } else if (status === 'waiting-options' && stage === 'build') {

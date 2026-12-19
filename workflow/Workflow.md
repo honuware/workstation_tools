@@ -181,7 +181,7 @@ Only the kernel pushes, in `submitMerge`, and only when all of these hold. Other
 4. `git rev-list origin/{main}..HEAD` lists only the merge commit, the item's own commits and fix-up commits made by the merge stage on top. Anything else (Mason's unpushed commits, say) holds the push.
 5. Mason's checkout was fast-forwarded to it, or the merge is kept on `{branch}-merged`.
 
-Then: `git push origin <commit>:refs/heads/{main}`, never with `--force`, never a tag. A refused push (the remote moved) isn't retried: the item is blocked with git's message. The pushed commit is recorded as `pushed_commit`, the item holds the claim `merge:{repo}` until its `ci` stage is green, and the next merge in that repo waits for it.
+Then: `git push origin <commit>:refs/heads/{main}`, never with `--force`, never a tag. A refused push (the remote moved) isn't retried: the item is blocked with git's message. The pushed commit is recorded as `pushed_commit`, the item holds the claim `merge:{repo}` until its `ci` stage is green. The next merge in that repo doesn't wait for the green (12/18): it starts once this one is pushed, and its own push's pipeline covers both, GitLab cancelling the older one; the `ci` stage then judges a superseded push by the newest `{main}` pipeline that contains it. A push whose CI is red, or that's blocked, does hold the next merge.
 
 ## Budgets
 

@@ -7,11 +7,13 @@ The kernel pushed `{pushed_commit}` to `{main}` of `{repo}` ({host}). Check its 
 1. **Find the pipeline for exactly `{pushed_commit}`:**
    - GitHub: `gh run list --commit {pushed_commit} --json databaseId,name,status,conclusion,url` (in `{repo_folder}`).
    - GitLab: `glab ci list --sha {pushed_commit} --output json` (in `{repo_folder}`), or `glab api "projects/:id/pipelines?sha={pushed_commit}"`.
-   No pipeline yet, and the push was less than 10 minutes ago: it's `running`. No pipeline after 10 minutes, and the repo note's `## Git` says a push starts CI: it's `red`, with "no pipeline started".
+   No pipeline yet, and the push was less than 10 minutes ago: it's `running`. No pipeline after 10 minutes, and the repo note's `## Git` says a push starts CI: it's `red`, with "no pipeline started", unless it was superseded (below).
+
+   **Superseded.** The next merge is pushed without waiting for this one's CI, and GitLab then cancels the older `{main}` pipeline (or never starts it). So when the pipeline for `{pushed_commit}` was cancelled, or none started and `{main}` has moved past it: list `{main}`'s pipelines newest first (`glab ci list --branch {main} --output json`, or `gh run list --branch {main} --json databaseId,headSha,status,conclusion,url`), take the newest whose commit contains `{pushed_commit}` (`git -C {repo_folder} merge-base --is-ancestor {pushed_commit} <its commit>` succeeds; `git -C {repo_folder} fetch` first if the commit isn't known there), and judge by that one: it ran on this push's code too. Name both pipelines in the `## CI` line.
 2. **Its state:**
    - every run or job finished and succeeded: `green`. A manual job nobody started (GitLab's `manual` status, while the pipeline itself reports `success`) is one the push didn't run: it's on demand, so it doesn't count either way. Say in the `## CI` line that it was left manual;
    - any still queued or running: `running`;
-   - any failed or was cancelled: `red`. Read the failing job's log (`gh run view <id> --log-failed`, or `glab ci trace <job id>`) and find its first error. Have `wst-workflow:gate-log-reader` read it if it's long.
+   - any failed, or was cancelled other than by a later push (above): `red`. Read the failing job's log (`gh run view <id> --log-failed`, or `glab ci trace <job id>`) and find its first error. Have `wst-workflow:gate-log-reader` read it if it's long.
 3. **Write a line** under `## CI` in the note: the time, the pipeline's link, the state, and for `red` the failing job and its first error.
 4. **Once green:** delete the merged branch, `git -C {repo_folder} branch -d {branch}` (only `-d`: git refuses if it isn't merged).
 5. **Close:** `wst submitCi --state green`, `running` or `red`.
@@ -19,7 +21,7 @@ The kernel pushed `{pushed_commit}` to `{main}` of `{repo}` ({host}). Check its 
 ## Rules
 
 - **ci.R1 Read only.** Never rerun, cancel or retry a pipeline, and never write to GitHub or GitLab. *(check: guard G16)*
-- **ci.R2 Only the pipeline for `{pushed_commit}`.** *(check: judge C2)*
+- **ci.R2 Only the pipeline for `{pushed_commit}`,** or, when a later push superseded it, the newest `{main}` pipeline whose commit contains it. *(check: judge C2)*
 - **ci.R3 Never call it green unless every job succeeded.** A manual job nobody started, in a pipeline that itself reports `success`, wasn't run and doesn't count; a job that is still `manual` while the pipeline is `manual` or `blocked` waits on it, so it's `running`. *(check: judge C2)*
 
 Plus `common.md`'s rules (you have no slot: R1 is about `{repo_folder}`, which you only read).

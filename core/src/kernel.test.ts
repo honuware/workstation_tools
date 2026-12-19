@@ -509,6 +509,20 @@ describe('a closer', () => {
     expect(planStage(item('Second'), listItems(), '').stage).toBe('merge');
   });
 
+  it("starts the next merge while a pushed one's CI runs, and not once it's red or blocked (12/18)", () => {
+    const signed = { status: 'for-you', stage: 'design', stage_state: 'done', signed_off: true, base: 'master' };
+    writeItemNote(w, 'First', { ...signed, branch: 'claude/app/first', status: 'active', stage: 'ci', stage_state: 'pending', ci_state: 'running', holds: ['merge:app'] }, 'Active');
+    writeItemNote(w, 'Second', { ...signed, branch: 'claude/app/second' }, 'For you');
+    expect(planStage(item('Second'), listItems(), '').stage).toBe('merge');
+    const file = item('First').path;
+    fs.writeFileSync(file, setProperties(fs.readFileSync(file, 'utf8'), { status: 'blocked', ci_state: 'red', stage_state: 'done', blocked_reason: 'CI failed on abc1234 after the push' }));
+    expect(() => planStage(item('Second'), listItems(), '')).toThrow(/First's push to app isn't green \(CI failed on abc1234 after the push\)/);
+    fs.writeFileSync(file, setProperties(fs.readFileSync(file, 'utf8'), { status: 'blocked', ci_state: 'running', blocked_reason: "CI hasn't finished after two hours" }));
+    expect(() => planStage(item('Second'), listItems(), '')).toThrow(/First's push to app isn't green/);
+    fs.writeFileSync(file, setProperties(fs.readFileSync(file, 'utf8'), { status: 'completed', ci_state: 'green', holds: [] }));
+    expect(planStage(item('Second'), listItems(), '').stage).toBe('merge');
+  });
+
   it('goes back to the stage it came from when a restack is started a second time', () => {
     task('Beta 1');
     startBuild('Beta 1');
