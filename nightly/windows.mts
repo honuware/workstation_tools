@@ -163,7 +163,9 @@ function prepareWorktree(note: RepoNote, folder: string, commit: string, log: (l
     log(`  making the night worktree ${folder}`);
     git(note.folder, ['worktree', 'add', '--detach', folder, commit]);
   } else {
-    git(folder, ['checkout', '--detach', '--quiet', commit]);
+    // --force: the night worktree holds nothing of anyone's. From 12/15 to 12/18 files git only thought changed (their line
+    // endings) made a plain checkout refuse, and every night stopped here before knottyyoga's build, silently.
+    git(folder, ['checkout', '--detach', '--force', '--quiet', commit]);
   }
   const streamFile = join(folder, 'stream.json');
   if (!existsSync(streamFile)) {
@@ -196,7 +198,17 @@ export async function runNight(o: Options, log: (l: string) => void = console.lo
     }
     const gates = r.gates.filter((g) => !o.gates || o.gates.includes(g));
     if (o.dryRun) { log(`  would run, at priority ${PRIORITY}, in ${folder}: ${gates.map((g) => `wst gate ${g}`).join(', then ')}`); continue; }
-    prepareWorktree(note, folder, commit, log);
+    try {
+      prepareWorktree(note, folder, commit, log);
+    } catch (e) {
+      // The tick starts this run with no output to read: what stopped it goes where Mason looks, and the next repo still runs.
+      const why = ((e as Error).message || String(e)).split(/\r?\n/).filter(Boolean).slice(0, 3).join(' ');
+      failures++;
+      log(`  couldn't run: ${why}`);
+      appendNightResult(o.vault, { check: CHECK, repo: r.repo, commit, status: 'failed', summary: `couldn't run: ${why}` }, now());
+      holdNotification(o.held, `Windows nightly ${r.repo}`, `Windows nightly: ${r.repo} couldn't run on ${short}: ${why.slice(0, 160)}`, now());
+      continue;
+    }
     if (r.ui && gates.some((g) => g.includes('ui-') || g.startsWith('hwui'))) {
       const ui = resolve(folder, r.ui);
       const hash = lockHash(ui);

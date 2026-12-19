@@ -143,6 +143,28 @@ test('a failure becomes a 2 High work item with the compiler\'s error and the co
   assert.match(readFileSync(join(s.vault, 'Night reports', '2026-12-10.md'), 'utf8'), /Finding: \[\[Windows nightly knottyyoga 2026-12-10\]\] \(still open\)/);
 });
 
+test('a night worktree with files git thinks changed is checked out all the same (12/15 to 12/18)', async () => {
+  const s = scratch();
+  writeFileSync(join(s.repo, 'f.txt'), 'changed under the night run');
+  const code = await runNight({ vault: s.vault, state: s.state, held: s.held, repos: ['knottyyoga'], worktrees: { ky: s.repo }, force: false, dryRun: false,
+    now: () => new Date(2026, 11, 10, 2, 0), runGate: (g) => ({ stdout: `${g}: 10 passed\n`, status: 0 }) }, () => undefined);
+  assert.equal(code, 0);
+  assert.equal(readFileSync(join(s.repo, 'f.txt'), 'utf8'), 'Use far as a name');
+  assert.equal(JSON.parse(readFileSync(join(s.state, 'windows.json'), 'utf8')).knottyyoga.lastGreen, s.head);
+});
+
+test("a repo that can't be checked out says so in the Night report and the 9 AM summary, and isn't marked as run", async () => {
+  const s = scratch();
+  const missing = join(s.root, 'not-a-repo');
+  mkdirSync(missing);
+  const code = await runNight({ vault: s.vault, state: s.state, held: s.held, repos: ['knottyyoga'], worktrees: { ky: missing }, force: false, dryRun: false,
+    now: () => new Date(2026, 11, 10, 2, 0), runGate: () => { throw new Error('no gate should run'); } }, () => undefined);
+  assert.equal(code, 1);
+  assert.match(readFileSync(join(s.vault, 'Night reports', '2026-12-09.md'), 'utf8'), /\(knottyyoga, `.{7}`\): failed: couldn't run: /);
+  assert.match(readFileSync(s.held, 'utf8'), /Windows nightly: knottyyoga couldn't run/);
+  assert.equal(JSON.parse(readFileSync(join(s.state, 'windows.json'), 'utf8')).knottyyoga.lastRun, s.green);
+});
+
 test('a green night records the commit as the last green one', async () => {
   const s = scratch();
   const code = await runNight({ vault: s.vault, state: s.state, held: s.held, repos: ['knottyyoga'], worktrees: { ky: s.repo }, force: false, dryRun: false,
