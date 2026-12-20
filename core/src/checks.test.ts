@@ -105,6 +105,29 @@ describe('wst check', () => {
     expect(await newer()).toMatch(/started before Plan\.md was last changed/);
   });
 
+  it("keep-phase: the phase as it stood when the walkthrough started is what a run is judged against, even if the doc changed before the first check", async () => {
+    const w = makeWorld();
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'walkthrough' });
+    const dir = path.join(w.vault, 'media', 'Beta 1', 'run-1');
+    const kept = await runCheck('keep-phase', parseArgs(['--item', 'Beta 1', '--folder', dir]));
+    expect(kept.ok).toBe(true);
+    expect(fs.readFileSync(path.join(dir, 'plan-phase.md'), 'utf8')).toMatch(/Change the greeting\./);
+    const started = Date.now();
+    fs.writeFileSync(path.join(dir, 'walkthrough.json'), JSON.stringify({ started: new Date(started).toISOString(), failed: 0, steps: [] }));
+    const newer = async (): Promise<string> => (await runCheck('run', parseArgs(['--item', 'Beta 1', '--newer']))).lines.join(' ');
+    // Another item saves its own phase while the run walks, and the run's first check comes after that:
+    // with the text kept at the start, the run still counts (it used to be kept at this first check).
+    fs.writeFileSync(w.doc, fs.readFileSync(w.doc, 'utf8').replace('## Phase 7.10 Another\n\nNothing.', '## Phase 7.10 Another\n\nNothing, as built.'));
+    const t = new Date(started + 60_000);
+    fs.utimesSync(w.doc, t, t);
+    expect(await newer()).toMatch(/is in order/);
+    // This phase changes: the run didn't walk the new text.
+    fs.writeFileSync(w.doc, fs.readFileSync(w.doc, 'utf8').replace('Change the greeting.', 'Change the greeting twice.'));
+    expect(await newer()).toMatch(/started before Plan\.md was last changed/);
+    // Without --folder there's nowhere to keep it.
+    expect((await runCheck('keep-phase', parseArgs(['--item', 'Beta 1']))).ok).toBe(false);
+  });
+
   it('answered: every finding has exactly one answer, and the findings themselves are unchanged', async () => {
     const w = makeWorld();
     writeItemNote(w, 'Beta 1', { status: 'active', stage: 'fix' });
