@@ -22,6 +22,7 @@ import type { App } from '../dev/apps.mts';
 import { buildCommand, formatCommand, programRun } from '../dev/docker.mts';
 import type { Database } from '../dev/docker.mts';
 import { enterQueue } from '../dev/queue.mts';
+import { runToTheEnd } from './keep-alive.mts';
 import { containerMailSecrets, readStreamFile, startMailpit, stopMailpit } from './slot-mail.mts';
 
 export const POSTGRES_CONTAINER = 'knotty-postgres-docker';
@@ -204,5 +205,6 @@ export async function main(argv: string[]): Promise<number> {
 }
 
 if (process.argv[1] && resolve(fileURLToPath(import.meta.url)) === resolve(process.argv[1])) {
-  main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (error) => { console.error((error as Error).message); process.exitCode = 1; });
+  // Held open: a start that waits on Mailpit or the server's health must say how it ended, never exit 0 with nothing said (12/17).
+  runToTheEnd(() => main(process.argv.slice(2)), undefined, 'slot-server');
 }
