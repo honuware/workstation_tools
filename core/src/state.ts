@@ -353,6 +353,9 @@ function lastAttemptText(item: Item, last: LastAttempt, head: string): string {
     passed.length
       ? `- **Gates already passed on \`${head.slice(0, 9)}\`:** ${passed.map((r) => `${r.gate} (${r.line})`).join('; ')}. Don't run them again unless you commit something.`
       : `- **Gates:** none has passed on \`${head.slice(0, 9)}\` yet.`,
+    // The explore run of 12/20 checked the last attempt's servers with curl before writing its plan again, and its
+    // closer was refused three times: "check what's done" read as coming before "write the plan first".
+    `- **Its run folder was \`${last.run}\`; yours is new.** A file your criteria want in your run folder isn't in it yet: write it again there (from the last one's, if that helps). A criterion that wants a file written before a command counts in this session only: write that file before any such command, even one that only checks what the last attempt left.`,
     ...(last.note ? [`- **Why it was put back:** ${last.note.replace(/\s+/g, ' ').slice(0, 1500)}`] : []),
     ...(last.unmet.length ? ['- **Unmet when it last tried to finish** (some may be done since; check each):', ...last.unmet.map((u) => `  - ${u.replace(/\s+/g, ' ').slice(0, 700)}`)] : []),
     '',

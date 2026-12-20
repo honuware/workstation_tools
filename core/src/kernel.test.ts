@@ -885,6 +885,9 @@ describe('findings (C6)', () => {
     expect(told).toContain(`${started.slice(0, 9)}..HEAD`);
     expect(told).toContain('C6 (command): run-5 started before the last commit.');
     expect(told).not.toContain('C1 (command)');
+    // Its run folder is new: a file wanted before a command (explore's plan) is written again before that command (12/20).
+    expect(told).toContain(`Its run folder was \`${first}\`; yours is new.`);
+    expect(told).toContain('write that file before any such command, even one that only checks what the last attempt left');
     expect(told).toContain(`none has passed on \`${work.slice(0, 9)}\``);
     // Blocked and put back by Mason, whose budgets start at 0: still the same stage, still carried on.
     set({ stage_state: 'pending', attempts: 3, blocked_reason: 'the build stage ended 3 times' });
