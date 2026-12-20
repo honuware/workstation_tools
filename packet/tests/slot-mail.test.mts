@@ -160,16 +160,25 @@ test('waitForLive gives up on a request nobody answers, asks again, and says fal
   } finally { live.close(); }
 });
 
-test('waitForLive keeps its own process alive through a request nobody answers, so a caller with nothing else pending still gets its result', async () => {
-  const live = await serverThatHangsOnce();
-  try {
-    const module = pathToFileURL(join(import.meta.dirname, '..', '..', 'streams', 'slot-mail.mts')).href;
-    const script = join(mkdtempSync(join(tmpdir(), 'wait-live-')), 'wait.mts');
-    writeFileSync(script, `import { waitForLive } from '${module}';\nconsole.log(await waitForLive('${live.url}', 5, 10, 300));\n`);
-    const child = spawn(process.execPath, ['--no-warnings', '--experimental-strip-types', script], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-    let out = '';
-    child.stdout.on('data', (d) => { out += d; });
-    const code = await new Promise((resolve) => child.on('close', resolve));
-    assert.deepEqual({ code, out: out.trim() }, { code: 0, out: 'true' });
-  } finally { live.close(); }
+// The scenario that fails without the fix: a fetch with nothing behind it but its abort signal, which is how a port Docker has
+// opened and nothing serves yet looked to Node on the nightly Windows run. A real server that never answers does not show it
+// (undici keeps the socket, and with it the process, alive while the request is in flight), so the child's fetch is a stand-in
+// that settles only when it is aborted. With AbortSignal.timeout's unreferenced timer, Node ends the child at its first await
+// with exit 13 and no output.
+test('waitForLive keeps its own process alive while a request waits on nothing but its timeout, so a caller with nothing else pending still gets its result', async () => {
+  const module = pathToFileURL(join(import.meta.dirname, '..', '..', 'streams', 'slot-mail.mts')).href;
+  const script = join(mkdtempSync(join(tmpdir(), 'wait-live-')), 'wait.mts');
+  writeFileSync(script, [
+    `import { waitForLive } from '${module}';`,
+    'globalThis.fetch = ((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {',
+    '  init.signal!.addEventListener("abort", () => reject(new Error("aborted")));',
+    '})) as typeof fetch;',
+    'console.log(await waitForLive("http://127.0.0.1:1/livez", 3, 10, 100));',
+    '',
+  ].join('\n'));
+  const child = spawn(process.execPath, ['--no-warnings', '--experimental-strip-types', script], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  let out = '';
+  child.stdout.on('data', (d) => { out += d; });
+  const code = await new Promise((resolve) => child.on('close', resolve));
+  assert.deepEqual({ code, out: out.trim() }, { code: 0, out: 'false' });
 });
