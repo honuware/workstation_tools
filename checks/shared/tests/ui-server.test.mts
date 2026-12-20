@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { isServerAddress, resolveInside, serveUi } from '../ui-server.mts';
-import { listenLocal } from '../listen.mts';
+import { listenLocal, LOWEST_PORT } from '../listen.mts';
 
 test('the server owns /api, the sitemap and robots; everything else is the app', () => {
   assert.equal(isServerAddress('/api/health'), true);
@@ -35,6 +35,18 @@ test('files are served, unknown pages fall back to index.html, and /api passes t
     assert.equal(await passed.text(), 'api GET /api/health?x=1');
     assert.equal(passed.headers.get('set-cookie'), 'x=1');
   } finally { await ui.close(); api.closeAllConnections(); api.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a server with no port given listens above every port a browser refuses, and one given a port keeps it', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'ui-dist-'));
+  writeFileSync(join(root, 'index.html'), '<html>app</html>');
+  const free = await serveUi(root, 'http://127.0.0.1:9');
+  try {
+    assert.ok(Number(new URL(free.url).port) >= LOWEST_PORT, `${free.url} is a port the browser may refuse`);
+    const chosen = Number(new URL(free.url).port) + 1;
+    const named = await serveUi(root, 'http://127.0.0.1:9', chosen);
+    try { assert.equal(Number(new URL(named.url).port), chosen); } finally { await named.close(); }
+  } finally { await free.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
 test('text is gzip-compressed for a client that accepts it, images and non-accepting clients get the bytes as they are, HEAD has no body', async () => {
