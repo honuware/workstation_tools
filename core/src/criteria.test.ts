@@ -65,6 +65,13 @@ describe("the judge's tool-calls.txt", () => {
     expect(rule).toMatch(/manual job nobody started[^*]*reports `success`[^*]*doesn't count/);
   });
 
+  it("gives the CI judge the rule for a job its own if: condition skipped (honuware-web-components' tag-only Publish to npm on 12/20)", () => {
+    const ci = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', 'ci.md'), 'utf8');
+    const c2 = parseDoneWhen(ci).find((c) => c.id === 'C2')!;
+    const rule = ruleFor(ci, 'C2', c2.text);
+    expect(rule).toMatch(/ci\.R3[^\n]*job its own `if:` condition skipped \(conclusion `skipped`\) in a run that itself reports `success`/);
+  });
+
   it("lets the CI line write a log's email address as [email], as common.R12 asks (Payroll's fixture address on 12/20)", () => {
     const ci = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', 'ci.md'), 'utf8');
     const c2 = parseDoneWhen(ci).find((c) => c.id === 'C2')!;
