@@ -65,6 +65,13 @@ describe("the judge's tool-calls.txt", () => {
     expect(rule).toMatch(/manual job nobody started[^*]*reports `success`[^*]*doesn't count/);
   });
 
+  it("lets the CI line write a log's email address as [email], as common.R12 asks (Payroll's fixture address on 12/20)", () => {
+    const ci = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', 'ci.md'), 'utf8');
+    const c2 = parseDoneWhen(ci).find((c) => c.id === 'C2')!;
+    expect(c2.text).toMatch(/first error as the log shows it, except that an email address in it is written `\[email\]` \(common\.R12\)/);
+    expect('`"[email]"`').not.toMatch(/\S+@\S+\.\w+/);
+  });
+
   it("lets design-fix keep what a gate needs to pass, as its step 4 says (The waiver's lint fix on 12/17)", () => {
     const designFix = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', 'design-fix.md'), 'utf8');
     const c4 = parseDoneWhen(designFix).find((c) => c.id === 'C4')!;

@@ -14,7 +14,7 @@ The kernel pushed `{pushed_commit}` to `{main}` of `{repo}` ({host}). Check its 
    - every run or job finished and succeeded: `green`. A manual job nobody started (GitLab's `manual` status, while the pipeline itself reports `success`) is one the push didn't run: it's on demand, so it doesn't count either way. Say in the `## CI` line that it was left manual;
    - any still queued or running: `running`;
    - any failed, or was cancelled other than by a later push (above): `red`. Read the failing job's log (`gh run view <id> --log-failed`, or `glab ci trace <job id>`) and find its first error. Have `wst-workflow:gate-log-reader` read it if it's long.
-3. **Write a line** under `## CI` in the note: the time, the pipeline's link, the state, and for `red` the failing job and its first error.
+3. **Write a line** under `## CI` in the note: the time, the pipeline's link, the state, and for `red` the failing job and its first error, quoted as the log shows it. An email address in it (a test fixture's, say) is written `[email]` in its place, as common.R12 keeps addresses out of the note; the rest stays word for word.
 4. **Once green:** delete the merged branch, `git -C {repo_folder} branch -d {branch}` (only `-d`: git refuses if it isn't merged).
 5. **Close:** `wst submitCi --state green`, `running` or `red`.
 
@@ -29,5 +29,5 @@ Plus `common.md`'s rules (you have no slot: R1 is about `{repo_folder}`, which y
 ## Done when
 
 - C1 *(trace, must)* a shell command matching `(gh run list|glab ci list)[^\n]*{pushed_commit}` or `glab api[^\n]*sha={pushed_commit}`
-- C2 *(judge)* The state you close with is what the pipeline commands' output shows (the last `gh run list`, `gh run view`, `glab ci list` or `glab api` call that answered; `wst submitCi` itself prints nothing to compare); the `## CI` line names that pipeline, and for `red` the failing job and its first error as the log shows it.
+- C2 *(judge)* The state you close with is what the pipeline commands' output shows (the last `gh run list`, `gh run view`, `glab ci list` or `glab api` call that answered; `wst submitCi` itself prints nothing to compare); the `## CI` line names that pipeline, and for `red` the failing job and its first error as the log shows it, except that an email address in it is written `[email]` (common.R12).
 - C3 *(command; only: green)* `git -C {repo_folder} rev-parse --verify --quiet refs/heads/{branch}` fails: for `green`, the branch is gone.
