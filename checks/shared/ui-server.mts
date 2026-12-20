@@ -50,7 +50,7 @@ export function resolveInside(root: string, urlPath: string): string | undefined
 export interface UiServer { server: Server; url: string; close: () => Promise<void> }
 
 /** `port` 0 (none given) is a free port from 20000 up, never one the browser refuses as unsafe (4045, 6669). */
-export function serveUi(root: string, apiBase: string, port = 0): Promise<UiServer> {
+export function serveUi(root: string, apiBase: string, port = 0, pick?: () => number): Promise<UiServer> {
   const api = new URL(apiBase);
   return new Promise((resolve, reject) => {
     const server = createServer((request, response) => {
@@ -75,12 +75,12 @@ export function serveUi(root: string, apiBase: string, port = 0): Promise<UiServ
       if (request.method === 'HEAD') { response.end(); return; }
       if (compress) createReadStream(file).pipe(createGzip()).pipe(response); else createReadStream(file).pipe(response);
     });
-    server.on('error', reject);
     const ready = (): void => {
       const address = server.address() as { port: number };
       resolve({ server, url: `http://127.0.0.1:${address.port}`, close: () => new Promise((done) => { server.close(() => done()); server.closeAllConnections(); }) });
     };
-    if (port) server.listen(port, '127.0.0.1', ready);
-    else listenLocal(server).then(ready, reject);
+    // `listenLocal` catches the errors of the ports it steps past, so ours is attached only once it has one.
+    if (port) { server.once('error', reject); server.listen(port, '127.0.0.1', () => { server.off('error', reject); server.on('error', () => undefined); ready(); }); }
+    else listenLocal(server, pick).then(() => { server.on('error', () => undefined); ready(); }, reject);
   });
 }

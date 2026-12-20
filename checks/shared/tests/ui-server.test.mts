@@ -49,6 +49,20 @@ test('a server with no port given listens above every port a browser refuses, an
   } finally { await free.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
+test('a server with no port given steps past a port that is in use, and does not reject or leave a server behind', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'ui-dist-'));
+  writeFileSync(join(root, 'index.html'), '<html>app</html>');
+  const taken = createServer();
+  const takenPort = await listenLocal(taken);
+  const picks = [takenPort, takenPort + 1];
+  let ui: Awaited<ReturnType<typeof serveUi>> | undefined;
+  try {
+    ui = await serveUi(root, 'http://127.0.0.1:9', 0, () => picks.shift()!);
+    assert.equal(Number(new URL(ui.url).port), takenPort + 1);
+    assert.equal(await (await fetch(`${ui.url}/`)).text(), '<html>app</html>');
+  } finally { await ui?.close(); taken.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
 test('text is gzip-compressed for a client that accepts it, images and non-accepting clients get the bytes as they are, HEAD has no body', async () => {
   const root = mkdtempSync(join(tmpdir(), 'ui-dist-'));
   writeFileSync(join(root, 'index.html'), '<html>' + 'x'.repeat(2000) + '</html>');
