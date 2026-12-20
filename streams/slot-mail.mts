@@ -24,6 +24,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runToTheEnd } from './keep-alive.mts';
 
 export const MAILPIT_IMAGE = 'axllent/mailpit:v1.34.1';
 export const SLOT_LETTERS = 'abcdefghij';
@@ -129,14 +130,20 @@ export function configureMailSecrets(folder: string, serverProgram: string, log:
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const [command, folder, program] = process.argv.slice(2);
-  if (!command || !folder) { console.error('Usage: slot-mail.mts start|stop|ports <slot folder>, or secrets <slot folder> <server program>'); process.exit(2); }
+  runToTheEnd(() => cli(process.argv.slice(2)), undefined, 'slot-mail');
+}
+
+/** The command line: returns the exit code, so runToTheEnd can hold the process open until it has one. */
+export async function cli(argv: string[]): Promise<number> {
+  const [command, folder, program] = argv;
+  if (!command || !folder) { console.error('Usage: slot-mail.mts start|stop|ports <slot folder>, or secrets <slot folder> <server program>'); return 2; }
   const stream = readStreamFile(folder);
   if (command === 'start') await startMailpit(stream.slot);
   else if (command === 'stop') stopMailpit(stream.slot);
   else if (command === 'ports') console.log(JSON.stringify({ host: MAIL_HOST, ...mailPorts(stream.slot) }));
   else if (command === 'secrets') {
-    if (!program) { console.error('secrets needs the server program: slot-mail.mts secrets <slot folder> <server program>'); process.exit(2); }
+    if (!program) { console.error('secrets needs the server program: slot-mail.mts secrets <slot folder> <server program>'); return 2; }
     configureMailSecrets(folder, program);
-  } else { console.error(`Unknown command '${command}'.`); process.exit(2); }
+  } else { console.error(`Unknown command '${command}'.`); return 2; }
+  return 0;
 }
