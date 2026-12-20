@@ -417,10 +417,12 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
     what: "every Expect in the phase's walkthrough is in the run, word for word, in order",
     run(args) {
       const c = context(args);
-      if (!prop(c.item, 'doc') && fromFinding(c.item)) {
-        // An item made from a finding (or an option of one) has no plan doc: its script is the walkthrough, so there's nothing to compare it with.
+      if (!prop(c.item, 'doc')) {
+        // An item with no plan doc (made from a finding, an option of one, or a nightly Windows run's failure) has nothing to compare
+        // the run with: its own script is the walkthrough, so the run's own Expects count. createTask gives every planned item a doc.
         const count = (latestRun(c.item.name)?.data.steps ?? []).flatMap((st) => st.expects ?? []).length;
-        return count ? met(`No plan doc (the item came from a finding); the run has ${count} Expects of its own.`) : unmet('The latest walkthrough run has no Expect.');
+        const why = fromFinding(c.item) ? 'the item came from a finding' : 'the item has none';
+        return count ? met(`No plan doc (${why}); the run has ${count} Expects of its own.`) : unmet('The latest walkthrough run has no Expect.');
       }
       const doc = flag(args, 'doc') || c.values.doc;
       const phase = flag(args, 'phase') || c.values.phase;

@@ -183,6 +183,20 @@ describe('wst check, after a break-it fix', () => {
     expect((await runCheck('expects', parseArgs(['--item', 'Beta 1 option A', '--doc', 'none', '--phase', 'none']))).ok).toBe(true);
   });
 
+  it('a nightly Windows item has no plan doc and no finding: its own Expects do', async () => {
+    const w = makeWorld();
+    writeItemNote(w, 'Windows nightly toy 2026-12-20', { status: 'active', stage: 'walkthrough', doc: '', phase: '' });
+    const dir = path.join(w.vault, 'media', 'Windows nightly toy 2026-12-20', 'run-1');
+    fs.mkdirSync(dir, { recursive: true });
+    const ran = (expects: unknown[]): void => fs.writeFileSync(path.join(dir, 'walkthrough.json'), JSON.stringify({ started: new Date().toISOString(), steps: [{ id: 'A1', text: 'Open it', expects }] }));
+    // 12/20: the knottyyoga nightly finished its walkthrough and was blocked here, reading a file called none.
+    const expects = (): ReturnType<typeof runCheck> => runCheck('expects', parseArgs(['--item', 'Windows nightly toy 2026-12-20', '--doc', 'none', '--phase', 'none']));
+    ran([]);
+    expect((await expects()).ok).toBe(false);
+    ran([{ text: 'The page opens', ok: true }]);
+    expect((await expects()).ok).toBe(true);
+  });
+
   it('packet --if-ui-changed: a changed test file changes nothing a person sees', async () => {
     const w = makeWorld();
     const slot = w.slot('a');
