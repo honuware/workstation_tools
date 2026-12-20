@@ -179,6 +179,21 @@ test('finds the {placeholder} slots left in an email, but not CSS braces', () =>
   assert.deepEqual(findPlaceholders('{ "json": 1 } {1} {}'), []);
 });
 
+test('a link nobody answers is dead after the time given, with the reason, and its timer is gone once it has a result', async () => {
+  let signal: AbortSignal | undefined;
+  const silent = ((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
+    signal = init.signal as AbortSignal;
+    signal.addEventListener('abort', () => reject(signal!.reason));
+  })) as any;
+  const result = await checkLink('https://x.test/silent', silent, 50);
+  assert.deepEqual(result, { url: 'https://x.test/silent', ok: false, status: null, error: 'no answer within 50 ms' });
+  // A fast answer clears the timer: a process whose last wait was a link has nothing left holding it open for 10 seconds.
+  const fast = (async () => ({ status: 200, arrayBuffer: async () => new ArrayBuffer(0) })) as any;
+  const started = Date.now();
+  assert.equal((await checkLink('https://x.test/ok', fast, 60_000)).ok, true);
+  assert.ok(Date.now() - started < 1000);
+});
+
 test('reads the links out of an email and judges each: a dead one and a placeholder are findings', async () => {
   const html = '<a href="https://x.test/ok?a=1&amp;b=2">One</a> <a href="mailto:a@b.c">Mail</a> <a href="https://x.test/dead">Two</a>';
   assert.deepEqual(extractLinks(html, 'Or paste https://x.test/text.'), ['https://x.test/ok?a=1&b=2', 'https://x.test/dead', 'https://x.test/text']);

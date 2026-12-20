@@ -108,11 +108,24 @@ export async function startMailpit(slot: string, log: (line: string) => void = c
   try { docker(['rm', '-f', containerName(slot)]); } catch { /* none was running */ }
   docker(runArguments(slot));
   const url = `http://${MAIL_HOST}:${ports.web}/livez`;
-  for (let i = 0; i < 60; i++) {
-    try { if ((await fetch(url, { signal: AbortSignal.timeout(3000) })).ok) { log(`Mailpit ${containerName(slot)}: mail in at ${MAIL_HOST}:${ports.smtp}, web page and API at http://${MAIL_HOST}:${ports.web}`); return ports; } } catch { /* not up yet */ }
-    await new Promise((r) => setTimeout(r, 500));
-  }
+  if (await waitForLive(url)) { log(`Mailpit ${containerName(slot)}: mail in at ${MAIL_HOST}:${ports.smtp}, web page and API at http://${MAIL_HOST}:${ports.web}`); return ports; }
   throw new Error(`${containerName(slot)} didn't answer at ${url} within 30 seconds.`);
+}
+
+/**
+ * Waits for Mailpit's /livez to answer, up to `attempts` tries. Every wait here is a timer that keeps the process alive
+ * (not AbortSignal.timeout, whose timer doesn't): a fetch to a port Docker has opened and nothing serves yet left a
+ * caller with nothing to wait on, and Node ended it with a promise still pending (the nightly Windows run, 12/19 and 12/20,
+ * in the test that starts a real Mailpit; the CLI had been held open by runToTheEnd, a caller of this function had not).
+ */
+export async function waitForLive(url: string, attempts = 60, pauseMs = 500, timeoutMs = 3000): Promise<boolean> {
+  for (let i = 0; i < attempts; i++) {
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), timeoutMs);
+    try { if ((await fetch(url, { signal: abort.signal })).ok) return true; } catch { /* not up yet */ } finally { clearTimeout(timer); }
+    await new Promise((r) => setTimeout(r, pauseMs));
+  }
+  return false;
 }
 
 export function stopMailpit(slot: string, log: (line: string) => void = console.log): void {
