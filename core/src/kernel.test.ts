@@ -946,6 +946,17 @@ describe('findings (C6)', () => {
     expect(effect.due).toEqual([{ purpose: 'triage', findings: [kept] }]);
   });
 
+  it("withdraws an explore session's finding with no --source: its stage is the source (Explore persona 2, 12/20)", () => {
+    const body = path.join(w.root, 'raw.md');
+    const replay = path.join(w.root, 'raw.mjs');
+    fs.writeFileSync(body, 'The toast shows the raw database error.');
+    fs.writeFileSync(replay, '// replay');
+    process.env.WST_STAGE = 'explore';
+    const wrong = withLock(() => recordFinding(args('--kind', 'bug', '--persona', '2', '--source', 'explore', '--page', '/register', '--element', 'button:Register', '--title', 'Raw error', '--body-file', body, '--replay', replay)));
+    withLock(() => withdrawFinding(args(wrong, '--reason', 'recorded again as security')));
+    expect(getFinding(wrong).props).toMatchObject({ status: 'dropped' });
+  });
+
   it("starts a stage's budgets again when Mason puts a blocked item back", () => {
     const name = task('Beta 1');
     const file = item(name).path;

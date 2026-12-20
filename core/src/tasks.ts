@@ -452,7 +452,8 @@ export function withdrawFinding(args: Args): string {
   const findingName = String(args._[0] ?? '').trim();
   const reason = flag(args, 'reason').trim();
   if (!findingName || !reason) throw new Refusal("withdrawFinding needs the finding's note name and --reason (why it isn't a finding).");
-  const source = flag(args, 'source') || 'breakit';
+  // An explore session's own stage is its source: with no --source it was taken for break-it, and refused (Explore persona 2, 12/20).
+  const source = flag(args, 'source') || (process.env.WST_STAGE === 'explore' ? 'explore' : 'breakit');
   const finding = getFinding(findingName);
   // The positional is the finding, not the item: the item is this session's own (or --item).
   const item = source === 'breakit' ? itemName({ ...args, _: [] }) : '';
