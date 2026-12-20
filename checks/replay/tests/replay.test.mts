@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { doesNotCompile, onSlotDatabase, replayBuild, replayLine, stopListener, uiPortTaken, usesUi, withLocalImports } from '../run.mts';
+import { doesNotCompile, onSlotDatabase, onSlotFolder, replayBuild, replayLine, stopListener, uiPortTaken, usesUi, withLocalImports } from '../run.mts';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -51,6 +51,14 @@ test("a script written in another slot runs on this slot's database", () => {
   // Its own slot's, another app's, Mason's own, and a longer name are left as they are.
   assert.equal(onSlotDatabase(inSlotB, 'stream_ky_b'), inSlotB);
   for (const other of ["'stream_cf_b'", "'knottyyoga'", "'stream_ky_bookings'"]) assert.equal(onSlotDatabase(other, 'stream_ky_a'), other);
+});
+
+test("a script falling back to the slot that wrote it runs in this slot's folder (12/19: VAMP 10's replays made their users in slot c)", () => {
+  const inSlotC = "const folder = existsSync(cwd + '/stream.json') ? cwd : 'C:/Users/mason/wt/ky/c';\nconst dir = 'C:\\\\Users\\\\mason\\\\wt\\\\ky\\\\c\\\\server';";
+  assert.equal(onSlotFolder(inSlotC, 'C:\\Users\\mason\\wt\\ky\\b'), inSlotC.replace('ky/c', 'ky/b').replace('ky\\\\c', 'ky\\\\b'));
+  assert.equal(onSlotFolder(inSlotC, 'C:/Users/mason/wt/ky/c'), inSlotC);
+  // Another app's slots, and a folder that only starts like a slot's, are left as they are.
+  for (const other of ["'C:/Users/mason/wt/cf/c'", "'C:/Users/mason/wt/ky/cache'", "'C:/Users/mason/wt/ky/c.txt'"]) assert.equal(onSlotFolder(other, 'C:/Users/mason/wt/ky/b'), other);
 });
 
 test("a site already answering on the slot's UI port isn't taken for the build's", async () => {

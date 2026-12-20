@@ -127,18 +127,36 @@ export function onSlotDatabase(script: string, database: string): string {
 }
 
 /**
- * The script to run: itself, or, when it names another slot's database, a copy of its folder's scripts in a
- * scratch folder with this slot's (so its imports come along); and how to clean that up.
+ * A script's text with another slot's folder of the same app (`C:/Users/mason/wt/ky/c` run in slot b) named as this
+ * slot's, in either kind of slash: a script that makes its test users with the slot's helper falls back to the folder
+ * of the slot that wrote it, and then makes them in that slot's database (12/19: VAMP 10's four replays stopped on a
+ * foreign key, read as "reproduced", and failed fix-replays on their fixes). Other folders are left alone.
  */
-function scriptForSlot(script: string, database: string, log: (line: string) => void): { path: string; done: () => void } {
-  if (onSlotDatabase(readFileSync(script, 'utf8'), database) === readFileSync(script, 'utf8')) return { path: script, done: () => {} };
+export function onSlotFolder(script: string, folder: string): string {
+  const parts = folder.replace(/[\\/]+$/, '').split(/[\\/]+/);
+  const own = parts.at(-1) ?? '';
+  if (parts.length < 2 || !/^[a-z]$/.test(own)) return script;
+  const slash = '(?:/|\\\\{1,2})';
+  const parent = parts.slice(0, -1).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join(slash);
+  return script.replace(new RegExp(`(${parent}${slash})([a-z])(?![\\w.-])`, 'gi'), (_name, start: string) => start + own);
+}
+
+/**
+ * The script to run: itself, or, when it (or a script it imports from its folder) names another slot's database or
+ * folder, a copy of its folder's scripts in a scratch folder with this slot's (so its imports come along); and how to
+ * clean that up.
+ */
+function scriptForSlot(script: string, database: string, folder: string, log: (line: string) => void): { path: string; done: () => void } {
+  const mine = (text: string): string => onSlotFolder(onSlotDatabase(text, database), folder);
+  const text = withLocalImports(script);
+  if (mine(text) === text) return { path: script, done: () => {} };
   const scratch = mkdtempSync(join(tmpdir(), 'wst-replay-'));
   cpSync(dirname(script), scratch, { recursive: true });
   for (const name of readdirSync(scratch).filter((n) => /\.(m?js|mts|ts)$/.test(n))) {
     const file = join(scratch, name);
-    writeFileSync(file, onSlotDatabase(readFileSync(file, 'utf8'), database));
+    writeFileSync(file, mine(readFileSync(file, 'utf8')));
   }
-  log(`  (the script names another slot's database: run as a copy on ${database})`);
+  log(`  (the script names another slot's database or folder: run as a copy on ${database}, ${folder})`);
   return { path: join(scratch, basename(script)), done: () => rmSync(scratch, { recursive: true, force: true }) };
 }
 
@@ -148,12 +166,12 @@ async function replayOne(server: SlotServer, slot: ReturnType<SlotServer['readSl
   server.makeDatabase(slot, log);
   await server.startServer(slot, log);
   if (!(await server.waitForHealth(`http://127.0.0.1:${slot.port}/api/health`))) return "REPLAY error: the slot's server didn't answer";
-  const own = scriptForSlot(script, slot.database, log);
+  const own = scriptForSlot(script, slot.database, folder, log);
   let run: ReturnType<typeof spawnSync>;
   try {
     run = spawnSync(process.execPath, [own.path], {
       cwd: join(folder, 'ui'), stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 10 * 60_000,
-      env: { ...process.env, REPLAY_SERVER_URL: `http://127.0.0.1:${slot.port}`, REPLAY_UI_URL: uiPort ? `http://localhost:${uiPort}` : '', REPLAY_DATABASE: slot.database },
+      env: { ...process.env, REPLAY_SERVER_URL: `http://127.0.0.1:${slot.port}`, REPLAY_UI_URL: uiPort ? `http://localhost:${uiPort}` : '', REPLAY_DATABASE: slot.database, REPLAY_SLOT: folder },
     });
   } finally {
     own.done();
