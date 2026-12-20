@@ -271,6 +271,22 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
       return start === now ? met(`HEAD is still ${now.slice(0, 7)}.`) : unmet(`HEAD moved from ${start.slice(0, 7)} to ${now.slice(0, 7)}.`);
     },
   },
+  /**
+   * A build with nothing of its own (12/20: the header photo fix was already on master in 30b582e) went through
+   * review, break it, its walkthrough and sign-off, then stopped at its merge, with no branch to merge, and held
+   * every other merge in the repo.
+   */
+  'own-commits': {
+    what: "the item's branch has at least one commit of its own on top of its base",
+    run(args) {
+      const c = context(args);
+      const base = c.values.base_commit;
+      if (!base) return unmet('The item has no base_commit.');
+      const count = Number(git(c.folder, 'rev-list', '--count', `${base}..HEAD`).stdout.trim() || 0);
+      if (count > 0) return met(`HEAD has ${count} commit(s) on top of ${base.slice(0, 7)}.`);
+      return unmet(`HEAD has no commits on top of its base ${base.slice(0, 7)}, so there is nothing to merge. If there was nothing to build, don't close: wst escalateToHuman --reason "nothing left to build: <the commit that did it>".`);
+    },
+  },
   'slot-idle': {
     what: "nothing listens on the slot's server and ng serve ports, and its worktree is detached",
     async run(args) {

@@ -210,6 +210,21 @@ describe('a changed step', () => {
   });
 });
 
+describe('wst check own-commits', () => {
+  it('refuses a branch with nothing on top of its base, and passes one with a commit', async () => {
+    const w = makeWorld();
+    const slot = w.slot('a');
+    const base = w.git(slot, 'rev-parse', 'HEAD');
+    w.git(slot, 'checkout', '--quiet', '-b', 'claude/b/beta-1');
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'build', slot: 'a', branch: 'claude/b/beta-1', base: 'master', base_commit: base });
+    const none = await runCheck('own-commits', parseArgs(['--item', 'Beta 1']));
+    expect(none.ok).toBe(false);
+    expect(none.lines.join(' ')).toMatch(/nothing to merge/);
+    w.commit(slot, 'beta.txt', 'beta\n', 'Beta');
+    expect((await runCheck('own-commits', parseArgs(['--item', 'Beta 1']))).ok).toBe(true);
+  });
+});
+
 describe('wst check merge-shape', () => {
   it("accepts the branch's earlier merge already in master (its push was held)", async () => {
     const w = makeWorld();
