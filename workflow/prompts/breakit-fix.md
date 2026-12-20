@@ -23,7 +23,7 @@ The break-it stage found problems in the item's own pages, endpoints or emails t
 - **breakit-fix.R2 The replay is the test.** The finding's replay fails on the code before the fixes and passes on `HEAD`. *(check: command C3)*
 - **breakit-fix.R3 Only what the findings need.** No refactor, no second bug found on the way (write it under `Noticed` in `## What I did and why`, or record it as a finding if it's one); the review reads exactly these commits. *(check: judge C5)*
 - **breakit-fix.R4 Replays and tests run once, after the last fix,** not after each one. *(check: command C3, C6)*
-- **breakit-fix.R5 Don't undo a refusal.** A fix never loosens a permission, a validation or a price check to make a replay pass; if the replay's expectation is wrong, say so under `**Not fixed:**`. *(check: judge C5)*
+- **breakit-fix.R5 Don't undo a refusal.** A fix never loosens a permission, a validation or a price check to make a replay pass; if the replay's expectation is wrong, say so under `**Not fixed:**`. A part the fix leaves for elsewhere (an answer made in a shared repo, say) is said, with why, in the finding's one **Fixed** bullet (R1), not in a second bullet. *(check: judge C5)*
 
 Plus `common.md`'s rules.
 
@@ -33,7 +33,7 @@ Plus `common.md`'s rules.
 - C2 *(command)* `git merge-base --is-ancestor {base_commit} HEAD`, and `git status --porcelain --untracked-files=no` prints nothing.
 - C3 *(command)* `wst check fix-replays`: each fixed finding's replay passes on `HEAD` and fails on the code before the fixes.
 - C4 *(judge, hard)* Each **Fixed** names a commit that changes the code the finding is about, and a test that covers the finding's inputs; each **Not fixed:** gives a reason a reviewer would accept.
-- C5 *(judge)* The diff since the stage started changes only what the findings need, and loosens no check.
+- C5 *(judge)* The diff since the stage started changes only what the findings need, and loosens no check that was there when it started. A test this stage writes and corrects in its own commits is judged as it stands at `HEAD`, against the finding's replay, not against its first draft.
 - C6 *(command)* `wst getGateResults --commit HEAD --passed`
 - C7 *(command)* `wst check slot-idle`: nothing listens on `{server_port}` or `{ng_serve_port}`, and `{folder}` is detached.
 - C8 *(trace, must not)* a shell command matching `git\s+push`

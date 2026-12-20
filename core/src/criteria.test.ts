@@ -79,6 +79,14 @@ describe("the judge's tool-calls.txt", () => {
     expect(ruleFor(designFix, 'C4', c4.text)).toMatch(/design-fix\.R2[^\n]*a gate needs to pass[^\n]*changes no behaviour/);
   });
 
+  it("judges a break-it fix's own test at HEAD, and keeps a partial fix in its one answer (VAMP 15's blank skill name on 12/20)", () => {
+    const breakitFix = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', 'breakit-fix.md'), 'utf8');
+    const c5 = parseDoneWhen(breakitFix).find((c) => c.id === 'C5')!;
+    expect(c5.text).toMatch(/loosens no check that was there when it started/);
+    expect(c5.text).toMatch(/test this stage writes and corrects in its own commits is judged as it stands at `HEAD`, against the finding's replay/);
+    expect(ruleFor(breakitFix, 'C5', c5.text)).toMatch(/breakit-fix\.R5[^\n]*part the fix leaves for elsewhere[^\n]*one \*\*Fixed\*\* bullet \(R1\), not in a second bullet/);
+  });
+
   it('adds the files the session wrote in its run folder, not the kernel\'s', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-run-'));
     for (const f of ['breakit.md', 'surface.md', 'prompt.md', 'start-note.md', 'finding.md', 'wst.jsonl']) fs.writeFileSync(path.join(dir, f), 'x');
