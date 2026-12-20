@@ -159,7 +159,8 @@ export function fileIssues(dry = false): string[] {
  * Moves each filed note whose work is done out of Filed\, next to the item that finished it in Completed\. Mason,
  * 12/19: 73 of Filed's notes were for finished items, and the new ones were hard to find among them. A dropped item
  * is followed to the one its decision names (a duplicate, or one folded into a group): while that one is unfinished,
- * the note stays, as `knownIssues` reads it there.
+ * the note stays, as `knownIssues` reads it there. A note named like its item (VAMP 8's note and work item
+ * share a name, 12/20) goes in that folder's `Filed issues` instead, never over the item.
  */
 function retireFiled(dry: boolean): string[] {
   if (!fs.existsSync(filedDir())) return [];
@@ -180,10 +181,13 @@ function retireFiled(dry: boolean): string[] {
     const folder = path.dirname(at.path);
     // Only where tick has put the finished item; it isn't there yet on the tick that finishes it.
     if (path.relative(completed, folder).startsWith('..')) continue;
-    const target = path.join(folder, f);
+    const into = fs.existsSync(path.join(folder, f)) ? path.join(folder, 'Filed issues') : folder;
+    const target = path.join(into, f);
     if (fs.existsSync(target)) continue;
-    out.push(`${dry ? 'would move' : 'moved'} ${path.basename(f, '.md')}: Filed → ${path.relative(workVault(), folder)}`);
-    if (!dry) fs.renameSync(file, target);
+    out.push(`${dry ? 'would move' : 'moved'} ${path.basename(f, '.md')}: Filed → ${path.relative(workVault(), into)}`);
+    if (dry) continue;
+    fs.mkdirSync(into, { recursive: true });
+    fs.renameSync(file, target);
   }
   return out;
 }

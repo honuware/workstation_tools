@@ -132,6 +132,22 @@ describe('filing', () => {
     expect(withLock(() => fileIssues())).toEqual([`moved Dup: Filed → ${done}`]);
   });
 
+  it("moves a note named like its finished item beside it, not over it (12/20: VAMP 8's note stayed in Filed)", () => {
+    fs.mkdirSync(path.join(w.vault, 'Filed'), { recursive: true });
+    fs.writeFileSync(filed('VAMP 8 Ages'), ['---', 'fileClass: Filed issue', 'kind: Feature', 'ready: true', 'repo: "[[app]]"', 'work_item: "[[VAMP 8 Ages]]"', '---', '# VAMP 8 Ages', ''].join('\n'));
+    const done = path.join('Completed', '2026', '12');
+    writeItemNote(w, 'VAMP 8 Ages', { status: 'completed' }, done);
+    const item = path.join(w.vault, done, 'VAMP 8 Ages.md');
+    const itemText = fs.readFileSync(item, 'utf8');
+    const into = path.join(done, 'Filed issues');
+    expect(withLock(() => fileIssues())).toEqual([`moved VAMP 8 Ages: Filed → ${into}`]);
+    expect(fs.existsSync(filed('VAMP 8 Ages'))).toBe(false);
+    expect(fs.readFileSync(item, 'utf8')).toBe(itemText);
+    expect(fs.readFileSync(path.join(w.vault, into, 'VAMP 8 Ages.md'), 'utf8')).toContain('fileClass: Filed issue');
+    expect(listItems().filter((i) => i.name === 'VAMP 8 Ages').map((i) => i.path)).toEqual([item]);
+    expect(withLock(() => fileIssues())).toEqual([]);
+  });
+
   it('says on the note why one can\'t be queued, and queues it once that\'s put right', () => {
     const file = note({ status: 'completed', signed_off: true });
     change(file, '- [ ] File work item: Free', '- [x] File work item: Free');
