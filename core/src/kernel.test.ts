@@ -47,6 +47,17 @@ function startBuild(name: string): { folder: string; run: string } {
   return { folder, run: prop(it, 'run') };
 }
 
+describe('the build prompt', () => {
+  it("runs for a repo with no migrations file (Name the show password button, blocked on 12/20 for {migrations})", () => {
+    const note = path.join(w.vault, 'Repos', 'app.md');
+    fs.writeFileSync(note, fs.readFileSync(note, 'utf8').replace('migrations: migrations.txt', 'migrations:'));
+    const name = task('Beta 1');
+    startBuild(name);
+    const prompt = buildPrompt(loadWorkflow().stages.get('build')!, item(name), prop(item(name), 'run'));
+    expect(prompt).toMatch(/`none: the repo has no migrations`/);
+  });
+});
+
 describe('createTask', () => {
   it('makes a queued note from the template, with its properties', () => {
     const name = task('Beta 1', '--hot-files', 'main.cpp,web_app.cpp', '--append-only', 'main.cpp', '--priority', '2');

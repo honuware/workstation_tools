@@ -60,7 +60,7 @@ export function placeholderValues(item: Item | null, run: string): Record<string
     const repoName = linkTarget(item.props.repo);
     if (repoName) {
       const repo = getRepo(repoName);
-      Object.assign(v, { repo: repo.name, repo_folder: repo.folder, main: repo.main, migrations: repo.migrations, gates: repo.gates || 'none: its own tests' });
+      Object.assign(v, { repo: repo.name, repo_folder: repo.folder, main: repo.main, migrations: repo.migrations || 'none: the repo has no migrations', gates: repo.gates || 'none: its own tests' });
       if (p('base')) v.base_now = revParse(repo.folder, p('base'));
       try {
         v.project_short = getProject(linkTarget(item.props.project)).shortName;
