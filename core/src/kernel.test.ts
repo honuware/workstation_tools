@@ -228,6 +228,18 @@ describe('dispatchAgent and claims', () => {
     expect(() => checkTurn(item('A2'), getRepo('app'), listItems())).not.toThrow();
   });
 
+  it("doesn't count an item in a slot this repo hasn't as one before it (12/20: the workstation_tools nightly waited a day)", () => {
+    for (const n of ['A1', 'Elsewhere', 'A2']) task(n);
+    const set = (name: string, values: Parameters<typeof setProperties>[1]): void => withLock(() => writeText(item(name).path, setProperties(fs.readFileSync(item(name).path, 'utf8'), values)));
+    dispatchAgent(args('A1'));
+    // Another repo's item, started in its slot c: app has only a and b, so it needs neither.
+    set('Elsewhere', { repo: '[[other]]', status: 'active', stage: 'build', stage_state: 'running', slot: 'c', holds: ['slot:c'] });
+    expect(() => checkTurn(item('A2'), getRepo('app'), listItems())).not.toThrow();
+    // One between two stages may want either back, so it still counts.
+    set('Elsewhere', { status: 'waiting-batch', stage: 'design', stage_state: 'done', slot: '', holds: [], waiting_since: localStamp() });
+    expect(() => checkTurn(item('A2'), getRepo('app'), listItems())).toThrow(/A2 waits its turn: A1 and Elsewhere started first/);
+  });
+
   it('puts a fresh slot on the branch for a stage after the build, and refuses over uncommitted work', () => {
     task('Back 1');
     const { folder } = startBuild('Back 1');

@@ -197,7 +197,11 @@ export function checkTurn(item: Item, repo: Repo, items: Item[]): void {
     if (between.length && free.length <= between.length) throw new Refusal(`${item.name} waits its turn: the free slot is kept for ${between.map((i) => i.name).join(' and ')}, which is urgent.`);
   }
   if (prop(item, 'status') !== 'queued') return;
-  const started = items.filter((i) => i.name !== item.name && ['active', 'waiting-batch'].includes(prop(i, 'status')) && prop(i, 'stage') !== 'ci' && !waitsTooLong(i, now()) && (!urgent(item) || urgent(i)));
+  // One in a slot this repo hasn't (another repo's item in its slot c) needs none of these: counted, a repo with two
+  // slots waited a day behind three items while one of its slots was free (12/20, the workstation_tools nightly).
+  const letters = 'abcdefghij'.slice(0, Math.max(repo.slots, 1));
+  const elsewhere = (i: Item): boolean => holds(i).some((c) => c.startsWith('slot:') && !letters.includes(c.slice(5)));
+  const started = items.filter((i) => i.name !== item.name && ['active', 'waiting-batch'].includes(prop(i, 'status')) && prop(i, 'stage') !== 'ci' && !waitsTooLong(i, now()) && (!urgent(item) || urgent(i)) && !elsewhere(i));
   if (started.length >= Math.max(repo.slots, 1)) throw new Refusal(`${item.name} waits its turn: ${started.map((i) => i.name).join(' and ')} started first and finish first.`);
 }
 
