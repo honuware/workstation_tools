@@ -1063,6 +1063,20 @@ describe('findings (C6)', () => {
     expect(item(upper).props).toMatchObject({ stage: 'build', base: 'claude/ky/beta-1', honuware_branch: 'claude/hw/beta-1-hw' });
   });
 
+  it("refuses a base other than the unmerged same-repo item's branch it builds on (12/21, VAMP 26)", () => {
+    w.git(w.repo, 'checkout', '--quiet', '-b', 'claude/ky/beta-1');
+    w.commit(w.repo, 'lower.txt', 'lower\n', 'The lower item');
+    w.git(w.repo, 'checkout', '--quiet', 'master');
+    const lower = task('Beta 1');
+    const upper = task('Beta 2', '--depends-on', lower);
+    const set = (n: string, v: Record<string, unknown>): void => withLock(() => writeText(item(n).path, setProperties(fs.readFileSync(item(n).path, 'utf8'), v as never)));
+    set(lower, { status: 'active', stage: 'design-fix', stage_state: 'running', branch: 'claude/ky/beta-1', slot: '', holds: [] });
+    expect(() => dispatchAgent(args(upper, '--base', 'master', '--no-start'))).toThrow(/its base is claude\/ky\/beta-1, not master/);
+    expect(prop(item(upper), 'branch')).toBe('');
+    dispatchAgent(args(upper, '--base', 'claude/ky/beta-1', '--no-start'));
+    expect(item(upper).props).toMatchObject({ stage: 'build', base: 'claude/ky/beta-1' });
+  });
+
   it('replays a break-it finding in the slot break it ran in, unless another item has taken it since', () => {
     const name = task('Beta 1');
     const folder = w.slot('a');

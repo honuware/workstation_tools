@@ -505,6 +505,11 @@ export function dispatchAgent(args: Args): string[] {
         .map((d) => items.find((i) => i.name === linkTarget(d)))
         .find((d) => d && prop(d, 'status') !== 'completed' && prop(d, 'branch') && linkTarget(d.props.repo) === repo.name);
       // The dispatcher names the base (R5); without it, the one unmerged item it depends on, else the main branch.
+      // Named, it must be that item's branch: built on the main branch, the item has none of what it builds on, and
+      // its build can't change base (12/21, VAMP 26 started on master while VAMP 13, its base, was still in review).
+      const stackBranch = stackedOn ? prop(stackedOn, 'branch') : '';
+      const unmerged = !!stackBranch && !!revParse(repo.folder, `refs/heads/${stackBranch}`) && !isAncestor(repo.folder, `refs/heads/${stackBranch}`, `refs/heads/${repo.main}`);
+      if (stackedOn && unmerged && baseFlag && baseFlag !== stackBranch) throw new Refusal(`${item.name} builds on ${stackedOn.name}, which hasn't merged: its base is ${prop(stackedOn, 'branch')}, not ${baseFlag} (dispatcher.R5).`);
       const base = baseFlag || (stackedOn ? prop(stackedOn, 'branch') : repo.main);
       const commit = revParse(repo.folder, base);
       if (!commit) throw new Refusal(`The base ${base} doesn't resolve in ${repo.folder}.`);
