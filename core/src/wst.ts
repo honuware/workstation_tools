@@ -9,6 +9,7 @@ import { CHECKS, runCheck } from './checks.ts';
 import { mergeCheckup, putBack } from './checkup.ts';
 import { close, closersKnown, DEFERRED_CLOSERS } from './closers.ts';
 import { loadWorkflow } from './definitions.ts';
+import { recordDocEdit } from './doc-edits.ts';
 import { guardHook, stopFailureHook, stopHook } from './hooks.ts';
 import { getItem, prop } from './items.ts';
 import { appendJsonl, parseArgs, Refusal } from './kernel.ts';
@@ -49,6 +50,7 @@ const COMMANDS: Record<string, (args: Args, argv: string[]) => Outcome> = {
   getGateResults: (a) => getGateResults(a),
   requeue: (a) => ok(requeue(a)),
   putBack: (a) => ok(putBack(a)),
+  recordDocEdit: (a) => ok(recordDocEdit(a)),
   mergeCheckup: () => ok(mergeCheckup()),
   sessionEnded: (a) => ok(sessionEnded(a)),
   createTask: (a) => ok(withLock(() => createTask(a))),

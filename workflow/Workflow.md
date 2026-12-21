@@ -443,9 +443,12 @@ Each session's run folder, `%LOCALAPPDATA%\workstation_tools\runs\{yyyy-MM-dd}\{
 - `hooks.jsonl`: the guard's verdicts and every hook call;
 - `wst.jsonl`: every `wst` command, what was passed and what came back;
 - `verdicts.jsonl`: the validator's and the judge's verdicts;
+- `doc-edits.jsonl`: each edit to the plan doc recorded as not the stage's (below);
 - `end.json`: `HEAD` after, the exit reason, turns and spend.
 
 Kept 90 days; a failed or blocked one is kept until Mason removes it.
+
+**An edit to a plan doc while its items run** (12/21/2026). The validator holds each stage to its own phase by comparing the doc with `start-doc.md`, the copy taken when the stage started (D5). So an edit by Mason, or by his own Claude session, elsewhere in the doc would stop the next closer of every stage running on it. To prevent that: copy the doc before editing, edit, then `wst recordDocEdit --doc "<the plan doc>" --before "<the copy>" --reason "<what changed>"`. Each running stage on the doc gets the edit in its starting copy, outside its own phase only, so it is still held to that phase. A stage that had already changed the doc outside its phase before the edit (the copy shows it) keeps its starting copy, and its closer judges that. A session the kernel started can't run it.
 
 ## Placeholders
 

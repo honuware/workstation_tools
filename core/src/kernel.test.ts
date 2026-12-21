@@ -14,6 +14,7 @@ import { checkTurn, clearPutBack, claim, dispatchAgent, escalateToHuman, getGate
 import { blockNotice, folderFor, tickFingerprint } from './tick.ts';
 import { ownershipProblems, phasesBuiltMeanwhile, stageContext, stageMarkdown, validate } from './validator.ts';
 import { createTask, nightOf, recordFinding, routeOf, withdrawFinding } from './tasks.ts';
+import { recordDocEdit } from './doc-edits.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 import { getSection, linkTarget, readNote, setProperties, setSection, withLock, writeText } from './vault.ts';
@@ -667,6 +668,65 @@ describe('two items in one plan doc (12.4a and 12.4f)', () => {
     expect(doc()[0]).toMatch(/outside phase 7\.9/);
     record(call('Bash', { command: `sed -i s/a/b/ "${name.toUpperCase()}"` }));
     expect(doc()[0]).toMatch(/outside phase 7\.9/);
+  });
+
+  it("takes Mason's recorded edit outside the phase as not the stage's, and still holds the stage to its phase (VAMP 13, 12/21)", () => {
+    task('Beta 1');
+    const { run } = startBuild('Beta 1');
+    const read = (): string => fs.readFileSync(w.doc, 'utf8');
+    // The stage ticks its own box and writes the doc (so the record alone doesn't clear it).
+    fs.writeFileSync(w.doc, read().replace('- [ ] Change it.', '- [x] Change it. *As built: done.*'));
+    fs.writeFileSync(path.join(run, 'session.jsonl'), JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'Edit', input: { file_path: w.doc } }] } }) + '\n');
+    // Mason's session copies the doc, then edits outside the phase: a paragraph at the top and phase 7.10's text.
+    const before = path.join(w.root, 'before.md');
+    fs.copyFileSync(w.doc, before);
+    fs.writeFileSync(w.doc, read().replace('# A plan', '# A plan\n\nMason added this.').replace('Nothing.', 'Something.'));
+    const doc = (): string[] => {
+      process.env.WST_RUN = run;
+      try {
+        return ownershipProblems(stageContext('Beta 1', 'build')).filter((p) => p.includes('plan doc'));
+      } finally {
+        process.env.WST_RUN = '';
+      }
+    };
+    expect(doc()[0]).toMatch(/outside phase 7\.9/);
+    const record = (): string[] => recordDocEdit(args('--doc', w.doc, '--before', before, '--reason', 'a note at the top'));
+    // Never from a session the kernel started.
+    expect(() => record()).toThrow(/A session can't record/);
+    process.env.WST_ITEM = '';
+    process.env.WST_STAGE = '';
+    process.env.WST_RUN = path.join(w.root, 'a-checkup-run');
+    expect(() => record()).toThrow(/A session can't record/);
+    process.env.WST_RUN = '';
+    expect(() => recordDocEdit(args('--doc', w.doc, '--reason', 'no copy'))).toThrow(/needs --doc/);
+    expect(record()).toEqual(['Beta 1 (phase 7.9, build): your edit is recorded as not its.']);
+    expect(doc()).toEqual([]);
+    // The starting copy has Mason's edit, and the phase as it was at the start: the stage's tick is still its own.
+    const start = fs.readFileSync(path.join(run, 'start-doc.md'), 'utf8');
+    expect(start).toContain('Mason added this.');
+    expect(start).toContain('Something.');
+    expect(start).toContain('- [ ] Change it.');
+    expect(fs.readFileSync(path.join(run, 'doc-edits.jsonl'), 'utf8')).toContain('a note at the top');
+    // A later change outside its phase is still caught.
+    fs.writeFileSync(w.doc, read().replace('Something.', 'Something else.'));
+    expect(doc()[0]).toMatch(/outside phase 7\.9/);
+  });
+
+  it("leaves the starting copy alone when the stage had already changed the doc outside its phase before the edit", () => {
+    task('Beta 1');
+    const { run } = startBuild('Beta 1');
+    const read = (): string => fs.readFileSync(w.doc, 'utf8');
+    fs.writeFileSync(w.doc, read().replace('Nothing.', 'The stage rewrote this.'));
+    const before = path.join(w.root, 'before.md');
+    fs.copyFileSync(w.doc, before);
+    fs.writeFileSync(w.doc, read().replace('# A plan', '# A plan\n\nMason added this.'));
+    const start = fs.readFileSync(path.join(run, 'start-doc.md'), 'utf8');
+    Object.assign(process.env, { WST_ITEM: '', WST_STAGE: '', WST_RUN: '' });
+    expect(recordDocEdit(args('--doc', w.doc, '--before', before, '--reason', 'a note'))[0]).toMatch(/^Beta 1: had already changed the doc outside phase 7\.9/);
+    expect(fs.readFileSync(path.join(run, 'start-doc.md'), 'utf8')).toBe(start);
+    // With no running stage on the doc, there is nothing to record.
+    fs.writeFileSync(item('Beta 1').path, setProperties(item('Beta 1').text, { stage_state: 'pending' }));
+    expect(recordDocEdit(args('--doc', w.doc, '--before', before, '--reason', 'a note'))).toEqual([`No running stage works on ${path.basename(w.doc)}: nothing to record.`]);
   });
 });
 
