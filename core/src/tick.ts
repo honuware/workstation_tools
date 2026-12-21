@@ -14,6 +14,7 @@ import { addMasterListLine } from '../../nightly/work-item.mts';
 import { collectBatches, sendDue } from './batch.ts';
 import { checkupsTurn, maybeCheckup } from './checkup.ts';
 import { creditSettings, mayStart, writeCreditStatus } from './credit.ts';
+import { loadWorkflow } from './definitions.ts';
 import { loadGates } from './gatedefs.ts';
 import { isAncestor, revParse } from './git.ts';
 import { comparisonFor, FINISHED, getProject, getRepo, list, listItems, num, openTweaks, prop, readStatus, slotPlace, waitsTooLong, writeStatus } from './items.ts';
@@ -300,14 +301,21 @@ export function maybeExplore(at: Date = now(), dry = false): string[] {
   const items = listItems().filter((i) => !FINISHED.has(prop(i, 'status')));
   if (items.some((i) => prop(i, 'kind') === 'explore')) return [];
   const nightOf = localDate(new Date(at.getTime() - 12 * 3600_000));
-  if (!lastDays && String(status.explore_night ?? '') === nightOf) return [];
+  // Workflow.md § Explore's Runs a night (3 while the plan pays, Mason 12/21; 1 before): one at a time, each in an idle slot.
+  const perNight = Number(workflowSetting('Explore', 'Runs a night').match(/^\d+/)?.[0] ?? 1) || 1;
+  const tonight = String(status.explore_night ?? '') === nightOf ? Number(status.explore_runs_tonight ?? 1) || 1 : 0;
+  if (!lastDays && tonight >= perNight) return [];
   const repoName = workflowSetting('Explore', 'Repo').replace(/`/g, '').split(':')[0].trim();
   if (!repoName) return [];
   const free = (machineStatus().free as string[]).filter((f) => f.startsWith(`${repoName} `));
   const wanting = items.filter((i) => linkTarget(i.props.repo) === repoName && ((prop(i, 'status') === 'queued' && !prop(i, 'stage')) || prop(i, 'stage_state') === 'pending'));
   if (free.length <= wanting.length) return [];
-  const credit = mayStart('explore', 1.5, at);
-  if (!credit.ok) return [`no explore item: ${credit.why}`];
+  // Paid by the plan (Workflow.md § Stages), it doesn't wait for the credit's explore allowance.
+  const explore = loadWorkflow().stages.get('explore');
+  if (explore?.paysWith === 'credit') {
+    const credit = mayStart('explore', explore.maxSpend, at);
+    if (!credit.ok) return [`no explore item: ${credit.why}`];
+  }
   const list = personas();
   if (!list.length) return [];
   const last = Number(status.explore_persona ?? 0);
@@ -316,7 +324,7 @@ export function maybeExplore(at: Date = now(), dry = false): string[] {
   const startData = next.startsFrom === 'both' ? flip : next.startsFrom;
   if (dry) return [`would make an explore item: persona ${next.n}, ${startData}`];
   const name = createTask({ _: [], kind: 'explore', repo: repoName, persona: String(next.n), 'start-data': startData });
-  writeStatus({ explore_persona: next.n, explore_night: nightOf, ...(next.startsFrom === 'both' ? { explore_start_data: startData } : {}) });
+  writeStatus({ explore_persona: next.n, explore_night: nightOf, explore_runs_tonight: tonight + 1, ...(next.startsFrom === 'both' ? { explore_start_data: startData } : {}) });
   return [`made ${name}`];
 }
 

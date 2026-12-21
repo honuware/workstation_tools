@@ -14,7 +14,8 @@ describe('Workflow.md', () => {
   const w = loadWorkflow();
 
   it('has every stage with its closer, model and slot', () => {
-    expect(w.stages.get('build')).toMatchObject({ closer: 'requestReview', model: 'claude-sonnet-5-5', needsSlot: true, maxTurns: 300 });
+    // Opus until 1/3/2027, while the plan's usage is doubled (Mason, 12/21); then claude-sonnet-5-5 again.
+    expect(w.stages.get('build')).toMatchObject({ closer: 'requestReview', model: 'claude-opus-5-5', needsSlot: true, maxTurns: 300 });
     expect(w.stages.get('ci')).toMatchObject({ closer: 'submitCi', needsSlot: false });
     expect(w.sessions.get('judge')).toMatchObject({ model: 'claude-haiku-5-5', prompt: 'judge' });
     expect(w.closers.get('submitMerge')?.stage).toBe('merge');

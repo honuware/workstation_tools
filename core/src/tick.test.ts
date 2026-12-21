@@ -48,6 +48,19 @@ function exploreOnApp(): void {
   fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/^\| Repo \| `knottyyoga`:/m, '| Repo | `app`:'));
 }
 
+/** The copied workflow's explore pays with the credit, as it did before 12/21 and does again from 1/3/2027 (a fresh copy: the workflow is cached by folder). */
+function exploreOnCredit(): void {
+  const from = process.env.WST_WORKFLOW_DIR!;
+  const dir = `${from}-credit`;
+  fs.cpSync(from, dir, { recursive: true });
+  const file = path.join(dir, 'Workflow.md');
+  const text = fs.readFileSync(file, 'utf8');
+  const row = /^(\| explore \|.*\| )plan( \|)\r?$/m;
+  expect(text).toMatch(row);
+  fs.writeFileSync(file, text.replace(row, '$1credit$2'));
+  process.env.WST_WORKFLOW_DIR = dir;
+}
+
 describe("the tick's own lock", () => {
   it('lets one tick in, and takes over from a holder that died or whose pid is now another process', () => {
     makeWorld();
@@ -379,7 +392,7 @@ describe('a dry run (10.1)', () => {
 });
 
 describe("the night's explore item", () => {
-  it('is made once a night, for the next persona, when a slot is idle and the allowance has room', () => {
+  it('is made up to three times a night, one at a time, for the next persona each, when a slot is idle (12/21: the plan pays)', () => {
     creditWorld();
     exploreOnApp();
     const night = new Date('2026-12-10T23:00:00');
@@ -390,6 +403,36 @@ describe("the night's explore item", () => {
     const item = listItems().find((i) => prop(i, 'kind') === 'explore')!;
     expect(prop(item, 'persona')).toBe('1');
     expect(String(readStatus().explore_night)).toBe('2026-12-10');
+    // One at a time: not while this one is open.
+    expect(withLock(() => maybeExplore(new Date('2026-12-11T01:00:00')))).toEqual([]);
+    const finish = (): void => {
+      const open = listItems().find((i) => prop(i, 'kind') === 'explore' && prop(i, 'status') !== 'completed')!;
+      fs.writeFileSync(open.path, setProperties(fs.readFileSync(open.path, 'utf8'), { status: 'completed' }));
+    };
+    finish();
+    expect(withLock(() => maybeExplore(new Date('2026-12-11T01:00:00')))[0]).toMatch(/persona 2$/);
+    finish();
+    expect(withLock(() => maybeExplore(new Date('2026-12-11T02:00:00')))[0]).toMatch(/persona 3$/);
+    expect(readStatus().explore_runs_tonight).toBe(3);
+    finish();
+    // The third was the night's last.
+    expect(withLock(() => maybeExplore(new Date('2026-12-11T03:00:00')))).toEqual([]);
+    // A night that began with one made before the count existed counts it as one.
+    withLock(() => writeStatus({ explore_night: '2026-12-11', explore_runs_tonight: '' }));
+    expect(withLock(() => maybeExplore(new Date('2026-12-11T23:00:00')))[0]).toMatch(/persona 4$/);
+    expect(readStatus().explore_runs_tonight).toBe(2);
+  });
+
+  it('is made once a night while explore pays with the credit, as before 12/21', () => {
+    creditWorld();
+    exploreOnApp();
+    exploreOnCredit();
+    const night = new Date('2026-12-10T23:00:00');
+    process.env.WST_NOW = night.toISOString();
+    fs.writeFileSync(path.join(process.env.WST_WORKFLOW_DIR!, 'Workflow.md'), fs.readFileSync(path.join(process.env.WST_WORKFLOW_DIR!, 'Workflow.md'), 'utf8').replace(/^\| Runs a night \| 3:/m, '| Runs a night | 1:'));
+    expect(withLock(() => maybeExplore(night))[0]).toMatch(/persona 1$/);
+    const open = listItems().find((i) => prop(i, 'kind') === 'explore')!;
+    fs.writeFileSync(open.path, setProperties(fs.readFileSync(open.path, 'utf8'), { status: 'completed' }));
     expect(withLock(() => maybeExplore(new Date('2026-12-11T01:00:00')))).toEqual([]);
   });
 
@@ -420,9 +463,10 @@ describe("the night's explore item", () => {
     expect(() => w.git(folder, 'symbolic-ref', '-q', 'HEAD')).toThrow();
   });
 
-  it("isn't made when today's explore allowance is used, and per-item checks still go", () => {
+  it("isn't made when today's explore allowance is used, and per-item checks still go (paid with the credit)", () => {
     const w = creditWorld();
     exploreOnApp();
+    exploreOnCredit();
     const night = new Date('2026-12-10T23:00:00');
     process.env.WST_NOW = night.toISOString();
     fs.writeFileSync(path.join(w.state, 'credit.jsonl'), JSON.stringify({ at: '2026-12-10T22:00:00', share: 'explore', usd: 1.4, what: 'explore session', item: 'x' }) + '\n');
@@ -430,11 +474,15 @@ describe("the night's explore item", () => {
     expect(listItems()).toEqual([]);
   });
 
-  it("isn't made while the month is spent", () => {
+  it("isn't made while the month is spent (paid with the credit); paid with the plan, it is", () => {
     const w = creditWorld();
     exploreOnApp();
     fs.writeFileSync(path.join(w.state, 'credit.jsonl'), JSON.stringify({ at: '2026-12-05T10:00:00', share: 'items', usd: 100, what: 'x', item: '' }) + '\n');
     process.env.WST_NOW = '2026-12-10T23:00:00';
+    expect(withLock(() => maybeExplore(new Date('2026-12-10T23:00:00')))[0]).toMatch(/^made Explore/);
+    for (const i of listItems()) fs.rmSync(i.path);
+    withLock(() => writeStatus({ explore_night: '', explore_runs_tonight: '' }));
+    exploreOnCredit();
     expect(withLock(() => maybeExplore(new Date('2026-12-10T23:00:00')))[0]).toMatch(/no explore item: the month's 100 USD is spent/);
   });
 });

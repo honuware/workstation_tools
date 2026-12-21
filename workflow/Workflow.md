@@ -10,23 +10,23 @@ Each stage of a work item is a new `claude -p` session (D13), started by `wst di
 
 | Stage | Model | Effort | Settings | Prompt | Closer | Max turns | Max spend (USD) | Needs a slot | Pays with |
 |---|---|---|---|---|---|---|---|---|---|
-| build | claude-sonnet-5-5 | high | build | build | requestReview | 300 | 15 | yes | plan |
+| build | claude-opus-5-5 | high | build | build | requestReview | 300 | 15 | yes | plan |
 | option | claude-sonnet-5-5 | high | build | option | submitOption | 150 | 5 | yes | plan |
 | review | claude-opus-5-5 | high | review | review | submitReview | 80 | 5 | yes | plan |
-| fix | claude-sonnet-5-5 | high | build | fix | submitFixes | 150 | 5 | yes | plan |
+| fix | claude-opus-5-5 | high | build | fix | submitFixes | 150 | 5 | yes | plan |
 | walkthrough | claude-sonnet-5-5 | medium | walkthrough | walkthrough | submitWalkthrough | 150 | 5 | yes | plan |
 | breakit | claude-sonnet-5-5 | high | hostile | breakit | submitBreakit | 150 | 5 | yes | plan |
-| breakit-fix | claude-sonnet-5-5 | high | walkthrough | breakit-fix | submitBreakitFixes | 150 | 5 | yes | plan |
+| breakit-fix | claude-opus-5-5 | high | walkthrough | breakit-fix | submitBreakitFixes | 150 | 5 | yes | plan |
 | breakit-review | claude-opus-5-5 | high | review | breakit-review | submitBreakitReview | 60 | 3 | yes | plan |
 | design | claude-opus-5-5 | medium | (none: a batch request) | design | submitDesign | 1 | 1 | no | credit |
-| design-fix | claude-sonnet-5-5 | high | walkthrough | design-fix | submitDesignFixes | 150 | 5 | yes | plan |
+| design-fix | claude-opus-5-5 | high | walkthrough | design-fix | submitDesignFixes | 150 | 5 | yes | plan |
 | tweaks | claude-sonnet-5-5 | medium | walkthrough | tweaks | submitTweaks | 100 | 5 | yes | plan |
 | restack | claude-sonnet-5-5 | high | build | restack | submitRestack | 150 | 5 | yes | plan |
 | merge | claude-sonnet-5-5 | medium | merge | merge | submitMerge | 60 | 5 | yes | plan |
 | ci | claude-haiku-5-5 | low | observer | ci | submitCi | 30 | 1 | no | plan |
 | compare | claude-opus-5-5 | high | observer | compare | submitComparison | 60 | 5 | no | plan |
 | choose | claude-sonnet-5-5 | low | merge | choose | submitChoice | 30 | 1 | no | plan |
-| explore | claude-sonnet-5-5 | high | hostile | explore | submitExplore | 40 | 1.50 | yes | credit |
+| explore | claude-sonnet-5-5 | high | hostile | explore | submitExplore | 80 | 3 | yes | plan |
 | triage | claude-sonnet-5-5 | high | (none: a batch request) | triage | submitTriage | 1 | 0.25 | no | credit |
 
 Sessions that aren't stages of an item:
@@ -36,11 +36,12 @@ Sessions that aren't stages of an item:
 | dispatcher | claude-sonnet-5-5 | medium | observer | dispatcher | endDispatch | 30 | 1 | plan |
 | checkup | claude-opus-5-5 | medium | checkup | checkup | submitCheckup | 150 | 10 | plan |
 | planner | claude-opus-5-5 | high | observer | plan-to-tasks | endPlanning | 60 | 5 | plan |
-| judge | claude-haiku-5-5 | low | observer | judge | (its answer) | 20 | 0.5 | credit |
-| judge, hard | claude-sonnet-5-5 | medium | observer | judge | (its answer) | 20 | 1 | credit |
+| judge | claude-haiku-5-5 | low | observer | judge | (its answer) | 20 | 0.5 | plan |
+| judge, hard | claude-sonnet-5-5 | medium | observer | judge | (its answer) | 20 | 1 | plan |
 | summary | claude-haiku-5-5 | low | observer | summary | sendSummary | 10 | 0.25 | credit |
 
 - **Pays with** (D18, *Paying for it*; OQ-31): `plan` sessions run with `ANTHROPIC_API_KEY` removed and use Mason's plan; `credit` sessions and batch requests use the key and are counted against the month's credit (**The credit**, below). No session's environment holds the key: every session runs with `ANTHROPIC_API_KEY` removed, and a `credit` session's claude gets the key from `wst creditKey` through Claude Code's `apiKeyHelper` setting (the run's `credit-settings.json`), so nothing the session starts inherits it. Building, reviewing, fixing, the walkthrough and **break it** (it needs tools, every turn depends on the last, so it can't be batched) pay with the plan; the checking that is one question, or a paced run of its own, pays with the credit.
+- **Until 1/3/2027: the plan's doubled usage** (Mason, 12/21/2026). While Anthropic doubles the plan's usage, `build`, `fix`, `breakit-fix` and `design-fix` run on `claude-opus-5-5` (they were `claude-sonnet-5-5`), the judges and `explore` pay with the plan (they were `credit`), and explore runs up to three a night at 80 turns and 3 USD (**Explore**). On 1/3/2027 put each back as it was: the four models to `claude-sonnet-5-5`, `judge`, `judge, hard` and `explore` to `credit`, explore to 1 run, 40 turns and 1.50 USD. The batch stages (design, triage, the screenshot reviews) stay on the credit throughout: a batch can't use the plan.
 - **The order of an item's stages** (D13): build, review, fix, then **break it**, then the walkthrough, then **design**, then `For you`. The walkthrough is recorded after break it's fixes, so it's recorded once and shows the finished work (until 12/15/2026 it came before break it, and every fix recorded it again). Break it closes at once on an item that changes nothing a user can reach (a refactor). Design happens only when a script marked a step changed (`changed_steps` above 0) and the credit is there; its fix (`design-fix`) happens once. Neither break it nor design reads `## Hand-over` (D13).
 - **A batch stage** (`design`, `triage`, and the screenshot reviews of **Batch requests** below) isn't a `claude -p` session: the kernel sends one request through the Message Batches API with the stage's prompt, the tick collects the answer, and the kernel's closer writes it where it goes. Its **Max turns** is 1 and its **Max spend** caps one request.
 - **Overrides.** A project note's `model` and `effort` replace these for its code stages (build, option, fix, tweaks, restack), as today (D16). A merge with conflicts (`merge_conflicts` above 0, set by the merge stage's first `wst` call) runs at effort `high` (D12).
@@ -209,7 +210,7 @@ Then: `git push origin <commit>:refs/heads/{main}`, never with `--force`, never 
 | New work items from findings, per night *(OQ-29)* | `Status.md`'s `findings_items_tonight`, `findings_night` | 10 | the rest wait with status `waiting-night-cap` in the *Findings* view, and are made the next night. A security finding is never held back |
 | A finding's replays | `replays` (on the finding) | 1 | not reproduced: dropped. It is replayed once, on a fresh database; there's no second try |
 | Batch resends | `batch_resends` | 1 | the stage goes on without that answer, and says so in its note |
-| An explore run | **Stages** | 1.50 USD, 40 turns | counts as the run's one attempt; the findings it recorded stand |
+| An explore run | **Stages** | 3 USD, 80 turns (1.50 USD, 40 turns until 12/21/2026) | counts as the run's one attempt; the findings it recorded stand |
 | The turn rule's count *(OQ-43, Mason 12/21)*: 1 counts only started items that hold one of the repo's slots or whose next stage needs one and is pending; 0 counts every started item | `turn_counts_only_slot_users` | 1 | not a budget: the setting for **Finish before starting** (**Priority**) |
 
 `attempts`, `gate_runs`, `resumes` and `judge_sendbacks` start again at 0 with each new stage.
@@ -250,11 +251,11 @@ Settings for the explore runs (D18 §3, OQ-33 as changed in 0.27 and OQ-39):
 
 | Setting | Value |
 |---|---|
-| Runs a night | about one: one `explore` item is made per night, only if a slot is idle and today's explore allowance has room (**The credit**, P5) |
-| Made | by the first tick from 10 PM to 6 AM when those hold; in the last days (**The credit**, P4) by any tick when they hold, still one at a time |
+| Runs a night | 3: up to that many `explore` items a night, one at a time, each only if a slot is idle and, while explore pays with the credit, today's explore allowance has room (**The credit**, P5). It was 1 until 12/21/2026; it goes back to 1 on 1/3/2027 (below) |
+| Made | by any tick from 10 PM to 6 AM when those hold; in the last days (**The credit**, P4) by any tick when they hold, still one at a time |
 | Repo | `knottyyoga`: the site the personas are written for |
-| Spend per run | 1.50 USD |
-| Turns per run | 40 |
+| Spend per run | 3 USD (1.50 until 12/21/2026) |
+| Turns per run | 80 (40 until 12/21/2026) |
 | Model, effort | `claude-sonnet-5-5`, high |
 | Priority | `5 Someday`: it runs only in a slot nothing else can use |
 | Persona rotation | `Personas.md`, 1 to 8 in order; the next one is `Status.md`'s `explore_persona` plus one, back to 1 after 8 |
