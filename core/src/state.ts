@@ -146,10 +146,12 @@ export function mergedUnpushed(item: Item): boolean {
 }
 
 /**
- * The slot after the repo's own, kept for merges: what Mason signed off doesn't wait for other work to finish (12/17:
+ * The slot after the others, kept for merges: what Mason signed off doesn't wait for other work to finish (12/17:
  * VAMP 2's library half waited behind three walkthroughs). It only merges and runs gates, which go one at a time anyway.
+ * Slots are the machine's, so it's the letter after the most any repo has: after server_components' own three it was
+ * d, knottyyoga's fourth, and its signed-off merges waited for that (12/20).
  */
-export const mergeSlot = (repo: Repo): string => 'abcdefghij'[Math.min(Math.max(repo.slots, 1), 9)];
+export const mergeSlot = (repo: Repo): string => 'abcdefghij'[Math.min(Math.max(repo.slots, 1, ...listRepos().map((r) => r.slots || 0)), 9)];
 
 function chooseSlot(item: Item, repo: Repo, requested: string, items: Item[], stage: string): string {
   if (stage === 'merge' && !requested && !holdersOf(`slot:${mergeSlot(repo)}`, item.name, items).length && !replayingIn(slotPlace(repo, mergeSlot(repo)).folder)) return mergeSlot(repo);

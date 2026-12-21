@@ -278,6 +278,20 @@ describe('dispatchAgent and claims', () => {
     expect(() => dispatchAgent(args('A3', '--slot', 'c'))).toThrow(/has slots a, b, not c/);
   });
 
+  it("gives a signed-off merge the slot after the most any repo has, not another repo's own (12/20)", () => {
+    const note = fs.readFileSync(path.join(w.vault, 'Repos', 'app.md'), 'utf8');
+    fs.writeFileSync(path.join(w.vault, 'Repos', 'big.md'), note.replace(/^slots: 2$/m, 'slots: 3').replace(/^short_name: ky$/m, 'short_name: bg').replace(/^database_prefix: stream_ky$/m, 'database_prefix: stream_bg'));
+    for (const n of ['A1', 'A2', 'Elsewhere', 'Signed']) task(n);
+    for (const n of ['A1', 'A2']) dispatchAgent(args(n));
+    const set = (name: string, values: Parameters<typeof setProperties>[1]): void => withLock(() => writeText(item(name).path, setProperties(fs.readFileSync(item(name).path, 'utf8'), values)));
+    // The bigger repo's item in its own slot c, which app hasn't.
+    set('Elsewhere', { repo: '[[big]]', status: 'active', stage: 'build', stage_state: 'running', slot: 'c', holds: ['slot:c'] });
+    w.git(w.repo, 'branch', 'claude/app/signed');
+    set('Signed', { status: 'for-you', stage: 'design', stage_state: 'done', signed_off: true, branch: 'claude/app/signed', base: 'master' });
+    dispatchAgent(args('Signed'));
+    expect(item('Signed').props).toMatchObject({ stage: 'merge', stage_state: 'running', slot: 'd' });
+  });
+
   it("doesn't take line endings git would change for uncommitted work, and leaves a real change alone", () => {
     const folder = w.repo;
     const status = (): string => w.git(folder, 'status', '--porcelain', '--untracked-files=no').trim();

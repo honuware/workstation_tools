@@ -365,7 +365,7 @@ Notifications go to the desktop always, and to the phone when `notify.json` in t
 
 ## Slots and ports
 
-As many slots as the repo note's `slots` says: `a`, `b` and `c` for Knotty Yoga and its libraries since 12/16, `a` and `b` elsewhere (OQ-7). They're the machine's, not a repo's: an item in slot `a` takes it for every repo. **The next letter after them is the merges'** (`d` for Knotty Yoga): a signed-off merge takes it, so it never waits for a slot, and nothing else may have it. A slot has a long-lived worktree per repo, `C:\Users\mason\wt\{repo_short}\{slot}`, which `dispatchAgent` makes the first time an item needs it. Each slot's numbers come from the repo note:
+As many slots as the repo note's `slots` says: `a`, `b` and `c` for Knotty Yoga and its libraries since 12/16, `a` and `b` elsewhere (OQ-7). They're the machine's, not a repo's: an item in slot `a` takes it for every repo. **The next letter after the most any repo has is the merges'**, the same for every repo (`e` while Knotty Yoga has four): a signed-off merge takes it, so it never waits for a slot, and nothing else may have it. A slot has a long-lived worktree per repo, `C:\Users\mason\wt\{repo_short}\{slot}`, which `dispatchAgent` makes the first time an item needs it. Each slot's numbers come from the repo note:
 
 | Thing (slot `c` is index 3, and so on) | Slot `a` (index 1) | Slot `b` (index 2) |
 |---|---|---|
