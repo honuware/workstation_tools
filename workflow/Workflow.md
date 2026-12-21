@@ -346,6 +346,7 @@ At most **2** heavy jobs at once on this machine, for every session and every re
   - the queue's own containers: `wq-*`, `wst-build-*`, `wst-dev-*`, `wst-db-*`, `wst-helper-*`;
   - instead of Windows' free memory, at least **14 GB** of Docker's memory not used by its containers (`docker info` less `docker stats`), since Docker's share is capped and mostly cache;
   - and a Windows job (`*-win`) runs alone: it never starts beside another job, and none starts beside it.
+  - a CI job on this machine (the GitLab runner's containers, `runner-*-project-*`) is one of the two jobs, not work that stops both (12/21: a merge's pipeline, often near 3 hours, left both lanes empty). Beside one, a job needs the second job's Docker memory above; with two CI jobs, or one and a queue job, nothing more starts; and a Windows job still waits for it to end.
   It gives up after **3 hours** of waiting, with what was still busy.
 - **One log per job**, kept 30 days, and one result line in `results.log`: time, gate, repo, branch, commit, result, counts, log path. `wst getGateResults` reads it.
 

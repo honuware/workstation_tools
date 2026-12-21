@@ -33,7 +33,7 @@ export function dockerContainers(): string[] {
 
 export const freeMemoryGB = (): number => Math.round((os.freemem() / 1024 ** 3) * 10) / 10;
 
-export interface QuietRules { programs: string[]; services: string[]; minFreeGB: number; maxWaitMinutes: number; lanes: number; queueContainers: string[]; secondJobGB: number }
+export interface QuietRules { programs: string[]; services: string[]; minFreeGB: number; maxWaitMinutes: number; lanes: number; queueContainers: string[]; secondJobGB: number; ciContainers: string[] }
 
 /** Workflow.md § Build queue's bullets: the programs, the containers that always run, the memory and the wait. */
 export function quietRules(dir = workflowDir()): QuietRules {
@@ -48,7 +48,46 @@ export function quietRules(dir = workflowDir()): QuietRules {
     lanes: Number(process.env.WST_QUEUE_LANES || section.match(/at most \*\*(\d+)\*\* heavy jobs at once/i)?.[1] || 1),
     queueContainers: codeWords(line(/^\s+- the queue's own containers/)),
     secondJobGB: Number(section.match(/at least \*\*(\d+(?:\.\d+)?) GB\*\* of Docker's memory/)?.[1] ?? 14),
+    ciContainers: codeWords(line(/^\s+- a CI job on this machine/)),
   };
+}
+
+/** The CI jobs running now: one per runner job, whose build container and services share a name up to its hash. */
+export function ciJobs(containers: string[], rules: QuietRules): string[] {
+  const jobs = new Set<string>();
+  for (const c of containers) if (rules.ciContainers.some((s) => like(c, s))) jobs.add(c.match(/^(.*-concurrent-\d+)-/)?.[1] ?? c);
+  return [...jobs];
+}
+
+export interface BusyInput {
+  procs: Proc[]; containers: string[]; rules: QuietRules; ignorePids: Set<number>;
+  /** Queue jobs running now, less this one. */
+  queueJobs: number;
+  windowsJob: boolean;
+  minFreeGB: number;
+  freeGB: () => number;
+  dockerRoomGB: () => number;
+}
+
+/**
+ * What keeps a job from starting now; empty, it may start. A CI job on this machine is one of the heavy jobs at once,
+ * not work that stops them all (12/21: while a merge's pipeline ran, often near 3 hours, both lanes stood empty with
+ * four VAMP items' gates waiting). Beside one, a job needs the second job's Docker memory, as beside a queue job; a
+ * Windows job still runs alone.
+ */
+export function busyReasons(b: BusyInput): string[] {
+  const ci = ciJobs(b.containers, b.rules);
+  const ciTakesALane = ci.length > 0 && !b.windowsJob && b.queueJobs + ci.length < b.rules.lanes;
+  const containers = ciTakesALane ? b.containers.filter((c) => !b.rules.ciContainers.some((s) => like(c, s))) : b.containers;
+  const reasons = heavyWork(b.procs, containers, b.rules, b.ignorePids, b.queueJobs > 0);
+  if (b.queueJobs > 0 || ciTakesALane) {
+    const room = b.dockerRoomGB();
+    if (room < b.rules.secondJobGB) reasons.push(`Docker has ${room.toFixed(1)} GB its containers don't use, a second job needs ${b.rules.secondJobGB}`);
+  } else {
+    const free = b.freeGB();
+    if (free < b.minFreeGB) reasons.push(`only ${free.toFixed(1)} GB free, needs ${b.minFreeGB}`);
+  }
+  return reasons;
 }
 
 /** Node running an Angular test, lint or build, Karma, vitest or a Playwright run (not `ng serve`). */

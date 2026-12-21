@@ -15,7 +15,7 @@ import { getFinding, getRepo, prop } from './items.ts';
 import { recordFinding } from './tasks.ts';
 import { parseArgs } from './kernel.ts';
 import { effectivePriority, enterQueue, exitQueue, jobMinutes, mayJoin, normalizeGateArgs, queueOrder, refuseOtherWindowsGates, replaysGive, runningJobs } from './queue.ts';
-import { heavyWork, quietRules, usedGB } from './machine.ts';
+import { busyReasons, ciJobs, heavyWork, quietRules, usedGB } from './machine.ts';
 import { ownerAlive, selfStarted, setProperties, withLock } from './vault.ts';
 import type { Ticket } from './queue.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
@@ -324,6 +324,28 @@ describe('two jobs at once (Mason, 12/19)', () => {
     const containers = ['wq-ky-linux-a', 'wst-build-knottyyoga-linux-build-pinned-c', 'runner-abc-build', 'knotty-postgres-docker'];
     expect(heavyWork([], containers, quietRules())).toEqual(['container wq-ky-linux-a', 'container wst-build-knottyyoga-linux-build-pinned-c', 'container runner-abc-build']);
     expect(heavyWork([], containers, quietRules(), new Set(), true)).toEqual(['container runner-abc-build']);
+  });
+
+  it('counts a CI job on this machine as one of the two jobs, not as work that stops both (12/21)', () => {
+    const rules = quietRules();
+    expect(rules.ciContainers).toEqual(['runner-*-project-*']);
+    const ciA = ['runner-rctvdlgk6-project-19889610-concurrent-0-d967aa5db0c643d8-build', 'runner-rctvdlgk6-project-19889610-concurrent-0-d967aa5db0c643d8-postgres-0'];
+    const ciB = ['runner-rctvdlgk6-project-19889610-concurrent-1-67a0638eac758b6c-build'];
+    expect(ciJobs([...ciA, ...ciB, 'knotty-postgres-docker'], rules)).toHaveLength(2);
+    const base = { procs: [], rules, ignorePids: new Set<number>(), windowsJob: false, minFreeGB: 10, freeGB: () => 30, dockerRoomGB: () => 20 };
+    // One CI job and nothing in the queue: a job starts beside it.
+    expect(busyReasons({ ...base, containers: ciA, queueJobs: 0 })).toEqual([]);
+    // ...but only with the second job's Docker memory.
+    expect(busyReasons({ ...base, containers: ciA, queueJobs: 0, dockerRoomGB: () => 9 })).toEqual(["Docker has 9.0 GB its containers don't use, a second job needs 14"]);
+    // CI and a queue job, or two CI jobs: both lanes are taken.
+    expect(busyReasons({ ...base, containers: ciA, queueJobs: 1 })).toContain(`container ${ciA[0]}`);
+    expect(busyReasons({ ...base, containers: [...ciA, ...ciB], queueJobs: 0 })).toContain(`container ${ciB[0]}`);
+    // A Windows job still waits for CI to end.
+    expect(busyReasons({ ...base, containers: ciA, queueJobs: 0, windowsJob: true })).toContain(`container ${ciA[0]}`);
+    // Other outside work still stops it.
+    expect(busyReasons({ ...base, containers: [...ciA, 'wq-mine'], queueJobs: 0 })).toEqual(['container wq-mine']);
+    // With no CI, nothing changes: Windows' free memory decides.
+    expect(busyReasons({ ...base, containers: [], queueJobs: 0, freeGB: () => 4 })).toEqual(['only 4.0 GB free, needs 10']);
   });
 
   it("adds up docker stats' memory", () => {

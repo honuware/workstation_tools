@@ -18,7 +18,7 @@ import { git, gitOut } from './git.ts';
 import { getFinding, getItem, getRepo, list, listItems, num, prop, slotPlace } from './items.ts';
 import { appendJsonl, ctx, flag, Refusal, writeItem } from './kernel.ts';
 import type { Args } from './kernel.ts';
-import { dockerContainers, dockerHeadroomGB, freeMemoryGB, heavyWork, processes, quietRules, runningFrom } from './machine.ts';
+import { busyReasons, dockerContainers, dockerHeadroomGB, freeMemoryGB, heavyWork, processes, quietRules, runningFrom } from './machine.ts';
 import { displayTime, localStamp, now, resultsLog, stateDir, toolsDir, workVault } from './paths.ts';
 import { blockItem } from './state.ts';
 import { writeFinding } from './tasks.ts';
@@ -167,7 +167,7 @@ export function exitQueue(h: QueueHandle): void {
  * Whether nothing heavy runs outside the queue and enough memory is free, looked at once every 15 seconds; refuses
  * after the wait (or at once with noWait).
  */
-export function quietCheck(o: { minFreeGB?: number; noWait?: boolean; say?: (l: string) => void } = {}): () => boolean {
+export function quietCheck(o: { minFreeGB?: number; noWait?: boolean; say?: (l: string) => void; job?: string } = {}): () => boolean {
   // With another queue job running, its containers are the queue's own, and what limits a second job is Docker's
   // memory, not Windows': Docker's share is capped (.wslconfig) and mostly cache (12/19: 7.8 GB free in Windows,
   // 24 GB held by Docker, 3.3 GB of it used by containers).
@@ -180,15 +180,10 @@ export function quietCheck(o: { minFreeGB?: number; noWait?: boolean; say?: (l: 
   return () => {
     if (lookedAt && Date.now() - lookedAt < 15_000) return false;
     lookedAt = Date.now();
-    const beside = runningJobs(process.pid).length > 0;
-    const reasons = heavyWork(processes(), dockerContainers(), rules, new Set([process.pid]), beside);
-    if (beside) {
-      const room = dockerHeadroomGB();
-      if (room < rules.secondJobGB) reasons.push(`Docker has ${room.toFixed(1)} GB its containers don't use, a second job needs ${rules.secondJobGB}`);
-    } else {
-      const free = freeMemoryGB();
-      if (free < minFree) reasons.push(`only ${free.toFixed(1)} GB free, needs ${minFree}`);
-    }
+    const reasons = busyReasons({
+      procs: processes(), containers: dockerContainers(), rules, ignorePids: new Set([process.pid]), queueJobs: runningJobs(process.pid).length,
+      windowsJob: !!o.job && isWindowsJob(o.job), minFreeGB: minFree, freeGB: freeMemoryGB, dockerRoomGB: dockerHeadroomGB,
+    });
     if (!reasons.length) return true;
     const said = reasons.join('; ');
     if (o.noWait) throw new Refusal(`Not starting, the machine is busy: ${said}`);
@@ -200,7 +195,7 @@ export function quietCheck(o: { minFreeGB?: number; noWait?: boolean; say?: (l: 
 }
 
 /** Returns once nothing heavy runs outside the queue and enough memory is free; refuses after the wait (or at once with noWait). */
-export function waitQuiet(o: { minFreeGB?: number; noWait?: boolean; say?: (l: string) => void } = {}): void {
+export function waitQuiet(o: { minFreeGB?: number; noWait?: boolean; say?: (l: string) => void; job?: string } = {}): void {
   const quiet = quietCheck(o);
   while (!quiet()) sleep(1_000);
 }
@@ -267,9 +262,9 @@ export function runQueuedJob(job: string, script: string, lang: 'bat' | 'sh', o:
   const log = path.join(logs, `${stamp}_${`${o.stream ?? 'master'} ${job}`.replace(/[^\w.-]+/g, '_')}.log`);
   // It waits for a quiet machine first in line, not holding the queue: on 12/19 a Someday crawl took the queue,
   // then waited 25 minutes for CI to end, and would have gone before the five High gates that came meanwhile.
-  const handle = enterQueue(job, { ...o, log, ready: quietCheck({ minFreeGB: o.minFreeGB, noWait: o.noWait, say: o.say }) });
+  const handle = enterQueue(job, { ...o, log, ready: quietCheck({ minFreeGB: o.minFreeGB, noWait: o.noWait, say: o.say, job }) });
   try {
-    waitQuiet({ minFreeGB: o.minFreeGB, noWait: o.noWait, say: o.say });
+    waitQuiet({ minFreeGB: o.minFreeGB, noWait: o.noWait, say: o.say, job });
     const started = new Date();
     fs.writeFileSync(log, '');
     const exitCode = runScript(script, lang, log, jobMinutes(job));
@@ -455,9 +450,9 @@ export function holdQueue(args: Args): { code: number; out: string[] } {
   const minFreeGB = flag(args, 'min-free-gb') ? Number(flag(args, 'min-free-gb')) : undefined;
   // Like a gate (runQueuedJob), it waits for a quiet machine first in line: on 12/19 a dev build held the queue
   // while the pushed item's CI ran, and three High gates waited behind it.
-  const handle = enterQueue(job, { stream: flag(args, 'stream') || 'dev', priority, say, ready: quietCheck({ minFreeGB, say }) });
+  const handle = enterQueue(job, { stream: flag(args, 'stream') || 'dev', priority, say, ready: quietCheck({ minFreeGB, say, job }) });
   try {
-    waitQuiet({ minFreeGB, say });
+    waitQuiet({ minFreeGB, say, job });
     say('WST-QUEUE-READY');
     try {
       fs.readFileSync(0);
