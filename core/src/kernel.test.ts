@@ -182,7 +182,38 @@ describe('dispatchAgent and claims', () => {
     expect(() => dispatchAgent(args('Hot 2'))).toThrow(/Hot 1 holds the hot file main\.cpp/);
   });
 
-  it("keeps a slot for a started item that waits for a batch: a new item doesn't take it (the pilot, 12/15)", () => {
+  it("counts only the started items that hold a slot or are about to want one (OQ-43, 12/21)", () => {
+    for (const n of ['A1', 'A2', 'A3']) task(n);
+    dispatchAgent(args('A1'));
+    dispatchAgent(args('A2'));
+    const set = (name: string, values: Parameters<typeof setProperties>[1]): void => withLock(() => writeText(item(name).path, setProperties(fs.readFileSync(item(name).path, 'utf8'), values)));
+    // Out for a batch: its slot is free, and a new item may take it.
+    set('A2', { status: 'waiting-batch', stage: 'design', stage_state: 'done', slot: '', holds: [], waiting_since: localStamp() });
+    expect(dispatchAgent(args('A3', '--dry-run'))[0]).toMatch(/would dispatch A3/);
+    // At a stage that needs no slot (a comparison), the same.
+    set('A2', { status: 'active', stage: 'compare', stage_state: 'running' });
+    expect(dispatchAgent(args('A3', '--dry-run'))[0]).toMatch(/would dispatch A3/);
+    // Its next stage needs a slot and is pending: it's about to want one, so it counts.
+    set('A2', { stage: 'review', stage_state: 'pending', branch: 'claude/ky/a2', base: 'master' });
+    expect(() => dispatchAgent(args('A3'))).toThrow(/A3 waits its turn: A1 and A2 started first/);
+  });
+
+  it("with the turn rule's count set to 0, keeps a slot for a started item that waits for a batch (the pilot, 12/15)", () => {
+    const dir = path.join(w.root, 'workflow');
+    fs.cpSync(workflowDir(), dir, { recursive: true });
+    const file = path.join(dir, 'Workflow.md');
+    const text = fs.readFileSync(file, 'utf8');
+    expect(text).toMatch(/\| `turn_counts_only_slot_users` \| 1 \|/);
+    fs.writeFileSync(file, text.replace('| `turn_counts_only_slot_users` | 1 |', '| `turn_counts_only_slot_users` | 0 |'));
+    process.env.WST_WORKFLOW_DIR = dir;
+    try {
+      keepsTheSlotForABatch();
+    } finally {
+      delete process.env.WST_WORKFLOW_DIR;
+    }
+  });
+
+  function keepsTheSlotForABatch(): void {
     for (const n of ['A1', 'A2', 'A3', 'Now 1']) task(n);
     dispatchAgent(args('A1'));
     dispatchAgent(args('A2'));
@@ -211,7 +242,7 @@ describe('dispatchAgent and claims', () => {
     // Waiting for Mason isn't waiting for a slot: the next item starts.
     set('A2', { status: 'for-you', stage: '', stage_state: '' });
     expect(dispatchAgent(args('A3', '--dry-run'))[0]).toMatch(/would dispatch A3/);
-  });
+  }
 
   it("keeps the last free slot for an urgent item between two stages, from a started one too (12/16, VAMP 1)", () => {
     for (const n of ['Top', 'A1', 'A2']) task(n);
@@ -256,8 +287,8 @@ describe('dispatchAgent and claims', () => {
     // Another repo's item, started in its slot c: app has only a and b, so it needs neither.
     set('Elsewhere', { repo: '[[other]]', status: 'active', stage: 'build', stage_state: 'running', slot: 'c', holds: ['slot:c'] });
     expect(() => checkTurn(item('A2'), getRepo('app'), listItems())).not.toThrow();
-    // One between two stages may want either back, so it still counts.
-    set('Elsewhere', { status: 'waiting-batch', stage: 'design', stage_state: 'done', slot: '', holds: [], waiting_since: localStamp() });
+    // One whose next stage is pending may want either back, so it still counts.
+    set('Elsewhere', { status: 'active', stage: 'review', stage_state: 'pending', slot: '', holds: [], branch: 'claude/ky/elsewhere', base: 'master' });
     expect(() => checkTurn(item('A2'), getRepo('app'), listItems())).toThrow(/A2 waits its turn: A1 and Elsewhere started first/);
   });
 

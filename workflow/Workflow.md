@@ -210,6 +210,7 @@ Then: `git push origin <commit>:refs/heads/{main}`, never with `--force`, never 
 | A finding's replays | `replays` (on the finding) | 1 | not reproduced: dropped. It is replayed once, on a fresh database; there's no second try |
 | Batch resends | `batch_resends` | 1 | the stage goes on without that answer, and says so in its note |
 | An explore run | **Stages** | 1.50 USD, 40 turns | counts as the run's one attempt; the findings it recorded stand |
+| The turn rule's count *(OQ-43, Mason 12/21)*: 1 counts only started items that hold one of the repo's slots or whose next stage needs one and is pending; 0 counts every started item | `turn_counts_only_slot_users` | 1 | not a budget: the setting for **Finish before starting** (**Priority**) |
 
 `attempts`, `gate_runs`, `resumes` and `judge_sendbacks` start again at 0 with each new stage.
 
@@ -326,7 +327,7 @@ The order the dispatcher picks in (D14):
 5. then its place in `Work items.md`;
 6. then `queued`, oldest first.
 
-**Finish before starting:** a `queued` item isn't started while the items already started (`active` or `waiting-batch`) need every slot, whatever the order above says; only a `1 Urgent` one may go first, and it waits for the urgent ones already started. An item that has waited on a batch for over an hour no longer counts: new ones start, so a batch that isn't coming never leaves the slots empty. A `1 Urgent` item between two stages (a batch out, or put back) has a slot kept for it: one that isn't urgent doesn't take the last free one, even to go on with its next stage. `dispatchAgent` refuses it ("waits its turn"): record that as its waiting reason.
+**Finish before starting:** a `queued` item isn't started while the items already started (`active` or `waiting-batch`) need every slot, whatever the order above says. A started item counts only while it holds one of the repo's slots or its next stage needs one and is pending, so one out for a batch or at a stage with no slot doesn't hold a new item back (OQ-43, 12/21; the **Budgets** row `turn_counts_only_slot_users`, 0 to count every started item); only a `1 Urgent` one may go first, and it waits for the urgent ones already started. An item that has waited on a batch for over an hour no longer counts: new ones start, so a batch that isn't coming never leaves the slots empty. A `1 Urgent` item between two stages (a batch out, or put back) has a slot kept for it: one that isn't urgent doesn't take the last free one, even to go on with its next stage. `dispatchAgent` refuses it ("waits its turn"): record that as its waiting reason.
 
 The build queue uses the same levels for gate jobs (**Build queue**, below).
 

@@ -3,7 +3,7 @@
 // gate, pause and resume. Each takes the lock while it reads, checks and writes.
 import fs from 'node:fs';
 import path from 'node:path';
-import { budget } from './definitions.ts';
+import { budget, loadWorkflow } from './definitions.ts';
 import { mayStart, shareFor } from './credit.ts';
 import { gatesPassedOn, groupGates, latestPerGate, readGateRows, sameCode, sameCommit } from './gates.ts';
 import { git, gitOut, isAncestor, revParse } from './git.ts';
@@ -213,7 +213,14 @@ export function checkTurn(item: Item, repo: Repo, items: Item[]): void {
   // slots waited a day behind three items while one of its slots was free (12/20, the workstation_tools nightly).
   const letters = 'abcdefghij'.slice(0, Math.max(repo.slots, 1));
   const elsewhere = (i: Item): boolean => holds(i).some((c) => c.startsWith('slot:') && !letters.includes(c.slice(5)));
-  const started = items.filter((i) => i.name !== item.name && ['active', 'waiting-batch'].includes(prop(i, 'status')) && prop(i, 'stage') !== 'ci' && !waitsTooLong(i, now()) && !waitsOnDependency(i) && (!urgent(item) || urgent(i)) && !elsewhere(i));
+  // OQ-43 (Mason, 12/21): only items that hold one of the repo's slots, or whose next stage wants one and is pending,
+  // count. One out for a batch, or at a stage that needs no slot, gave its slot back: counted, items waited their turn
+  // 5.3 hours each in the week of 12/14 while about two slots were in use. The setting's 0 keeps the rule before it.
+  const workflow = loadWorkflow();
+  const onlySlotUsers = budget(workflow, 'turn_counts_only_slot_users') === 1;
+  const wantsSlot = (i: Item): boolean => holds(i).some((c) => c.startsWith('slot:') && letters.includes(c.slice(5)))
+    || (prop(i, 'status') === 'active' && prop(i, 'stage_state') === 'pending' && !!workflow.stages.get(prop(i, 'stage'))?.needsSlot);
+  const started = items.filter((i) => i.name !== item.name && ['active', 'waiting-batch'].includes(prop(i, 'status')) && prop(i, 'stage') !== 'ci' && !waitsTooLong(i, now()) && !waitsOnDependency(i) && (!urgent(item) || urgent(i)) && !elsewhere(i) && (!onlySlotUsers || wantsSlot(i)));
   if (started.length >= Math.max(repo.slots, 1)) throw new Refusal(`${item.name} waits its turn: ${started.map((i) => i.name).join(' and ')} started first and finish first.`);
 }
 
