@@ -125,11 +125,20 @@ export function stagesNow(): Record<string, string> {
  */
 export function afterDispatch(run = ''): void {
   const stored = String(readStatus().fingerprint ?? '');
-  let [kernel] = tickFingerprint().split(':');
+  const at = now();
+  let [kernel] = tickFingerprint(at).split(':');
   const startFile = run && path.join(run, 'items-at-start.json');
   if (startFile && fs.existsSync(startFile)) {
     const before: Record<string, string> = JSON.parse(readText(startFile));
-    const moved = Object.entries(stagesNow()).filter(([name, now]) => now.split(':')[1] === 'pending' && before[name] !== now);
+    // A pending stage whose not_before passed while it ran (a CI check due again) it never saw due: on 12/20 a
+    // server_components merge line waited for hours behind one, its next tick seeing nothing new.
+    const startedFile = path.join(run, 'started-at.txt');
+    const started = fs.existsSync(startedFile) ? new Date(readText(startedFile).trim()) : fs.statSync(startFile).mtime;
+    const cameDue = new Set(listItems().filter((i) => {
+      const due = prop(i, 'not_before') ? new Date(prop(i, 'not_before')) : null;
+      return prop(i, 'stage_state') === 'pending' && !!due && due > started && due <= at;
+    }).map((i) => i.name));
+    const moved = Object.entries(stagesNow()).filter(([name, now]) => now.split(':')[1] === 'pending' && (before[name] !== now || cameDue.has(name)));
     if (moved.length) kernel = `moved-during-dispatch:${moved.map(([n]) => n).join(',')}`.replace(/:/g, '_');
   }
   // A dispatcher whose claude failed on start (exit 1, no turns: scenario 8, 12/12, under load) saw nothing:
@@ -641,6 +650,7 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
         const run = newRunFolder('dispatcher', 'dispatcher');
         if (!dry) {
           fs.writeFileSync(path.join(run, 'items-at-start.json'), JSON.stringify(stagesNow(), null, 2));
+          fs.writeFileSync(path.join(run, 'started-at.txt'), at.toISOString());
           withLock(() => writeStatus({ dispatcher_running: run, fingerprint }));
         }
         startSession({ item: null, stage: 'dispatcher', run, cwd: toolsDir(), dryRun: dry, wait: dry, env: dry ? dryRunWorld(run) : undefined });

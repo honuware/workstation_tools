@@ -135,6 +135,24 @@ describe('the idle check', () => {
     expect(String(readStatus().fingerprint)).toBe(`${tickFingerprint().split(':')[0]}:mason`);
   });
 
+  it('keeps a stage that came due while the dispatcher ran as news, and not one that was due when it started', () => {
+    const w = makeWorld();
+    const run = path.join(w.root, 'dispatcher-run');
+    fs.mkdirSync(run, { recursive: true });
+    const ago = (min: number): string => new Date(Date.now() - min * 60_000).toISOString();
+    // A CI check pending, due again 5 minutes ago; the dispatcher started 20 minutes ago, before it was due.
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'ci', stage_state: 'pending', attempts: 0, not_before: ago(5) }, 'Active');
+    fs.writeFileSync(path.join(run, 'items-at-start.json'), JSON.stringify(stagesNow()));
+    fs.writeFileSync(path.join(run, 'started-at.txt'), ago(20));
+    withLock(() => writeStatus({ dispatcher_running: run, fingerprint: 'start:mason' }));
+    withLock(() => afterDispatch(run));
+    expect(String(readStatus().fingerprint)).toMatch(/moved-during-dispatch_Beta 1/);
+    // Due before the dispatcher started: it saw it, so it isn't news.
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'ci', stage_state: 'pending', attempts: 0, not_before: ago(30) }, 'Active');
+    withLock(() => afterDispatch(run));
+    expect(String(readStatus().fingerprint)).toBe(`${tickFingerprint().split(':')[0]}:mason`);
+  });
+
   it('keeps a stage whose session ended at once, pending again at the same stage, as news', () => {
     const w = makeWorld();
     const run = path.join(w.root, 'dispatcher-run');
