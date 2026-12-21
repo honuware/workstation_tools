@@ -528,6 +528,9 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
       const c = context(args);
       const doc = flag(args, 'doc') || c.values.doc;
       const phase = flag(args, 'phase') || c.values.phase;
+      // An item with no plan doc (a Windows nightly item, plan "none") has no phase to write a summary into, and the
+      // merge prompt skips that step: the check looked for a file named "none" and blocked its merge (12/21).
+      if (!doc || doc === 'none') return met('No plan doc (plan "none"), so there is no completion summary to check.');
       const lines = readText(doc).split(/\r?\n/);
       const s = phaseSection(lines, phase);
       const body = lines.slice(s.start, s.end);

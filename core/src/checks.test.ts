@@ -218,6 +218,11 @@ describe('wst check, after a break-it fix', () => {
     expect((await expects()).ok).toBe(false);
     ran([{ text: 'The page opens', ok: true }]);
     expect((await expects()).ok).toBe(true);
+    // 12/21: its merge was blocked the same way, by the completion-summary check.
+    writeItemNote(w, 'Windows nightly toy 2026-12-20', { status: 'active', stage: 'merge', doc: '', phase: '' });
+    const summary = await runCheck('summary', parseArgs(['--item', 'Windows nightly toy 2026-12-20', '--doc', 'none', '--phase', 'none']));
+    expect(summary.ok).toBe(true);
+    expect(summary.lines.join('\n')).toMatch(/No plan doc/);
   });
 
   it('packet --if-ui-changed: a changed test file changes nothing a person sees', async () => {
