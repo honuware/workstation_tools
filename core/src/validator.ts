@@ -412,8 +412,24 @@ export function ownershipProblems(ctx: StageContext): string[] {
   // The plan doc: only the item's own phase, plus one line in a shared list (D5).
   const docStart = path.join(ctx.run, 'start-doc.md');
   const doc = ctx.values.doc;
-  if (doc && ctx.values.phase && fs.existsSync(docStart) && fs.existsSync(doc)) problems.push(...docProblems(readText(docStart), readText(doc), ctx.values.phase, phasesBuiltMeanwhile(ctx.item, ctx.run)));
+  if (doc && ctx.values.phase && fs.existsSync(docStart) && fs.existsSync(doc) && !leftDocAlone(ctx.run, doc)) problems.push(...docProblems(readText(docStart), readText(doc), ctx.values.phase, phasesBuiltMeanwhile(ctx.item, ctx.run)));
   return problems;
+}
+
+/**
+ * True when the session's own record shows it never named the plan doc outside a read: what changed in the doc
+ * meanwhile is someone else's, and D5 holds the stage to its own changes. VAMP 12's break-it fix never opened
+ * Feature parity with VAMP, Mason's own session added a set-up step to section 6b.6 while it ran, and its closer
+ * was refused for that (12/21). Any other call that names the doc (an edit, a shell command, a script written
+ * out), or no record at all, keeps the check.
+ */
+export function leftDocAlone(run: string, doc: string): boolean {
+  const record = path.join(run, 'session.jsonl');
+  if (!fs.existsSync(record)) return false;
+  const name = path.basename(doc).replace(/\.md$/i, '').toLowerCase();
+  if (!name) return false;
+  const READS = new Set(['Read', 'Grep', 'Glob']);
+  return !toolCalls(readText(record)).some((c) => !c.refused && !READS.has(c.name) && JSON.stringify(c.input).toLowerCase().includes(name));
 }
 
 /**

@@ -644,6 +644,30 @@ describe('two items in one plan doc (12.4a and 12.4f)', () => {
     fs.utimesSync(end, started - 5, started - 5);
     expect(doc()[0]).toMatch(/outside phase 7\.9/);
   });
+
+  it("doesn't count Mason's edit outside the phase against a stage whose record shows it never wrote the doc (VAMP 12, 12/21)", () => {
+    task('Beta 1');
+    const { run } = startBuild('Beta 1');
+    fs.writeFileSync(w.doc, fs.readFileSync(w.doc, 'utf8').replace('# A plan', '# A plan\n\nMason added this while the stage ran.'));
+    process.env.WST_RUN = run;
+    const doc = (): string[] => ownershipProblems(stageContext('Beta 1', 'build')).filter((p) => p.includes('plan doc'));
+    // No record of the session: the check holds.
+    expect(doc()[0]).toMatch(/outside phase 7\.9/);
+    const name = path.basename(w.doc);
+    const call = (tool: string, input: Record<string, unknown>, refused = false): string[] => [
+      JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `t-${tool}`, name: tool, input }] } }),
+      JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: `t-${tool}`, content: refused ? 'PreToolUse:Bash hook error: Refused by the stream guard' : 'ok' }] } }),
+    ];
+    const record = (...lines: string[][]): void => fs.writeFileSync(path.join(run, 'session.jsonl'), lines.flat().join('\n') + '\n');
+    // It only read the doc, and the guard refused its one write: the change isn't its.
+    record(call('Bash', { command: 'git status' }), call('Read', { file_path: w.doc }), call('Bash', { command: `echo x >> "${name}"` }, true));
+    expect(doc()).toEqual([]);
+    // An edit, or a shell command naming it, and the check holds.
+    record(call('Edit', { file_path: w.doc, old_string: 'a', new_string: 'b' }));
+    expect(doc()[0]).toMatch(/outside phase 7\.9/);
+    record(call('Bash', { command: `sed -i s/a/b/ "${name.toUpperCase()}"` }));
+    expect(doc()[0]).toMatch(/outside phase 7\.9/);
+  });
 });
 
 describe("the review's findings in the note", () => {
