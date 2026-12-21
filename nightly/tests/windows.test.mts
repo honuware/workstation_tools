@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NIGHT_REPOS, decide, failureDetails, readGateOutput, runNight } from '../windows.mts';
-import { addMasterListLine, setFrontmatter, yamlScalar } from '../work-item.mts';
+import { addMasterListLine, setFrontmatter, workItemText, yamlScalar } from '../work-item.mts';
 
 const MSVC_LOG = [
   'STEP configure exit=0',
@@ -55,6 +55,10 @@ test('a work item\'s properties are written as the kernel writes them, and its l
   assert.equal(yamlScalar('2026-12-10T03:00:00'), '2026-12-10T03:00:00');
   const text = setFrontmatter('---\nfileClass: Work item\npriority: 3 Normal\ntags:\n  - a\nstatus:\n---\n# x\n', { priority: '2 High', tags: [], status: 'queued', queued: 'now' });
   assert.equal(text, '---\nfileClass: Work item\npriority: 2 High\ntags: []\nstatus: queued\nqueued: now\n---\n# x\n');
+  // The bare template (Agent Work has no Templates\Work item.md) still gets a sign-off box (12/21).
+  const bare = workItemText({ vault: '', name: 'N', project: 'Knotty Yoga', repo: 'knottyyoga', priority: '2 High', plan: '**Plan:** none', touches: '**Touches:** none', body: '## Failed', queued: new Date(2026, 11, 20, 1, 0) },
+    '---\nfileClass: Work item\n---\n# {{title}}\n\n**Plan:**\n\n**Touches:**\n\n## What I did and why\n');
+  assert.match(bare, /^signed_off: false$/m);
   const list = '# Work items\n\n## Knotty Yoga\n- [[Queued/One|One]] · Queued\n\n## CommunityFinder\n- [[Queued/Two|Two]] · Queued\n';
   assert.equal(addMasterListLine(list, 'New', 'Queued', 'Queued', 'Knotty Yoga'),
     '# Work items\n\n## Knotty Yoga\n- [[Queued/One|One]] · Queued\n- [[Queued/New|New]] · Queued\n\n## CommunityFinder\n- [[Queued/Two|Two]] · Queued\n');
@@ -110,6 +114,7 @@ test('a failure becomes a 2 High work item with the compiler\'s error and the co
   assert.match(item, /^project: "\[\[Knotty Yoga\]\]"$/m);
   assert.match(item, /^status: queued$/m);
   assert.match(item, /^queued: 2026-12-10T03:05:00$/m);
+  assert.match(item, /^signed_off: false$/m, 'a box for Mason to tick');
   assert.match(item, /health\.cpp\(14\): error C2059/);
   assert.equal(item.split('error C2059').length - 1, 1, 'once');
   assert.match(item, /Commits since the last green night \(`.{7}`\)/);

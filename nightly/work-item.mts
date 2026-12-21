@@ -90,9 +90,11 @@ export function workItemText(item: NewItem, template: string): string {
   let text = template.replace(/^﻿/, '').split('{{title}}').join(item.name);
   text = text.replace(/^\*\*Plan:\*\*.*$/m, () => item.plan).replace(/^\*\*Touches:\*\*.*$/m, () => item.touches);
   text = text.replace(/^## What I did and why/m, () => `${item.body.trimEnd()}\n\n## What I did and why`);
+  // signed_off is written whatever the template says: Agent Work has no Templates\Work item.md, so the bare fallback
+  // had none, and the 12/19 and 12/20 nightly items reached For you with no box for Mason to tick (12/21).
   return setFrontmatter(text, {
     fileClass: 'Work item', project: `[[${item.project}]]`, repo: `[[${item.repo}]]`, priority: item.priority, status: 'queued',
-    queued: localTime(item.queued),
+    queued: localTime(item.queued), signed_off: false,
   });
 }
 
