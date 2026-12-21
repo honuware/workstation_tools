@@ -1,0 +1,28 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "SlotsInOneRegion",
+      "Effect": "Allow",
+      "Action": ["ec2:*", "ssm:*", "ssmmessages:*", "ec2messages:*", "imagebuilder:*", "pricing:GetProducts", "ce:GetCostAndUsage"],
+      "Resource": "*",
+      "Condition": { "StringEqualsIfExists": { "aws:RequestedRegion": ["us-west-2", "us-east-1"] } }
+    },
+    {
+      "Sid": "TheSlotRoleOnly",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateRole", "iam:GetRole", "iam:AttachRolePolicy", "iam:PutRolePolicy", "iam:TagRole",
+        "iam:CreateInstanceProfile", "iam:GetInstanceProfile", "iam:AddRoleToInstanceProfile", "iam:PassRole"
+      ],
+      "Resource": ["arn:aws:iam::*:role/wst-*", "arn:aws:iam::*:instance-profile/wst-*"]
+    },
+    {
+      "Sid": "SpotServiceLinkedRole",
+      "Effect": "Allow",
+      "Action": "iam:CreateServiceLinkedRole",
+      "Resource": "*",
+      "Condition": { "StringLike": { "iam:AWSServiceName": ["spot.amazonaws.com", "imagebuilder.amazonaws.com", "ssm.amazonaws.com"] } }
+    }
+  ]
+}
