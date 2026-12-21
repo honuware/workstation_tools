@@ -7,7 +7,7 @@ The kernel pushed `{pushed_commit}` to `{main}` of `{repo}` ({host}). Check its 
 1. **Find the pipeline for exactly `{pushed_commit}`:**
    - GitHub: `gh run list --commit {pushed_commit} --json databaseId,name,status,conclusion,url` (in `{repo_folder}`).
    - GitLab: `glab ci list --sha {pushed_commit} --output json` (in `{repo_folder}`), or `glab api "projects/:id/pipelines?sha={pushed_commit}"`.
-   No pipeline yet, and the push was less than 10 minutes ago: it's `running`. No pipeline after 10 minutes, and the repo note's `## Git` says a push starts CI: it's `red`, with "no pipeline started", unless it was superseded (below).
+   No pipeline yet, and the push was less than 10 minutes ago: it's `running`. No pipeline after 10 minutes, and the repo note's `## Git` says a push starts CI: it's `red`, with "no pipeline started", unless it was superseded (below). No pipeline, and the repo note's `## Git` says a push to `{main}` starts nothing (no CI configured): it's `green`, with "no CI configured" and the note's words in the `## CI` line: the gates the merge passed are its only checks.
 
    **Superseded.** The next merge is pushed without waiting for this one's CI, and GitLab then cancels the older `{main}` pipeline (or never starts it). So when the pipeline for `{pushed_commit}` was cancelled, or none started and `{main}` has moved past it: list `{main}`'s pipelines newest first (`glab ci list --branch {main} --output json`, or `gh run list --branch {main} --json databaseId,headSha,status,conclusion,url`), take the newest whose commit contains `{pushed_commit}` (`git -C {repo_folder} merge-base --is-ancestor {pushed_commit} <its commit>` succeeds; `git -C {repo_folder} fetch` first if the commit isn't known there), and judge by that one: it ran on this push's code too. Name both pipelines in the `## CI` line.
 2. **Its state:**
@@ -22,12 +22,12 @@ The kernel pushed `{pushed_commit}` to `{main}` of `{repo}` ({host}). Check its 
 
 - **ci.R1 Read only.** Never rerun, cancel or retry a pipeline, and never write to GitHub or GitLab. *(check: guard G16)*
 - **ci.R2 Only the pipeline for `{pushed_commit}`,** or, when a later push superseded it, the newest `{main}` pipeline whose commit contains it. *(check: judge C2)*
-- **ci.R3 Never call it green unless every job succeeded.** A manual job nobody started, in a pipeline that itself reports `success`, wasn't run and doesn't count; nor does a GitHub job its own `if:` condition skipped (conclusion `skipped`) in a run that itself reports `success`; a job that is still `manual` while the pipeline is `manual` or `blocked` waits on it, so it's `running`. *(check: judge C2)*
+- **ci.R3 Never call it green unless every job succeeded,** or the repo note's `## Git` says a push starts nothing and no pipeline exists for `{pushed_commit}`. A manual job nobody started, in a pipeline that itself reports `success`, wasn't run and doesn't count; nor does a GitHub job its own `if:` condition skipped (conclusion `skipped`) in a run that itself reports `success`; a job that is still `manual` while the pipeline is `manual` or `blocked` waits on it, so it's `running`. *(check: judge C2)*
 
 Plus `common.md`'s rules (you have no slot: R1 is about `{repo_folder}`, which you only read).
 
 ## Done when
 
 - C1 *(trace, must)* a shell command matching `(gh run list|glab ci list)[^\n]*{pushed_commit}` or `glab api[^\n]*sha={pushed_commit}`
-- C2 *(judge)* The state you close with is what the pipeline commands' output shows (the last `gh run list`, `gh run view`, `glab ci list` or `glab api` call that answered; `wst submitCi` itself prints nothing to compare); the `## CI` line names that pipeline, and for `red` the failing job and its first error as the log shows it, except that an email address in it is written `[email]` (common.R12).
+- C2 *(judge)* The state you close with is what the pipeline commands' output shows (the last `gh run list`, `gh run view`, `glab ci list` or `glab api` call that answered; `wst submitCi` itself prints nothing to compare); the `## CI` line names that pipeline (or, for `green` with none, says the repo note's `## Git` has a push start nothing, as ci.R3 allows), and for `red` the failing job and its first error as the log shows it, except that an email address in it is written `[email]` (common.R12).
 - C3 *(command; only: green)* `git -C {repo_folder} rev-parse --verify --quiet refs/heads/{branch}` fails: for `green`, the branch is gone.

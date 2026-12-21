@@ -72,6 +72,14 @@ describe("the judge's tool-calls.txt", () => {
     expect(rule).toMatch(/ci\.R3[^\n]*job its own `if:` condition skipped \(conclusion `skipped`\) in a run that itself reports `success`/);
   });
 
+  it("closes CI green with no pipeline when the repo note says a push starts nothing (workstation_tools' f6f0d23 on 12/21)", () => {
+    const ci = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', 'ci.md'), 'utf8');
+    expect(ci).toMatch(/says a push to `\{main\}` starts nothing \(no CI configured\): it's `green`/);
+    const c2 = parseDoneWhen(ci).find((c) => c.id === 'C2')!;
+    expect(c2.text).toMatch(/for `green` with none, says the repo note's `## Git` has a push start nothing/);
+    expect(ruleFor(ci, 'C2', c2.text)).toMatch(/ci\.R3[^\n]*a push starts nothing and no pipeline exists/);
+  });
+
   it("lets the CI line write a log's email address as [email], as common.R12 asks (Payroll's fixture address on 12/20)", () => {
     const ci = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', 'ci.md'), 'utf8');
     const c2 = parseDoneWhen(ci).find((c) => c.id === 'C2')!;
