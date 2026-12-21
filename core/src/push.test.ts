@@ -108,6 +108,17 @@ describe('the push', () => {
     expect(remoteMaster(w)).toBe(fix);
   });
 
+  it('counts a merge already on the remote, under later commits, as pushed and pushes nothing (12/21)', () => {
+    const { w, input, merge } = ready();
+    const later = w.commit(w.repo, 'later.txt', 'x\n', 'A later commit on master');
+    w.git(w.repo, 'push', 'origin', 'master');
+    expect(remoteMaster(w)).toBe(later);
+    const r = pushMerge(input);
+    expect(r).toMatchObject({ ok: true, commit: merge, merge });
+    expect(remoteMaster(w)).toBe(later);
+    expect(pushMerge({ ...input, signedOff: false }).ok).toBe(false);
+  });
+
   it('refuses a non-fast-forward: the remote moved, and the push is not retried or forced', () => {
     const { w, input } = ready();
     const other = path.join(w.root, 'other');

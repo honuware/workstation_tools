@@ -74,6 +74,16 @@ export function pushProblems(p: PushInput): { problems: string[]; head: string; 
 
 /** Checks the conditions, then pushes exactly HEAD to the main branch. */
 export function pushMerge(p: PushInput): PushResult {
+  // Already on the remote (pushed with later commits on top, from Mason's checkout): nothing to push, and pushing the
+  // older commit would be refused as a non-fast-forward. The 12/19 workstation_tools nightly was held so (12/21).
+  const head = revParse(p.folder, 'HEAD'), remote = `origin/${p.main}`;
+  const tip = head ? revParse(p.folder, `refs/heads/${p.branch}`) : '';
+  const found = tip ? findMerge(p.folder, head, tip) : null;
+  if (p.signedOff && found && revParse(p.folder, remote) && isAncestor(p.folder, head, remote)) return { ok: true, commit: head, merge: found.merge, why: [] };
+  return pushNew(p);
+}
+
+function pushNew(p: PushInput): PushResult {
   const { problems, head, merge } = pushProblems(p);
   if (problems.length) return { ok: false, commit: head, merge, why: problems };
   const r = gitRemote(p.folder, 120_000, 'push', '--porcelain', 'origin', `${head}:refs/heads/${p.main}`);
