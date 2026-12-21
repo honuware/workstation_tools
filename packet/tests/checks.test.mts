@@ -444,6 +444,13 @@ test('cspell, from the repo under test, flags a misspelling in a changed templat
   assert.match(result.findings[0].detail, /isn't in the dictionary or knottyyoga's word list/);
 });
 
+test('knottyyoga\'s word list accepts waitlist, a word its visitors read on the booking page', { skip: !existsSync(join(UI, 'node_modules/cspell/bin.mjs')), timeout: 120000 }, async () => {
+  const { checkSpelling } = await import('../checks/spelling.mts');
+  const files: Record<string, string> = { 'ui/src/app/pages/x/x.component.html': "<h2>You're on the Waitlist!</h2><p>We'll email you if a waitlist spot opens.</p>" };
+  const result = await checkSpelling({ repoFolder: 'unused', uiFolder: UI, repo: 'knottyyoga', files: Object.keys(files), scratch: scratch(), read: (f) => files[f] });
+  assert.deepEqual(result.words.map((w) => w.word), []);
+});
+
 test('LayoutLens is asked again when its own port is one browsers refuse, and only then', async () => {
   let calls = 0;
   const badThen = (bad: number) => async (): Promise<string> => { if (++calls <= bad) throw new Error('layoutlens failed\nPage.goto: net::ERR_UNSAFE_PORT at http://127.0.0.1:6669/'); return '{}'; };
