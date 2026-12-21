@@ -138,7 +138,8 @@ describe('spent (P6, P7)', () => {
     fs.writeFileSync(path.join(process.env.WORKSTATION_TOOLS_STATE!, 'credit.jsonl'), JSON.stringify(spend('2026-12-15T10:00:00', 'items', 100.2)) + '\n');
     const workflow = loadWorkflow();
     expect(creditView().state).toBe('spent');
-    expect(() => payment(workflow.stages.get('explore')!, {}, false)).toThrow(/the month's 100 USD is spent; it renews 2027-01-01/);
+    // Triage pays with the credit (explore did until 12/21, when it moved to the plan until 1/3/2027).
+    expect(() => payment(workflow.stages.get('triage')!, {}, false)).toThrow(/the month's 100 USD is spent; it renews 2027-01-01/);
     // A session that isn't an item's stage falls back to the plan.
     expect(payment(workflow.sessions.get('summary')!, {}, true)).toMatchObject({ paidWith: 'plan' });
     const build = payment(workflow.stages.get('build')!, { ANTHROPIC_API_KEY: 'leaked' }, false);
