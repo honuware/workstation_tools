@@ -228,6 +228,21 @@ describe('dispatchAgent and claims', () => {
     expect(() => checkTurn(item('A2'), getRepo('app'), listItems())).not.toThrow();
   });
 
+  it("doesn't count an item that waits for one not started yet (12/21: VAMP 12 and the Person merge fix waited for each other)", () => {
+    for (const n of ['Top', 'Lib', 'A1', 'A2']) task(n);
+    const set = (name: string, values: Parameters<typeof setProperties>[1]): void => withLock(() => writeText(item(name).path, setProperties(fs.readFileSync(item(name).path, 'utf8'), values)));
+    // Top is started and urgent, between two stages, and waits for Lib, which is urgent and queued.
+    set('Top', { priority: '1 Urgent', status: 'active', stage: 'fix', stage_state: 'pending', depends_on: ['[[Lib]]'], branch: 'claude/ky/top', base: 'master' });
+    set('Lib', { priority: '1 Urgent' });
+    set('A1', { priority: '1 Urgent', status: 'active', stage: 'build', stage_state: 'running', slot: 'a', holds: ['slot:a'] });
+    // Lib comes before the item that waits for it, and the slot isn't kept for an item that can't start for hours.
+    expect(() => checkTurn(item('Lib'), getRepo('app'), listItems())).not.toThrow();
+    expect(() => checkTurn(item('A2'), getRepo('app'), listItems())).not.toThrow();
+    // Once Lib has started, Top is about to want its slot again, and counts.
+    set('Lib', { status: 'active', stage: 'build', stage_state: 'running', slot: 'b', holds: ['slot:b'] });
+    expect(() => checkTurn(item('A2'), getRepo('app'), listItems())).toThrow(/A2 waits its turn: the free slot is kept for Top/);
+  });
+
   it("doesn't count an item in a slot this repo hasn't as one before it (12/20: the workstation_tools nightly waited a day)", () => {
     for (const n of ['A1', 'Elsewhere', 'A2']) task(n);
     const set = (name: string, values: Parameters<typeof setProperties>[1]): void => withLock(() => writeText(item(name).path, setProperties(fs.readFileSync(item(name).path, 'utf8'), values)));

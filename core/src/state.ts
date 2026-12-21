@@ -190,11 +190,15 @@ function checkMayStart(item: Item, repo: Repo): void {
  */
 export function checkTurn(item: Item, repo: Repo, items: Item[]): void {
   const urgent = (i: Item): boolean => prop(i, 'priority').startsWith('1');
+  // One that depends on an item not started yet isn't about to want a slot, and counted it would keep that very item
+  // waiting behind it: VAMP 12 waited for Fix Person merge, which waited for VAMP 12 to finish first, and kept the
+  // knottyyoga slots it would never take from five items besides, overnight (12/21).
+  const waitsOnQueued = (i: Item): boolean => list(i, 'depends_on').map(linkTarget).some((d) => items.find((x) => x.name === d && prop(x, 'status') === 'queued'));
   // An urgent item between two stages (a batch out, a put-back) has its slot kept: another's walkthrough in it would
   // hold it up for an hour (Mason, 12/16: VAMP 1 comes before everything else).
   if (!urgent(item) && !holds(item).some((c) => c.startsWith('slot:'))) {
     const between = items.filter((i) => i.name !== item.name && urgent(i) && linkTarget(i.props.repo) === repo.name && !prop(i, 'slot')
-      && ((prop(i, 'status') === 'active' && prop(i, 'stage') !== 'ci') || prop(i, 'status') === 'waiting-batch') && !waitsTooLong(i, now()));
+      && ((prop(i, 'status') === 'active' && prop(i, 'stage') !== 'ci') || prop(i, 'status') === 'waiting-batch') && !waitsTooLong(i, now()) && !waitsOnQueued(i));
     const free = 'abcdefghij'.slice(0, Math.max(repo.slots, 1)).split('').filter((l) => !holdersOf(`slot:${l}`, item.name, items).length);
     if (between.length && free.length <= between.length) throw new Refusal(`${item.name} waits its turn: the free slot is kept for ${between.map((i) => i.name).join(' and ')}, which is urgent.`);
   }
@@ -203,7 +207,7 @@ export function checkTurn(item: Item, repo: Repo, items: Item[]): void {
   // slots waited a day behind three items while one of its slots was free (12/20, the workstation_tools nightly).
   const letters = 'abcdefghij'.slice(0, Math.max(repo.slots, 1));
   const elsewhere = (i: Item): boolean => holds(i).some((c) => c.startsWith('slot:') && !letters.includes(c.slice(5)));
-  const started = items.filter((i) => i.name !== item.name && ['active', 'waiting-batch'].includes(prop(i, 'status')) && prop(i, 'stage') !== 'ci' && !waitsTooLong(i, now()) && (!urgent(item) || urgent(i)) && !elsewhere(i));
+  const started = items.filter((i) => i.name !== item.name && ['active', 'waiting-batch'].includes(prop(i, 'status')) && prop(i, 'stage') !== 'ci' && !waitsTooLong(i, now()) && !waitsOnQueued(i) && (!urgent(item) || urgent(i)) && !elsewhere(i));
   if (started.length >= Math.max(repo.slots, 1)) throw new Refusal(`${item.name} waits its turn: ${started.map((i) => i.name).join(' and ')} started first and finish first.`);
 }
 
