@@ -228,7 +228,7 @@ describe('dispatchAgent and claims', () => {
     expect(() => checkTurn(item('A2'), getRepo('app'), listItems())).not.toThrow();
   });
 
-  it("doesn't count an item that waits for one not started yet (12/21: VAMP 12 and the Person merge fix waited for each other)", () => {
+  it("doesn't count an item that waits for one not built yet (12/21: VAMP 12 and the Person merge fix waited for each other)", () => {
     for (const n of ['Top', 'Lib', 'A1', 'A2']) task(n);
     const set = (name: string, values: Parameters<typeof setProperties>[1]): void => withLock(() => writeText(item(name).path, setProperties(fs.readFileSync(item(name).path, 'utf8'), values)));
     // Top is started and urgent, between two stages, and waits for Lib, which is urgent and queued.
@@ -238,8 +238,13 @@ describe('dispatchAgent and claims', () => {
     // Lib comes before the item that waits for it, and the slot isn't kept for an item that can't start for hours.
     expect(() => checkTurn(item('Lib'), getRepo('app'), listItems())).not.toThrow();
     expect(() => checkTurn(item('A2'), getRepo('app'), listItems())).not.toThrow();
-    // Once Lib has started, Top is about to want its slot again, and counts.
-    set('Lib', { status: 'active', stage: 'build', stage_state: 'running', slot: 'b', holds: ['slot:b'] });
+    // Lib building is still hours from Top being able to start: Top doesn't count yet.
+    set('Lib', { status: 'active', stage: 'build', stage_state: 'running', slot: 'b', holds: ['slot:b'], branch: 'claude/ky/lib' });
+    set('A1', { status: 'for-you', stage: 'design', stage_state: 'done', slot: '', holds: [] });
+    expect(() => checkTurn(item('A2'), getRepo('app'), listItems())).not.toThrow();
+    // Once Lib is built, Top may start any minute, and its slot is kept again.
+    set('A1', { status: 'active', stage: 'build', stage_state: 'running', slot: 'a', holds: ['slot:a'] });
+    set('Lib', { stage: 'review', stage_state: 'running' });
     expect(() => checkTurn(item('A2'), getRepo('app'), listItems())).toThrow(/A2 waits its turn: the free slot is kept for Top/);
   });
 
