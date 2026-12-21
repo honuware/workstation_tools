@@ -147,6 +147,28 @@ test('watches console errors, uncaught exceptions, failed requests, server error
   assert.match(watch.findings().find((f) => f.kind === 'slow-request')!.detail, /GET http:\/\/x\/api\/slow 1400 ms/);
 });
 
+test("a card frame from another site refusing the screenshot's own stylesheet is info; the page's own refusal still counts", async () => {
+  const page: any = fakePage();
+  page.url = () => 'http://localhost:4200/shop/checkout/2';
+  let now = 0;
+  const watch = new PageWatch(page, { clock: () => now });
+  const refusal = "Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' appears in neither the style-src directive nor the default-src directive.";
+  const square = 'https://sandbox.web.squarecdn.com/1.0/main-iframe.html';
+  // Outside a screenshot: counts.
+  page.emit('console', message('error', refusal, square));
+  await watch.whileShooting(async () => {
+    page.emit('console', message('error', refusal, square));                       // Playwright's stylesheet: info
+    page.emit('console', message('error', refusal, 'http://localhost:4200/main.js')); // the page's own site: counts
+    page.emit('console', message('error', 'Boom', square));                           // anything else: counts
+  });
+  now = 500;
+  page.emit('console', message('error', refusal, square));                         // just after: info
+  now = 5000;
+  page.emit('console', message('error', refusal, square));                         // long after: counts
+  const got = watch.findings().map((f) => f.severity);
+  assert.deepEqual(got, ['error', 'info', 'error', 'error', 'info', 'error']);
+});
+
 // ---------------------------------------------------------------- the step's line
 
 function capture(over: Partial<CaptureResult> = {}): CaptureResult {

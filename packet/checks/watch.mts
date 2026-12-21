@@ -4,9 +4,19 @@
 // and server errors (5xx), plus every request slower than a second, which is listed and
 // never fails. Chrome also writes "Failed to load resource: ... 500" to the console for a
 // bad answer; that line is the same fact as the response, so it isn't counted twice.
+//
+// Taking a screenshot, Playwright puts a stylesheet of its own into every frame. A frame from
+// another site with its own Content-Security-Policy (Square's card form) refuses it, and WebKit
+// says so on the console: "Refused to apply a stylesheet because its hash, its nonce, or
+// 'unsafe-inline' appears in neither...". That is the tool, not the page (B3, 12/20), so a
+// refusal like that from another site's frame, while a screenshot is taken, is listed as info
+// and doesn't count. The same refusal from the page's own site, or outside a screenshot, still does.
 import type { Finding } from './findings.mts';
 
 export const SLOW_REQUEST_MS = 1000;
+/** How long after a screenshot a refusal of its stylesheet may still arrive on the console. */
+export const SHOT_GRACE_MS = 1000;
+const STYLE_REFUSAL = /^Refused to apply a stylesheet because its hash, its nonce, or .unsafe-inline. appears in neither/;
 
 export interface WatchedEvent extends Finding {
   /** The walkthrough step current when it happened (the live window only). */
@@ -23,6 +33,8 @@ export class PageWatch {
   private currentStep: () => string | undefined;
   private clock: () => number;
   private slowMs: number;
+  private shooting = 0;
+  private shotEnded = -Infinity;
 
   constructor(page: any, options: { currentStep?: () => string | undefined; clock?: () => number; slowMs?: number } = {}) {
     this.page = page;
@@ -41,9 +53,34 @@ export class PageWatch {
     this.events.push({ ...f, step: this.currentStep(), at: this.clock() });
   }
 
+  /** Takes a screenshot (or anything that does) so the watch knows Playwright's own stylesheet is in the frames. */
+  async whileShooting<T>(shoot: () => Promise<T>): Promise<T> {
+    this.shooting++;
+    try {
+      return await shoot();
+    } finally {
+      this.shooting--;
+      this.shotEnded = this.clock();
+    }
+  }
+
+  private fromAnotherSite(url: string | undefined): boolean {
+    if (!url) return false;
+    try {
+      return new URL(url).origin !== new URL(String(this.page.url?.() ?? '')).origin;
+    } catch {
+      return false;
+    }
+  }
+
   private onConsole(message: any) {
     if (message.type() !== 'error') return;
     const text = String(message.text());
+    const where = message.location?.()?.url;
+    if (STYLE_REFUSAL.test(text) && (this.shooting > 0 || this.clock() - this.shotEnded <= SHOT_GRACE_MS) && this.fromAnotherSite(where)) {
+      this.push({ source: 'errors', kind: 'console-error', severity: 'info', detail: `${text} (${where}: the screenshot's own stylesheet, refused by another site's frame)` });
+      return;
+    }
     const event: WatchedEvent = { source: 'errors', kind: 'console-error', severity: 'error', detail: text, step: this.currentStep(), at: this.clock() };
     const url = message.location?.()?.url;
     if (/^Failed to load resource/.test(text) && url) { this.resourceErrors.add(url); return; }

@@ -199,8 +199,10 @@ export async function createChecks(options: ChecksOptions) {
       const folder = join(options.out, 'captures', request.stepKey);
       mkdirSync(folder, { recursive: true });
       const fileName = `${capture.id}.png`;
-      await page.screenshot({ path: join(folder, fileName), fullPage: true });
-      const marks = await markedCopy(page, join(folder, `${capture.id}.marked.png`));
+      const marks = await watch.whileShooting(async () => {
+        await page.screenshot({ path: join(folder, fileName), fullPage: true });
+        return await markedCopy(page, join(folder, `${capture.id}.marked.png`));
+      });
       writeFileSync(join(folder, `${capture.id}.marks.json`), JSON.stringify(marks, null, 1));
 
       if (options.layoutlens !== false && size.name === 'desktop' && engine === 'chromium') {
