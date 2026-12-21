@@ -61,12 +61,18 @@ export interface LinkResult { url: string; ok: boolean; status: number | null; e
 
 /** Opens one link: a GET that follows redirects; a 2xx (or 3xx the fetch followed) is open, 4xx and 5xx are dead. */
 export async function checkLink(url: string, fetchImpl: typeof fetch = fetch, timeoutMs = 10000): Promise<LinkResult> {
+  // A timer that keeps the process alive, not AbortSignal.timeout's: a link to a port that refuses (Windows takes a second or
+  // two to say so) has nothing else holding the process, and Node ended the test that checked one with a promise still pending.
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(new Error(`no answer within ${timeoutMs} ms`)), timeoutMs);
   try {
-    const response = await fetchImpl(url, { redirect: 'follow', signal: AbortSignal.timeout(timeoutMs), headers: { 'user-agent': 'walkthrough-kit' } });
+    const response = await fetchImpl(url, { redirect: 'follow', signal: abort.signal, headers: { 'user-agent': 'walkthrough-kit' } });
     await response.arrayBuffer().catch(() => undefined);
     return { url, ok: response.status < 400, status: response.status };
   } catch (error) {
     return { url, ok: false, status: null, error: String((error as Error)?.message ?? error) };
+  } finally {
+    clearTimeout(timer);
   }
 }
 

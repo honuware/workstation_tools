@@ -22,6 +22,22 @@ import { makeWorld, writeItemNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 
 const WST = path.join(import.meta.dirname, 'wst.ts');
+
+/**
+ * The environment for running a shell script with a bash that works. On Windows `bash` on the PATH can be WSL's stub
+ * (System32\bash.exe), which prints nothing and exits 1 where no distribution is installed (the nightly run, 12/20), and a
+ * script that calls `bash` itself gets it too: Git's own bash sits beside the git that is running these tests, so its folder goes first.
+ */
+function envWithGitBash(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, ...extra };
+  if (process.platform !== 'win32') return env;
+  const execPath = spawnSync('git', ['--exec-path'], { encoding: 'utf8', windowsHide: true }).stdout.trim();
+  const folder = execPath ? path.resolve(execPath, '..', '..', '..', 'usr', 'bin') : '';
+  if (!folder || !fs.existsSync(path.join(folder, 'bash.exe'))) return env;
+  const key = Object.keys(env).find((k) => k.toLowerCase() === 'path') ?? 'Path';
+  env[key] = `${folder}${path.delimiter}${env[key] ?? ''}`;
+  return env;
+}
 const WIN = process.platform === 'win32';
 
 function wst(argv: string[], cwd: string): Promise<{ code: number; out: string }> {
@@ -245,7 +261,7 @@ describe('one spec file through the queue (12/19: a stage ran Karma by hand to t
     // The step loop alone: setup and npm ci need a container.
     const loop = script.slice(script.indexOf('failed=0'));
     const run = (env: Record<string, string>): string => {
-      const r = spawnSync('bash', ['-c', loop], { encoding: 'utf8', env: { ...process.env, ...env }, windowsHide: true });
+      const r = spawnSync('bash', ['-c', loop], { encoding: 'utf8', env: envWithGitBash(env), windowsHide: true });
       return r.stdout.replace(/\r/g, '');
     };
     const steps = { GATE_STEP_1: 'test=echo ng test', GATE_STEP_2: 'lint=echo lint', GATE_STEP_3: 'npmtest=echo npm' };
