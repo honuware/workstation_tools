@@ -5,7 +5,7 @@ Written under `## Opportunities for improvement` in the work-item note (plan D18
 ## Rules
 
 1. One top-level bullet per entry: ``- **O<n>** (<kind>) <what>`` where `n` counts from 1 in the order entries were added (never renumbered), and `kind` is one of:
-   - `caught by the walkthrough`: a fix the walkthrough stage made because a step failed or looked wrong (the build missed it);
+   - `caught by the walkthrough`: a code commit the walkthrough stage made because a step failed or looked wrong (the build missed it); a change to the doc's steps or to the walkthrough script is not one;
    - `your tweak`: a line under `## Anything you'd like different?`;
    - `a design suggestion you ticked`: a ticked suggestion under `## Design`;
    - `a correction you gave`: a `Mason-` line that corrected how the item was built;

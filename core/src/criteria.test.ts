@@ -102,6 +102,16 @@ describe("the judge's tool-calls.txt", () => {
     expect(ruleFor(breakitFix, 'C5', c5.text)).toMatch(/breakit-fix\.R5[^\n]*part the fix leaves for elsewhere[^\n]*one \*\*Fixed\*\* bullet \(R1\), not in a second bullet/);
   });
 
+  it("gives the walkthrough judge the same C10 as its rule: only a code commit gets an entry (My Bookings' plan-doc rewording on 12/21)", () => {
+    const walkthrough = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', 'walkthrough.md'), 'utf8');
+    const c10 = parseDoneWhen(walkthrough).find((c) => c.id === 'C10')!;
+    expect(c10.text).toMatch(/a code commit that changed what a step shows/);
+    const rule = ruleFor(walkthrough, 'C10', c10.text);
+    expect(rule).toMatch(/walkthrough\.R7[^\n]*Each code commit made in step 7[^\n]*a change to the doc's steps or to `walkthrough\.mjs` has none/);
+    expect(rule).not.toMatch(/Each fix made in step 7/);
+    expect(walkthrough).toMatch(/one entry for each code commit you made in step 7[^\n]*a change to the doc's steps or to `walkthrough\.mjs` is not one/);
+  });
+
   it('adds the files the session wrote in its run folder, not the kernel\'s', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-run-'));
     for (const f of ['breakit.md', 'surface.md', 'prompt.md', 'start-note.md', 'finding.md', 'wst.jsonl']) fs.writeFileSync(path.join(dir, f), 'x');
