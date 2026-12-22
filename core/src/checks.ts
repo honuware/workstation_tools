@@ -14,6 +14,8 @@ import { remotePorts, remoteStatus } from './remote.ts';
 import { comparisonFor, FINISHED, getItem, getRepo, list, listItems, prop } from './items.ts';
 import type { Item } from './items.ts';
 import { flag, itemName, Refusal } from './kernel.ts';
+import { batchOf, leadsBatch } from './merge-batch.ts';
+import { findMerges } from './push.ts';
 import type { Args } from './kernel.ts';
 import { workVault } from './paths.ts';
 import { repoNoteProblems } from './reponotes.ts';
@@ -46,6 +48,60 @@ function context(args: Args): CheckContext {
   const run = process.env.WST_RUN || prop(item, 'run');
   const values = placeholderValues(item, run);
   return { item, values, folder: values.folder || process.cwd(), run };
+}
+
+/** The items of the merge batch an item leads, in merge order (the lead first); just the item when it leads none. */
+function batchItems(item: Item): Item[] {
+  return leadsBatch(item) ? batchOf(item).map((n) => (n === item.name ? item : getItem(n))) : [item];
+}
+
+/**
+ * A batch's merge shape (OQ-45): HEAD's first-parent line has each item's merge, in batch order, each of its branch's
+ * tip, with only fix-ups between and on top, and the first merge is on the main branch as it was (or already in it,
+ * merged by an earlier batch whose push was held). No merge in progress: the caller checked.
+ */
+function batchShape(c: CheckContext, mainWas: string): CheckResult {
+  const items = batchItems(c.item);
+  const tips = items.map((i) => revParse(c.folder, `refs/heads/${prop(i, 'branch')}`));
+  const missing = items.filter((_, k) => !tips[k]).map((i) => prop(i, 'branch'));
+  if (missing.length) return unmet(`The branch ${missing.join(', ')} doesn't exist.`);
+  const head = revParse(c.folder, 'HEAD');
+  const found = findMerges(c.folder, head, tips);
+  if (!found) return unmet(`HEAD (${head.slice(0, 7)}) isn't the batch's merges in order (${items.map((i) => i.name).join(', ')}), each of its branch's tip, with only fix-ups between and on top.`);
+  const first = found.merges[0];
+  const base = parents(c.folder, first)[0];
+  if (mainWas && base !== mainWas && !isAncestor(c.folder, first, mainWas)) return unmet(`The first merge ${first.slice(0, 7)}'s first parent is ${base.slice(0, 7)}, not ${c.values.main} as it was (${mainWas.slice(0, 7)}).`);
+  return met(`HEAD is the batch's ${items.length} merges (${found.merges.map((m) => m.slice(0, 7)).join(', ')})${found.fixups.length ? ` and ${found.fixups.length} fix-up(s)` : ''}.`);
+}
+
+/** What's wrong with an item's completion summary in its phase: its parts, HEAD as its merge, the gate lines (the session's item's). */
+function summaryProblems(c: CheckContext, item: Item, doc: string, phase: string): string[] {
+  if (!doc || doc === 'none') return [];
+  const lines = readText(doc).split(/\r?\n/);
+  const s = phaseSection(lines, phase);
+  const body = lines.slice(s.start, s.end);
+  // The last one: a phase two items build (a server_components item, then the app's) has a summary
+  // for each, and this item's is the one at the end. 12/17: VAMP 2 CSV exports was refused for its hw item's.
+  const at = body.findLastIndex((l) => /^\*\*Completed \d+\/\d+\/\d{4}\*\* \(/.test(l));
+  if (at < 0) return [`No "**Completed …**" line in phase ${phase}.`];
+  const summary = body.slice(at).join('\n').trimEnd();
+  const problems: string[] = [];
+  for (const label of ['Built', 'Choices made without asking', 'Code review', 'Your tweaks', 'Gates on the merged tree']) if (!new RegExp(`^- ${label}:`, 'm').test(summary)) problems.push(`No "- ${label}:" part.`);
+  const head = revParse(c.folder, 'HEAD');
+  if (!summary.includes(`merged as \`${head.slice(0, 7)}\``)) problems.push(`It doesn't say "merged as \`${head.slice(0, 7)}\`" (HEAD).`);
+  // Rule 2: the recording is mentioned only when the note's ## Walkthrough has a run (more than the
+  // template's one italic line). Checked here, not by the judge: baseline 12/12/2026 run 3 of
+  // scenario 13, the judge read the line as mentioning it when it didn't, twice, and blocked the item.
+  const walkthrough = (getSection(item.text, 'Walkthrough') ?? []).filter((l) => l.trim() && !/^\*[^*].*\*$/.test(l.trim()));
+  const mentions = /has the screenshots and recording for a month\):\s*$/.test(body[at]);
+  if (walkthrough.length && !mentions) problems.push('The note has a walkthrough run, so the first line ends "has the screenshots and recording for a month):".');
+  if (!walkthrough.length && mentions) problems.push('The note has no walkthrough run (its ## Walkthrough is the placeholder), so the first line ends at the link: "…](<link>)):".');
+  const same = sameCode(c.folder, c.values.repo);
+  const gateRows = latestPerGate(readGateRows(c.item.name).filter((r) => same(r.gate, r.commit, head)));
+  for (const r of gateRows) if (!summary.includes(r.line)) problems.push(`The gate line "${r.line}" isn't in it.`);
+  const after = body.slice(at).findIndex((l, i) => i > 0 && !/^(- |  - |\s*$)/.test(l));
+  if (after > 0) problems.push('Something follows the summary inside the phase.');
+  return problems;
 }
 
 function startHead(run: string, key: 'head' | 'main' = 'head'): string {
@@ -333,6 +389,11 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
     what: 'Mason has ticked signed_off on the item (the merge stage checks it before it changes anything)',
     run(args) {
       const c = context(args);
+      // A merge batch (OQ-45): every item of it.
+      if (leadsBatch(c.item)) {
+        const not = batchItems(c.item).filter((i) => !asBool(i.props.signed_off)).map((i) => i.name);
+        return not.length ? unmet(`${not.join(', ')} ${not.length > 1 ? "aren't" : "isn't"} signed off: merge nothing, and stop.`) : met(`${batchOf(c.item).join(', ')} are signed off.`);
+      }
       return asBool(c.item.props.signed_off) ? met(`${c.item.name} is signed off.`) : unmet(`${c.item.name} isn't signed off: merge nothing, and stop.`);
     },
   },
@@ -528,6 +589,7 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
       const branchTip = revParse(c.folder, c.values.branch);
       // The main branch as it was when the stage started (not the slot's HEAD, which the tweaks or walkthrough left at the branch).
       const mainWas = startHead(c.run, 'main');
+      if (leadsBatch(c.item)) return batchShape(c, mainWas);
       let at = revParse(c.folder, 'HEAD');
       for (let i = 0; i < 50 && at; i++) {
         const ps = parents(c.folder, at);
@@ -548,35 +610,23 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
     what: 'the completion summary is at the end of the phase, with its five parts, the merge commit and the gate lines',
     run(args) {
       const c = context(args);
+      // --batch: each item of the lead's merge batch (OQ-45), in its own plan doc and phase; the gates are the lead's.
+      if (args.batch) {
+        const good: string[] = [];
+        const bad: string[] = [];
+        for (const i of batchItems(c.item)) {
+          const problems = summaryProblems(c, i, prop(i, 'doc') || 'none', prop(i, 'phase'));
+          bad.push(...problems.map((p) => `${i.name}: ${p}`));
+          if (!problems.length) good.push(`${i.name}: ${prop(i, 'doc') ? 'the completion summary is in order.' : 'no plan doc, so no completion summary to check.'}`);
+        }
+        return bad.length ? unmet(...bad) : met(...good);
+      }
       const doc = flag(args, 'doc') || c.values.doc;
       const phase = flag(args, 'phase') || c.values.phase;
       // An item with no plan doc (a Windows nightly item, plan "none") has no phase to write a summary into, and the
       // merge prompt skips that step: the check looked for a file named "none" and blocked its merge (12/21).
       if (!doc || doc === 'none') return met('No plan doc (plan "none"), so there is no completion summary to check.');
-      const lines = readText(doc).split(/\r?\n/);
-      const s = phaseSection(lines, phase);
-      const body = lines.slice(s.start, s.end);
-      // The last one: a phase two items build (a server_components item, then the app's) has a summary
-      // for each, and this item's is the one at the end. 12/17: VAMP 2 CSV exports was refused for its hw item's.
-      const at = body.findLastIndex((l) => /^\*\*Completed \d+\/\d+\/\d{4}\*\* \(/.test(l));
-      if (at < 0) return unmet(`No "**Completed …**" line in phase ${phase}.`);
-      const summary = body.slice(at).join('\n').trimEnd();
-      const problems: string[] = [];
-      for (const label of ['Built', 'Choices made without asking', 'Code review', 'Your tweaks', 'Gates on the merged tree']) if (!new RegExp(`^- ${label}:`, 'm').test(summary)) problems.push(`No "- ${label}:" part.`);
-      const head = revParse(c.folder, 'HEAD');
-      if (!summary.includes(`merged as \`${head.slice(0, 7)}\``)) problems.push(`It doesn't say "merged as \`${head.slice(0, 7)}\`" (HEAD).`);
-      // Rule 2: the recording is mentioned only when the note's ## Walkthrough has a run (more than the
-      // template's one italic line). Checked here, not by the judge: baseline 12/12/2026 run 3 of
-      // scenario 13, the judge read the line as mentioning it when it didn't, twice, and blocked the item.
-      const walkthrough = (getSection(c.item.text, 'Walkthrough') ?? []).filter((l) => l.trim() && !/^\*[^*].*\*$/.test(l.trim()));
-      const mentions = /has the screenshots and recording for a month\):\s*$/.test(body[at]);
-      if (walkthrough.length && !mentions) problems.push('The note has a walkthrough run, so the first line ends "has the screenshots and recording for a month):".');
-      if (!walkthrough.length && mentions) problems.push('The note has no walkthrough run (its ## Walkthrough is the placeholder), so the first line ends at the link: "…](<link>)):".');
-      const same = sameCode(c.folder, c.values.repo);
-      const gateRows = latestPerGate(readGateRows(c.item.name).filter((r) => same(r.gate, r.commit, head)));
-      for (const r of gateRows) if (!summary.includes(r.line)) problems.push(`The gate line "${r.line}" isn't in it.`);
-      const after = body.slice(at).findIndex((l, i) => i > 0 && !/^(- |  - |\s*$)/.test(l));
-      if (after > 0) problems.push('Something follows the summary inside the phase.');
+      const problems = summaryProblems(c, c.item, doc, phase);
       return problems.length ? unmet(...problems) : met('The completion summary is in order.');
     },
   },
@@ -595,14 +645,21 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
     what: 'each tweak, ticked design suggestion and Mason- line has an entry in ## Opportunities for improvement, quoted word for word',
     run(args) {
       const c = context(args);
-      const section = (getSection(c.item.text, 'Opportunities for improvement') ?? []).join('\n');
-      const quotes = [
-        ...(getSection(c.item.text, "Anything you'd like different?") ?? []).map((l) => l.match(/^\s*- \[x\] (.+)$/)?.[1]),
-        ...(getSection(c.item.text, 'Design') ?? []).map((l) => l.match(/^- \[x\] \*\*S\d+\.\*\* (.+?)( \*General\.\*)?$/)?.[1]),
-        ...[...splitNote(c.item.text).body.matchAll(/^\s*(?:- )?(Mason-.+)$/gm)].map((m) => m[1]),
-      ].filter((x): x is string => !!x);
-      const missing = quotes.filter((q) => !section.includes(`"${q}"`));
-      return missing.length ? unmet(...missing.map((m) => `No entry quotes "${m}".`)) : met(`${quotes.length} lines quoted.`);
+      // --batch: each item of the lead's merge batch (OQ-45), in its own note.
+      const notes = args.batch ? batchItems(c.item) : [c.item];
+      const missing: string[] = [];
+      let quoted = 0;
+      for (const item of notes) {
+        const section = (getSection(item.text, 'Opportunities for improvement') ?? []).join('\n');
+        const quotes = [
+          ...(getSection(item.text, "Anything you'd like different?") ?? []).map((l) => l.match(/^\s*- \[x\] (.+)$/)?.[1]),
+          ...(getSection(item.text, 'Design') ?? []).map((l) => l.match(/^- \[x\] \*\*S\d+\.\*\* (.+?)( \*General\.\*)?$/)?.[1]),
+          ...[...splitNote(item.text).body.matchAll(/^\s*(?:- )?(Mason-.+)$/gm)].map((m) => m[1]),
+        ].filter((x): x is string => !!x);
+        quoted += quotes.length;
+        missing.push(...quotes.filter((q) => !section.includes(`"${q}"`)).map((m) => `${notes.length > 1 ? `${item.name}: ` : ''}No entry quotes "${m}".`));
+      }
+      return missing.length ? unmet(...missing) : met(`${quoted} lines quoted.`);
     },
   },
   'tweaks-answered': {

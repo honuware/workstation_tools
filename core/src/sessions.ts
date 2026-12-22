@@ -23,6 +23,7 @@ import { resetTime } from './hooks.ts';
 import { fixPromptPaths, getHost, hostForSlot, mapText, mapValues, remoteCommand, remoteNode, sshArgs, sshProgram, toRemote, withSessionManagerPlugin } from './hosts.ts';
 import type { Host } from './hosts.ts';
 import { spawnForwarder } from './forward.ts';
+import { promptOf } from './merge-batch.ts';
 import { refreshSpent } from './remote.ts';
 import { pullUp, pushSessionFiles } from './sync.ts';
 import { recordUsageLimit, sessionEnded } from './state.ts';
@@ -143,7 +144,7 @@ export function buildPrompt(def: StageDef, item: Item | null, run: string, extra
   const here: Record<string, string> = { ...promptValues(item, run, extra), model_name: modelName(def.model) };
   // A cloud slot's prompt names the host's folders (design 3.6.10): every value mapped, `/` after a placeholder.
   const values = host ? mapValues(host, here) : here;
-  let text = readText(path.join(workflowDir(), 'prompts', `${def.prompt}.md`)).trimEnd();
+  let text = readText(path.join(workflowDir(), 'prompts', `${promptOf(def, item)}.md`)).trimEnd();
   if (item) text += '\n\n' + readText(path.join(workflowDir(), 'prompts', 'common.md')).trimEnd();
   const missing = new Set<string>();
   const held = new Set<string>();

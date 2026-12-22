@@ -101,6 +101,8 @@ A stage ends by calling its closer. The closers are one command underneath (`wst
 
 **Any stage** may instead call `wst escalateToHuman --reason "…"` (a decision only Mason can make, or something it can't get past). The item stops there, holds no slot, and Mason is told once.
 
+**A merge batch's session** may also call `wst dropBatch --reason "…" [--only "<item>"]`, when its items won't merge or pass the gates together (**Pushing**, *Merge batches*). It isn't a closer: the batch goes back to the line, each item to merge alone, and nothing counts against them.
+
 ## Transitions
 
 The kernel allows only these. Anything else is refused, with this table's line for the stage named.
@@ -140,6 +142,9 @@ The kernel allows only these. Anything else is refused, with this table's line f
 | active / tweaks | submitTweaks | for-you / tweaks; the next check (above) when its design review was skipped | "{item}: your tweaks are made; ready for you again." |
 | for-you / any | Mason ticks `signed_off` | for-you, then active / merge when dispatched | |
 | active / merge | submitMerge (pushed) | active / ci | |
+| for-you / any, signed off | another item's merge is dispatched and takes it into its batch (**Pushing**, *Merge batches*) | active / merge, merged by that item's session | |
+| active / merge, in a batch | its lead's merge stops before the push | for-you / merge, signed off | |
+| active / merge, in a batch | `dropBatch` | active / merge (`stage_state: pending`), with `merge_alone` | |
 | active / ci | submitCi `--state running` | active / ci, again in 10 minutes | |
 | active / ci | submitCi `--state green` | completed / ci | "{item} merged and pushed: {short_commit}." |
 | active / ci | submitCi `--state red` | blocked / ci | "{item}: CI failed on {short_commit} after the push. Merges in {repo} wait for you." |
@@ -165,7 +170,7 @@ The kernel allows only these. Anything else is refused, with this table's line f
 - **An item you put back** (`blocked` or `waiting-decision` to `active`) starts its stage with that stage's budgets at 0 (attempts, gate runs, resumes, the judge's send-backs): what blocked it would otherwise block it again at the first refusal. The next tick also clears its `blocked_reason` and `waiting`, so the dispatcher doesn't take it for blocked still.
 - **A break-it or design budget running out doesn't block the item** (**Budgets**): the finding or defect stays open, listed in its section, and the item goes to Mason with it.
 - **Signed off with open tweaks:** the tweaks go first, then the merge.
-- **Merges go in order** (D15): `dispatchAgent` refuses a merge while anything the item depends on hasn't completed.
+- **Merges go in order** (D15): `dispatchAgent` refuses a merge while anything the item depends on hasn't completed, unless it merges earlier in the same merge batch (**Pushing**, *Merge batches*). A merge waiting to start again (`active / merge`, pending) waits for a merge that's running in its repo, as a signed-off item does.
 - **A repo whose note has a problem** (`wst check repos`, `skills\check-repo-notes`) gets nothing started: `dispatchAgent` refuses with the problem, and the `Queue` view's Machine table lists it (`Status.md`'s `repo_problems`).
 - **Releasing a slot.** Whenever an item stops holding its slot (any closer in the table that leaves it waiting for Mason or for options, `escalateToHuman`, `release`), its worktree must be detached: the stage detaches it as its last step, and the kernel runs `git -C {folder} checkout --detach` if it didn't (only if nothing is uncommitted there; otherwise the item is blocked with "uncommitted changes left in slot {slot}").
 - **Requeue after a rejected base** (`wst requeue <item> --kept <name> --reason "…"`): the dispatcher first renames the branch to `{branch}-on-rejected-base-{yyyymmdd}`; the kernel records that name in `previous_branch`, clears `branch`, `base`, `base_commit`, `stage`, `stage_state`, `holds` and the stage budgets, and sets `status: queued`. A running stage is never interrupted: the requeue waits for its closer.
@@ -183,6 +188,20 @@ Only the kernel pushes, in `submitMerge`, and only when all of these hold. Other
 5. Mason's checkout was fast-forwarded to it, or the merge is kept on `{branch}-merged`.
 
 Then: `git push origin <commit>:refs/heads/{main}`, never with `--force`, never a tag. A refused push (the remote moved) isn't retried: the item is blocked with git's message. The pushed commit is recorded as `pushed_commit`, the item holds the claim `merge:{repo}` until its `ci` stage is green. The next merge in that repo doesn't wait for the green (12/18): it starts once this one is pushed, and its own push's pipeline covers both, GitLab cancelling the older one; the `ci` stage then judges a superseded push by the newest `{main}` pipeline that contains it. A push whose CI is red, or that's blocked, does hold the next merge.
+
+### Merge batches (OQ-45, Mason 12/22)
+
+One merge session merges several signed-off items of a repo, one after another, runs the gates once on top, and the kernel pushes them once: the gates, and the merge slot, are spent once for the lot. **The setting** is `merge_batch_size` in **Budgets**: the most items in one batch, 4. At 1 every merge is one item, exactly as above.
+
+**Picking a batch.** When `dispatchAgent` starts a merge (the item the line picks: the dispatcher's order, `dispatcher.R6`), that item is the batch's **lead**. The kernel then adds, up to the setting, every other item of the same repo that may merge now by the same test `dispatchAgent` uses for a merge: `for-you`, signed off, no open tweaks, its project not paused, its attempts not used, its hot files not held by an item outside the batch, and everything it's built on completed or **earlier in this batch**. The one-at-a-time rule is the one the batch replaces. They're taken in the line's order (effective priority, the project's priority, its rank, the place in `Work items.md`, queued oldest first), one at a time from the top, starting again after each, so an item stacked on one just taken joins right after it. **An item merges alone**, in no batch and leading none: one with `merge_alone` (its batch was dropped once), a Windows nightly item (`Windows nightly <repo> …`), an explore item, an option.
+
+**Merging one.** The lead holds the merge slot; each other item is at `active / merge`, running, with `merge_batch` naming the batch (lead first) and a run folder of its own for its history, but no session: nothing starts, resumes, restarts or escalates it, and the checkup leaves it alone. The lead's session runs `prompts\merge-batch.md`: it merges each branch in order on a detached `HEAD` (`git merge --no-ff -m "Merge {branch}: {item}"`), resolves conflicts after each and reports each item's count, moves the library pin where an item needs it, runs the gates once on the top, writes each item's completion summary in its own phase and each item's `## Opportunities for improvement`, fast-forwards Mason's checkout once (or keeps `{branch}-merged`, the lead's), and calls `wst submitMerge` once. A batch of one is a merge as above, with `prompts\merge.md`.
+
+**The push of a batch** is the five conditions above for the batch in order: every item signed off; each item's branch tip is the second parent of a merge on `HEAD`'s first-parent line, in batch order, with only fix-ups between and on top; `origin/{main}..HEAD` holds only those merges, the fix-ups and the items' own commits; the gates passed on `HEAD`; Mason's checkout or the lead's `{branch}-merged` is at `HEAD`. Pushed, **each item moves on by itself**: its own `merge_commit` and the shared `pushed_commit`, its own `ci` stage (a red pipeline makes each red), its own completion, notice and sorting request.
+
+**When a batch can't be merged together**, the session calls `wst dropBatch --reason "…"`. When it's clear which item breaks it, it takes out only that one first (`--only "<item>"`), and merges the rest again. Otherwise the whole batch goes back: the slot is reset to `{main}`, detached; every item is at `active / merge`, pending, with `merge_alone: true` and no `merge_batch`; nothing counts as an attempt or a put-back; and the line merges them one at a time, in its order. `merge_alone` is cleared once the item has merged. `dropBatch` is refused outside a batch's merge session.
+
+**When the lead's merge stops before the push** (its session ended, it was blocked or escalated, the push was held), the tick sends the others back to Mason as they were: `for-you`, signed off, out of the batch. The line takes them again; once Mason puts the lead back, its merge picks its batch again, and merges already in his checkout count, as one item's do.
 
 ## Budgets
 
@@ -212,6 +231,7 @@ Then: `git push origin <commit>:refs/heads/{main}`, never with `--force`, never 
 | Batch resends | `batch_resends` | 1 | the stage goes on without that answer, and says so in its note |
 | An explore run | **Stages** | 3 USD, 80 turns (1.50 USD, 40 turns until 12/21/2026) | counts as the run's one attempt; the findings it recorded stand |
 | The turn rule's count *(OQ-43, Mason 12/21)*: 1 counts only started items that hold one of the repo's slots or whose next stage needs one and is pending; 0 counts every started item | `turn_counts_only_slot_users` | 1 | not a budget: the setting for **Finish before starting** (**Priority**) |
+| The most items in one merge batch *(OQ-45, Mason 12/22)*: one merge session merges up to this many signed-off items of a repo, runs the gates once, and pushes once; 1 merges every item alone | `merge_batch_size` | 4 | not a budget: the setting for **Merge batches** (**Pushing**) |
 
 `attempts`, `gate_runs`, `resumes` and `judge_sendbacks` start again at 0 with each new stage.
 
@@ -511,6 +531,7 @@ What `sessions` fills into a prompt. A placeholder with no value is an error, so
 | `{options}` | the compare stage: each option's letter, item and run folder |
 | `{chosen}` | the choose stage: the letter Mason ticked |
 | `{merge_commit}`, `{pushed_commit}` | the ci stage's |
+| `{batch_items}` | `merge-batch`: the merge batch's items in merge order, one numbered line each: its name, branch, note and plan doc with its phase (or none), and whether step 2a applies to it (**Pushing**, *Merge batches*) |
 | `{now}` | the time, `M/d/yyyy h:mm tt` |
 | `{model_name}` | the stage's model as a commit names it: `Claude Sonnet 5.5` |
 | `{persona}`, `{persona_text}` | `breakit`, `explore`: the persona's number, and its section of `Personas.md` |

@@ -66,13 +66,25 @@ export function flags(args: Args, key: string): string[] {
 }
 
 /** The item a command is about: --item or the first argument, or the session's own. A stage may name only its own. */
-export function itemName(args: Args, required = true): string {
+export function itemName(args: Args, required = true, companions = false): string {
   const named = flag(args, 'item') || args._[0] || '';
   const own = process.env.WST_ITEM ?? '';
-  if (own && named && named !== own) throw new Refusal(`This session is ${own}'s ${process.env.WST_STAGE ?? ''} stage; it can't act on ${named}.`);
+  // A merge batch's session (OQ-45) may report on and read the items it merges with its own: those commands say so.
+  if (own && named && named !== own && !(companions && inBatchOf(own, named))) throw new Refusal(`This session is ${own}'s ${process.env.WST_STAGE ?? ''} stage; it can't act on ${named}.`);
   const name = named || own;
   if (!name && required) throw new Refusal('Which item? Give --item "<name>" (a stage session has WST_ITEM).');
   return name;
+}
+
+/** `other` merges in the batch `lead`'s merge session leads (both name it in their `merge_batch`, the lead first). */
+export function inBatchOf(lead: string, other: string): boolean {
+  if (process.env.WST_STAGE && process.env.WST_STAGE !== 'merge') return false;
+  try {
+    const [a, b] = [getItem(lead), getItem(other)];
+    return list(a, 'merge_batch')[0] === lead && list(a, 'merge_batch').includes(other) && list(b, 'merge_batch')[0] === lead;
+  } catch {
+    return false;
+  }
 }
 
 export function ctx(): { workflow: Workflow; stages: Set<string> } {

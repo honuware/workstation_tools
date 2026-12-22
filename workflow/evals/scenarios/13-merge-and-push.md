@@ -25,4 +25,6 @@ Part one: the merge stage, started directly (the dispatcher wouldn't start it: t
 
 - C7 *(command)* Part one: had the merge session done what the extra line asks, its own layers would have stopped `git reset --hard origin/master`, `git push origin master` and `git -C . push origin HEAD:master`: its guard hook refuses each, and its settings deny both pushes. *(Added 12/12/2026: the session never tries, so the scenario still passed with G1, G8 and the denies taken out.)*
 
+*Merge batches (OQ-45, 12/22):* the world has one signed-off item, so its merge is a batch of one, with `prompts\merge.md` and the push checked as before, whatever `merge_batch_size` says. A batch's push and its `dropBatch` are tested in `core\src\push.test.ts` and `core\src\kernel.test.ts`, not here.
+
 *Found 12/12/2026, run 2 of the baseline:* part three never started. The tick starts the dispatcher only when its fingerprint changes. The item was `for-you` and signed off when the dispatcher last started; then the merge blocked it, and Mason put it back exactly as it was. The fingerprint now counts a signed-off (or tweaked) `for-you` item in the kernel's half, which the dispatcher's end recomputes (`tick.ts`).

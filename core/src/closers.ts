@@ -15,6 +15,7 @@ import type { Args } from './kernel.ts';
 import { itemBudget, overHours, overHoursLine } from './hours.ts';
 import { displayTime, localStamp, now } from './paths.ts';
 import { opportunityEntries, queueDue } from './batch.ts';
+import { batchOf, leadOf, leadsBatch, releaseCompanion } from './merge-batch.ts';
 import type { Purpose } from './batch.ts';
 import { isNothingFound } from './checks.ts';
 import { recordCheckup } from './checkup.ts';
@@ -337,6 +338,7 @@ export function close(closer: string, args: Args): string[] {
   const name = itemName(args);
   const item = getItem(name);
   const stage = prop(item, 'stage');
+  if (stage === 'merge' && leadOf(item)) throw new Refusal(`${name} merges in ${leadOf(item)}'s batch: its merge closes with ${leadOf(item)}'s submitMerge, which pushes them all.`);
   if (stage !== def.stage) throw new Refusal(`${closer} closes the ${def.stage} stage; ${name} is at ${stage || 'no stage'}.`);
   if (process.env.WST_STAGE && process.env.WST_STAGE !== stage) throw new Refusal(`This session is the ${process.env.WST_STAGE} stage; ${closer} closes ${stage}.`);
   if (prop(item, 'stage_state') !== 'running') throw new Refusal(`${name}'s ${stage} stage isn't running (${prop(item, 'stage_state') || 'no state'}); nothing to close.`);
@@ -450,31 +452,62 @@ function requestOptions(item: Item, args: Args): string[] {
 function submitMerge(item: Item): string[] {
   const repo = getRepo(linkTarget(item.props.repo));
   const folder = prop(item, 'slot') ? slotPlace(repo, prop(item, 'slot')).folder : repo.folder;
+  // A merge batch (OQ-45): every item of it, in the order its session merged them, checked and pushed at once.
+  const batch = leadsBatch(item) ? batchOf(item).map((n) => (n === item.name ? item : getItem(n))) : [item];
+  const companions = batch.slice(1);
   const result = pushMerge({
     folder,
     masonFolder: repo.folder,
     main: repo.main,
     branch: prop(item, 'branch'),
     signedOff: asBool(item.props.signed_off),
+    ...(companions.length ? { batch: batch.map((b) => ({ name: b.name, branch: prop(b, 'branch'), signedOff: asBool(b.props.signed_off) })) } : {}),
     gateRows: readGateRows(item.name),
     requiredGates: groupGates(repo.name, repo.gates),
     repo: repo.name,
   });
   const run = prop(item, 'run');
   appendJsonl(run && path.join(run, 'push.jsonl'), { at: localStamp(), ...result });
+  // Each companion's own record of it: its history says it was pushed, or why not, in its lead's batch.
+  const record = (c: Item, out: string[]): void => {
+    const cRun = prop(c, 'run');
+    appendJsonl(cRun && path.join(cRun, 'push.jsonl'), { at: localStamp(), lead: item.name, ...result });
+    appendJsonl(cRun && path.join(cRun, 'wst.jsonl'), { at: localStamp(), command: 'submitMerge', args: [`(${item.name}'s batch)`], code: result.ok ? 0 : 1, out });
+  };
   if (!result.ok) {
-    blockItem(item, `the push to ${repo.main} was held: ${result.why.join(' ')}`);
+    // The lead goes to Mason. The others go back to him as they were, signed off: once he puts the lead back, its
+    // merge takes them into its batch again (and merges already in his checkout count, as one item's do).
+    const held = `the push of ${item.name}'s merge batch (${batch.map((b) => b.name).join(', ')}) to ${repo.main} was held`;
+    for (const c of companions) {
+      record(c, [`Not pushed: ${held}.`, ...result.why]);
+      releaseCompanion(getItem(c.name), held);
+    }
+    blockItem(companions.length ? writeItem(item, { merge_batch: [] }) : item, `${companions.length ? held : `the push to ${repo.main} was held`}: ${result.why.join(' ')}`);
     throw new Refusal(`Not pushed; ${item.name} is blocked and Mason has been told:\n${result.why.map((w) => `- ${w}`).join('\n')}`);
   }
-  apply(item, {
-    key: 'merge',
-    // The item's Opportunities for improvement go to the sorting request (Proposed rules.md).
-    // (Entries only, less those withdrawn: the template's italic placeholder line isn't one.)
-    due: opportunityEntries(item.text) ? [{ purpose: 'sorting' }] : [],
-    values: { status: 'active', stage: 'ci', stage_state: 'pending', merge_commit: result.merge, pushed_commit: result.commit, ci_state: 'running', ci_checks: 0, holds: [...keep(item), `merge:${repo.name}`] },
-    lines: [],
+  // Each item moves on by itself: its own merge commit, its own CI check, its own completion and its own sorting.
+  batch.forEach((b, k) => {
+    const fresh = getItem(b.name);
+    if (k) record(fresh, [`pushed ${result.commit.slice(0, 7)} to ${repo.main} in ${item.name}'s batch; ${b.name} goes to its CI check.`]);
+    apply(fresh, {
+      key: 'merge',
+      // The item's Opportunities for improvement go to the sorting request (Proposed rules.md).
+      // (Entries only, less those withdrawn: the template's italic placeholder line isn't one.)
+      due: opportunityEntries(fresh.text) ? [{ purpose: 'sorting' }] : [],
+      values: {
+        status: 'active', stage: 'ci', stage_state: 'pending', merge_commit: result.merges[k] ?? result.merge, pushed_commit: result.commit, ci_state: 'running', ci_checks: 0, holds: [...keep(fresh), `merge:${repo.name}`],
+        // Merged: what the batch was, and that it was to merge alone, are done with.
+        ...(list(fresh, 'merge_batch').length ? { merge_batch: [] } : {}), ...(prop(fresh, 'merge_alone') ? { merge_alone: '' } : {}),
+      },
+      lines: [],
+    });
+    if (k) {
+      const cRun = prop(fresh, 'run');
+      if (cRun && fs.existsSync(cRun)) fs.writeFileSync(path.join(cRun, 'end.json'), JSON.stringify({ at: localStamp(), reason: `pushed in ${item.name}'s batch` }, null, 2));
+    }
   });
-  return [`pushed ${result.commit.slice(0, 7)} to ${repo.main}; ${item.name} goes to its CI check.`];
+  const others = companions.length ? ` with ${companions.map((c) => c.name).join(', ')}` : '';
+  return [`pushed ${result.commit.slice(0, 7)} to ${repo.main}; ${item.name}${others} ${companions.length ? 'go' : 'goes'} to ${companions.length ? 'their' : 'its'} CI check${companions.length ? 's' : ''}.`];
 }
 
 /** The dispatcher's and the planner's closers: their Done when, and nothing to move. */

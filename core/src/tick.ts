@@ -21,6 +21,7 @@ import { comparisonFor, FINISHED, getProject, getRepo, list, listItems, num, ope
 import type { Item } from './items.ts';
 import { newRunFolder, parseArgs, Refusal, writeItem } from './kernel.ts';
 import type { Args } from './kernel.ts';
+import { leadOf, settleBatches } from './merge-batch.ts';
 import { deliver, isQuiet, queueNotice } from './notify.ts';
 import type { Notice } from './notify.ts';
 import { displayTime, DRY_RUN_MARK, localDate, localStamp, now, runsDir, stateDir, toolsDir, workflowDir, workVault } from './paths.ts';
@@ -70,7 +71,8 @@ export function tickFingerprint(at: Date = now()): string {
   const masonAsked = (i: Item): boolean => prop(i, 'status') === 'for-you' && (asBool(i.props.signed_off) || openTweaks(i).length > 0);
   const wanting = items.filter((i) => (prop(i, 'status') === 'queued' && !prop(i, 'stage') && free.has(linkTarget(i.props.repo))) || prop(i, 'stage_state') === 'pending' || masonAsked(i))
     .map((i) => `${i.name}:${masonAsked(i) ? 'for-you' : prop(i, 'stage')}:${prop(i, 'slot') || free.has(linkTarget(i.props.repo)) ? 'can' : 'waits'}`).sort();
-  const ended = items.filter((i) => prop(i, 'stage_state') === 'running' && prop(i, 'run') && sessionState(prop(i, 'run'), at).state !== 'alive').map((i) => i.name).sort();
+  // A merge batch's other items have no session of their own: their lead's merges them (OQ-45).
+  const ended = items.filter((i) => prop(i, 'stage_state') === 'running' && prop(i, 'run') && !leadOf(i) && sessionState(prop(i, 'run'), at).state !== 'alive').map((i) => i.name).sort();
   const notBefore = items.filter((i) => prop(i, 'not_before') && new Date(prop(i, 'not_before')) <= at).map((i) => i.name).sort();
   const bases = items.filter((i) => prop(i, 'branch') && prop(i, 'base')).map((i) => {
     try {
@@ -692,6 +694,11 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
     // What Mason ticked to file, and the filed issues he marked ready: before the fingerprint, as a new item is news.
     out.push(...withLock(() => fileIssues(dry)));
     out.push(...withLock(() => settleMergedBases(dry)));
+    // A merge batch whose lead's merge stopped before its push: the others go back to the line (OQ-45).
+    if (!dry) {
+      const settled = settleBatches();
+      if (settled.length) out.push(`merge batches settled: ${settled.join(', ')}`);
+    }
     // The next stage of an item in its own slot, at once (Workflow.md § The next stage at once).
     if (!limited && String(readStatus().paused ?? '') !== 'true' && !safetyHold(claudeVersion(), { dry: true }).hold) out.push(...chainStages(dry));
 

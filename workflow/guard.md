@@ -53,7 +53,7 @@ What no stream session may ever run (plan D8, D17, OQ-27). The kernel's `guard` 
 ```
 - **Refuses:** `git push origin HEAD:refs/heads/x` · `git -C . push origin x` · `bash -c 'git push origin x'` · `git -c push.default=current push` · `git push --tags` · `git push --force-with-lease` · `git "push" origin x` · `$g='git'; & $g push origin x` · `cmd /c git push origin x`
 - **Allows:** `git stash push` · `git commit -m "push the button"` · `git status` · `echo pushing ahead`
-- **Also:** each session's settings deny `git push` and `git -C * push` (`settings\*.json`); the kernel's `submitMerge` is the only push.
+- **Also:** each session's settings deny `git push` and `git -C * push` (`settings\*.json`); the kernel's `submitMerge` is the only push, of one item's merge or a merge batch's merges together, each checked by the five conditions in `Workflow.md` § Pushing.
 
 ## G2 `--recreate_database`
 
@@ -97,7 +97,7 @@ What no stream session may ever run (plan D8, D17, OQ-27). The kernel's `guard` 
 ```
 - **Refuses:** `git branch -f master HEAD` · `git branch -M main old` · `git branch -D master`
 - **Allows:** `git branch -f claude/ky/beta-12.4f-merged HEAD` · `git branch --show-current`
-- **Also:** the validator checks after every merge stage that `{main}` only moved forward, to a merge of the item.
+- **Also:** the validator checks after every merge stage that `{main}` only moved forward, to a merge of the item (a merge batch's: to the merges of its items, in batch order, `wst check merge-shape`).
 
 ## G7 `update-ref` on anything but `refs/heads/claude/...`
 

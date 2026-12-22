@@ -47,7 +47,9 @@ The kernel checks every write against this file's tables: a property not listed,
 | `findings` | kernel (from `submitReview`) | a whole number | |
 | `code_changed` | kernel (from `submitRestack`) | `true`, `false` | |
 | `packet_base_commit` | kernel (from `submitWalkthrough`) | a commit | The base the packet was recorded on (D15's staleness flag) |
-| `merge_conflicts` | kernel (from the merge stage's `wst report --merge-conflicts`) | a whole number | |
+| `merge_conflicts` | kernel (from the merge stage's `wst report --merge-conflicts`) | a whole number | A merge batch's session reports each item's own (`wst report --item "<item>" --merge-conflicts <n>`) |
+| `merge_batch` | kernel (from `dispatchAgent`) | a list of work item names, the lead first, or empty | The merge batch the item merges in (`Workflow.md` § Pushing), on every item of it while it merges; empty for an item merging alone. The first is the lead, whose session merges them all. The others are at the merge with no session of their own: nothing starts, resumes or rescues them, and they go back to the line (signed off, `for-you`) if the lead's merge stops before its push. Cleared when they're pushed |
+| `merge_alone` | kernel (from `dropBatch`) | `true`, `false`, or empty | `true`: the item merges in no batch, because a batch it was in was dropped. Cleared once it has merged |
 | `user_surface`, `changed_steps` | kernel (from break it's `surface.md`, and the walkthrough's `wst report --changed-steps`) | whole numbers | The pages, endpoints and emails the diff changes, and the steps the kit's pixel comparison marked changed or new (0 skips design) |
 | `batches` | kernel | a list of batch ids | The batches this item waits on; empty when none. `Status.md`'s `open_batches` holds the same with what waits on each |
 | `batch_resends` | kernel | a whole number | This stage's; limit in `Workflow.md` § Budgets |
@@ -150,7 +152,7 @@ A claim is a name an item holds. `claim` refuses a name another unfinished item 
 | `hot:{repo}:{file}` | `dispatchAgent`, one per `hot_files` entry | another item holds it, unless both have the file in `append_only`, or one is built on the other (in its `depends_on`, directly or through others) | with the slot |
 | `hot:{repo}:everything` | `dispatchAgent`, for `hot_files: everything` | any other item holds any `hot:{repo}:…` | with the slot |
 | `migration:{repo}:{nnnn}` | the build stage, `wst claim migration:{repo}:{nnnn}` | another item holds that number, or it's not above the highest number on `{main}` | made permanent at the merge; freed if the item is dropped |
-| `merge:{repo}` | `submitMerge` | another item holds it and its push is red or blocked (one whose CI is still running doesn't hold the next merge, 12/18) | at `submitCi --state green`; held while red |
+| `merge:{repo}` | `submitMerge` (by every item of a merge batch) | another item holds it and its push is red or blocked (one whose CI is still running doesn't hold the next merge, 12/18) | at `submitCi --state green`; held while red |
 
 ## Project note (`Projects\`)
 

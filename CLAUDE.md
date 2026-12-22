@@ -55,6 +55,7 @@ plan is `Better using Claude for Agentic development.md` in
 - **In a slot's worktree** (`C:\Users\mason\wt\tools\<slot>`, the folder with a `stream.json`):
   Claude commits on `claude/...` branches as each step lands, rebases them onto `master` and
   reruns the gates, merges into `master` only after Mason ticks `signed_off`, and deletes a
-  merged `claude/...` branch. **The kernel pushes `master` after sign-off** (OQ-27, `submitMerge`);
+  merged `claude/...` branch. **The kernel pushes `master` after sign-off** (OQ-27, `submitMerge`;
+  several signed-off items may merge in one session and go out in one push, a merge batch, OQ-45);
   a session never pushes, never force-pushes, and touches no branch but `claude/...` (and the
   merge into `master`).

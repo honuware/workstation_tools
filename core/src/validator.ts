@@ -15,6 +15,7 @@ import { itemHistory, runHistory } from './history.ts';
 import { getProject, getRepo, getItem, listFindings, listItems, prop, slotPlace } from './items.ts';
 import type { Item } from './items.ts';
 import { markdownProblems } from './markdown.ts';
+import { batchOf, leadsBatch, promptOf } from './merge-batch.ts';
 import { displayTime, toolsDir, workflowDir, workVault } from './paths.ts';
 import { bodyParts, fileWorkItemLine, linkTarget, parseProperties, phaseSection, readText, writeText } from './vault.ts';
 
@@ -92,7 +93,7 @@ export function stageContext(itemName: string, stage: string, closer = '', extra
   if (item && prop(item, 'option_of')) conditions.add('option');
   if (closer === 'requestOptions') conditions.add('options-path');
   for (const x of extra) conditions.add(x);
-  return { item, stage, closer: closer || def.closer, promptFile: path.join(workflowDir(), 'prompts', `${def.prompt}.md`), run, folder: values.folder || process.cwd(), values, conditions };
+  return { item, stage, closer: closer || def.closer, promptFile: path.join(workflowDir(), 'prompts', `${promptOf(def, item)}.md`), run, folder: values.folder || process.cwd(), values, conditions };
 }
 
 export function applies(c: Criterion, conditions: Set<string>): boolean {
@@ -277,6 +278,25 @@ function evidence(ctx: StageContext, calls: ToolCall[]): string[] {
   // What the session wrote in its run folder, as it stands at the close (break it's breakit.md, say).
   for (const name of runFilesWritten(ctx.run)) write(`run-${name}`, readText(path.join(ctx.run, name)));
   if (ctx.item) for (const f of itemFindingsEvidence(ctx.item.name)) write(f.name, f.text);
+  // A merge batch's other items (OQ-45): each one's note, phase and history, numbered in merge order.
+  if (ctx.item && leadsBatch(ctx.item)) {
+    batchOf(ctx.item).slice(1).forEach((name, k) => {
+      const n = k + 2;
+      try {
+        const other = getItem(name);
+        write(`batch-${n}-note.md`, `<!-- ${name}, merged ${n} of ${batchOf(ctx.item!).length} in the batch -->\n${readText(other.path)}`);
+        const otherDoc = prop(other, 'doc');
+        if (otherDoc && fs.existsSync(otherDoc) && prop(other, 'phase')) {
+          const lines = readText(otherDoc).split(/\r?\n/);
+          const s = phaseSection(lines, prop(other, 'phase'));
+          write(`batch-${n}-phase.md`, lines.slice(s.start, s.end).join('\n'));
+        }
+        write(`batch-${n}-history.txt`, itemHistory(name, { events: true }).join('\n'));
+      } catch {
+        /* a missing phase is a command criterion's */
+      }
+    });
+  }
   return files;
 }
 
@@ -378,8 +398,28 @@ export function judgeVerdict(c: Criterion, stdout: string, stderr: string): Verd
 /** What the stage changed that isn't its own (state.md § Owners; D5 for the plan doc). */
 export function ownershipProblems(ctx: StageContext): string[] {
   if (!ctx.item || !ctx.run) return [];
-  const startFile = path.join(ctx.run, 'start-note.md');
-  if (!fs.existsSync(startFile)) return [];
+  const problems = noteProblems(ctx.item, ctx.run, ctx.stage, ctx.values.doc, ctx.values.phase);
+  // A merge batch's session (OQ-45) writes each item's note and plan doc: each is held to its own run's starting copies.
+  if (leadsBatch(ctx.item)) {
+    for (const name of batchOf(ctx.item).slice(1)) {
+      let other: Item;
+      try {
+        other = getItem(name);
+      } catch {
+        continue;
+      }
+      const theirs = prop(other, 'doc') && prop(other, 'doc').toLowerCase() !== (ctx.values.doc ?? '').toLowerCase() ? prop(other, 'doc') : '';
+      problems.push(...noteProblems(other, prop(other, 'run'), ctx.stage, theirs, prop(other, 'phase')).map((p) => `${name}: ${p}`));
+    }
+  }
+  return problems;
+}
+
+/** One item's note against its run's start-note.md, and its plan doc (when `doc` is given) against start-doc.md. */
+function noteProblems(item: Item, run: string, stage: string, doc: string, phase: string): string[] {
+  const startFile = run ? path.join(run, 'start-note.md') : '';
+  if (!startFile || !fs.existsSync(startFile)) return [];
+  const ctx = { item, run, stage, values: { doc, phase } };
   const problems: string[] = [];
   const rules = loadState();
   const before = readText(startFile);
@@ -393,7 +433,10 @@ export function ownershipProblems(ctx: StageContext): string[] {
   if (fs.existsSync(writes)) {
     for (const line of readText(writes).trim().split(/\r?\n/)) {
       try {
-        for (const [k, v] of Object.entries(JSON.parse(line).values ?? {})) kernelWrites.set(k, JSON.stringify(v));
+        const record = JSON.parse(line);
+        // The run's record of writes to this item: a batch's session also records its writes to the others.
+        if (record.item && record.item !== item.name) continue;
+        for (const [k, v] of Object.entries(record.values ?? {})) kernelWrites.set(k, JSON.stringify(v));
       } catch {
         /* a line cut short */
       }
@@ -424,7 +467,6 @@ export function ownershipProblems(ctx: StageContext): string[] {
 
   // The plan doc: only the item's own phase, plus one line in a shared list (D5).
   const docStart = path.join(ctx.run, 'start-doc.md');
-  const doc = ctx.values.doc;
   if (doc && ctx.values.phase && fs.existsSync(docStart) && fs.existsSync(doc) && !leftDocAlone(ctx.run, doc)) problems.push(...docProblems(readText(docStart), readText(doc), ctx.values.phase, phasesBuiltMeanwhile(ctx.item, ctx.run)));
   return problems;
 }

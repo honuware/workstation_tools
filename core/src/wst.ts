@@ -21,7 +21,7 @@ import { localStamp } from './paths.ts';
 import { gateCommand, holdQueue, normalizeGateArgs, replayAgain, replayCommand } from './queue.ts';
 import { creditKey, runSession, saveClaudeToken } from './sessions.ts';
 import {
-  claim, dispatchAgent, escalateToHuman, getGateResults, getTaskStatus, listTasks, pause, recordDecision, release, report, requeue, sessionEnded,
+  claim, dispatchAgent, dropBatch, escalateToHuman, getGateResults, getTaskStatus, listTasks, pause, recordDecision, release, report, requeue, sessionEnded,
 } from './state.ts';
 import { createTask, recordFinding, withdrawFinding } from './tasks.ts';
 import { batchAnswer, sendBatchCommand } from './batch.ts';
@@ -48,6 +48,8 @@ const COMMANDS: Record<string, (args: Args, argv: string[]) => Outcome> = {
   recordDecision: (a) => ok(recordDecision(a)),
   escalateToHuman: (a) => ok(escalateToHuman(a)),
   report: (a) => ok(report(a)),
+  // A merge batch's session (OQ-45): the batch goes back to the line, its items each to merge alone.
+  dropBatch: (a) => ok(dropBatch(a)),
   getTaskStatus: (a) => getTaskStatus(a),
   listTasks: (a) => ok(listTasks(a)),
   getGateResults: (a) => getGateResults(a),

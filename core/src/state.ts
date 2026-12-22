@@ -19,6 +19,7 @@ import {
 } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { knownIssues } from './filed.ts';
+import { batchItemsText, leadOf, leadsBatch, pickBatch, releaseCompanion } from './merge-batch.ts';
 import { decideFinding } from './tasks.ts';
 import { displayTime, dryRunOnCopy, localStamp, now, stateDir, workVault } from './paths.ts';
 import { replayingIn } from './replays.ts';
@@ -75,26 +76,16 @@ export function planStage(item: Item, items: Item[], requested: string): Plan {
     else if (prop(item, 'option_of')) plan = { stage: 'option', status: 'active', key: 'dispatchOption', values: {} };
     else plan = { stage: 'build', status: 'active', key: 'dispatch', values: {} };
   } else if (status === 'active' && stageState === 'pending') {
+    // A merge waiting to start again (a dropped batch's items, all at once) waits its turn on the line as well: only one
+    // merges at a time, and the others pending beside it don't hold it up.
+    if (stage === 'merge') checkMergeLine(item, items, true);
     plan = { stage, status: 'active', key: null, values: {} };
   } else if (status === 'active' && stageState === 'running') {
     throw new Refusal(`${item.name}'s ${stage} stage is already running (${prop(item, 'run')}).`);
   } else if (status === 'for-you') {
     if (openTweaks(item).length) plan = { stage: 'tweaks', status: 'active', key: 'tweaksAdded', values: {} };
     else if (asBool(item.props.signed_off)) {
-      const repo = linkTarget(item.props.repo);
-      const unmerged = [...dependenciesOf(item.name, items)].filter((d) => prop(items.find((i) => i.name === d) ?? { props: {} }, 'status') !== 'completed');
-      if (unmerged.length) throw new Refusal(`${item.name} merges after what it's built on: ${unmerged.join(', ')} hasn't completed.`);
-      // The claim is taken by the push. Before it, a second merge would be made on the same commit, and the slower of
-      // the two refused at its push (12/17: two fixes came free while VAMP 1 was merging).
-      const under = items.find((i) => i.name !== item.name && linkTarget(i.props.repo) === repo && prop(i, 'status') === 'active' && prop(i, 'stage') === 'merge');
-      if (under) throw new Refusal(`${under.name} is being merged into ${repo}; merges in ${repo} go one at a time.`);
-      const held = items.find((i) => i.name !== item.name && linkTarget(i.props.repo) === repo && mergedUnpushed(i));
-      if (held) throw new Refusal(`${held.name} is merged into ${repo} but not pushed (${prop(held, 'blocked_reason')}); a merge on top of it couldn't be pushed either.`);
-      // A pushed merge whose CI is still running doesn't hold the line (12/18): the next push's pipeline covers its
-      // commits too (GitLab cancels the older one), and the ci stage judges a superseded push by it. A red or
-      // blocked one does: what's pushed on top of a failing master would fail with it.
-      const merging = holdersOf(`merge:${repo}`, item.name, items).filter((h) => !(prop(h, 'status') === 'active' && prop(h, 'stage') === 'ci' && prop(h, 'ci_state') !== 'red'));
-      if (merging.length) throw new Refusal(`${merging[0].name}'s push to ${repo} isn't green (${prop(merging[0], 'blocked_reason') || prop(merging[0], 'status')}); merges in ${repo} wait until it is.`);
+      checkMergeLine(item, items, false);
       plan = { stage: 'merge', status: 'active', key: 'signedOff', values: {} };
     } else throw new Refusal(`${item.name} is waiting for you: no unticked tweaks, and not signed off.`);
   } else if (status === 'waiting-options' && stage === 'build') {
@@ -111,6 +102,28 @@ export function planStage(item: Item, items: Item[], requested: string): Plan {
   }
   if (requested && requested !== plan.stage) throw new Refusal(`${item.name}'s next stage is ${plan.stage}, not ${requested}.`);
   return plan;
+}
+
+/**
+ * The merge line (Workflow.md § Pushing): what it's built on has completed, nothing else in the repo is merging, and
+ * the repo's last push isn't red, blocked or held. `pending`: the item is itself at the merge, waiting to start
+ * again; then only a merge that is running holds it up, not one pending beside it.
+ */
+function checkMergeLine(item: Item, items: Item[], pending: boolean): void {
+  const repo = linkTarget(item.props.repo);
+  const unmerged = [...dependenciesOf(item.name, items)].filter((d) => prop(items.find((i) => i.name === d) ?? { props: {} }, 'status') !== 'completed');
+  if (unmerged.length) throw new Refusal(`${item.name} merges after what it's built on: ${unmerged.join(', ')} hasn't completed.`);
+  // The claim is taken by the push. Before it, a second merge would be made on the same commit, and the slower of
+  // the two refused at its push (12/17: two fixes came free while VAMP 1 was merging).
+  const under = items.find((i) => i.name !== item.name && linkTarget(i.props.repo) === repo && prop(i, 'status') === 'active' && prop(i, 'stage') === 'merge' && (!pending || prop(i, 'stage_state') === 'running'));
+  if (under) throw new Refusal(`${under.name} is being merged into ${repo}; merges in ${repo} go one at a time.`);
+  const held = items.find((i) => i.name !== item.name && linkTarget(i.props.repo) === repo && mergedUnpushed(i));
+  if (held) throw new Refusal(`${held.name} is merged into ${repo} but not pushed (${prop(held, 'blocked_reason')}); a merge on top of it couldn't be pushed either.`);
+  // A pushed merge whose CI is still running doesn't hold the line (12/18): the next push's pipeline covers its
+  // commits too (GitLab cancels the older one), and the ci stage judges a superseded push by it. A red or
+  // blocked one does: what's pushed on top of a failing master would fail with it.
+  const merging = holdersOf(`merge:${repo}`, item.name, items).filter((h) => !(prop(h, 'status') === 'active' && prop(h, 'stage') === 'ci' && prop(h, 'ci_state') !== 'red'));
+  if (merging.length) throw new Refusal(`${merging[0].name}'s push to ${repo} isn't green (${prop(merging[0], 'blocked_reason') || prop(merging[0], 'status')}); merges in ${repo} wait until it is.`);
 }
 
 /** The hot-file claims an item takes, refused when another item holds one (state.md § Claims). */
@@ -252,7 +265,7 @@ export function checkTurn(item: Item, repo: Repo, items: Item[], cloud: string[]
   // An urgent item between two stages (a batch out, a put-back) has its slot kept: another's walkthrough in it would
   // hold it up for an hour (Mason, 12/16: VAMP 1 comes before everything else).
   if (!urgent(item) && !holds(item).some((c) => c.startsWith('slot:'))) {
-    const between = items.filter((i) => i.name !== item.name && urgent(i) && linkTarget(i.props.repo) === repo.name && !prop(i, 'slot')
+    const between = items.filter((i) => i.name !== item.name && urgent(i) && linkTarget(i.props.repo) === repo.name && !prop(i, 'slot') && !leadOf(i)
       && ((prop(i, 'status') === 'active' && prop(i, 'stage') !== 'ci') || prop(i, 'status') === 'waiting-batch') && !waitsTooLong(i, now()) && !waitsOnDependency(i));
     const free = 'abcdefghij'.slice(0, Math.max(repo.slots, 1)).split('').filter((l) => !holdersOf(`slot:${l}`, item.name, items).length);
     if (between.length && free.length <= between.length) throw new Refusal(`${item.name} waits its turn: the free slot is kept for ${between.map((i) => i.name).join(' and ')}, which is urgent.`);
@@ -270,7 +283,8 @@ export function checkTurn(item: Item, repo: Repo, items: Item[], cloud: string[]
   const onlySlotUsers = budget(workflow, 'turn_counts_only_slot_users') === 1;
   const wantsSlot = (i: Item): boolean => holds(i).some((c) => c.startsWith('slot:') && letters.includes(c.slice(5)))
     || (prop(i, 'status') === 'active' && prop(i, 'stage_state') === 'pending' && !!workflow.stages.get(prop(i, 'stage'))?.needsSlot);
-  const started = items.filter((i) => i.name !== item.name && ['active', 'waiting-batch'].includes(prop(i, 'status')) && prop(i, 'stage') !== 'ci' && !waitsTooLong(i, now()) && !waitsOnDependency(i) && (!urgent(item) || urgent(i)) && !elsewhere(i) && (!onlySlotUsers || wantsSlot(i)));
+  // A merge batch's other items are in the merge slot with their lead: they want none of these.
+  const started = items.filter((i) => i.name !== item.name && ['active', 'waiting-batch'].includes(prop(i, 'status')) && prop(i, 'stage') !== 'ci' && !leadOf(i) &&!waitsTooLong(i, now()) && !waitsOnDependency(i) && (!urgent(item) || urgent(i)) && !elsewhere(i) && (!onlySlotUsers || wantsSlot(i)));
   if (started.length >= Math.max(repo.slots, 1) + cloud.length) throw new Refusal(`${item.name} waits its turn: ${started.map((i) => i.name).join(' and ')} started first and finish first.`);
 }
 
@@ -504,6 +518,9 @@ export function dispatchAgent(args: Args): string[] {
     let items = listItems();
     let item = items.find((i) => i.name === name) ?? getItem(name);
     const repo = getRepo(linkTarget(item.props.repo));
+    // A batch's other items are merged by its lead's session: nothing starts, resumes or restarts them on their own.
+    const lead = prop(item, 'status') === 'active' && prop(item, 'stage') === 'merge' ? leadOf(item) : '';
+    if (lead) throw new Refusal(`${item.name} merges in ${lead}'s batch: ${lead}'s merge session merges it, and nothing starts for it on its own.`);
     checkMayStart(item, repo);
     if (args.resume) return resumeStage(item, args);
     if (args.restart) {
@@ -627,13 +644,36 @@ export function dispatchAgent(args: Args): string[] {
     if (flag(args, 'honuware-branch')) values.honuware_branch = flag(args, 'honuware-branch');
     // By its merge the library half is merged, and the merge stage moves the app's pin to it.
     if (plan.stage === 'merge') values.honuware_branch = '';
+    // A merge batch (OQ-45): the other items of the repo that may merge now join this one's session, up to the setting.
+    const batch = plan.stage === 'merge' ? pickBatch(item, items, (c) => {
+      try {
+        hotClaims(c, repo, items);
+        return '';
+      } catch (e) {
+        return (e as Error).message;
+      }
+    }) : [item];
+    const companions = batch.slice(1);
+    const batchNames = batch.map((b) => b.name);
+    if (companions.length) {
+      values.merge_batch = batchNames;
+      placeholders.batch_items = batchItemsText(batch, items);
+    } else if (list(item, 'merge_batch').length) values.merge_batch = [];
+    const companionValues = (c: Item): Record<string, PropertyValue> => ({
+      ...STAGE_BUDGETS, status: 'active', stage: 'merge', stage_state: 'running', merge_batch: batchNames, honuware_branch: '', slot: '',
+      waiting: '', waiting_since: '', blocked_reason: '', not_before: '', holds: [...holds(c).filter((h) => !h.startsWith('slot:') && !h.startsWith('hot:')), ...hotClaims(c, repo, items)],
+    });
+    const inBatch = companions.length ? ` with ${companions.map((c) => c.name).join(', ')} in its batch` : '';
 
     const folder = slot ? slotPlace(repo, slot).folder : repo.folder;
     if (dryRun) {
       // A dry run's dispatcher works on a copy of the vault: the claim is written there, so the next
       // candidate sees this slot and these hot files taken, as it would for real. No slot, run or session.
-      if (dryRunOnCopy()) writeItem(item, values);
-      return [`would dispatch ${item.name}: ${plan.stage}${slot ? ` in slot ${slot}` : ''}, holding ${claims.join(', ') || 'nothing'}`];
+      if (dryRunOnCopy()) {
+        writeItem(item, values);
+        for (const c of companions) writeItem(c, companionValues(c));
+      }
+      return [`would dispatch ${item.name}: ${plan.stage}${slot ? ` in slot ${slot}` : ''}${inBatch}, holding ${claims.join(', ') || 'nothing'}`];
     }
     const host = slot ? hostForSlot(repo.name, slot) : undefined;
     // A stopped host is started first (auto_start; cloud.ts checks the account before any AWS call).
@@ -674,7 +714,16 @@ export function dispatchAgent(args: Args): string[] {
         item_tip: revParse(repo.folder, `refs/heads/${prop(written, 'branch')}`),
       }, null, 2));
     }
-    appendJsonl(path.join(run, 'wst.jsonl'), { at: localStamp(), command: 'dispatchAgent', args: process.argv.slice(3), slot, holds: claims });
+    appendJsonl(path.join(run, 'wst.jsonl'), { at: localStamp(), command: 'dispatchAgent', args: process.argv.slice(3), slot, holds: claims, ...(companions.length ? { batch: batchNames } : {}) });
+    // Each companion is at the merge too, with a run of its own (its history, its note's and plan doc's starting
+    // copies), and no session: the lead's merges it.
+    const mainTip = revParse(repo.folder, `refs/heads/${repo.main}`);
+    for (const c of companions) {
+      const cRun = newRunFolder(c.name, 'merge');
+      const cWritten = writeItem(c, { ...companionValues(c), run: cRun, session: '', session_started: localStamp() });
+      snapshot(cRun, cWritten, 'merge', head, mainTip);
+      appendJsonl(path.join(cRun, 'wst.jsonl'), { at: localStamp(), command: 'dispatchAgent', args: process.argv.slice(3), batch: batchNames, holds: list(cWritten, 'holds'), note: `merged in ${item.name}'s batch, by its session (${run})` });
+    }
     if (slot && fs.existsSync(folder)) writeStreamJson(written, repo, slot);
     let started = 'not started (--no-start): run it with WST_ITEM, WST_STAGE and WST_RUN set';
     if (startsSessions(args)) {
@@ -688,12 +737,13 @@ export function dispatchAgent(args: Args): string[] {
         // slot and claims, so another item can run (run 0517's option B waited behind option A's for good).
         sessionEnded({ _: [item.name], reason: (e as Error).message });
         const after = getItem(item.name);
-        writeItem(after, releaseSlot(after).values);
+        writeItem(after, { ...releaseSlot(after).values, ...(companions.length ? { merge_batch: [] } : {}) });
+        for (const c of companions) releaseCompanion(getItem(c.name), `${item.name}'s merge session didn't start: ${(e as Error).message}`);
         throw e;
       }
     }
     return [
-      `dispatched ${item.name}: ${plan.stage}${slot ? ` in slot ${slot} (${folder})` : ''}`,
+      `dispatched ${item.name}: ${plan.stage}${slot ? ` in slot ${slot} (${folder})` : ''}${inBatch}`,
       `holds: ${claims.join(', ') || 'nothing'}`,
       `run folder: ${run}`,
       started,
@@ -835,6 +885,8 @@ export function escalateToHuman(args: Args): string[] {
   }
   return withLock(() => {
     const item = getItem(name);
+    const lead = prop(item, 'stage') === 'merge' ? leadOf(item) : '';
+    if (lead) throw new Refusal(`${name} merges in ${lead}'s batch: escalate ${lead}, whose session merges it, or take it out with \`wst dropBatch --only "${name}" --reason "…"\`.`);
     if (decision) {
       const section = (getSection(item.text, 'Decision needed') ?? []).join('\n');
       if (!/default/i.test(section)) throw new Refusal('A decision goes to Mason with a default: write it under `## Decision needed` (templates\\sections\\decision-needed.md) first.');
@@ -856,6 +908,51 @@ export function escalateToHuman(args: Args): string[] {
   });
 }
 
+/**
+ * dropBatch (OQ-45, Workflow.md § Pushing, *When a batch can't be merged*): a batch merge session's way out when the
+ * items won't merge, or pass the gates, together. The slot goes back to the main branch, detached, with nothing of
+ * the merges. `--only <item>`: that one item leaves the batch (it was clear which breaks it), and the session starts
+ * its merges again with the rest. Otherwise every item goes back to the line, each to merge alone (`merge_alone`), at
+ * the merge, pending; the lead's session ends. Neither counts an attempt or a put-back.
+ */
+export function dropBatch(args: Args): string[] {
+  const reason = flag(args, 'reason');
+  if (!reason) throw new Refusal('dropBatch needs --reason "…".');
+  const own = process.env.WST_ITEM ?? '';
+  return withLock(() => {
+    const lead = own ? getItem(own) : null;
+    if (!lead || process.env.WST_STAGE !== 'merge' || !leadsBatch(lead) || prop(lead, 'stage') !== 'merge' || prop(lead, 'stage_state') !== 'running') {
+      throw new Refusal("dropBatch is a batch merge session's own: only the session that leads a merge batch may drop it.");
+    }
+    const names = list(lead, 'merge_batch');
+    const only = flag(args, 'only');
+    if (only && !names.slice(1).includes(only)) throw new Refusal(`${only} isn't one of the others in ${lead.name}'s batch (${names.slice(1).join(', ')}); to drop the whole batch, leave out --only.`);
+    const repo = getRepo(linkTarget(lead.props.repo));
+    const folder = itemFolder(lead);
+    // Nothing of the merges stays: no merge in progress, HEAD on the main branch as it is, detached.
+    git(folder, 'merge', '--abort');
+    const reset = git(folder, 'checkout', '--quiet', '--force', '--detach', `refs/heads/${repo.main}`);
+    if (reset.code !== 0) throw new Refusal(`The slot ${folder} couldn't be put back on ${repo.main}: ${reset.stderr.trim()}`);
+    // One taken out takes with it what's stacked on it in the batch: those can't merge before it.
+    const all = listItems();
+    const dropped = only ? names.slice(1).filter((n) => n === only || dependenciesOf(n, all).has(only)) : names.slice(1);
+    for (const n of dropped) {
+      const later = releaseCompanion(getItem(n), reason, { status: 'active', stage: 'merge', stage_state: 'pending', merge_alone: true });
+      writeNoteBody(later,(t) => withStopped(t, 'merge', `taken out of ${lead.name}'s merge batch, to merge alone: ${reason}`));
+    }
+    appendJsonl(path.join(prop(lead, 'run'), 'wst.jsonl'), { at: localStamp(), command: 'dropBatch', dropped, reason });
+    if (only) {
+      const rest = names.filter((n) => !dropped.includes(n));
+      for (const n of rest) writeItem(getItem(n), { merge_batch: rest.length > 1 ? rest : [] });
+      return [`${dropped.join(' and ')} ${dropped.length > 1 ? 'are' : 'is'} out of the batch and merge${dropped.length > 1 ? '' : 's'} alone later. The slot is back on ${repo.main}: merge ${rest.join(', ')} again from step 1, and report each one's conflicts again.`];
+    }
+    const released = releaseSlot(getItem(lead.name));
+    const after = writeItem(getItem(lead.name), { ...released.values, status: 'active', stage_state: 'pending', merge_batch: [], merge_alone: true });
+    writeNoteBody(after, (t) => withStopped(t, 'merge', `the merge batch (${names.join(', ')}) was dropped, and each merges alone: ${reason}`));
+    return [`The batch is dropped: ${names.join(', ')} merge one at a time from here, each alone. Nothing is counted against them. End your session now.`];
+  });
+}
+
 /** Blocks an item that ran out of a budget (or met a problem), and tells Mason. Under the caller's lock. */
 export function blockItem(item: Item, reason: string): Item {
   const released = releaseSlot(item);
@@ -870,7 +967,8 @@ export function blockItem(item: Item, reason: string): Item {
 }
 
 export function report(args: Args): string[] {
-  const name = itemName(args);
+  // A batch's merge session reports each item's own conflicts.
+  const name = itemName(args, true, true);
   const values: Record<string, PropertyValue> = {};
   for (const [flagName, property] of [['user-surface', 'user_surface'], ['changed-steps', 'changed_steps'], ['merge-conflicts', 'merge_conflicts']]) {
     const v = flag(args, flagName);
@@ -930,7 +1028,7 @@ export function getTaskStatus(args: Args): { code: number; out: string[] } {
     const held = readHeld();
     return { code: 0, out: args.json ? [JSON.stringify(held, null, 2)] : held.length ? held.map((h) => `${h.time} · ${h.kind} · ${h.item}: ${h.text}`) : ['Nothing held.'] };
   }
-  const item = getItem(itemName(args));
+  const item = getItem(itemName(args, true, true));
   const check = flag(args, 'check');
   if (check === 'migration') {
     if (!asBool(item.props.needs_migration)) return { code: 0, out: [`${item.name} needs no migration.`] };
