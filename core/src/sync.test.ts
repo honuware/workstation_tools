@@ -2,6 +2,7 @@
 // stand-in host (testing/cloud-host.ts), merges both ways, the compare-and-swap, a restack's rewritten branch, the
 // bundle, and the vault files each stage gets against what its prompt names.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { loadWorkflow } from './definitions.ts';
@@ -49,7 +50,8 @@ function sessionBuilds(text = 'built on the cloud\n'): string {
 
 describe('down to the host and back', () => {
   it("puts the host's clone where the slot is, sends the note, doc and run folder, and brings the build's branch back here", () => {
-    writeStreamJson(getItem('Cloud 1'), getRepo('app'), 'f');
+    const streamFile = writeStreamJson(getItem('Cloud 1'), getRepo('app'), 'f');
+    fs.writeFileSync(streamFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(streamFile, 'utf8')), cpus: 999 }));
     const sent = pushDown(target());
     expect(sent.tools).toBe(''); // the stand-in host's workstation_tools is this one: the same commit, nothing pushed
     expect(w.git(clone, 'rev-parse', 'HEAD')).toBe(w.git(shadow, 'rev-parse', 'HEAD'));
@@ -58,6 +60,9 @@ describe('down to the host and back', () => {
     expect(fs.readFileSync(`${cloud.root}/wst-state/${path.relative(w.state, run).replace(/\\/g, '/')}/known-issues.md`, 'utf8')).toBe('None.\n');
     // The cloud's stream.json has the host's folders; the shadow's names the host.
     expect(JSON.parse(fs.readFileSync(`${clone}/stream.json`, 'utf8')).repos.app).toBe(clone);
+    // No more CPUs than the host has (12/22: cloud-1 has 8, and docker refused the slot's 12); the shadow keeps its own.
+    expect(JSON.parse(fs.readFileSync(`${clone}/stream.json`, 'utf8')).cpus).toBe(os.availableParallelism());
+    expect(JSON.parse(fs.readFileSync(path.join(shadow, 'stream.json'), 'utf8')).cpus).toBe(999);
     expect(JSON.parse(fs.readFileSync(path.join(shadow, 'stream.json'), 'utf8')).host).toBe('cloud-1');
     expect(fs.readFileSync(`${clone}/.git/info/exclude`, 'utf8')).toContain('/stream.json');
 

@@ -20,7 +20,7 @@ import type { Host } from './hosts.ts';
 import { getItem, getRepo, prop } from './items.ts';
 import type { Item } from './items.ts';
 import { stateDir, toolsDir, workVault } from './paths.ts';
-import { remoteBundle, remoteGet, remotePut } from './remote.ts';
+import { remoteBundle, remoteCpus, remoteGet, remotePut } from './remote.ts';
 import { blockItem } from './state.ts';
 import type { SentFile } from './remote.ts';
 import { linkTarget, readText, withLock, writeText } from './vault.ts';
@@ -239,6 +239,8 @@ export function pushStreamJson(t: SyncTarget): void {
   fs.writeFileSync(file, JSON.stringify(j, null, 4) + '\n');
   const there = JSON.parse(mapText(t.host, JSON.stringify(j), 'toRemote'));
   delete there.host;
+  // The slot's tools there (the gates' docker, the app's own slot-server) take its cpus: no more than the host has.
+  there.cpus = Math.min(Number(there.cpus) || 12, remoteCpus(t.host));
   const clone = cloneOf(t);
   const exclude = `${clone}/.git/info/exclude`;
   const had = remoteGet(t.host, [exclude]).get(exclude) ?? '';

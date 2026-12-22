@@ -11,6 +11,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { HostUnreachable, lostConnection, programFor, reachable, recordHours, remoteNode, ssh, sshArgs, remoteCommand, sshProgram, withSessionManagerPlugin } from './hosts.ts';
@@ -408,8 +409,9 @@ export async function remoteMain(argv: string[]): Promise<number> {
     case 'status': process.stdout.write(JSON.stringify(slotStatus(a._[0])) + '\n'); return 0;
     case 'ports': process.stdout.write(JSON.stringify({ listening: await listening(a._.map(Number).filter(Boolean)) }) + '\n'); return 0;
     case 'hours': return hours(a);
+    case 'cpus': process.stdout.write(JSON.stringify({ cpus: os.availableParallelism() }) + '\n'); return 0;
     default:
-      say(`not a remote.ts command: ${command ?? ''}. They are session, gate, follow, bundle, put, get, status, ports, hours.`);
+      say(`not a remote.ts command: ${command ?? ''}. They are session, gate, follow, bundle, put, get, status, ports, hours, cpus.`);
       return 2;
   }
 }
@@ -448,6 +450,9 @@ export function remoteGet(host: Host, paths: string[]): Map<string, string | nul
   const r = remoteJson<{ files: SentFile[] }>(host, 'get', [], { input: JSON.stringify({ paths }), timeoutMs: 2 * 60_000 });
   return new Map(r.files.map((f) => [f.path, f.data === null ? null : Buffer.from(f.data, 'base64').toString('utf8')]));
 }
+
+/** How many CPUs the host has: a slot's stream.json there asks for no more (12/22: cloud-1 has 8, the slots' default is 12). */
+export const remoteCpus = (host: Host): number => remoteJson<{ cpus: number }>(host, 'cpus', [], { timeoutMs: 60_000 }).cpus;
 
 /** Which ports listen on the host (the slot-idle and listening checks). */
 export const remotePorts = (host: Host, ports: number[]): number[] => remoteJson<{ listening: number[] }>(host, 'ports', ports.map(String), { timeoutMs: 60_000 }).listening;
