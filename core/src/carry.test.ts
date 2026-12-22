@@ -10,7 +10,7 @@ import { getItem, getRepo, list, listItems, prop, signedOff, slotPlace } from '.
 import { parseArgs } from './kernel.ts';
 import { dispatchAgent, report } from './state.ts';
 import { folderFor } from './tick.ts';
-import { makeWorld, writeItemNote } from './testing/world.ts';
+import { addLibrary, makeWorld, writeItemNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 import { linkTarget, setProperties, withLock, writeText } from './vault.ts';
 
@@ -25,20 +25,7 @@ const CARRY = 'Beta 1 hw breakit-fix';
 
 beforeEach(() => {
   w = makeWorld({ gates: 'app-item' });
-  // server_components: its own project (branches claude/hw/...), checkout and remote.
-  lib = path.join(w.root, 'library');
-  libRemote = path.join(w.root, 'library.git');
-  w.git(w.root, 'init', '--quiet', '--bare', '--initial-branch=master', libRemote);
-  w.git(w.root, 'init', '--quiet', '--initial-branch=master', lib);
-  w.commit(lib, 'CMakeLists.txt', 'project(server_components)\n', 'start');
-  w.git(lib, 'remote', 'add', 'origin', libRemote);
-  w.git(lib, 'push', '--quiet', 'origin', 'master');
-  w.git(lib, 'fetch', '--quiet', 'origin');
-  fs.writeFileSync(path.join(w.vault, 'Projects', 'Honuware.md'), '---\nfileClass: Project\nshort_name: hw\ndescription: test\npriority: 3 Normal\nrank: 2\nstate: active\n---\n# Honuware\n');
-  const note = fs.readFileSync(path.join(w.vault, 'Repos', 'app.md'), 'utf8');
-  fs.writeFileSync(path.join(w.vault, 'Repos', 'server_components.md'), note
-    .replace(/^folder: .*$/m, `folder: ${JSON.stringify(lib)}`).replace('short_name: ky', 'short_name: hw').replace('project: "[[Knotty]]"', 'project: "[[Honuware]]"')
-    .replace('database_prefix: stream_ky', 'database_prefix: stream_hw').replace(/^# app$/m, '# server_components'));
+  ({ folder: lib, remote: libRemote } = addLibrary(w));
 });
 const noSession = (): void => {
   for (const k of ['WST_ITEM', 'WST_STAGE', 'WST_RUN']) process.env[k] = '';
