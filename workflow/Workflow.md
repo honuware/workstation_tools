@@ -195,7 +195,7 @@ An app item's library half can merge before its break it. Then a break-it fix, a
 
 ### Merge batches (OQ-45, Mason 12/22)
 
-One merge session merges several signed-off items of a repo, one after another, runs the gates once on top, and the kernel pushes them once: the gates, and the merge slot, are spent once for the lot. **The setting** is `merge_batch_size` in **Budgets**: the most items in one batch, 4. At 1 every merge is one item, exactly as above.
+One merge session merges several signed-off items of a repo, one after another, runs the gates once on top, and the kernel pushes them once: the gates, and the merge slot, are spent once for the lot. **The setting** is `merge_batch_size` in **Budgets**: the most items in one batch, 8. At 1 every merge is one item, exactly as above.
 
 **Picking a batch.** When `dispatchAgent` starts a merge (the item the line picks: the dispatcher's order, `dispatcher.R6`), that item is the batch's **lead**. The kernel then adds, up to the setting, every other item of the same repo that may merge now by the same test `dispatchAgent` uses for a merge: `for-you`, signed off, no open tweaks, its project not paused, its attempts not used, its hot files not held by an item outside the batch, and everything it's built on completed or **earlier in this batch**. The one-at-a-time rule is the one the batch replaces. They're taken in the line's order (effective priority, the project's priority, its rank, the place in `Work items.md`, queued oldest first), one at a time from the top, starting again after each, so an item stacked on one just taken joins right after it. **An item merges alone**, in no batch and leading none: one with `merge_alone` (its batch was dropped once), a Windows nightly item (`Windows nightly <repo> …`), an explore item, an option.
 
@@ -235,7 +235,7 @@ One merge session merges several signed-off items of a repo, one after another, 
 | Batch resends | `batch_resends` | 1 | the stage goes on without that answer, and says so in its note |
 | An explore run | **Stages** | 3 USD, 80 turns (1.50 USD, 40 turns until 12/21/2026) | counts as the run's one attempt; the findings it recorded stand |
 | The turn rule's count *(OQ-43, Mason 12/21)*: 1 counts only started items that hold one of the repo's slots or whose next stage needs one and is pending; 0 counts every started item | `turn_counts_only_slot_users` | 1 | not a budget: the setting for **Finish before starting** (**Priority**) |
-| The most items in one merge batch *(OQ-45, Mason 12/22)*: one merge session merges up to this many signed-off items of a repo, runs the gates once, and pushes once; 1 merges every item alone | `merge_batch_size` | 4 | not a budget: the setting for **Merge batches** (**Pushing**) |
+| The most items in one merge batch *(OQ-45, Mason 12/22; 8 from 12/22, "merge as many as possible together")*: one merge session merges up to this many signed-off items of a repo, runs the gates once, and pushes once; 1 merges every item alone | `merge_batch_size` | 8 | not a budget: the setting for **Merge batches** (**Pushing**) |
 
 `attempts`, `gate_runs`, `resumes` and `judge_sendbacks` start again at 0 with each new stage.
 

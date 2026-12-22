@@ -49,8 +49,8 @@ function batchSize(n: number): void {
   fs.cpSync(workflowDir(), dir, { recursive: true });
   const file = path.join(dir, 'Workflow.md');
   const text = fs.readFileSync(file, 'utf8');
-  expect(text).toMatch(/\| `merge_batch_size` \| 4 \|/);
-  fs.writeFileSync(file, text.replace('| `merge_batch_size` | 4 |', `| \`merge_batch_size\` | ${n} |`));
+  expect(text).toMatch(/\| `merge_batch_size` \| \d+ \|/);
+  fs.writeFileSync(file, text.replace(/\| `merge_batch_size` \| \d+ \|/, `| \`merge_batch_size\` | ${n} |`));
   process.env.WST_WORKFLOW_DIR = dir;
 }
 
@@ -63,6 +63,7 @@ function asSession(name: string): void {
 
 describe('picking a merge batch', () => {
   it("takes the repo's other items that may merge now, in the line's order, one stacked on another after it, up to the setting", () => {
+    batchSize(4);
     signed('Beta 1');
     signed('Beta 4', { priority: '2 High' });
     signed('Beta 3', { priority: '4 Low' });
