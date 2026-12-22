@@ -267,6 +267,26 @@ describe('wst check own-commits', () => {
   });
 });
 
+describe('wst check explored-head', () => {
+  it("passes an explore slot still on the commit it started on after master moved on, and refuses one that moved", async () => {
+    const w = makeWorld();
+    const slot = w.slot('a');
+    w.git(slot, 'checkout', '--quiet', '--detach', 'master');
+    const start = w.git(slot, 'rev-parse', 'HEAD');
+    const run = path.join(w.root, 'run-explore-1');
+    fs.mkdirSync(run, { recursive: true });
+    fs.writeFileSync(path.join(run, 'start.json'), JSON.stringify({ head: start, main: start }));
+    writeItemNote(w, 'Explore 1', { status: 'active', stage: 'explore', slot: 'a', run, kind: 'explore' });
+    // Another item merged while the run went on.
+    w.commit(w.repo, 'mason.txt', 'mine\n', 'Another merge');
+    const moved = await runCheck('explored-head', parseArgs(['--item', 'Explore 1']));
+    expect(moved.lines.join(' ')).toMatch(/started on/);
+    expect(moved.ok).toBe(true);
+    w.commit(slot, 'fix.txt', 'fixed\n', 'A fix explore may not make');
+    expect((await runCheck('explored-head', parseArgs(['--item', 'Explore 1']))).ok).toBe(false);
+  });
+});
+
 describe('wst check merge-shape', () => {
   it("accepts the branch's earlier merge already in master (its push was held)", async () => {
     const w = makeWorld();

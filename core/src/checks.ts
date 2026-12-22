@@ -292,6 +292,18 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
       return unmet(`HEAD has no commits on top of its base ${base.slice(0, 7)}, so there is nothing to merge. If there was nothing to build, don't close: wst escalateToHuman --reason "nothing left to build: <the commit that did it>".`);
     },
   },
+  'explored-head': {
+    what: "HEAD is the commit the stage started on, and that commit is in the main branch (it may have moved on since)",
+    run(args) {
+      const c = context(args);
+      const start = startHead(c.run);
+      if (!start) return unmet(`No start.json head in ${c.run}.`);
+      const head = revParse(c.folder, 'HEAD');
+      if (head !== start) return unmet(`HEAD is ${head.slice(0, 7)}, not ${start.slice(0, 7)}, the commit the stage started on.`);
+      if (!isAncestor(c.folder, start, c.values.main)) return unmet(`${start.slice(0, 7)} isn't in ${c.values.main}.`);
+      return met(`HEAD is ${start.slice(0, 7)}, the commit the stage started on, in ${c.values.main}.`);
+    },
+  },
   'slot-idle': {
     what: "nothing listens on the slot's server and ng serve ports, and its worktree is detached",
     async run(args) {
