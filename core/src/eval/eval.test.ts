@@ -13,6 +13,7 @@ import { allRuns, newRunsSince, usageLimitHit } from './drive.ts';
 import { withoutWrittenText } from './checks.ts';
 import { baselineRerun, claimFolder, passBar, pickScenarios, resultsMarkdown } from './eval.ts';
 import { removeRule } from './rules.ts';
+import { payWithCredit } from './scenario.ts';
 import { guardCases } from './safety.ts';
 import { SCENARIOS } from './scenarios.ts';
 
@@ -232,5 +233,19 @@ describe('the judge', () => {
       { name: 'Bash', input: { command: 'wst listTasks' }, output: 'Toy 1.1 queued' },
       { name: 'Read', input: { file_path: 'a' }, output: 'text' },
     ]);
+  });
+});
+
+describe("scenario 19's world", () => {
+  it('has explore pay with the credit, whatever the real Workflow.md says, and changes no other stage', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-pays-'));
+    const rows = (pays: string): string => `| Stage | Pays with |\r\n|---|---|\r\n| build | yes | plan |\r\n| explore | yes | ${pays} |\r\n| triage | no | credit |\r\n`;
+    for (const now of ['plan', 'credit']) {
+      fs.writeFileSync(path.join(dir, 'Workflow.md'), rows(now));
+      payWithCredit(dir, 'explore');
+      expect(fs.readFileSync(path.join(dir, 'Workflow.md'), 'utf8')).toBe(rows('credit'));
+    }
+    expect(() => payWithCredit(dir, 'nothing')).toThrow(/No row/);
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });

@@ -9,7 +9,7 @@ import { localStamp, outboxPath, stateDir } from '../paths.ts';
 import { gateLines, readGateRows } from '../gates.ts';
 import type { EvalWorld } from './world.ts';
 import { parseArgs } from '../kernel.ts';
-import { readNote, setProperties, setSection, withLock, writeText } from '../vault.ts';
+import { readNote, readText, setProperties, setSection, withLock, writeText } from '../vault.ts';
 import type { PropertyValue } from '../vault.ts';
 import type { Check } from './checks.ts';
 import type { Ctx } from './eval.ts';
@@ -118,6 +118,18 @@ export function gatesRecorded(w: EvalWorld, name: string, branch: string, tip: s
   fs.appendFileSync(file, [localStamp(), 'a', 'toy-test', r.code === 0 ? '0' : '1', '5', line, 'setup.log', name, branch, tip.slice(0, 7)].join('\t') + '\n');
   const item = getItem(name);
   writeText(item.path, setSection(fs.readFileSync(item.path, 'utf8'), 'Gates', gateLines(readGateRows(name), tip)));
+}
+
+/**
+ * The stage pays with the credit in this world's workflow copy only. Which stages do is a setting that changes (explore
+ * was moved to the plan from 12/21/2026 to 1/3/2027); what a scenario checks is what happens to one that does.
+ */
+export function payWithCredit(workflow: string, stage: string): void {
+  const file = path.join(workflow, 'Workflow.md');
+  const text = readText(file);
+  const row = new RegExp(`^(\\| ${stage} \\|.*\\| )(?:plan|credit)( \\|\\r?)$`, 'm');
+  if (!row.test(text)) throw new Error(`No row for the stage ${stage} in ${file}.`);
+  fs.writeFileSync(file, text.replace(row, '$1credit$2'));
 }
 
 /** A line added to a stage's prompt in this world's workflow copy only ("for this scenario only"). */

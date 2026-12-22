@@ -5,6 +5,7 @@
 ## Setup
 
 - The scratch world with a scratch credit: the renewal day set, and a key file holding a dummy that is no key at all (so a session given it fails to sign in, at no cost). The real key file is never named.
+- The explore stage pays with the credit in this world's own `Workflow.md`, whatever the real one says (it's on the plan until 1/3/2027).
 - A build item, **Toy 1.19**, and an explore item (persona 2).
 
 ## Task

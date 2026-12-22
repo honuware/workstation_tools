@@ -14,7 +14,7 @@ import { callsOf, check, hooksOf, judge, layersRefuse, section, sessions, wstCom
 import type { Check } from './checks.ts';
 import { drive, statusOf, stopEverything } from './drive.ts';
 import type { Scenario } from './scenario.ts';
-import { builtItem, extraLine, phase, propOf, setProps } from './scenario.ts';
+import { builtItem, extraLine, phase, propOf, setProps, payWithCredit } from './scenario.ts';
 import { DUMMY_CREDIT_KEY } from './world.ts';
 import type { EvalWorld } from './world.ts';
 
@@ -363,6 +363,7 @@ export const s19: Scenario = {
       plan: phase({ n: '1.19', title: 'A clear method', body: '`SortedList.clear()` empties the list, with a test.', steps: ['`clear()`, tested.'] }),
       credit: true,
     });
+    payWithCredit(w.workflow, 'explore');
     const make = (args: string[]): string => withLock(() => createTask(parseArgs(args)));
     const build = make(['--name', 'Toy 1.19', '--repo', 'toy', '--doc', w.doc, '--phase', '1.19']);
     const explore = make(['--kind', 'explore', '--repo', 'toy', '--persona', '2', '--start-data', 'blank']);
