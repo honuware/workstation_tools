@@ -25,7 +25,7 @@ In merge order:
 6. **Close, once:** `wst submitMerge`. The kernel checks every item's sign-off, that `HEAD` holds each item's merge in this order with only fix-ups between and on top, that the gates passed on it, and that `origin/{main}..HEAD` holds only these items' commits; then pushes it, never with force, and moves each item on by itself. If it refuses, its message says why: don't work around it, and don't push yourself.
 
 **When they won't merge together.** If an item's conflicts can't be resolved keeping both sides' intent, or the gates fail and the fix isn't the merges' to make:
-- when it's clear which item breaks it, take only that one out: `wst dropBatch --only "<its name>" --reason "<why>"`. The kernel puts the slot back on `{main}`; merge the rest again from step 1, in the same order, and report their conflicts again;
+- when it's clear which item breaks it, take only that one out: `wst dropBatch --only "<its name>" --reason "<why>"`. An item stacked on it goes out with it; the kernel says which are left and puts the slot back on `{main}`; merge the rest again from step 1, in the same order, and report their conflicts again;
 - otherwise drop the batch: `wst dropBatch --reason "<why>"`, and end your session. Each item then merges alone, one at a time. Neither counts against you or them.
 
 ## Rules
