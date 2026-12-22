@@ -154,11 +154,14 @@ export interface SlotPlace {
 }
 
 /**
- * Workflow.md § Slots and ports: slot a is index 1, b is 2. This machine's slots and its merge slot are a to j;
- * k to z are cloud slots' letters (Hosts\cloud-<n>.md), each with its shadow folder here.
+ * Every slot letter. This machine's slots and its merge slot come first (a to e for knottyyoga's four); the
+ * cloud slots' letters follow (f to m, in Hosts\cloud-<n>.md), each with its shadow folder here.
  */
+export const SLOT_LETTERS = 'abcdefghijklmnopqrstuvwxyz';
+
+/** Workflow.md § Slots and ports: slot a is index 1, b is 2. */
 export function slotPlace(repo: Repo, slot: string): SlotPlace {
-  const index = 'abcdefghijklmnopqrstuvwxyz'.indexOf(slot) + 1;
+  const index = SLOT_LETTERS.indexOf(slot) + 1;
   if (slot.length !== 1 || index < 1) throw new VaultError(`A slot is a letter a to z, not '${slot}'.`);
   const plus = (base: number, step: number): number => (base ? base + step * index : 0);
   return {

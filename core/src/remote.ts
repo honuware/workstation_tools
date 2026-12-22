@@ -57,12 +57,13 @@ function runToStderr(variable: string, fallback: string, args: string[], cwd: st
 
 /**
  * `npm ci` in a folder of the slot when its package-lock.json isn't the one last installed: the host's
- * node_modules is its own. The lock's hash is kept inside node_modules, so a deleted node_modules installs again.
+ * node_modules is its own. The lock's hash is kept inside node_modules (.wst-lock-sha256, as cloud/setup.sh keeps it),
+ * so a deleted node_modules installs again.
  */
 export function npmCiIfChanged(folder: string): boolean {
   const lock = `${folder}/package-lock.json`;
   if (!fs.existsSync(lock)) return false;
-  const mark = `${folder}/node_modules/.wst-lock-hash`;
+  const mark = `${folder}/node_modules/.wst-lock-sha256`;
   const hash = sha256(lock);
   if (fs.existsSync(mark) && fs.readFileSync(mark, 'utf8').trim() === hash) return false;
   say(`npm ci in ${folder}: its package-lock.json changed since the last install.`);
@@ -77,22 +78,23 @@ export function npmCiIfChanged(folder: string): boolean {
 
 /**
  * Rebuilds a build image when its Dockerfile isn't the one it was built from. On this machine CI rebuilds it;
- * nothing would on the host (design 3.5.3). `spec` is `<image>=<Dockerfile, from the slot>`.
+ * nothing would on the host (design 3.5.3). `spec` is `<image>=<Dockerfile, from the slot>`. The image carries
+ * its Dockerfile's hash as the label wst.dockerfile_sha256, the one cloud/setup.sh writes when it builds it.
  */
+export const DOCKERFILE_LABEL = 'wst.dockerfile_sha256';
+
 export function rebuildImageIfChanged(spec: string, cwd: string): boolean {
   const [image, file] = spec.split('=');
   const dockerfile = path.posix.isAbsolute(file) || /^[A-Za-z]:/.test(file) ? file : `${cwd}/${file}`;
   if (!image || !file || !fs.existsSync(dockerfile)) return false;
-  const mark = `${state()}/images/${image.replace(/[^\w.-]+/g, '_')}.hash`;
   const hash = sha256(dockerfile);
-  if (fs.existsSync(mark) && fs.readFileSync(mark, 'utf8').trim() === hash) return false;
+  const d = programFor('WST_DOCKER', 'docker');
+  const have = spawnSync(d.program, [...d.prefix, 'image', 'inspect', image, '--format', `{{ index .Config.Labels "${DOCKERFILE_LABEL}" }}`], { cwd, encoding: 'utf8', windowsHide: true });
+  if (have.status === 0 && (have.stdout ?? '').trim() === hash) return false;
   say(`Building ${image}: ${file} changed since it was built.`);
-  if (runToStderr('WST_DOCKER', 'docker', ['build', '-t', image, '-f', dockerfile, path.posix.dirname(slash(dockerfile))], cwd) !== 0) {
+  if (runToStderr('WST_DOCKER', 'docker', ['build', '-q', '-t', image, '--label', `${DOCKERFILE_LABEL}=${hash}`, '-f', dockerfile, path.posix.dirname(slash(dockerfile))], cwd) !== 0) {
     say(`docker build of ${image} failed; the gates will say so.`);
-    return true;
   }
-  fs.mkdirSync(path.dirname(mark), { recursive: true });
-  fs.writeFileSync(mark, hash + '\n');
   return true;
 }
 
@@ -331,14 +333,16 @@ export async function listening(ports: number[]): Promise<number[]> {
 
 /**
  * Hours the host ran, from `journalctl --list-boots -o json` (each boot's first and last entry, in microseconds),
- * counting only time after `since`. journald must keep its journal on disk (setup.sh), or only this boot shows.
+ * counting only time after `since`, and when the first boot began (the disk was made then, and costs from that day).
+ * journald must keep its journal on disk (setup.sh), or only this boot shows.
  */
-export function hoursFromBoots(json: string, since?: string): { hours: number; boots: number } {
+export function hoursFromBoots(json: string, since?: string): { hours: number; boots: number; first: string } {
   const boots = JSON.parse(json) as { first_entry: number; last_entry: number }[];
   const from = since ? new Date(since).getTime() : 0;
   let ms = 0;
   for (const b of boots) ms += Math.max(0, b.last_entry / 1000 - Math.max(b.first_entry / 1000, from));
-  return { hours: Math.round(ms / 36_000) / 100, boots: boots.length };
+  const earliest = Math.min(...boots.map((b) => b.first_entry / 1000));
+  return { hours: Math.round(ms / 36_000) / 100, boots: boots.length, first: boots.length ? new Date(earliest).toISOString() : '' };
 }
 
 function hours(a: Args): number {
@@ -392,10 +396,13 @@ export const remoteStatus = (host: Host, folder: string): SlotStatus => remoteJs
 /** Which ports listen on the host (the slot-idle and listening checks). */
 export const remotePorts = (host: Host, ports: number[]): number[] => remoteJson<{ listening: number[] }>(host, 'ports', ports.map(String), { timeoutMs: 60_000 }).listening;
 
-/** Asks the host its boot hours since the cap began and writes them, and the spend they make, into its note. */
-export function refreshSpent(host: Host): Host {
-  const h = remoteJson<{ hours: number }>(host, 'hours', host.capFrom ? ['--since', host.capFrom] : [], { timeoutMs: 60_000 });
-  return withLock(() => recordHours(host, h.hours));
+/**
+ * Asks the host its boot hours (every boot: the hosts were made for the cap), keeps them in the kernel's state,
+ * and writes the spend they make into its note's spent_usd.
+ */
+export function refreshSpent(host: Host): number {
+  const h = remoteJson<{ hours: number; first: string }>(host, 'hours', [], { timeoutMs: 60_000 });
+  return withLock(() => recordHours(host, { hours: h.hours, since: h.first }));
 }
 
 /** A bundle from the host: its JSON line, and the tar of the files it lists (empty when none). sync.ts unpacks it. */

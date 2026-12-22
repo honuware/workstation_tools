@@ -27,7 +27,8 @@ import { fileURLToPath } from 'node:url';
 import { runToTheEnd } from './keep-alive.mts';
 
 export const MAILPIT_IMAGE = 'axllent/mailpit:v1.34.1';
-// a to j are this machine's slots; k to z are cloud slots' (Hosts\cloud-<n>.md), whose walkthroughs run there.
+// This machine's slots and merge slot come first (a to e for knottyyoga); the cloud slots' follow (f to m, in
+// Hosts\cloud-<n>.md), whose walkthroughs run there.
 export const SLOT_LETTERS = 'abcdefghijklmnopqrstuvwxyz';
 export const MAIL_HOST = '127.0.0.1';
 export const SMTP_BASE = 21025;

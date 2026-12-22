@@ -1,12 +1,12 @@
 // Cloud slot hosts (agentic plan D9.2, D9.3, Phase 12; the cloud design §4.2, §4.9). Each host is a
-// vault note Hosts\cloud-<n>.md, kept by hand like the repo notes. This file reads them, maps paths
-// between this machine and a host (four folder pairs, built from the host's `root`), runs ssh to a
-// host, starts a stopped one through the AWS CLI, and sums what the hosts have cost against the cap.
-// What runs on a host is remote.ts; the `wst` forwarder is forward.ts.
+// vault note Hosts\cloud-<n>.md, written by `wst cloudProvision` (cloud.ts) and kept by Mason. This file
+// reads them, maps paths between this machine and a host (four folder pairs, built from the host's
+// `root`), runs ssh to a host, starts a stopped one through the AWS CLI, and sums what the hosts have
+// cost against the cap. What runs on a host is remote.ts; the `wst` forwarder is forward.ts.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { listRepos } from './items.ts';
+import { listRepos, SLOT_LETTERS } from './items.ts';
 import { now, stateDir, toolsDir, workVault, worktreeRoot } from './paths.ts';
 import { asBool, asList, asNumber, asString, readNote, readText, setProperties, sleep, writeText } from './vault.ts';
 
@@ -20,32 +20,29 @@ export interface Host {
   pricePerHour: number; diskPerMonth: number;
   capUsd: number; capUntil: string; // shared cap: read from every host note; the sum of spent counts
   use: 'when-local-full' | 'first' | 'off'; autoStart: boolean; idleStopMinutes: number;
-  /** The AWS CLI profile: `wst-cloud` unless the note says otherwise; never the production one. */
-  awsProfile: string;
-  /** When the cap's window starts (boot hours before it don't count). */
-  capFrom: string;
-  /** The day the host's disk was made: it costs by the day from then, running or not. */
-  diskSince: string;
-  /** Hours the host has run since cap_from, as `remote.ts hours` last said (recordHours). */
-  bootHours: number;
+  /** `spot` or `on-demand` (cloudProvision). */
+  market: string;
+  /** When `wst cloudSetup` set the host up; empty until then, and the host isn't used. */
+  setUp: string;
+  /** What the kernel last wrote as the host's spend (recordHours). */
+  spentUsd: number;
   path: string;
 }
 
 export const HOSTS_FOLDER = 'Hosts';
-export const DEFAULT_PROFILE = 'wst-cloud';
-/** The production account's profile, and the AWS CLI's default (which could be it): never used for slots. */
+/** The cloud slots' own account's profile. The production one and the CLI's default are refused by name. */
+export const CLOUD_PROFILE = 'wst-cloud';
 export const REFUSED_PROFILES = ['knottyyoga-deploy', 'default'];
-const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
 
-/** `knottyyoga=k`, `knottyyoga=k, server_components=k`, or a list of those: repo -> letters. */
+/** `knottyyoga=f` (or `knottyyoga=f g, other=h`, or a list of those): repo -> letters, as cloud.ts reads them. */
 export function parseSlots(value: unknown): Map<string, string[]> {
-  const out = new Map<string, string[]>();
-  for (const part of asList(value).flatMap((v) => v.split(/[,\s]+/)).filter(Boolean)) {
-    const [repo, letter] = part.split('=').map((s) => s.trim());
-    if (!repo || !letter) continue;
-    out.set(repo, [...(out.get(repo) ?? []), letter]);
+  const slots = new Map<string, string[]>();
+  for (const part of asList(value).flatMap((v) => v.split(/[,;]/))) {
+    const m = part.trim().match(/^([\w.-]+)\s*=\s*(.+)$/);
+    if (!m) continue;
+    slots.set(m[1], [...(slots.get(m[1]) ?? []), ...m[2].split(/[^a-z]+/).filter(Boolean)]);
   }
-  return out;
+  return slots;
 }
 
 function hostFrom(file: string): Host | null {
@@ -67,10 +64,9 @@ function hostFrom(file: string): Host | null {
     use: (['when-local-full', 'first', 'off'].includes(use) ? use : 'off') as Host['use'],
     autoStart: p.auto_start === undefined ? true : asBool(p.auto_start),
     idleStopMinutes: asNumber(p.idle_stop_minutes, 30),
-    awsProfile: asString(p.aws_profile) || DEFAULT_PROFILE,
-    capFrom: asString(p.cap_from),
-    diskSince: asString(p.disk_since),
-    bootHours: asNumber(p.boot_hours),
+    market: asString(p.market),
+    setUp: asString(p.set_up),
+    spentUsd: asNumber(p.spent_usd),
     path: file,
   };
 }
@@ -100,24 +96,24 @@ export function getHost(name: string, hosts = loadHosts()): Host {
 /**
  * What's wrong with the host notes, one sentence each. A host with a problem is never used. A cloud
  * letter may not be one this machine's slots or its merge slot use (state.ts mergeSlot: the letter
- * after the most slots any repo has).
+ * after the most slots any repo has; with knottyyoga's 4 that is e, so f to m are free).
  */
 export function hostProblems(hosts = loadHosts()): string[] {
   const out: string[] = [];
   const repos = listRepos();
   const most = Math.max(1, ...repos.map((r) => r.slots || 0));
-  const reserved = LETTERS.slice(0, Math.min(most, 9) + 1);
+  const reserved = SLOT_LETTERS.slice(0, Math.min(most, 9) + 1);
   const seen = new Map<string, string>();
   for (const h of hosts) {
     if (!h.ssh) out.push(`${h.name}: no ssh alias.`);
     if (!/^([A-Za-z]:)?\//.test(h.root)) out.push(`${h.name}: root '${h.root}' isn't an absolute path on the host.`);
     if (h.autoStart && !h.instance) out.push(`${h.name}: auto_start is on but there's no instance id.`);
-    if (REFUSED_PROFILES.includes(h.awsProfile.toLowerCase())) out.push(`${h.name}: aws_profile '${h.awsProfile}' is refused: the cloud slots use their own account's profile, ${DEFAULT_PROFILE}.`);
+    if (!h.setUp) out.push(`${h.name}: not set up yet (\`wst cloudSetup --host ${h.name}\` in a normal console).`);
     if (!h.slots.size) out.push(`${h.name}: no slots.`);
     for (const [repo, letters] of h.slots) {
       if (!repos.some((r) => r.name === repo)) out.push(`${h.name}: slots names ${repo}, which has no repo note.`);
       for (const l of letters) {
-        if (l.length !== 1 || !LETTERS.includes(l)) out.push(`${h.name}: '${l}' isn't a slot letter (a to z).`);
+        if (l.length !== 1 || !SLOT_LETTERS.includes(l)) out.push(`${h.name}: '${l}' isn't a slot letter (a to z).`);
         else if (reserved.includes(l)) out.push(`${h.name}: ${repo} slot ${l} is one of this machine's (a to ${reserved.slice(-1)}, the last for merges).`);
         const key = `${repo}:${l}`;
         if (seen.has(key)) out.push(`${h.name}: ${repo} slot ${l} is also ${seen.get(key)}'s.`);
@@ -141,14 +137,22 @@ const parentOf = (p: string): string => {
   return at > 0 ? t.slice(0, at) : t;
 };
 
-/** The four folder pairs, longest local folder first: both vaults' folder, the state, the worktrees, workstation_tools. */
+/** The libraries every host keeps a clone of besides its slots (cloud.ts, cloudSetup): `<root>/repos/<name>`. */
+export const LIBRARY_REPOS = ['server_components'];
+
+/**
+ * The folder pairs, longest local folder first: both vaults' folder, the state, the worktrees, workstation_tools,
+ * and each library's checkout here (its repo note's folder) with its clone there.
+ */
 export function pathPairs(host: Host): PathPair[] {
   const r = trimEnd(host.root.replace(/\\/g, '/'));
+  const libraries = listRepos().filter((x) => LIBRARY_REPOS.includes(x.name) && x.folder).map((x) => ({ local: x.folder, remote: `${r}/repos/${x.name}` }));
   return [
     { local: parentOf(workVault()), remote: `${r}/Obsidian` },
     { local: stateDir(), remote: `${r}/wst-state` },
     { local: worktreeRoot(), remote: `${r}/wt` },
     { local: toolsDir(), remote: `${r}/workstation_tools` },
+    ...libraries,
   ].map((p) => ({ local: trimEnd(p.local), remote: p.remote, windows: isWindowsPath(p.local) }))
     .sort((a, b) => b.local.length - a.local.length);
 }
@@ -236,8 +240,11 @@ export function mapText(host: Host, text: string, direction: 'toRemote' | 'toLoc
     const quote = ['"', "'", '`'].includes(text[best.index - 1] ?? '') ? text[best.index - 1] : '';
     const end = /[\\/]/.test(text[start] ?? '') ? pathEnd(text, start, quote) : start;
     const rest = text.slice(start, end);
+    // A run of separators is one: JSON output writes `C:\\Users\\mason`, and the host's `/home/ubuntu` needs no escape.
+    // Backslashes the path ends with stay as they are: they escape what follows (`\\\"` in JSON inside JSON).
+    const trail = direction === 'toRemote' ? (rest.match(/\\+$/)?.[0] ?? '') : '';
     const mapped = direction === 'toRemote'
-      ? best.pair.remote + rest.replace(/\\/g, '/')
+      ? best.pair.remote + rest.slice(0, rest.length - trail.length).replace(/[\\/]+/g, '/') + trail
       : best.pair.local + (best.pair.windows ? rest.replace(/\//g, '\\') : rest);
     out += text.slice(at, best.index) + mapped;
     at = end;
@@ -288,12 +295,13 @@ export const sshProgram = (): { program: string; prefix: string[] } => programFo
  * ssh's options and the host's alias. The keep-alives notice a dead host within 2 minutes (15 s x 8): without
  * them a half-open SSM connection hangs the runner for hours. BatchMode: nothing ever waits at a prompt. With
  * `forwardPort`, the host's 127.0.0.1:<port> comes back to this machine's (the `wst` forwarder), and ssh gives
- * up at once if it can't listen there.
+ * up at once if it can't listen there. Every option is an `-o` pair, then the alias, then the command as one
+ * word: the shape both ssh stand-ins (testing/fake-host-ssh.ts, and cloud.ts's fake-ssh.ts) read.
  */
 export function sshArgs(host: Host, o: { forwardPort?: number } = {}): string[] {
   return [
-    '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=8', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=30',
-    ...(o.forwardPort ? ['-o', 'ExitOnForwardFailure=yes', '-R', `127.0.0.1:${o.forwardPort}:127.0.0.1:${o.forwardPort}`] : []),
+    '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=8', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=60',
+    ...(o.forwardPort ? ['-o', 'ExitOnForwardFailure=yes', '-o', `RemoteForward=127.0.0.1:${o.forwardPort} 127.0.0.1:${o.forwardPort}`] : []),
     host.ssh,
   ];
 }
@@ -341,32 +349,43 @@ export function reachable(host: Host): boolean {
 
 // ---------------------------------------------------------------- starting a host (design §4.9)
 
-/** The AWS CLI: WST_AWS (testing/fake-aws.ts in the tests), else `aws`. */
+/** The AWS CLI: WST_AWS (testing/fake-host-aws.ts in these tests), else `aws`. */
 export const awsProgram = (): { program: string; prefix: string[] } => programFor('WST_AWS', 'aws');
 
+/** Refuses any profile but the cloud slots' own, naming the production one and the CLI's default. */
+export function assertCloudProfile(profile: string): void {
+  if (REFUSED_PROFILES.includes(profile.toLowerCase()) || profile !== CLOUD_PROFILE) throw new Error(`The AWS profile '${profile}' is refused: the cloud slots use ${CLOUD_PROFILE}, their own account, never ${REFUSED_PROFILES.join(' or ')}.`);
+}
+
 /**
- * Runs the AWS CLI for a host, always with its own profile and region. The production profile is refused by
- * name, and the environment's own AWS credentials and profile are dropped, so nothing here can reach the
- * production account.
+ * Runs the AWS CLI for a host, with the cloud slots' profile and the host's region. The environment's own AWS
+ * credentials and profile are dropped, so only --profile picks the account.
  */
-export function aws(host: Host, args: string[], timeoutMs = 120_000): SshResult {
-  if (REFUSED_PROFILES.includes(host.awsProfile.toLowerCase())) throw new Error(`${host.name}: the AWS profile '${host.awsProfile}' is refused; the cloud slots use ${DEFAULT_PROFILE}, their own account.`);
-  const env = { ...process.env };
+export function aws(host: Host, args: string[], o: { profile?: string; timeoutMs?: number } = {}): SshResult {
+  const profile = o.profile ?? CLOUD_PROFILE;
+  assertCloudProfile(profile);
+  const env: NodeJS.ProcessEnv = { ...process.env, AWS_PAGER: '' };
   for (const k of ['AWS_PROFILE', 'AWS_DEFAULT_PROFILE', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN']) delete env[k];
   const a = awsProgram();
-  const r = spawnSync(a.program, [...a.prefix, ...args, '--region', host.region, '--profile', host.awsProfile, '--output', 'json'], { encoding: 'utf8', windowsHide: true, timeout: timeoutMs, env });
+  const r = spawnSync(a.program, [...a.prefix, ...args, '--region', host.region, '--profile', profile, '--output', 'json'], { encoding: 'utf8', windowsHide: true, timeout: o.timeoutMs ?? 120_000, env });
   if (r.error) return { code: 127, stdout: '', stderr: r.error.message };
   return { code: r.status ?? 1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
 }
 
 /**
- * Starts a stopped host and waits up to 5 minutes for ssh to answer. Nothing else on AWS: the host stops
- * itself after its idle minutes (setup.sh's timer).
+ * Starts a stopped host and waits up to 5 minutes for ssh to answer. `checkAccount` (cloud.ts checkAccount: the
+ * profile doesn't reach the production account) runs before any AWS call, and a refusal there starts nothing.
+ * Nothing else on AWS: the host stops itself after its idle minutes (setup.sh's timer).
  */
-export function startHost(host: Host, o: { waitMs?: number; pollMs?: number; say?: (line: string) => void } = {}): { ok: boolean; why: string } {
+export function startHost(host: Host, o: { checkAccount: () => unknown; waitMs?: number; pollMs?: number; say?: (line: string) => void }): { ok: boolean; why: string } {
   if (reachable(host)) return { ok: true, why: '' };
   if (!host.autoStart) return { ok: false, why: `${host.name} doesn't answer, and auto_start is off in its note.` };
   if (!host.instance) return { ok: false, why: `${host.name} has no instance id in its note.` };
+  try {
+    o.checkAccount();
+  } catch (e) {
+    return { ok: false, why: `${host.name} wasn't started: ${(e as Error).message}` };
+  }
   o.say?.(`Starting ${host.name} (${host.instance}).`);
   const r = aws(host, ['ec2', 'start-instances', '--instance-ids', host.instance]);
   if (r.code !== 0) return { ok: false, why: `AWS wouldn't start ${host.name}: ${(r.stderr || r.stdout).trim().split(/\r?\n/)[0] ?? ''}` };
@@ -384,20 +403,40 @@ const DAY_MS = 86_400_000;
 const dayStart = (d: string): Date => { const [y, m, day] = d.slice(0, 10).split('-').map(Number); return new Date(y, m - 1, day); };
 const dayEnd = (d: string): Date => new Date(dayStart(d).getTime() + DAY_MS - 1);
 
-/** One host's spend: its boot hours times its price, plus its disk by the day (each day begun counts). */
-export function hostSpent(host: Host, at: Date = now()): number {
-  let disk = 0;
-  if (host.diskSince && host.diskPerMonth) {
-    const end = host.capUntil ? Math.min(at.getTime(), dayEnd(host.capUntil).getTime()) : at.getTime();
-    const days = Math.max(0, Math.ceil((end - dayStart(host.diskSince).getTime()) / DAY_MS));
-    disk = days * host.diskPerMonth * 12 / 365;
+/** What the kernel last heard from a host's journal (refreshSpent): its boot hours, and when its first boot began. */
+export interface HostHours { hours: number; since: string; at: string }
+
+/** The kernel's own record of each host's hours, beside its state (the note keeps only spent_usd). */
+export const hoursFile = (): string => path.join(stateDir(), 'cloud', 'hours.json');
+
+export function readHours(): Record<string, HostHours> {
+  try {
+    return JSON.parse(fs.readFileSync(hoursFile(), 'utf8')) as Record<string, HostHours>;
+  } catch {
+    return {};
   }
-  return host.bootHours * host.pricePerHour + disk;
 }
 
-export function cloudSpent(at: Date = now(), hosts = loadHosts()): { usd: number; byHost: Record<string, number> } {
+/**
+ * One host's spend: its boot hours times its price, plus its disk by the day from its first boot (each day begun
+ * counts, to the cap's last day). With no hours heard yet, the note's spent_usd stands.
+ */
+export function hostSpent(host: Host, hours: HostHours | undefined, at: Date = now()): number {
+  if (!hours) return host.spentUsd;
+  let disk = 0;
+  if (hours.since && host.diskPerMonth) {
+    const end = host.capUntil ? Math.min(at.getTime(), dayEnd(host.capUntil).getTime()) : at.getTime();
+    const days = Math.max(0, Math.ceil((end - dayStart(localDay(new Date(hours.since))).getTime()) / DAY_MS));
+    disk = days * host.diskPerMonth * 12 / 365;
+  }
+  return hours.hours * host.pricePerHour + disk;
+}
+
+const localDay = (d: Date): string => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+
+export function cloudSpent(at: Date = now(), hosts = loadHosts(), hours = readHours()): { usd: number; byHost: Record<string, number> } {
   const byHost: Record<string, number> = {};
-  for (const h of hosts) byHost[h.name] = Math.round(hostSpent(h, at) * 100) / 100;
+  for (const h of hosts) byHost[h.name] = Math.round(hostSpent(h, hours[h.name], at) * 100) / 100;
   return { usd: Math.round(Object.values(byHost).reduce((a, b) => a + b, 0) * 100) / 100, byHost };
 }
 
@@ -405,7 +444,7 @@ export function cloudSpent(at: Date = now(), hosts = loadHosts()): { usd: number
  * Whether a cloud slot may start: the hosts together are under the cap, before its last day. The cap and its
  * last day are shared: the smallest cap_usd and earliest cap_until of the notes hold.
  */
-export function underCap(at: Date = now(), hosts = loadHosts()): { ok: boolean; why?: string } {
+export function underCap(at: Date = now(), hosts = loadHosts(), hours = readHours()): { ok: boolean; why?: string } {
   if (!hosts.length) return { ok: false, why: `There are no host notes in ${HOSTS_FOLDER}.` };
   const caps = hosts.map((h) => h.capUsd).filter((c) => c > 0);
   const untils = hosts.map((h) => h.capUntil).filter(Boolean).sort();
@@ -413,7 +452,7 @@ export function underCap(at: Date = now(), hosts = loadHosts()): { ok: boolean; 
   const cap = Math.min(...caps);
   const until = untils[0];
   if (at > dayEnd(until)) return { ok: false, why: `The cloud cap ran until ${until}: set a new cap_until and cap_usd in the host notes to use the cloud slots again.` };
-  const spent = cloudSpent(at, hosts).usd;
+  const spent = cloudSpent(at, hosts, hours).usd;
   if (spent >= cap) return { ok: false, why: `The cloud slots have spent about ${spent.toFixed(2)} USD of their ${cap} USD cap (to ${until}), so no cloud slot starts until the cap is raised in the host notes.` };
   return { ok: true };
 }
@@ -434,11 +473,17 @@ export function hostsReport(o: { reach?: boolean } = {}): string[] {
   return lines;
 }
 
-/** Writes what `remote.ts hours` said into the host note: its boot hours, when, and the spend they make. Under the caller's lock. */
-export function recordHours(host: Host, hours: number, at: Date = now()): Host {
+/**
+ * Keeps what the host's journal said in the kernel's state and writes the spend it makes into the host note's
+ * spent_usd (the one property the kernel writes there). Under the caller's lock. Returns the spend.
+ */
+export function recordHours(host: Host, heard: { hours: number; since: string }, at: Date = now()): number {
+  const all = readHours();
+  all[host.name] = { hours: Math.round(heard.hours * 100) / 100, since: heard.since, at: at.toISOString() };
+  fs.mkdirSync(path.dirname(hoursFile()), { recursive: true });
+  fs.writeFileSync(hoursFile(), JSON.stringify(all, null, 2) + '\n');
+  const spent = Math.round(hostSpent(host, all[host.name], at) * 100) / 100;
   const text = readText(host.path);
-  const next = { ...host, bootHours: Math.round(hours * 100) / 100 };
-  const stamp = new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
-  writeText(host.path, setProperties(text, { boot_hours: next.bootHours, hours_at: stamp, spent_usd: Math.round(hostSpent(next, at) * 100) / 100 }), text);
-  return next;
+  writeText(host.path, setProperties(text, { spent_usd: spent }), text);
+  return spent;
 }

@@ -17,7 +17,7 @@ import type { CaptureResult } from '../../packet/checks/summary.mts';
 import { isChangedStep, latestRun, walkthroughLines } from './checks.ts';
 import { addSpend, creditSettings, creditView, mayStart } from './credit.ts';
 import { budget, loadWorkflow } from './definitions.ts';
-import { itemSlug, getFinding, getItem, getRepo, list, listFindings, listItems, num, prop, readStatus, slotPlace, writeStatus } from './items.ts';
+import { itemSlug, getFinding, getItem, getRepo, list, listFindings, listItems, num, prop, readStatus, SLOT_LETTERS, slotPlace, writeStatus } from './items.ts';
 import type { Item } from './items.ts';
 import { appendJsonl, parseArgs, Refusal, STAGE_BUDGETS, tell, writeItem, writeNoteBody } from './kernel.ts';
 import type { TransitionKey } from './transitions.ts';
@@ -616,7 +616,7 @@ export function replaySlot(item: Item): string {
   } catch {
     return '';
   }
-  const letter = 'abcdefghij'.split('').find((l) => path.resolve(slotPlace(repo, l).folder).toLowerCase() === path.resolve(cwd).toLowerCase());
+  const letter = SLOT_LETTERS.split('').find((l) => path.resolve(slotPlace(repo, l).folder).toLowerCase() === path.resolve(cwd).toLowerCase());
   if (!letter) return '';
   const taken = listItems().some((i) => i.name !== item.name && list(i, 'holds').includes(`slot:${letter}`));
   return taken ? '' : slotPlace(repo, letter).folder;

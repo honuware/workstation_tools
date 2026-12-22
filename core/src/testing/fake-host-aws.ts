@@ -24,7 +24,7 @@ function main(argv: string[]): void {
     process.stdout.write(JSON.stringify({ StartingInstances: [{ InstanceId: id, CurrentState: { Name: 'pending' }, PreviousState: { Name: 'stopped' } }] }) + '\n');
     return;
   }
-  process.stderr.write(`fake-aws: no stand-in for ${argv.slice(0, 2).join(' ')}\n`);
+  process.stderr.write(`fake-host-aws: no stand-in for ${argv.slice(0, 2).join(' ')}\n`);
   process.exit(252);
 }
 

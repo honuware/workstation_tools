@@ -1,19 +1,20 @@
-// remote.ts, run on the stand-in host (testing/cloud.ts: a second scratch folder that ssh runs in): the session
+// remote.ts, run on the stand-in host (testing/cloud-host.ts: a second scratch folder that ssh runs in): the session
 // wrapper, npm ci and the build image only when they changed, gates run detached and followed across a dropped
 // connection, bundles, the slot's status, ports, and boot hours.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { getHost, remoteNode, ssh } from './hosts.ts';
+import { getHost, readHours, remoteNode, ssh } from './hosts.ts';
 import { toolsDir } from './paths.ts';
 import {
   bundleFiles, callRemote, hoursFromBoots, npmCiIfChanged, rebuildImageIfChanged, refreshSpent, remoteBundle, remotePorts, remoteStatus, runRemoteGate, sessionEnv,
 } from './remote.ts';
-import { makeCloud } from './testing/cloud.ts';
-import type { Cloud } from './testing/cloud.ts';
+import { makeCloud } from './testing/cloud-host.ts';
+import type { Cloud } from './testing/cloud-host.ts';
 import { makeWorld } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 
@@ -61,7 +62,7 @@ describe('remote.ts session', () => {
       'process.exit(7);',
     ].join('\n'));
     process.env.WST_CLAUDE = claude;
-    const slot = `${cloud.root}/wt/ky/k`;
+    const slot = `${cloud.root}/wt/ky/f`;
     const run = `${cloud.root}/wst-state/runs/2026-12-21/beta-1-build-1`;
     fs.mkdirSync(slot, { recursive: true });
     fs.mkdirSync(run, { recursive: true });
@@ -91,7 +92,7 @@ describe('remote.ts session', () => {
   it('runs npm ci only when package-lock.json changed since the last install, or node_modules went', () => {
     const npm = recorder('npm');
     process.env.WST_NPM = npm.script;
-    const ui = `${cloud.root}/wt/ky/k/ui`;
+    const ui = `${cloud.root}/wt/ky/f/ui`;
     fs.mkdirSync(ui, { recursive: true });
     fs.writeFileSync(`${ui}/package-lock.json`, '{"v":1}');
     try {
@@ -103,16 +104,26 @@ describe('remote.ts session', () => {
       expect(npmCiIfChanged(ui)).toBe(true);
       expect(npmCiIfChanged(ui)).toBe(false);
       expect(npm.calls()).toHaveLength(3);
-      expect(npmCiIfChanged(`${cloud.root}/wt/ky/k`)).toBe(false);
+      expect(npmCiIfChanged(`${cloud.root}/wt/ky/f`)).toBe(false);
     } finally {
       delete process.env.WST_NPM;
     }
   });
 
-  it('rebuilds the build image only when its Dockerfile changed', () => {
-    const docker = recorder('docker');
-    process.env.WST_DOCKER = docker.script;
-    const slot = `${cloud.root}/wt/ky/k`;
+  it("rebuilds the build image only when its Dockerfile isn't the one its wst.dockerfile_sha256 label names", () => {
+    // A docker that keeps the label each build gives, and answers image inspect with it.
+    const label = path.join(w.root, 'docker-label.txt');
+    const log = path.join(w.root, 'docker.log');
+    const docker = path.join(w.root, 'docker.mjs');
+    fs.writeFileSync(docker, [
+      "import fs from 'node:fs';",
+      'const args = process.argv.slice(2);',
+      `fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(args) + '\\n');`,
+      `if (args[0] === 'image') { if (!fs.existsSync(${JSON.stringify(label)})) process.exit(1); process.stdout.write(fs.readFileSync(${JSON.stringify(label)}, 'utf8') + '\\n'); }`,
+      `if (args[0] === 'build') fs.writeFileSync(${JSON.stringify(label)}, args[args.indexOf('--label') + 1].split('=')[1]);`,
+    ].join('\n'));
+    process.env.WST_DOCKER = docker;
+    const slot = `${cloud.root}/wt/ky/f`;
     fs.mkdirSync(`${slot}/server/docker`, { recursive: true });
     fs.writeFileSync(`${slot}/server/docker/Dockerfile`, 'FROM ubuntu:24.04\n');
     try {
@@ -120,15 +131,15 @@ describe('remote.ts session', () => {
       expect(rebuildImageIfChanged('knottyyoga_build:latest=server/docker/Dockerfile', slot)).toBe(false);
       fs.appendFileSync(`${slot}/server/docker/Dockerfile`, 'RUN true\n');
       expect(rebuildImageIfChanged('knottyyoga_build:latest=server/docker/Dockerfile', slot)).toBe(true);
-      const calls = docker.calls().map((l) => JSON.parse(l).args);
-      expect(calls).toHaveLength(2);
-      expect(calls[0]).toEqual(['build', '-t', 'knottyyoga_build:latest', '-f', `${slot}/server/docker/Dockerfile`, `${slot}/server/docker`]);
+      const builds = fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((a) => a[0] === 'build');
+      expect(builds).toHaveLength(2);
+      const hash = createHash('sha256').update(fs.readFileSync(`${slot}/server/docker/Dockerfile`)).digest('hex');
+      expect(builds[1]).toEqual(['build', '-q', '-t', 'knottyyoga_build:latest', '--label', `wst.dockerfile_sha256=${hash}`, '-f', `${slot}/server/docker/Dockerfile`, `${slot}/server/docker`]);
     } finally {
       delete process.env.WST_DOCKER;
     }
   });
 });
-
 // ---------------------------------------------------------------- gates
 
 const lang = windows ? 'bat' : 'sh';
@@ -220,7 +231,7 @@ describe('bundles, status, ports and hours', () => {
     fs.utimesSync(`${run}/findings.md`, later, later);
     expect(bundleFiles(req).map((f) => f.path).sort()).toEqual([`${media}/run-1/shot 1.png`, `${run}/findings.md`].sort());
 
-    const slot = `${cloud.root}/wt/ky/k`;
+    const slot = `${cloud.root}/wt/ky/f`;
     w.git(w.root, 'clone', '--quiet', w.repo, slot);
     const b = remoteBundle(cloud.host(), { ...req, slot });
     expect(b.files.map((f) => f.path).sort()).toEqual([`${media}/run-1/shot 1.png`, `${run}/findings.md`].sort());
@@ -233,7 +244,7 @@ describe('bundles, status, ports and hours', () => {
   });
 
   it("reads the cloud slot's HEAD, branch and uncommitted changes", () => {
-    const slot = `${cloud.root}/wt/ky/k`;
+    const slot = `${cloud.root}/wt/ky/f`;
     w.git(w.root, 'clone', '--quiet', w.repo, slot);
     fs.writeFileSync(`${slot}/greeting.txt`, 'changed\n');
     expect(remoteStatus(cloud.host(), slot)).toEqual({ head: w.git(w.repo, 'rev-parse', 'HEAD'), branch: 'master', dirty: [' M greeting.txt'] });
@@ -256,22 +267,24 @@ describe('bundles, status, ports and hours', () => {
     }
   });
 
-  it('counts boot hours after the cap began, and writes them and the spend into the host note', () => {
+  it("counts every boot's hours and the first boot, keeps them in the kernel's state, and writes the spend into the host note", () => {
     const t = (iso: string): number => new Date(iso).getTime() * 1000;
     const boots = [
       { index: -1, boot_id: 'a', first_entry: t('2026-12-20T22:00:00Z'), last_entry: t('2026-12-21T02:00:00Z') },
       { index: 0, boot_id: 'b', first_entry: t('2026-12-22T10:00:00Z'), last_entry: t('2026-12-22T11:30:00Z') },
     ];
-    expect(hoursFromBoots(JSON.stringify(boots), '2026-12-21T00:00:00Z')).toEqual({ hours: 3.5, boots: 2 });
-    expect(hoursFromBoots(JSON.stringify(boots))).toEqual({ hours: 5.5, boots: 2 });
+    expect(hoursFromBoots(JSON.stringify(boots), '2026-12-21T00:00:00Z')).toEqual({ hours: 3.5, boots: 2, first: '2026-12-20T22:00:00.000Z' });
+    expect(hoursFromBoots(JSON.stringify(boots))).toEqual({ hours: 5.5, boots: 2, first: '2026-12-20T22:00:00.000Z' });
+    expect(hoursFromBoots('[]')).toEqual({ hours: 0, boots: 0, first: '' });
     const journal = path.join(w.root, 'fake-journalctl.mjs');
     fs.writeFileSync(journal, `process.stdout.write(${JSON.stringify(JSON.stringify(boots))});`);
     process.env.WST_JOURNALCTL = journal;
     try {
-      // The note's cap_from is 2026-12-21: 2 hours of the first boot and all 1.5 of the second, at 0.40 USD.
-      expect(refreshSpent(getHost('cloud-1')).bootHours).toBe(3.5);
-      expect(fs.readFileSync(cloud.note, 'utf8')).toMatch(/^boot_hours: 3\.5$/m);
-      expect(fs.readFileSync(cloud.note, 'utf8')).toMatch(/^spent_usd: 1\.4$/m);
+      // 5.5 hours at 0.40 USD is 2.20, and the disk (12 USD a month) from the first boot's day to today.
+      const spent = refreshSpent(getHost('cloud-1'));
+      expect(readHours()['cloud-1']).toMatchObject({ hours: 5.5, since: '2026-12-20T22:00:00.000Z' });
+      expect(spent).toBeGreaterThan(2.2);
+      expect(fs.readFileSync(cloud.note, 'utf8')).toMatch(new RegExp(`^spent_usd: ${spent}$`, 'm'));
     } finally {
       delete process.env.WST_JOURNALCTL;
     }

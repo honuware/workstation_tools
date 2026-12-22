@@ -1,10 +1,11 @@
-// A stand-in for ssh (WST_SSH), as WST_CLAUDE stands in for claude: it runs the "remote" command here,
+// A stand-in for ssh (WST_SSH) for the slot tests, as WST_CLAUDE stands in for claude (cloud.ts's tests have their
+// own, fake-ssh.ts; both read `[-o option]... alias command`): it runs the "remote" command here,
 // on this machine, as the host note's folder sees it (the cloud design §7: the cloud machine is a second
 // scratch folder). It takes ssh's own arguments and the alias, finds the host note with that alias, and
 // runs the command words with a clean environment, WST_REMOTE_ROOT naming the host's folder.
 //   - `node` is this node; `<root>/workstation_tools/...` is this workstation_tools (the scratch host has no copy).
 //   - `true` and `false` answer at once; `git-upload-pack` and `git-receive-pack` are git's (for pushes and fetches).
-//   - The -R forward isn't needed: "remote" and here are one machine, so the host's 127.0.0.1 is this one's.
+//   - The RemoteForward isn't needed: "remote" and here are one machine, so the host's 127.0.0.1 is this one's.
 //   - `<root>.down` (beside the host's folder) makes the host unreachable: ssh exits 255 at once, and a command
 //     already running is stopped and ssh exits 255, as when a spot host is taken back mid-session.
 // git probes GIT_SSH_COMMAND with -G; this answers "not OpenSSH", so git uses the plain `host command` form.
@@ -79,7 +80,7 @@ function main(argv: string[]): void {
   try {
     words = splitPosix(command);
   } catch (e) {
-    process.stderr.write(`fake-ssh: ${(e as Error).message}: ${command}\n`);
+    process.stderr.write(`fake-host-ssh: ${(e as Error).message}: ${command}\n`);
     process.exit(127);
   }
   if (!words.length) process.exit(0);
@@ -109,7 +110,7 @@ function main(argv: string[]): void {
     process.exit(255);
   }, 100);
   child.on('error', (e) => {
-    process.stderr.write(`fake-ssh: ${e.message}\n`);
+    process.stderr.write(`fake-host-ssh: ${e.message}\n`);
     process.exit(127);
   });
   child.on('exit', (code) => {

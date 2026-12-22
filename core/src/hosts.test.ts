@@ -1,16 +1,16 @@
 // Cloud slot hosts (cloud design §4.2, §4.9): the host notes, the path map both ways, the prompt's backtick fix,
-// ssh through the stand-in (fake-ssh.ts), starting a host through the AWS stand-in, and the shared cap.
+// ssh through the stand-in (fake-host-ssh.ts), starting a host through the AWS stand-in, and the shared cap.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   aws, cloudSpent, fixPromptPaths, getHost, gitSshCommand, hostForSlot, hostProblems, hostSpent, hostsReport, isCloudSlot, loadHosts, mapJson, mapText,
-  parseSlots, reachable, recordHours, remoteCommand, ssh, startHost, toLocal, toRemote, underCap,
+  parseSlots, reachable, readHours, recordHours, remoteCommand, ssh, sshArgs, startHost, toLocal, toRemote, underCap,
 } from './hosts.ts';
 import type { Host } from './hosts.ts';
 import { toolsDir } from './paths.ts';
-import { makeCloud } from './testing/cloud.ts';
+import { makeCloud } from './testing/cloud-host.ts';
 import { makeWorld } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 
@@ -21,9 +21,9 @@ beforeEach(() => {
 
 /** A host as the real notes give it, and this machine's real folders, as Windows strings (pure functions). */
 const HOST: Host = {
-  name: 'cloud-1', ssh: 'wst-cloud-1', instance: 'i-1', region: 'us-west-2', root: '/home/ubuntu', slots: new Map([['knottyyoga', ['k']]]),
+  name: 'cloud-1', ssh: 'wst-cloud-1', instance: 'i-1', region: 'us-west-2', root: '/home/ubuntu', slots: new Map([['knottyyoga', ['f']]]),
   pricePerHour: 0.4, diskPerMonth: 12, capUsd: 200, capUntil: '2027-01-03', use: 'when-local-full', autoStart: true, idleStopMinutes: 30,
-  awsProfile: 'wst-cloud', capFrom: '2026-12-21', diskSince: '', bootHours: 0, path: '',
+  market: 'spot', setUp: '2026-12-21 09:00', spentUsd: 0, path: '',
 };
 const WINDOWS = {
   WORKSTATION_WORK_VAULT: 'C:\\Users\\mason\\Documents\\Obsidian\\Agent Work',
@@ -44,7 +44,7 @@ describe('the path map', () => {
       ['C:\\Users\\mason\\Documents\\Obsidian\\Agent Work\\media\\Beta 12.4f\\run-1\\contact-sheet.jpg', '/home/ubuntu/Obsidian/Agent Work/media/Beta 12.4f/run-1/contact-sheet.jpg'],
       ['C:\\Users\\mason\\Documents\\Obsidian\\Knotty Yoga\\Claude\\Better using Claude.md', '/home/ubuntu/Obsidian/Knotty Yoga/Claude/Better using Claude.md'],
       ['C:\\Users\\mason\\AppData\\Local\\workstation_tools\\runs\\2026-12-21\\beta-1-build-1', '/home/ubuntu/wst-state/runs/2026-12-21/beta-1-build-1'],
-      ['C:\\Users\\mason\\wt\\ky\\k', '/home/ubuntu/wt/ky/k'],
+      ['C:\\Users\\mason\\wt\\ky\\f', '/home/ubuntu/wt/ky/f'],
       ['C:\\Users\\mason\\wt', '/home/ubuntu/wt'],
       [path.join(toolsDir(), 'workflow', 'settings', 'build.json'), '/home/ubuntu/workstation_tools/workflow/settings/build.json'],
     ];
@@ -52,8 +52,10 @@ describe('the path map', () => {
       expect(toRemote(HOST, local)).toBe(remote);
       expect(toLocal(HOST, remote)).toBe(local);
     }
-    expect(toRemote(HOST, 'c:\\users\\MASON\\wt\\ky\\k')).toBe('/home/ubuntu/wt/ky/k');
-    expect(toRemote(HOST, 'C:/Users/mason/wt/ky/k')).toBe('/home/ubuntu/wt/ky/k');
+    expect(toRemote(HOST, 'c:\\users\\MASON\\wt\\ky\\f')).toBe('/home/ubuntu/wt/ky/f');
+    expect(toRemote(HOST, 'C:/Users/mason/wt/ky/f')).toBe('/home/ubuntu/wt/ky/f');
+    // JSON's escaped backslashes are one separator.
+    expect(mapText(HOST, JSON.stringify({ run: 'C:\\Users\\mason\\wt\\ky\\f\\ui' }), 'toRemote')).toBe('{"run":"/home/ubuntu/wt/ky/f/ui"}');
   });
 
   it('leaves alone paths that only nearly match, and paths in no folder of the map', () => {
@@ -94,32 +96,46 @@ describe('the path map', () => {
 });
 
 describe('the host notes', () => {
-  it('reads each note in Hosts, its slots, and which slots are cloud slots', () => {
-    makeCloud(w, { name: 'cloud-1', letter: 'k' });
-    makeCloud(w, { name: 'cloud-2', letter: 'l', props: { use: 'first', auto_start: false } });
+  it('reads each note in Hosts with the properties cloudProvision writes, its slots, and which slots are cloud slots', () => {
+    makeCloud(w, { name: 'cloud-1', letter: 'f' });
+    makeCloud(w, { name: 'cloud-2', letter: 'g', props: { use: 'first', auto_start: false, market: 'on-demand', spent_usd: 3.25 } });
     fs.writeFileSync(path.join(w.vault, 'Hosts', 'Notes.md'), '# not a host\n');
     expect(loadHosts().map((h) => h.name)).toEqual(['cloud-1', 'cloud-2']);
-    expect(getHost('cloud-2')).toMatchObject({ ssh: 'wst-cloud-2', use: 'first', autoStart: false, capUsd: 200, capUntil: '2027-01-03', awsProfile: 'wst-cloud' });
-    expect(hostForSlot('app', 'l')?.name).toBe('cloud-2');
-    expect(isCloudSlot('app', 'k')).toBe(true);
+    expect(getHost('cloud-2')).toMatchObject({ ssh: 'wst-cloud-2', use: 'first', autoStart: false, market: 'on-demand', setUp: '2026-12-21 09:00', spentUsd: 3.25, capUsd: 200, capUntil: '2027-01-03', idleStopMinutes: 30 });
+    expect(hostForSlot('app', 'g')?.name).toBe('cloud-2');
+    expect(isCloudSlot('app', 'f')).toBe(true);
     expect(isCloudSlot('app', 'a')).toBe(false);
-    expect(isCloudSlot('other', 'k')).toBe(false);
+    expect(isCloudSlot('other', 'f')).toBe(false);
     expect(hostProblems()).toEqual([]);
-    expect([...parseSlots(['knottyyoga=k', 'server_components=k, knottyyoga=l'])]).toEqual([['knottyyoga', ['k', 'l']], ['server_components', ['k']]]);
+    expect([...parseSlots(['knottyyoga=f', 'server_components=f, knottyyoga=g'])]).toEqual([['knottyyoga', ['f', 'g']], ['server_components', ['f']]]);
+    expect([...parseSlots('knottyyoga=f g; other=h')]).toEqual([['knottyyoga', ['f', 'g']], ['other', ['h']]]);
   });
 
-  it("names a letter this machine's slots or merge slot use, a letter two hosts share, an unknown repo and the production profile", () => {
+  it("names a letter this machine's slots or merge slot use, a letter two hosts share, an unknown repo and a host not set up", () => {
     makeCloud(w, { name: 'cloud-1', letter: 'c' });
-    makeCloud(w, { name: 'cloud-2', letter: 'k' });
-    makeCloud(w, { name: 'cloud-3', letter: 'k', props: { aws_profile: 'knottyyoga-deploy' } });
+    makeCloud(w, { name: 'cloud-2', letter: 'f' });
+    makeCloud(w, { name: 'cloud-3', letter: 'f', props: { set_up: '' } });
     makeCloud(w, { name: 'cloud-4', repo: 'nothing', letter: 'm' });
     const problems = hostProblems();
     expect(problems).toContain("cloud-1: app slot c is one of this machine's (a to c, the last for merges).");
-    expect(problems).toContain("cloud-3: app slot k is also cloud-2's.");
-    expect(problems.some((p) => p.startsWith("cloud-3: aws_profile 'knottyyoga-deploy' is refused"))).toBe(true);
+    expect(problems).toContain("cloud-3: app slot f is also cloud-2's.");
+    expect(problems).toContain('cloud-3: not set up yet (`wst cloudSetup --host cloud-3` in a normal console).');
     expect(problems).toContain('cloud-4: slots names nothing, which has no repo note.');
-    expect(() => aws(getHost('cloud-3'), ['ec2', 'describe-instances'])).toThrow(/knottyyoga-deploy' is refused/);
     expect(hostsReport().filter((l) => l.startsWith('Problem:'))).toHaveLength(problems.length);
+  });
+
+  it('refuses the production profile and the default one by name, before running the AWS CLI', () => {
+    const cloud = makeCloud(w);
+    for (const profile of ['knottyyoga-deploy', 'default', 'other']) expect(() => aws(cloud.host(), ['ec2', 'describe-instances'], { profile })).toThrow(new RegExp(`'${profile}' is refused`));
+    expect(fs.existsSync(cloud.awsLog)).toBe(false);
+  });
+
+  it("maps a library's checkout here to its clone on the host (repos/<name>)", () => {
+    const here = path.join(w.root, 'server_components');
+    fs.writeFileSync(path.join(w.vault, 'Repos', 'server_components.md'), ['---', 'fileClass: Repo', 'short_name: hw', `folder: ${JSON.stringify(here)}`, 'slots: 1', '---', ''].join('\n'));
+    const cloud = makeCloud(w);
+    expect(toRemote(cloud.host(), path.join(here, 'database_server', 'x.sql'))).toBe(`${cloud.root}/repos/server_components/database_server/x.sql`);
+    expect(toLocal(cloud.host(), `${cloud.root}/repos/server_components`)).toBe(here);
   });
 });
 
@@ -149,7 +165,7 @@ describe('ssh', () => {
 
   it('git pushes to and fetches from the host\'s clone through the same ssh (GIT_SSH_COMMAND)', () => {
     const cloud = makeCloud(w);
-    const clone = `${cloud.root}/wt/ky/k`;
+    const clone = `${cloud.root}/wt/ky/f`;
     w.git(w.root, 'clone', '--quiet', w.repo, clone);
     w.git(clone, 'config', 'receive.denyCurrentBranch', 'updateInstead');
     const env = { ...process.env, GIT_SSH_COMMAND: gitSshCommand() };
@@ -166,54 +182,84 @@ describe('ssh', () => {
 });
 
 describe('starting a host', () => {
-  it('starts a stopped host with the cloud profile and region, then waits for ssh', () => {
+  const accountOk = (): string => '222222222222';
+
+  it('checks the account, starts a stopped host with the cloud profile and region, then waits for ssh', () => {
     const cloud = makeCloud(w);
     cloud.down();
-    expect(startHost(cloud.host(), { pollMs: 50, waitMs: 5_000 })).toEqual({ ok: true, why: '' });
+    let checked = 0;
+    expect(startHost(cloud.host(), { checkAccount: () => { checked++; return accountOk(); }, pollMs: 50, waitMs: 5_000 })).toEqual({ ok: true, why: '' });
+    expect(checked).toBe(1);
     const calls = fs.readFileSync(cloud.awsLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     expect(calls).toEqual([['ec2', 'start-instances', '--instance-ids', 'i-cloud10000', '--region', 'us-west-2', '--profile', 'wst-cloud', '--output', 'json']]);
   });
 
+  it("starts nothing when the account check refuses (the profile reaches production)", () => {
+    const cloud = makeCloud(w);
+    cloud.down();
+    const r = startHost(cloud.host(), { checkAccount: () => { throw new Error('The profile wst-cloud reaches account 111111111111, which is the production account.'); }, pollMs: 50, waitMs: 1_000 });
+    expect(r).toEqual({ ok: false, why: "cloud-1 wasn't started: The profile wst-cloud reaches account 111111111111, which is the production account." });
+    expect(fs.existsSync(cloud.awsLog)).toBe(false);
+  });
+
   it("says why when AWS refuses, and doesn't call AWS for a running host or one with auto_start off", () => {
     const cloud = makeCloud(w);
-    expect(startHost(cloud.host()).ok).toBe(true);
+    expect(startHost(cloud.host(), { checkAccount: accountOk }).ok).toBe(true);
     expect(fs.existsSync(cloud.awsLog)).toBe(false);
     cloud.down();
     process.env.WST_FAKE_AWS_FAIL = 'no spot capacity';
     try {
-      const r = startHost(cloud.host(), { pollMs: 50, waitMs: 1_000 });
+      const r = startHost(cloud.host(), { checkAccount: accountOk, pollMs: 50, waitMs: 1_000 });
       expect(r.ok).toBe(false);
       expect(r.why).toMatch(/^AWS wouldn't start cloud-1: .*no spot capacity/);
     } finally {
       delete process.env.WST_FAKE_AWS_FAIL;
     }
-    const off = makeCloud(w, { name: 'cloud-2', letter: 'l', props: { auto_start: false } });
+    const off = makeCloud(w, { name: 'cloud-2', letter: 'g', props: { auto_start: false } });
     off.down();
-    expect(startHost(off.host())).toEqual({ ok: false, why: "cloud-2 doesn't answer, and auto_start is off in its note." });
+    expect(startHost(off.host(), { checkAccount: accountOk })).toEqual({ ok: false, why: "cloud-2 doesn't answer, and auto_start is off in its note." });
+  });
+
+  it('gives ssh only -o options, then the alias: the shape both ssh stand-ins read', () => {
+    const cloud = makeCloud(w);
+    const args = sshArgs(cloud.host(), { forwardPort: 40123 });
+    expect(args.slice(-1)).toEqual(['wst-cloud-1']);
+    for (let i = 0; i < args.length - 1; i += 2) expect(args[i]).toBe('-o');
+    expect(args).toContain('RemoteForward=127.0.0.1:40123 127.0.0.1:40123');
+    expect(args).toContain('ServerAliveInterval=15');
   });
 });
 
 describe('the cap', () => {
-  it('counts boot hours times the price, and the disk by each day begun', () => {
-    const cloud = makeCloud(w, { props: { boot_hours: 10, disk_since: '2026-12-22' } });
+  it('counts boot hours times the price, and the disk by each day begun from the first boot', () => {
+    const cloud = makeCloud(w);
     // 10 h x 0.40 = 4.00; 22nd, 23rd and part of the 24th: 3 days x 12 x 12 / 365 = 1.18.
-    expect(hostSpent(cloud.host(), new Date(2026, 11, 24, 10))).toBeCloseTo(5.18, 2);
-    expect(cloudSpent(new Date(2026, 11, 24, 10))).toEqual({ usd: 5.18, byHost: { 'cloud-1': 5.18 } });
+    const hours = { hours: 10, since: new Date(2026, 11, 22, 9).toISOString(), at: '' };
+    expect(hostSpent(cloud.host(), hours, new Date(2026, 11, 24, 10))).toBeCloseTo(5.18, 2);
+    expect(cloudSpent(new Date(2026, 11, 24, 10), loadHosts(), { 'cloud-1': hours })).toEqual({ usd: 5.18, byHost: { 'cloud-1': 5.18 } });
+    // Nothing heard from the host yet: its note's spent_usd stands.
+    const noted = makeCloud(w, { name: 'cloud-2', letter: 'g', props: { spent_usd: 7.5 } });
+    expect(hostSpent(noted.host(), undefined)).toBe(7.5);
   });
 
   it('is under the cap, then at it across hosts together, and refuses after cap_until', () => {
-    makeCloud(w, { name: 'cloud-1', letter: 'k', props: { boot_hours: 200 } });
-    makeCloud(w, { name: 'cloud-2', letter: 'l', props: { boot_hours: 200 } });
+    makeCloud(w, { name: 'cloud-1', letter: 'f' });
+    makeCloud(w, { name: 'cloud-2', letter: 'g' });
     const at = new Date(2026, 11, 26, 12);
+    recordHours(getHost('cloud-1'), { hours: 200, since: '' }, at);
+    recordHours(getHost('cloud-2'), { hours: 200, since: '' }, at);
     // 80 + 80 of 200: under.
     expect(underCap(at)).toEqual({ ok: true });
-    recordHours(getHost('cloud-2'), 300, at);
+    expect(recordHours(getHost('cloud-2'), { hours: 300, since: '' }, at)).toBe(120);
     // 80 + 120 = 200: at the cap.
     const full = underCap(at);
     expect(full.ok).toBe(false);
     expect(full.why).toBe('The cloud slots have spent about 200.00 USD of their 200 USD cap (to 2027-01-03), so no cloud slot starts until the cap is raised in the host notes.');
-    expect(fs.readFileSync(getHost('cloud-2').path, 'utf8')).toMatch(/^boot_hours: 300\nhours_at: 2026-12-26T12:00:00\nspent_usd: 120$/m);
-    recordHours(getHost('cloud-2'), 1, at);
+    // The note gets spent_usd only; the hours stay in the kernel's state.
+    expect(fs.readFileSync(getHost('cloud-2').path, 'utf8')).toMatch(/^spent_usd: 120$/m);
+    expect(fs.readFileSync(getHost('cloud-2').path, 'utf8')).not.toMatch(/hours/);
+    expect(readHours()['cloud-2']).toMatchObject({ hours: 300 });
+    recordHours(getHost('cloud-2'), { hours: 1, since: '' }, at);
     expect(underCap(new Date(2027, 0, 3, 23, 0)).ok).toBe(true);
     const after = underCap(new Date(2027, 0, 4, 0, 1));
     expect(after).toEqual({ ok: false, why: 'The cloud cap ran until 2027-01-03: set a new cap_until and cap_usd in the host notes to use the cloud slots again.' });
@@ -221,8 +267,8 @@ describe('the cap', () => {
 
   it("holds the smallest cap of the notes, and refuses with no host notes", () => {
     expect(underCap()).toEqual({ ok: false, why: 'There are no host notes in Hosts.' });
-    makeCloud(w, { name: 'cloud-1', letter: 'k', props: { boot_hours: 30 } });
-    makeCloud(w, { name: 'cloud-2', letter: 'l', props: { cap_usd: 10 } });
+    makeCloud(w, { name: 'cloud-1', letter: 'f', props: { spent_usd: 12 } });
+    makeCloud(w, { name: 'cloud-2', letter: 'g', props: { cap_usd: 10 } });
     expect(underCap(new Date(2026, 11, 26)).why).toMatch(/about 12\.00 USD of their 10 USD cap/);
   });
 });
