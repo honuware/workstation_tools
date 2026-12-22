@@ -223,6 +223,7 @@ function apiTransport(): Transport {
 }
 
 const CREATE_TIMEOUT_MS = 10 * 60_000;
+const LOOK_FOR_MS = 30 * 60_000;
 
 /** A send whose answer didn't come in time: the batch may have been made all the same. */
 const mayHaveGone = (e: unknown): boolean => e instanceof Anthropic.APIConnectionTimeoutError || /timed out/i.test(String((e as Error)?.message ?? ''));
@@ -330,7 +331,7 @@ export function sendingMark(key: string): string {
  */
 async function sendOnce(mark: string, requests: BuiltRequest[], t: Transport = transport()): Promise<string> {
   fs.mkdirSync(path.dirname(mark), { recursive: true });
-  fs.writeFileSync(mark, JSON.stringify({ at: localStamp(), since: new Date().toISOString(), requests: requests.length }));
+  fs.writeFileSync(mark, JSON.stringify({ at: localStamp(), since: now().toISOString(), requests: requests.length }));
   try {
     return await t.send(requests);
   } catch (e) {
@@ -363,6 +364,9 @@ export async function sendBatch(purpose: Purpose, item: string, planned: Planned
       // Timed out, or a tick stopped while sending: a batch it made is taken as this request's, and nothing is sent again.
       const since = new Date(String(mark.since ?? ''));
       const found = Number.isNaN(since.getTime()) ? null : await transport().find(since, planned.length, allRecords().map((r) => r.id));
+      // The API can make a big batch minutes after its send timed out (12/21: eight minutes), so it is looked for again
+      // for half an hour before it is taken as lost; it is never sent again either way.
+      if (!found && at.getTime() - since.getTime() < LOOK_FOR_MS) throw new Error(`its send timed out at ${displayTime(since)}, and the batch it may have made is looked for again before anything is sent`);
       if (!found) return { record: null, why: 'a tick was stopped while sending it, so it may have gone already; it is not sent twice' };
       record = recordSent(found, purpose, item, planned, at);
       fs.writeFileSync(intent, JSON.stringify({ at: localStamp(), id: found }));

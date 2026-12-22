@@ -216,6 +216,23 @@ describe('a tick stopped while sending', () => {
     expect(list(getItem(ITEM), 'batches')).toContain('msgbatch_fake_001');
     expect(shots()).toEqual([]);
   });
+
+  it('looks for a batch a timed-out send may yet make for half an hour, then takes it as lost, and never sends it again', async () => {
+    waitingForDesign();
+    queueDue('screenshots', ITEM);
+    fs.mkdirSync(fake, { recursive: true });
+    fs.writeFileSync(path.join(fake, 'timeout-next'), '');
+    await sendDue(later(1));
+    // Not made yet: the API can make it minutes later.
+    for (const f of fs.readdirSync(fake).filter((x) => x.endsWith('.requests.jsonl'))) fs.renameSync(path.join(fake, f), path.join(fake, `${f}.unmade`));
+    const shots = (): unknown[] => dueRequests().filter((d) => d.due.purpose === 'screenshots');
+    expect((await sendDue(later(12))).join('\n')).toMatch(/screenshots for Beta 1 not sent: its send timed out .* looked for again/);
+    expect(shots()).toHaveLength(1);
+    expect(allRecords().filter((r) => r.purpose === 'screenshots')).toEqual([]);
+    expect((await sendDue(later(35))).join('\n')).toMatch(/screenshots for Beta 1 not sent: .*it is not sent twice/);
+    expect(shots()).toEqual([]);
+    expect(allRecords().filter((r) => r.purpose === 'screenshots')).toEqual([]);
+  });
 });
 
 describe('a design stage waiting on batches', () => {
