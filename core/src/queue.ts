@@ -402,7 +402,7 @@ export function runGates(names: string[], o: { stream?: string; filter?: string;
     counted = true;
     const gate = defs.get(name)!;
     const running = !host && process.platform === 'win32' && gate.lang === 'bat' && gate.script.includes(':programs') ? runningFromBuild(catalog, gate, settings) : [];
-    const script = fillScript(catalog, gate, onHost, { filter: o.filter, running, ...(host ? { tools: toRemote(host, toolsDir()) } : {}) });
+    const script = fillScript(catalog, gate, onHost, { filter: o.filter, running, ...(host ? { tools: toRemote(host, toolsDir()), onHost: true } : {}) });
     print(`[${displayTime().split(' ').slice(1).join(' ')}] ${gate.label} for ${settings.name}: queued${host ? ` on ${host.name}` : ''}, priority ${priorityName(priority)}`);
     const limit = jobMinutes(name);
     const run = host

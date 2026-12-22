@@ -94,12 +94,13 @@ describe('choosing a cloud slot (design 4.3.1)', () => {
 function addGates(): void {
   fs.appendFileSync(path.join(w.vault, 'Repos', 'app.md'), [
     '', '### The gates', '', '| Gate | Result label | Notes |', '|---|---|---|',
-    '| `app-linux` | `app Linux` | |', '| `app-win` | `app Windows` | |', '| `app-docs` | `app docs` | |', '| `app-slow` | `app slow` | |', '',
+    '| `app-linux` | `app Linux` | |', '| `app-win` | `app Windows` | |', '| `app-docs` | `app docs` | |', '| `app-slow` | `app slow` | |', '| `app-cpus` | `app cpus` | |', '',
     '#### app-linux', '', '```bat', '@echo off', 'echo [  PASSED  ] 3 tests.', '```', '',
     '```sh', "echo 'built in {repo_folder} with {tools_folder}/queue/linux'", "echo '[  PASSED  ] 3 tests.'", "echo '[==========] 3 tests from 1 test suite ran. (1 ms total)'", '```', '',
     '#### app-win', '', '```bat', '@echo off', 'echo windows', '```', '',
     '#### app-docs', '', '```bat', '@echo off', 'echo docs', '```', '',
     '#### app-slow', '', '```sh', 'sleep 6', "echo '[  PASSED  ] 3 tests.'", '```', '',
+    '#### app-cpus', '', '```sh', 'echo "cpus {cpus} cpuset {cpuset}"', '```', '',
   ].join('\n'));
 }
 
@@ -129,6 +130,20 @@ describe("a cloud slot's gates (design 3.5.2, 4.7)", () => {
     const s = streamSettings(null);
     const filled = fillScript(c, gateForCloud(linux, 'cloud-1'), settingsOnHost(s, (p) => toRemote(cloud.host(), p)), { tools: toRemote(cloud.host(), toolsDir()) });
     expect(filled).toContain(`built in ${cloud.root}/Obsidian/repo with ${cloud.root}/workstation_tools/queue/linux`);
+  });
+
+  it("ask docker for no more CPUs than the host has (12/22: a c7i.2xlarge has 8, and --cpuset-cpus=0-11 was refused)", () => {
+    addGates();
+    const c = loadGates();
+    const s = streamSettings(null);
+    const gate = gateForCloud(c.gates.get('app-cpus')!, 'cloud-1');
+    const filled = fillScript(c, gate, settingsOnHost(s, (p) => toRemote(cloud.host(), p)), { tools: toRemote(cloud.host(), toolsDir()), onHost: true });
+    expect(filled).not.toContain('0-11');
+    const out = spawnSync('bash', ['-c', filled.replace(/\$\(nproc\)/g, '8')], { encoding: 'utf8' }).stdout;
+    expect(out.trim()).toBe('cpus 8 cpuset 0-7');
+    const many = spawnSync('bash', ['-c', filled.replace(/\$\(nproc\)/g, '16')], { encoding: 'utf8' }).stdout;
+    expect(many.trim()).toBe('cpus 12 cpuset 0-11');
+    expect(fillScript(c, gate, s)).toContain('cpus 12 cpuset 0-11');
   });
 
   it('run on the host from the shadow, with the results line here; a host lost during one is given back, with no result', () => {

@@ -239,6 +239,12 @@ export interface FillOptions {
   running?: string[];
   /** workstation_tools' folder where the script runs: a cloud slot's host's own copy (`<root>/workstation_tools`). */
   tools?: string;
+  /**
+   * The script runs on a cloud slot's host, whose CPU count isn't this machine's: {cpus} and {cpuset} take the
+   * stream's cpus or the host's own (nproc), whichever is fewer. A c7i.2xlarge has 8, and docker refused
+   * --cpuset-cpus=0-11 there (12/22).
+   */
+  onHost?: boolean;
 }
 
 /**
@@ -255,6 +261,9 @@ export function gateForCloud(gate: GateDef, host: string): GateDef {
 export function settingsOnHost(s: StreamSettings, map: (p: string) => string): StreamSettings {
   return { ...s, file: s.file ? map(s.file) : null, repos: Object.fromEntries(Object.entries(s.repos).map(([k, v]) => [k, map(v)])) };
 }
+
+/** A shell expression for the host's CPU count, at most `cpus`. */
+export const hostCpus = (cpus: number): string => `$(( $(nproc) < ${cpus} ? $(nproc) : ${cpus} ))`;
 
 /** The script with its placeholders filled in and the machine's two rules applied; a placeholder with no value is an error. */
 export function fillScript(catalog: Catalog, gate: GateDef, s: StreamSettings, o: FillOptions = {}): string {
@@ -280,8 +289,8 @@ export function fillScript(catalog: Catalog, gate: GateDef, s: StreamSettings, o
     asan_volume: volume(`${baseKey}-asan`),
     npm_cache_volume: volume('npm-cache'),
     npm_cache: volume('npm-cache'),
-    cpus: String(s.cpus),
-    cpuset: `0-${s.cpus - 1}`,
+    cpus: o.onHost ? hostCpus(s.cpus) : String(s.cpus),
+    cpuset: o.onHost ? `0-$((${hostCpus(s.cpus)} - 1))` : `0-${s.cpus - 1}`,
     stream: s.name,
     container: containerName(gate.name, s.name),
     tools_folder: tools,
