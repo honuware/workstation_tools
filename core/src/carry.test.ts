@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { carryStrayBranches, strayBranches } from './carry.ts';
+import { carryStrayBranches, nameSafe, strayBranches } from './carry.ts';
 import { runCheck } from './checks.ts';
 import { close } from './closers.ts';
 import { getItem, getRepo, list, listItems, prop, signedOff, slotPlace } from './items.ts';
@@ -200,5 +200,33 @@ describe("an app item's own honuware commits", () => {
     expect(prop(item('Beta 1 hw commits'), 'branch')).toBe('claude/hw/beta-1');
     expect(prop(item(`${CARRY} 2`), 'branch')).toBe('claude/hw/beta-1-breakit-fix');
     expect(list(item('Beta 1'), 'depends_on').map(linkTarget)).toEqual(['Beta 1 hw', CARRY, 'Beta 1 hw commits', `${CARRY} 2`]);
+  });
+  it("carries a branch whose suffix an item's name can't have, and reports and skips one it can't carry rather than stop the tick", () => {
+    vamp12();
+    // Git allows a `/` in a branch name; an item's name can't have one.
+    w.git(lib, 'checkout', '--quiet', '-b', 'claude/hw/beta-1-design-fix/round-2', 'master');
+    w.commit(lib, 'round2.txt', 'round 2\n', 'Round 2 in honuware');
+    // A branch with no history in common with the library's main branch has no merge-base.
+    w.git(lib, 'checkout', '--quiet', '--orphan', 'claude/hw/beta-1-orphan');
+    w.commit(lib, 'orphan.txt', 'orphan\n', 'No common history');
+    w.git(lib, 'checkout', '--quiet', '-f', 'master');
+    let out: string[] = [];
+    expect(() => (out = withLock(() => carryStrayBranches()))).not.toThrow();
+    expect(out).toHaveLength(3);
+    expect(out[0]).toMatch(new RegExp(`^carried Beta 1's 1 honuware commit\\(s\\) on claude/hw/beta-1-breakit-fix: ${CARRY} merges`));
+    expect(out[1]).toMatch(/^carried Beta 1's 1 honuware commit\(s\) on claude\/hw\/beta-1-design-fix\/round-2: Beta 1 hw design-fix-round-2 merges/);
+    expect(out[2]).toMatch(/^couldn't carry Beta 1's 1 honuware commit\(s\) on claude\/hw\/beta-1-orphan: git merge-base/);
+    expect(prop(item('Beta 1 hw design-fix-round-2'), 'branch')).toBe('claude/hw/beta-1-design-fix/round-2');
+    expect(listItems().some((i) => i.name === 'Beta 1 hw orphan')).toBe(false);
+    expect(list(item('Beta 1'), 'depends_on').map(linkTarget)).toEqual(['Beta 1 hw', CARRY, 'Beta 1 hw design-fix-round-2']);
+    // The next tick reports it again, and nothing more is made.
+    expect(withLock(() => carryStrayBranches())).toEqual([expect.stringMatching(/^couldn't carry .* claude\/hw\/beta-1-orphan/)]);
+  });
+
+  it("makes a suffix one an item's name can have", () => {
+    expect(nameSafe('breakit-fix/round-2')).toBe('breakit-fix-round-2');
+    expect(nameSafe('a"b<c>d|e')).toBe('a-b-c-d-e');
+    expect(nameSafe('/x/')).toBe('x');
+    expect(nameSafe('')).toBe('');
   });
 });

@@ -57,6 +57,14 @@ export function strayBranches(item: Item, items: Item[] = listItems()): StrayBra
 }
 
 /**
+ * A branch suffix as a work item's name can have it: git allows `/`, `"`, `<`, `>` and `|` in a branch name, and an
+ * item's name can't have them (`breakit-fix/round-2` is `breakit-fix-round-2`).
+ */
+export function nameSafe(suffix: string): string {
+  return suffix.replace(/[\\/:*?"<>|]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+/**
  * The tick's step: each signed-off item with no open tweaks whose own library branches hold commits that aren't
  * merged gets an item of the library for each, which it then depends on. Under the caller's lock.
  */
@@ -73,7 +81,15 @@ export function carryStrayBranches(dry = false): string[] {
         out.push(`would carry ${what}: an item of ${lib.name} that merges first`);
         continue;
       }
-      const name = createCarryItem(item, lib, s.branch, s.suffix || 'commits');
+      // One branch the kernel can't carry (no common history with the library's main branch, say) is that item's
+      // news, not the tick's end: the rest still carry, and the tick goes on to the dispatcher.
+      let name: string;
+      try {
+        name = createCarryItem(item, lib, s.branch, nameSafe(s.suffix) || 'commits');
+      } catch (e) {
+        out.push(`couldn't carry ${what}: ${e instanceof Error ? e.message : String(e)}`);
+        continue;
+      }
       const now = getItem(item.name);
       writeItem(now, { depends_on: [...list(now, 'depends_on'), `[[${name}]]`] }, 'createTask');
       out.push(`carried ${what}: ${name} merges them first, and ${item.name}'s merge pins them`);
