@@ -1212,6 +1212,36 @@ describe('findings (C6)', () => {
     expect(item(upper).props).toMatchObject({ stage: 'build', base: 'claude/ky/beta-1' });
   });
 
+  it('waits to build on two unmerged same-repo items until one has merged, then builds on the other (12/21, VAMP 21)', () => {
+    for (const b of ['claude/ky/beta-1', 'claude/ky/beta-2']) {
+      w.git(w.repo, 'checkout', '--quiet', '-b', b, 'master');
+      w.commit(w.repo, `${b.slice(-6)}.txt`, 'x\n', `The ${b} item`);
+    }
+    w.git(w.repo, 'checkout', '--quiet', 'master');
+    const one = task('Beta 1');
+    const two = task('Beta 2');
+    const upper = task('Beta 3', '--depends-on', one, '--depends-on', two);
+    const set = (n: string, v: Record<string, unknown>): void => withLock(() => writeText(item(n).path, setProperties(fs.readFileSync(item(n).path, 'utf8'), v as never)));
+    set(one, { status: 'for-you', stage: 'design', stage_state: 'done', signed_off: true, branch: 'claude/ky/beta-1', slot: '', holds: [] });
+    set(two, { status: 'for-you', stage: 'design', stage_state: 'done', signed_off: true, branch: 'claude/ky/beta-2', slot: '', holds: [] });
+    expect(() => dispatchAgent(args(upper, '--no-start'))).toThrow(/waits for Beta 1 or Beta 2 to merge/);
+    expect(prop(item(upper), 'branch')).toBe('');
+    w.git(w.repo, 'merge', '--quiet', '--no-ff', '-m', 'Beta 1', 'claude/ky/beta-1');
+    set(one, { status: 'completed' });
+    dispatchAgent(args(upper, '--base', 'claude/ky/beta-2', '--no-start'));
+    expect(item(upper).props).toMatchObject({ stage: 'build', base: 'claude/ky/beta-2' });
+  });
+
+  it("refuses 'waits for Mason' for a signed-off item with nothing open: it's the merge's (12/21, VAMP 26)", () => {
+    const name = task('Beta 1');
+    const set = (v: Record<string, unknown>): void => withLock(() => writeText(item(name).path, setProperties(fs.readFileSync(item(name).path, 'utf8'), v as never)));
+    set({ status: 'for-you', stage: 'design', stage_state: 'done', signed_off: true });
+    expect(() => recordDecision(args('--item', name, '--waiting', 'waits for Mason (review)'))).toThrow(/--stage merge/);
+    expect(recordDecision(args('--item', name, '--waiting', 'signed off; merges after Beta 2'))[0]).toMatch(/merges after Beta 2/);
+    set({ signed_off: false });
+    expect(recordDecision(args('--item', name, '--waiting', 'waits for Mason (review)'))[0]).toMatch(/waits for Mason/);
+  });
+
   it('replays a break-it finding in the slot break it ran in, unless another item has taken it since', () => {
     const name = task('Beta 1');
     const folder = w.slot('a');

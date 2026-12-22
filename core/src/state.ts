@@ -572,9 +572,14 @@ export function dispatchAgent(args: Args): string[] {
     if (!prop(item, 'branch')) {
       const project = getProject(linkTarget(item.props.project));
       values.branch = `claude/${project.shortName}/${itemSlug(item.name)}`;
-      const stackedOn = list(item, 'depends_on')
+      const stackable = list(item, 'depends_on')
         .map((d) => items.find((i) => i.name === linkTarget(d)))
-        .find((d) => d && prop(d, 'status') !== 'completed' && prop(d, 'branch') && linkTarget(d.props.repo) === repo.name);
+        .filter((d): d is Item => !!d && prop(d, 'status') !== 'completed' && !!prop(d, 'branch') && linkTarget(d.props.repo) === repo.name);
+      // Two unmerged ones: a branch has one base, so it waits until one of them has merged (12/21, VAMP 21 on
+      // VAMP 26 and VAMP 12, both signed off), and then builds on the other.
+      const open = stackable.filter((d) => !!revParse(repo.folder, `refs/heads/${prop(d, 'branch')}`) && !isAncestor(repo.folder, `refs/heads/${prop(d, 'branch')}`, `refs/heads/${repo.main}`));
+      if (open.length > 1) throw new Refusal(`${item.name} waits for ${open.map((d) => d.name).join(' or ')} to merge: it builds on two unmerged branches (${open.map((d) => prop(d, 'branch')).join(', ')}), and a branch has one base.`);
+      const stackedOn = stackable[0];
       // The dispatcher names the base (R5); without it, the one unmerged item it depends on, else the main branch.
       // Named, it must be that item's branch: built on the main branch, the item has none of what it builds on, and
       // its build can't change base (12/21, VAMP 26 started on master while VAMP 13, its base, was still in review).
@@ -756,6 +761,10 @@ export function recordDecision(args: Args): string[] {
     return withLock(() => {
       const item = getItem(name);
       if (prop(item, 'stage_state') === 'running') return [`${name} is running its ${prop(item, 'stage')}: no waiting reason needed, nothing recorded`];
+      // Signed off with nothing open, it's the merge's (dispatcher.R4), not Mason's: VAMP 26 sat two hours as
+      // "waits for Mason (review)" (12/21). Try the merge; the kernel's refusal is the reason.
+      if (prop(item, 'status') === 'for-you' && asBool(item.props.signed_off) && !openTweaks(item).length && /^waits for mason\b/i.test(flag(args, 'waiting')))
+        throw new Refusal(`${name} is signed off with no open tweaks: it waits for its merge, not for Mason. Dispatch it with --stage merge, and record the kernel's refusal if it gives one (dispatcher.R4).`);
       // The same wait keeps its start, and so does a wait on a batch however it's worded: the hour it may hold others up runs from there.
       const same = prop(item, 'waiting_since') && (prop(item, 'waiting') === flag(args, 'waiting') || prop(item, 'status') === 'waiting-batch');
       writeItem(item, { waiting: flag(args, 'waiting'), waiting_since: same ? prop(item, 'waiting_since') : localStamp() });
