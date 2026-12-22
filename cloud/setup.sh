@@ -70,7 +70,7 @@ install_packages() {
   apt_install ca-certificates curl gnupg git ffmpeg tar jq
   if [ ! -f "$ETC/apt/sources.list.d/docker.list" ]; then
     say "Docker's apt repository"
-    $SUDO install -m 0755 -d "$ETC/apt/keyrings"
+    $SUDO install -m 0755 -d "$ETC/apt/keyrings" "$ETC/apt/sources.list.d"
     $SUDO curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o "$ETC/apt/keyrings/docker.asc"
     $SUDO chmod a+r "$ETC/apt/keyrings/docker.asc"
     local codename
