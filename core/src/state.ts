@@ -359,6 +359,17 @@ export function makeSlot(repo: Repo, folder: string): void {
 /** The library whose apps can build on an unmerged branch of it (co-dev). */
 const CO_DEV_REPO = 'server_components';
 
+/**
+ * The library commits the app's main branch pins (a full commit id on a `GIT_TAG` or `…_PIN` line of a CMakeLists.txt)
+ * that `branch` in the library doesn't have. One the library doesn't know is left out: nothing can be told about it.
+ */
+export function pinsMissing(app: Repo, library: Repo, branch: string): string[] {
+  const r = git(app.folder, 'grep', '-h', '-E', '(GIT_TAG|_PIN)', `refs/heads/${app.main}`, '--', '*CMakeLists.txt');
+  if (r.code !== 0) return [];
+  const pins = [...new Set(r.stdout.match(/\b[0-9a-f]{40}\b/g) ?? [])];
+  return pins.filter((p) => !!revParse(library.folder, p) && !!revParse(library.folder, `refs/heads/${branch}`) && !isAncestor(library.folder, p, `refs/heads/${branch}`));
+}
+
 /** Puts the library's slot on the branch an app is built on, detached: the app's stages read it and never change it. */
 export function placeLibrary(library: Repo, slot: string, branch: string): void {
   const { folder } = slotPlace(library, slot);
@@ -568,6 +579,16 @@ export function dispatchAgent(args: Args): string[] {
         library = inherited;
       }
       if (!optionOfIt && !isBuilt(dep)) throw new Refusal(`${item.name} is built on ${d}, which hasn't been built yet.`);
+    }
+    // The library branch must hold what the app's main branch is pinned to: built from an older library master, the
+    // app's own main branch doesn't compile on it (12/22, the email-change fix: master called a honuware function
+    // from 59d8325, which its hw half, branched at a46fe37, didn't have). The library half is restacked first (R3).
+    if (library && plan.stage !== 'merge') {
+      const missing = pinsMissing(repo, getRepo(CO_DEV_REPO), library);
+      if (missing.length) {
+        const half = items.find((i) => linkTarget(i.props.repo) === CO_DEV_REPO && prop(i, 'branch') === library);
+        throw new Refusal(`${item.name} builds on ${library}, which lacks ${missing.map((m) => m.slice(0, 7)).join(', ')}: ${repo.main} pins it. ${half ? half.name : 'Its library half'} needs a restack onto ${getRepo(CO_DEV_REPO).main} first (dispatcher.R3).`);
+      }
     }
 
     const values: Record<string, PropertyValue> = { ...(putBack ? STAGE_BUDGETS : {}), ...plan.values, status: plan.status, stage: plan.stage, stage_state: 'running', waiting: '', waiting_since: '', blocked_reason: '', not_before: '' };

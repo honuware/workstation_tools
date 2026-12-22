@@ -1181,6 +1181,31 @@ describe('findings (C6)', () => {
     expect(prop(item(app), 'honuware_branch')).toBe('');
   });
 
+  it("waits to build an app on a library half that lacks what the app's main branch pins (12/22, the email-change fix)", () => {
+    const library = path.join(w.root, 'library');
+    w.git(w.root, 'clone', '--quiet', w.repo, library);
+    const note = fs.readFileSync(path.join(w.vault, 'Repos', 'app.md'), 'utf8');
+    fs.writeFileSync(path.join(w.vault, 'Repos', 'server_components.md'), note.replace(/^folder: .*$/m, `folder: ${JSON.stringify(library)}`).replace('short_name: ky', 'short_name: hw').replace(/^# app$/m, '# server_components'));
+    w.git(library, 'checkout', '--quiet', '-b', 'claude/hw/beta-1-hw');
+    w.commit(library, 'csv.txt', 'csv\n', 'The library half');
+    w.git(library, 'checkout', '--quiet', 'master');
+    w.commit(library, 'merge_rules.h', 'rules\n', 'A function the app now calls');
+    const pin = w.git(library, 'rev-parse', 'HEAD').trim();
+    w.commit(w.repo, 'CMakeLists.txt', `set(APP_HONUWARE_PIN ${pin})\n`, 'The app is pinned past the library half');
+    const half = task('Beta 1 hw');
+    const app = task('Beta 1', '--depends-on', half);
+    const set = (n: string, v: Record<string, unknown>): void => withLock(() => writeText(item(n).path, setProperties(fs.readFileSync(item(n).path, 'utf8'), v as never)));
+    set(half, { repo: '[[server_components]]', status: 'for-you', stage: 'fix', stage_state: 'done', branch: 'claude/hw/beta-1-hw', base: 'master' });
+    expect(() => dispatchAgent(args(app, '--no-start'))).toThrow(new RegExp(`lacks ${pin.slice(0, 7)}: master pins it\\. Beta 1 hw needs a restack onto master first`));
+    expect(prop(item(app), 'stage')).toBe('');
+    // Restacked onto the library's master, the half has the pin, and the app builds on it.
+    w.git(library, 'checkout', '--quiet', 'claude/hw/beta-1-hw');
+    w.git(library, 'rebase', '--quiet', 'master');
+    w.git(library, 'checkout', '--quiet', 'master');
+    dispatchAgent(args(app, '--no-start'));
+    expect(item(app).props).toMatchObject({ stage: 'build', honuware_branch: 'claude/hw/beta-1-hw' });
+  });
+
   it("builds an item stacked on a co-dev item on that item's library branch too (12/17, VAMP 5)", () => {
     const library = path.join(w.root, 'library');
     w.git(w.root, 'clone', '--quiet', w.repo, library);

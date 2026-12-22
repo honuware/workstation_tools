@@ -405,7 +405,7 @@ As many slots as the repo note's `slots` says: `a`, `b` and `c` for Knotty Yoga 
 
 Letters run `a` to `m`: this machine's slots and the merges' letter first (`a` to `e` for Knotty Yoga), then the cloud slots' (`f` to `m`, each named in a host note; **Cloud slots**). A cloud slot's numbers come from the same table, on its host.
 
-An app item that depends on a library item (`server_components`) starts once that item has been reviewed, and is built on its branch (co-dev): `dispatchAgent` sets `honuware_branch` and puts the library's slot of the same letter on it. The library half waits in `Active` until the app half is ready, so both come to Mason together, with the app half's recording. He signs off both; the library merges first, and the app's merge moves its pin to it. A library item that has already merged is used by its pin, which the build moves.
+An app item that depends on a library item (`server_components`) starts once that item has been reviewed, and is built on its branch (co-dev): `dispatchAgent` sets `honuware_branch` and puts the library's slot of the same letter on it. The library half waits in `Active` until the app half is ready, so both come to Mason together, with the app half's recording. He signs off both; the library merges first, and the app's merge moves its pin to it. A library item that has already merged is used by its pin, which the build moves. The library branch must hold what the app's main branch pins (a commit on a `GIT_TAG` or `…_PIN` line): `dispatchAgent` refuses the app half's stages until it does, and the dispatcher restacks the library half onto its main branch first (`dispatcher.R3`; 12/22, an app master that called a honuware function its hw half was branched before).
 
 ## Cloud slots
 
