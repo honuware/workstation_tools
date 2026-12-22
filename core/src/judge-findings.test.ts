@@ -6,6 +6,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parseDoneWhen } from './criteria.ts';
 import type { Item } from './items.ts';
+import { workflowDir } from './paths.ts';
 import { runJudge } from './validator.ts';
 
 let root = '';
@@ -60,5 +61,21 @@ describe("a judge's evidence", () => {
     expect(fs.readFileSync(note1, 'utf8')).toContain('PUT with text dates');
     expect(fs.readFileSync(replay1, 'utf8')).toContain("'hello'");
     expect(fs.readdirSync(evidence).filter((f) => f.startsWith('finding-'))).toEqual(['finding-1-replay.mjs.txt', 'finding-1.md']);
+  });
+
+  it("holds the current Personas.md when the criterion judges by it, and no reference file it doesn't name (12/22)", () => {
+    const run = path.join(root, 'run');
+    fs.mkdirSync(run, { recursive: true });
+    const fake = path.join(root, 'fake-claude.mjs');
+    fs.writeFileSync(fake, "process.stdout.write('VERDICT: pass\\n');\n");
+    const prompt = path.join(root, 'prompt.md');
+    fs.writeFileSync(prompt, '# Break it\n');
+    process.env.WST_CLAUDE = fake;
+    const c = parseDoneWhen('## Done when\n- C6 *(judge)* Each finding has the kind `Personas.md` § What counts as a finding gives it.')[0];
+    const ctx = { item: null, stage: 'breakit', closer: 'submitBreakit', promptFile: prompt, run, folder: '', values: {}, conditions: new Set<string>() };
+    expect(runJudge(c, ctx, []).ok).toBe(true);
+    const copy = path.join(run, 'evidence', 'workflow-Personas.md');
+    expect(fs.readFileSync(copy, 'utf8')).toBe(fs.readFileSync(path.join(workflowDir(), 'Personas.md'), 'utf8'));
+    expect(fs.existsSync(path.join(run, 'evidence', 'workflow-Design-rules.md'))).toBe(false);
   });
 });

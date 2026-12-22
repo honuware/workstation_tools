@@ -247,7 +247,10 @@ export function runFilesWritten(run: string): string[] {
   return fs.readdirSync(run).filter((f) => f.endsWith('.md') && !/^(prompt|start-|finding\.md$)/.test(f)).sort();
 }
 
-function evidence(ctx: StageContext, calls: ToolCall[]): string[] {
+/** The workflow's own reference files a criterion or its rule judges by (`Personas.md` § What counts as a finding). */
+const REFERENCE_FILES = ['Personas.md', 'Design rules.md', 'Proposed rules.md'];
+
+function evidence(ctx: StageContext, calls: ToolCall[], judgedBy = ''): string[] {
   const dir = path.join(ctx.run || fs.mkdtempSync(path.join(os.tmpdir(), 'wst-judge-')), 'evidence');
   fs.mkdirSync(dir, { recursive: true });
   const files: string[] = [];
@@ -270,6 +273,13 @@ function evidence(ctx: StageContext, calls: ToolCall[]): string[] {
   // What the session was told to do, whole. With only the rules its criterion names, a judge refused a dispatcher
   // for recording the kernel's refusal, as another part of the prompt says to (scenario 12, 12/15).
   if (ctx.promptFile && fs.existsSync(ctx.promptFile)) write('instructions.md', readText(ctx.promptFile));
+  // The current copy of each workflow file the criterion judges by. Without it, a judge went looking, found only
+  // an old eval copy of Personas.md, and ruled a finding's kind by it, against the next judge reading the
+  // current one: a finished break-it was blocked on the conflict (12/22).
+  for (const f of REFERENCE_FILES) {
+    const file = path.join(workflowDir(), f);
+    if (judgedBy.includes(f) && fs.existsSync(file)) write(`workflow-${f.replaceAll(' ', '-')}`, readText(file));
+  }
   // The kernel's own record, in a file of its own. A judge asked about the item's history had to find it in
   // tool-calls.txt, and twice said an event there wasn't (scenario 13, 12/14): a good merge was blocked.
   if (ctx.item) write('history.txt', itemHistory(ctx.item.name, { events: true }).join('\n'));
@@ -357,10 +367,11 @@ export function runJudge(c: Criterion, ctx: StageContext, calls: ToolCall[]): Ve
   const prompt = readText(ctx.promptFile);
   const template = readText(path.join(workflowDir(), 'prompts', 'judge.md'));
   const criterion = fillPlaceholders(`${c.id} ${c.text}`, ctx.values, false).text;
+  const rule = ruleFor(prompt, c.id, c.text);
   const text = template
     .replace('{criterion}', () => criterion)
-    .replace('{rule}', () => ruleFor(prompt, c.id, c.text))
-    .replace('{evidence}', () => evidence(ctx, calls).map((f) => `\`${f}\``).join(', '));
+    .replace('{rule}', () => rule)
+    .replace('{evidence}', () => evidence(ctx, calls, `${criterion}\n${rule}`).map((f) => `\`${f}\``).join(', '));
   const env = { ...process.env };
   delete env.ANTHROPIC_API_KEY;
   // `--setting-sources local`, as every stage session: Mason's own ~\.claude\settings.json (its hooks, its
