@@ -10,6 +10,7 @@ import { CriterionError, fillCommand, fillPlaceholders, parseCommand, parseDoneW
 import type { Criterion, Kind, ToolCall } from './criteria.ts';
 import { budget, loadState, loadWorkflow } from './definitions.ts';
 import { git, revParse } from './git.ts';
+import { mapText, mapValues, runHost, ssh, toRemote } from './hosts.ts';
 import { itemHistory, runHistory } from './history.ts';
 import { getProject, getRepo, getItem, listFindings, listItems, prop, slotPlace } from './items.ts';
 import type { Item } from './items.ts';
@@ -119,10 +120,19 @@ const WST_ENTRY = (): string => path.join(toolsDir(), 'core', 'src', 'wst.ts');
  */
 export const clauseTimeoutMs = { stopHook: 600_000, closer: 7_200_000 };
 
+/** git's commands that read the working tree, not only commits: on a cloud slot they run in the host's clone. */
+const WORKTREE_GIT = new Set(['status', 'diff', 'stash', 'ls-files', 'clean']);
+
 function runClause(command: string, cwd: string, ctx: StageContext, timeout: number): { code: number; stdout: string; stderr: string } {
   const argv = splitCommand(command);
   const [program, ...rest] = argv;
   const env = { ...process.env, WST_STAGE: ctx.stage, WST_RUN: ctx.run, WST_ITEM: ctx.item?.name ?? '' };
+  // On a cloud slot the shadow here is always clean: what the working tree holds is asked in the host's clone.
+  const host = program === 'git' && WORKTREE_GIT.has(rest.find((a) => !a.startsWith('-')) ?? '') ? runHost(ctx.run) : undefined;
+  if (host) {
+    const r = ssh(host, ['git', '-C', toRemote(host, cwd), ...rest.map((a) => mapText(host, a, 'toRemote'))], { timeoutMs: timeout });
+    return { ...r, stdout: mapText(host, r.stdout, 'toLocal'), stderr: mapText(host, r.stderr, 'toLocal') };
+  }
   const r = program === 'wst'
     ? spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', WST_ENTRY(), ...rest], { cwd, encoding: 'utf8', env, windowsHide: true, timeout })
     : spawnSync(program, rest, { cwd, encoding: 'utf8', env, windowsHide: true, timeout });
@@ -176,11 +186,14 @@ export function checkTrace(c: Criterion, ctx: StageContext, calls: ToolCall[]): 
   } catch (e) {
     return { id: c.id, kind: c.kind, ok: false, why: `can't be checked: ${(e as Error).message}` };
   }
+  // A cloud slot's session.jsonl names the host's paths (design 3.3.5): its patterns are filled with the host's values.
+  const host = runHost(ctx.run);
+  const values = host ? mapValues(host, ctx.values) : ctx.values;
   for (const part of parts) {
     const filled = JSON.parse(JSON.stringify(part));
     const escape = part.type === 'shellMatching' || part.type === 'readMatching';
     const fillAll = (s: string): string => {
-      const f = fillPlaceholders(s, ctx.values, escape);
+      const f = fillPlaceholders(s, values, escape, host ? '/' : path.sep);
       if (f.missing.length) throw new CriterionError(`{${f.missing.join('}, {')}} has no value`);
       return f.text;
     };

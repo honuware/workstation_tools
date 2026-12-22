@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { getHost } from '../hosts.ts';
 import type { Host } from '../hosts.ts';
 import type { World } from './world.ts';
@@ -21,6 +22,20 @@ export interface Cloud {
   up: () => void;
   /** Where the AWS stand-in records its calls. */
   awsLog: string;
+}
+
+/**
+ * The host runs its gates' sh blocks in bash. On Windows, where the host is played here, that's Git's bash
+ * (WST_BASH for limited.ts, and first on the PATH): System32's is WSL's, which may have no distribution.
+ */
+export function useGitBash(): void {
+  if (process.platform !== 'win32') return;
+  const exec = spawnSync('git', ['--exec-path'], { encoding: 'utf8', windowsHide: true }).stdout.trim();
+  const bin = path.resolve(exec, '..', '..', '..', 'usr', 'bin');
+  if (!fs.existsSync(path.join(bin, 'bash.exe'))) return;
+  process.env.WST_BASH = path.join(bin, 'bash.exe');
+  const key = Object.keys(process.env).find((k) => k.toLowerCase() === 'path') ?? 'PATH';
+  if (!String(process.env[key]).startsWith(bin)) process.env[key] = `${bin}${path.delimiter}${process.env[key]}`;
 }
 
 export const FAKE_SSH = path.join(import.meta.dirname, 'fake-host-ssh.ts');

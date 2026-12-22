@@ -21,6 +21,8 @@ export interface GateDef {
   label: string;
   script: string;
   lang: 'bat' | 'sh';
+  /** The `sh` block beside a `bat` one under the same heading: what a cloud slot (Linux) runs. */
+  sh?: string;
   patterns: Patterns;
   night: NightInfo | null;
 }
@@ -45,19 +47,31 @@ export const DEFAULT_VOLUMES: Record<string, string> = {
   'npm-cache': 'workstation-tools-npm-cache',
 };
 
-/** The fenced blocks under each `#### name` heading in a section. */
-function scriptBlocks(lines: string[]): Map<string, { lang: string; text: string }> {
-  const out = new Map<string, { lang: string; text: string }>();
+/**
+ * The fenced blocks under each `#### name` heading in a section: the first one, and an `sh` one after a `bat` one
+ * (the same gate for a cloud slot, which runs Linux only: the cloud design 3.5.2).
+ */
+export function scriptBlocks(lines: string[]): Map<string, { lang: string; text: string; sh?: string }> {
+  const out = new Map<string, { lang: string; text: string; sh?: string }>();
   for (let i = 0; i < lines.length; i++) {
     const h = lines[i].match(/^####\s+(.+?)\s*$/);
     if (!h) continue;
+    const name = h[1].replace(/`/g, '');
     for (let j = i + 1; j < lines.length && !/^#{1,4}\s/.test(lines[j]); j++) {
       const f = lines[j].match(/^```(\w*)\s*$/);
       if (!f) continue;
       const end = lines.findIndex((l, k) => k > j && /^```\s*$/.test(l));
       if (end < 0) throw new VaultError(`The script under "#### ${h[1]}" has no closing fence.`);
-      out.set(h[1].replace(/`/g, ''), { lang: f[1], text: lines.slice(j + 1, end).join('\n') });
-      break;
+      const text = lines.slice(j + 1, end).join('\n');
+      const had = out.get(name);
+      if (had) {
+        if (f[1] === 'sh') had.sh = text;
+        break;
+      }
+      out.set(name, { lang: f[1], text });
+      // After a bat block, look on for its sh twin; any other first block is the gate's only one.
+      if (f[1] !== 'bat') break;
+      j = end;
     }
   }
   return out;
@@ -125,7 +139,7 @@ export function loadGates(vault = workVault()): Catalog {
         if (!block) throw new VaultError(`${where}: ${name} has no "#### ${name}" script.`);
         if (block.lang !== 'bat' && block.lang !== 'sh') throw new VaultError(`${where}: ${name}'s script is fenced \`${block.lang}\`; the queue runs bat and sh.`);
         if (catalog.gates.has(name)) throw new VaultError(`${where}: ${name} is also a gate in ${catalog.gates.get(name)!.repo}.md.`);
-        catalog.gates.set(name, { name, repo: repo.name, label, script: block.text, lang: block.lang, patterns, night });
+        catalog.gates.set(name, { name, repo: repo.name, label, script: block.text, lang: block.lang, ...(block.sh !== undefined ? { sh: block.sh } : {}), patterns, night });
       }
     }
     for (const t of tables(lines, 'Group')) {
@@ -223,11 +237,29 @@ export interface FillOptions {
   filter?: string;
   /** Program names running from the build folder (the caller asks the machine; tests pass them). */
   running?: string[];
+  /** workstation_tools' folder where the script runs: a cloud slot's host's own copy (`<root>/workstation_tools`). */
+  tools?: string;
+}
+
+/**
+ * The gate as a cloud slot runs it: its `sh` block (a gate written in `sh` only is that already). A gate with
+ * only a `bat` block is refused there, as an item's Windows gates are (refuseOtherWindowsGates): the host is Linux.
+ */
+export function gateForCloud(gate: GateDef, host: string): GateDef {
+  if (gate.lang === 'sh') return gate;
+  if (gate.sh === undefined) throw new VaultError(`${gate.name} has only a bat script in ${gate.repo}.md § Gates, and this slot is on ${host}, which runs Linux: give its "#### ${gate.name}" a second, \`\`\`sh block to run it there.`);
+  return { ...gate, script: gate.sh, lang: 'sh' };
+}
+
+/** A stream's settings as a host sees them: every repo folder and the stream file mapped (the cloud design 4.2). */
+export function settingsOnHost(s: StreamSettings, map: (p: string) => string): StreamSettings {
+  return { ...s, file: s.file ? map(s.file) : null, repos: Object.fromEntries(Object.entries(s.repos).map(([k, v]) => [k, map(v)])) };
 }
 
 /** The script with its placeholders filled in and the machine's two rules applied; a placeholder with no value is an error. */
 export function fillScript(catalog: Catalog, gate: GateDef, s: StreamSettings, o: FillOptions = {}): string {
   const note = catalog.notes.get(gate.repo)!;
+  const tools = o.tools ?? toolsDir();
   const repoFolder = s.repos[gate.repo] ?? note.folder;
   const hw = s.repos.server_components ?? '';
   const volumeKey = (): string => {
@@ -252,13 +284,13 @@ export function fillScript(catalog: Catalog, gate: GateDef, s: StreamSettings, o
     cpuset: `0-${s.cpus - 1}`,
     stream: s.name,
     container: containerName(gate.name, s.name),
-    tools_folder: toolsDir(),
-    tools_folder_docker: dockerPath(toolsDir()),
-    tools_linux_docker: dockerPath(path.join(toolsDir(), 'queue', 'linux')),
+    tools_folder: tools,
+    tools_folder_docker: dockerPath(tools),
+    tools_linux_docker: o.tools ? `${dockerPath(tools)}/queue/linux` : dockerPath(path.join(tools, 'queue', 'linux')),
     filter_arg: o.filter ? ` --gtest_filter=${o.filter}` : '',
     // An Angular gate's filter: one spec file or a glob, its test step only (12/19: a stage ran Karma by hand to try one).
     karma_filter: o.filter ? ` -e "GATE_INCLUDE=${o.filter}"` : '',
-    night_slot: s.file ? path.dirname(s.file) : path.join(worktreeRoot(), note.shortName, 'b'),
+    night_slot: s.file ? (o.tools ? s.file.replace(/[\\/][^\\/]+$/, '') : path.dirname(s.file)) : path.join(worktreeRoot(), note.shortName, 'b'),
   };
   // A "Filled with" cell that is one code span is a template of other placeholders (build_folder) or a value (vsdevcmd).
   for (const [key, filled] of note.placeholders) {

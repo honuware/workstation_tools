@@ -24,6 +24,15 @@ function main(argv: string[]): void {
     process.stdout.write(JSON.stringify({ StartingInstances: [{ InstanceId: id, CurrentState: { Name: 'pending' }, PreviousState: { Name: 'stopped' } }] }) + '\n');
     return;
   }
+  // cloud.ts checkAccount, before a start: the cloud account (WST_FAKE_AWS_ACCOUNT), and only the wst-cloud profile.
+  if (argv[0] === 'sts' && argv[1] === 'get-caller-identity') {
+    process.stdout.write(JSON.stringify({ Account: process.env.WST_FAKE_AWS_ACCOUNT || '222222222222', Arn: 'arn:aws:iam::222222222222:user/wst-cloud' }) + '\n');
+    return;
+  }
+  if (argv[0] === 'configure' && argv[1] === 'list-profiles') {
+    process.stdout.write('wst-cloud\n');
+    return;
+  }
   process.stderr.write(`fake-host-aws: no stand-in for ${argv.slice(0, 2).join(' ')}\n`);
   process.exit(252);
 }

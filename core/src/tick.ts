@@ -25,6 +25,7 @@ import { deliver, isQuiet, queueNotice } from './notify.ts';
 import type { Notice } from './notify.ts';
 import { displayTime, DRY_RUN_MARK, localDate, localStamp, now, runsDir, stateDir, toolsDir, workflowDir, workVault } from './paths.ts';
 import { repoNoteProblems } from './reponotes.ts';
+import { loadHosts, reachable, runHost, underCap } from './hosts.ts';
 import { claudeVersion, sessionState, startSession } from './sessions.ts';
 import { safetyHold } from './safetygate.ts';
 import type { SafetyHold } from './safetygate.ts';
@@ -337,7 +338,53 @@ function isLastDays(status: Record<string, unknown>, at: Date): boolean {
 
 // ---------------------------------------------------------------- the tick's own state (outside the vault)
 
-interface TickState { day?: string; creditKey?: string; collected?: string; nightRuns?: Record<string, string>; summaryTries?: Record<string, number>; summaryRun?: string; repoNotesKey?: string; repoChecked?: string }
+interface TickState { day?: string; creditKey?: string; collected?: string; nightRuns?: Record<string, string>; summaryTries?: Record<string, number>; summaryRun?: string; repoNotesKey?: string; repoChecked?: string; hostsChecked?: string; capTold?: string }
+
+/** A run whose host stopped answering mid-session (sessions.ts writes host_lost in its end.json). */
+function hostLostRun(run: string): boolean {
+  try {
+    return !!JSON.parse(readText(path.join(run, 'end.json'))).host_lost;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The cloud slots (the cloud design 4.8, 4.9). Each stage whose host stopped answering resumes there once the host
+ * answers again, tried at most every 10 minutes and only while there is one (the 48-hour and 3-resume limits hold,
+ * in resumeStage). At the cap Mason is told once, per cap and last day: no cloud slot is chosen meanwhile.
+ */
+export function cloudTick(interrupted: Item[], state: TickState, at: Date, dry: boolean, save: () => void): string[] {
+  const out: string[] = [];
+  const hosts = loadHosts();
+  if (!hosts.length) return out;
+  const cap = underCap(at, hosts);
+  const capKey = `${Math.min(...hosts.map((h) => h.capUsd || Infinity))}:${hosts.map((h) => h.capUntil).filter(Boolean).sort()[0] ?? ''}`;
+  if (!cap.ok && state.capTold !== capKey && !dry) {
+    queueNotice({ at: localStamp(at), item: '', key: `cloud-cap:${capKey}`, text: `Cloud slots: ${cap.why}` });
+    state.capTold = capKey;
+    save();
+    out.push('cloud slots: at the cap; Mason told');
+  }
+  const lost = interrupted.filter((i) => hostLostRun(prop(i, 'run')));
+  if (!lost.length || dry) return out;
+  if (state.hostsChecked && at.getTime() - new Date(state.hostsChecked).getTime() < 10 * 60_000) return out;
+  state.hostsChecked = localStamp(at);
+  save();
+  for (const item of lost) {
+    const host = runHost(prop(item, 'run'), hosts);
+    if (!host || !reachable(host)) {
+      out.push(`${item.name}: ${host?.name ?? 'its host'} still doesn't answer; tried again in 10 minutes`);
+      continue;
+    }
+    try {
+      out.push(...dispatchAgent({ _: [item.name], resume: true }));
+    } catch (e) {
+      out.push(`${item.name}: not resumed on ${host.name}: ${(e as Error).message}`);
+    }
+  }
+  return out;
+}
 
 /** What the repo notes are now, cheaply: each note's name, size and time. */
 export function repoNotesKey(vault = workVault()): string {
@@ -606,6 +653,7 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
       out.push(`back after a restart: ${interrupted.length} stage(s) to resume`);
     }
     if (!dry) withLock(() => writeStatus({ last_tick: localStamp(at), last_boot: boot }));
+    out.push(...cloudTick(interrupted, state, at, dry, saveTick));
 
     // The repo notes' problems (state.md `repo_problems`): checked when a note changed, and every 10 minutes
     // for what changes in the repos themselves. A change is news to the dispatcher.

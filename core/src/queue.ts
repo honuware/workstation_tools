@@ -10,11 +10,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { budget } from './definitions.ts';
-import { fillScript, findStreamFile, loadGates, nightFolder, resolveGates, streamSettings } from './gatedefs.ts';
+import { fillScript, findStreamFile, gateForCloud, loadGates, nightFolder, resolveGates, settingsOnHost, streamSettings } from './gatedefs.ts';
 import type { Catalog, GateDef, StreamSettings } from './gatedefs.ts';
 import { formatGateResult, readGateLog } from './gatelog.ts';
 import { latestPerGate, readGateRows, sameCode } from './gates.ts';
 import { git, gitOut } from './git.ts';
+import { streamHost, toRemote } from './hosts.ts';
+import type { Host } from './hosts.ts';
+import { remoteStatus, runRemoteGate } from './remote.ts';
 import { getFinding, getItem, getRepo, list, listItems, num, prop, slotPlace } from './items.ts';
 import { appendJsonl, ctx, flag, Refusal, writeItem } from './kernel.ts';
 import type { Args } from './kernel.ts';
@@ -254,12 +257,30 @@ function removeOldLogs(days = 30): void {
 export interface JobRun { exitCode: number; log: string; started: Date; ended: Date }
 
 /** One job through the queue: its turn, a quiet machine, then the script with its output in a log. */
-export function runQueuedJob(job: string, script: string, lang: 'bat' | 'sh', o: EnterOptions & { minFreeGB?: number; noWait?: boolean } = {}): JobRun {
+/** A new job's log file here, by its time, stream and job. */
+function jobLog(job: string, stream = 'master'): string {
   const logs = path.join(queueDir(), 'logs');
   fs.mkdirSync(logs, { recursive: true });
   const t = localStamp();
   const stamp = `${t.slice(0, 10)}_${t.slice(11).replace(/:/g, '')}`;
-  const log = path.join(logs, `${stamp}_${`${o.stream ?? 'master'} ${job}`.replace(/[^\w.-]+/g, '_')}.log`);
+  return path.join(logs, `${stamp}_${`${stream} ${job}`.replace(/[^\w.-]+/g, '_')}.log`);
+}
+
+/**
+ * A cloud slot's job (the cloud design 4.7): the filled sh script runs through the host's own queue and Docker, and
+ * its log is followed into this machine's log; no lane here, and no wait for this machine to be quiet.
+ */
+export function runCloudJob(host: Host, job: string, script: string, o: { stream?: string; priority?: number; minFreeGB?: number; say?: (l: string) => void } = {}): JobRun & { hostLost: boolean } {
+  const log = jobLog(job, o.stream);
+  const started = new Date();
+  // WST_HOST_LOST_AFTER_MS: the tests' shorter wait before a host that doesn't answer is lost (10 minutes).
+  const lostAfterMs = Number(process.env.WST_HOST_LOST_AFTER_MS) || undefined;
+  const r = runRemoteGate(host, { job, script, lang: 'sh', stream: o.stream, priority: o.priority, minutes: jobMinutes(job), minFreeGB: o.minFreeGB, log, say: o.say, lostAfterMs, retryMs: lostAfterMs ? 200 : undefined });
+  return { exitCode: r.exitCode, log, started, ended: new Date(), hostLost: r.hostLost };
+}
+
+export function runQueuedJob(job: string, script: string, lang: 'bat' | 'sh', o: EnterOptions & { minFreeGB?: number; noWait?: boolean } = {}): JobRun {
+  const log = jobLog(job, o.stream);
   // It waits for a quiet machine first in line, not holding the queue: on 12/19 a Someday crawl took the queue,
   // then waited 25 minutes for CI to end, and would have gone before the five High gates that came meanwhile.
   const handle = enterQueue(job, { ...o, log, ready: quietCheck({ minFreeGB: o.minFreeGB, noWait: o.noWait, say: o.say, job }) });
@@ -310,6 +331,17 @@ function countGateRun(): void {
   if (refused) throw new Refusal(refused);
 }
 
+/** A gate run the host lost: given back, as a hung gate the queue stops isn't charged (the cloud design 4.8). */
+function refundGateRun(): void {
+  const own = process.env.WST_ITEM;
+  if (!own) return;
+  withLock(() => {
+    const item = getItem(own);
+    const runs = num(item, 'gate_runs');
+    if (runs > 0) writeItem(item, { gate_runs: runs - 1 });
+  });
+}
+
 export interface GateResultLine { gate: string; line: string; exitCode: number; log: string; minutes: number }
 
 /** Runs the gates in order through the queue and records each; prints like gate.ps1 did. */
@@ -334,6 +366,10 @@ export function runGates(names: string[], o: { stream?: string; filter?: string;
   const file = findStreamFile(o.stream || process.cwd());
   if (o.stream && !file) throw new Refusal(`No stream.json in ${o.stream} or above it.`);
   const settings = streamSettings(file);
+  // A cloud slot's shadow: its gates run on its host, from their sh blocks (a gate with only a bat one is refused).
+  const host = streamHost(file);
+  const defs = new Map(gates.map((g) => [g, host ? gateForCloud(catalog.gates.get(g)!, host.name) : catalog.gates.get(g)!]));
+  const onHost = host ? settingsOnHost(settings, (p) => toRemote(host, p)) : settings;
   // The workflow's own tests go after every item's: on 12/15 they held the pilot up for 40 minutes.
   const own = !process.env.WST_ITEM && gates.every((g) => catalog.gates.get(g)?.repo === 'workstation_tools');
   const priority = o.priority ?? (own ? 5 : settings.priority);
@@ -349,7 +385,8 @@ export function runGates(names: string[], o: { stream?: string; filter?: string;
   }
   const folder = settings.repos[settings.repo];
   // With uncommitted changes the result isn't that commit's: it's recorded, and counts for nothing.
-  const dirty = !!commit && !!git(folder, 'status', '--porcelain', '--untracked-files=no').stdout.trim();
+  // The shadow of a cloud slot is always clean: the host's clone is asked.
+  const dirty = !!commit && (host ? remoteStatus(host, toRemote(host, folder)).dirty.length > 0 : !!git(folder, 'status', '--porcelain', '--untracked-files=no').stdout.trim());
   const same = sameCode(folder ?? process.cwd(), settings.repo ?? '');
   const rows = item && commit && !dirty && !o.filter && !o.again ? readGateRows(item) : [];
   const out: GateResultLine[] = [];
@@ -363,17 +400,28 @@ export function runGates(names: string[], o: { stream?: string; filter?: string;
     }
     if (!counted) o.onRun?.();
     counted = true;
-    const gate = catalog.gates.get(name)!;
-    const running = process.platform === 'win32' && gate.lang === 'bat' && gate.script.includes(':programs') ? runningFromBuild(catalog, gate, settings) : [];
-    const script = fillScript(catalog, gate, settings, { filter: o.filter, running });
-    print(`[${displayTime().split(' ').slice(1).join(' ')}] ${gate.label} for ${settings.name}: queued, priority ${priorityName(priority)}`);
+    const gate = defs.get(name)!;
+    const running = !host && process.platform === 'win32' && gate.lang === 'bat' && gate.script.includes(':programs') ? runningFromBuild(catalog, gate, settings) : [];
+    const script = fillScript(catalog, gate, onHost, { filter: o.filter, running, ...(host ? { tools: toRemote(host, toolsDir()) } : {}) });
+    print(`[${displayTime().split(' ').slice(1).join(' ')}] ${gate.label} for ${settings.name}: queued${host ? ` on ${host.name}` : ''}, priority ${priorityName(priority)}`);
     const limit = jobMinutes(name);
-    const run = runQueuedJob(name, script, gate.lang, { stream: settings.name, priority, noWait: o.noWait, minFreeGB: o.minFreeGB, say: (l) => print(l) });
+    const run = host
+      ? runCloudJob(host, name, script, { stream: settings.name, priority, minFreeGB: o.minFreeGB, say: (l) => print(l) })
+      : runQueuedJob(name, script, gate.lang, { stream: settings.name, priority, noWait: o.noWait, minFreeGB: o.minFreeGB, say: (l) => print(l) });
+    if ('hostLost' in run && run.hostLost) {
+      // Not a result: nothing in results.log, and the run is given back to the stage.
+      refundGateRun();
+      const lost = `${gate.label}: FAILED: ${host!.name} stopped answering during the gate; it wasn't counted. Run it again once the host is back.`;
+      print(`  log: ${run.log}`);
+      print(lost);
+      out.push({ gate: name, line: lost, exitCode: 1, log: run.log, minutes: 0 });
+      continue;
+    }
     const line = run.exitCode === STOPPED_AT_LIMIT ? `${gate.label}: FAILED: stopped after ${limit} minutes, the limit for one gate` : formatGateResult(gate.label, readGateLog(readText(run.log), gate.patterns), run.exitCode);
     const minutes = Math.round((run.ended.getTime() - run.started.getTime()) / 6000) / 10;
     fs.mkdirSync(path.dirname(resultsLog()), { recursive: true });
     fs.appendFileSync(resultsLog(), [localStamp(run.started).replace('T', ' ').slice(0, 16), settings.name, name, run.exitCode, minutes, line, run.log, item, settings.branch, dirty ? `uncommitted changes on ${commit}` : commit, ...(o.filter ? [o.filter] : [])].join('\t') + '\n', 'utf8');
-    if (gate.night) recordNight(gate, catalog, settings, run);
+    if (gate.night && !host) recordNight(gate, catalog, settings, run);
     print(`  log: ${run.log} (${minutes} min)`);
     print(line);
     out.push({ gate: name, line, exitCode: run.exitCode, log: run.log, minutes });

@@ -23,6 +23,10 @@ import { decideFinding } from './tasks.ts';
 import { displayTime, dryRunOnCopy, localStamp, now, stateDir, workVault } from './paths.ts';
 import { replayingIn } from './replays.ts';
 import { sessionState, startSession, writeStreamJson } from './sessions.ts';
+import { checkAccount } from './cloud.ts';
+import { hostForSlot, hostProblems, loadHosts, reachable, runHost, startHost, underCap } from './hosts.ts';
+import type { Host } from './hosts.ts';
+import { pushDown } from './sync.ts';
 import { assertTransitionsMatch } from './transitions.ts';
 import type { TransitionKey } from './transitions.ts';
 import { asBool, getSection, linkTarget, readNote, readText, withLock, setSection } from './vault.ts';
@@ -153,19 +157,64 @@ export function mergedUnpushed(item: Item): boolean {
  */
 export const mergeSlot = (repo: Repo): string => 'abcdefghij'[Math.min(Math.max(repo.slots, 1, ...listRepos().map((r) => r.slots || 0)), 9)];
 
-function chooseSlot(item: Item, repo: Repo, requested: string, items: Item[], stage: string): string {
+/**
+ * Why a cloud slot can't take this item now, or '' (the cloud design 4.3.1): its host is off or has a problem in its
+ * note, the hosts together are at their cap, the item builds on a library branch (co-dev stays here), or the host
+ * doesn't answer and may not be started. The merge never runs there.
+ */
+export function cloudSlotRefusal(host: Host, coDev: boolean, stage: string, hosts: Host[]): string {
+  if (stage === 'merge') return 'the merge runs on this machine';
+  if (host.use === 'off') return `${host.name} is off (use: off in its note)`;
+  const problems = hostProblems(hosts).filter((p) => p.startsWith(`${host.name}:`));
+  if (problems.length) return problems.join(' ');
+  if (coDev) return 'it builds on a library branch, and co-dev items stay on this machine';
+  const cap = underCap(now(), hosts);
+  if (!cap.ok) return cap.why ?? 'the cloud slots are at their cap';
+  if (!host.autoStart && !reachable(host)) return `${host.name} doesn't answer, and auto_start is off in its note`;
+  return '';
+}
+
+/**
+ * The slot: the item's own if it has one (it keeps it for all its stages), else a free one of this machine's, then a
+ * free cloud slot of the repo's (a host's `slots`), which takes it only when cloudSlotRefusal allows (a host with
+ * `use: first` is tried before this machine's). Why each cloud slot was passed over goes in the refusal.
+ */
+function chooseSlot(item: Item, repo: Repo, requested: string, items: Item[], stage: string, coDev = false): string {
   if (stage === 'merge' && !requested && !holdersOf(`slot:${mergeSlot(repo)}`, item.name, items).length && !replayingIn(slotPlace(repo, mergeSlot(repo)).folder)) return mergeSlot(repo);
   const letters = 'abcdefghij'.slice(0, Math.max(repo.slots, 1)).split('');
+  const hosts = loadHosts();
+  const cloud = hosts.flatMap((h) => (h.slots.get(repo.name) ?? []).map((l) => ({ letter: l, host: h })));
+  const first = cloud.filter((c) => c.host.use === 'first').map((c) => c.letter);
+  const later = cloud.filter((c) => c.host.use !== 'first').map((c) => c.letter);
+  const all = [...first, ...letters, ...later];
   const own = holds(item).find((c) => c.startsWith('slot:'))?.slice(5);
-  const candidates = requested ? [requested] : own ? [own, ...letters.filter((l) => l !== own)] : letters;
+  const candidates = requested ? [requested] : own && all.includes(own) ? [own, ...all.filter((l) => l !== own)] : all;
+  const passed: string[] = [];
   for (const slot of candidates) {
-    if (!letters.includes(slot)) throw new Refusal(`${repo.name} has slots ${letters.join(', ')}, not ${slot}.`);
+    if (!all.includes(slot)) throw new Refusal(`${repo.name} has slots ${all.join(', ')}, not ${slot}.`);
     const taken = holdersOf(`slot:${slot}`, item.name, items);
-    if (!taken.length) return slot;
-    if (requested) throw new Refusal(`Slot ${slot} is taken by ${taken[0].name}.`);
+    if (taken.length) {
+      if (requested) throw new Refusal(`Slot ${slot} is taken by ${taken[0].name}.`);
+      continue;
+    }
+    const on = cloud.find((c) => c.letter === slot);
+    if (on) {
+      const why = cloudSlotRefusal(on.host, coDev, stage, hosts);
+      if (why) {
+        if (requested) throw new Refusal(`Cloud slot ${slot} (${on.host.name}) can't take ${item.name}: ${why}.`);
+        passed.push(`${slot} (${on.host.name}) can't: ${why}`);
+        continue;
+      }
+    }
+    return slot;
   }
-  throw new Refusal(`No free slot for ${item.name}: ${letters.map((l) => `${l} is ${holdersOf(`slot:${l}`, item.name, items)[0]?.name}'s`).join(', ')}.`);
+  const busy = letters.map((l) => `${l} is ${holdersOf(`slot:${l}`, item.name, items)[0]?.name}'s`);
+  const clouds = later.concat(first).filter((l) => holdersOf(`slot:${l}`, item.name, items).length).map((l) => `${l} is ${holdersOf(`slot:${l}`, item.name, items)[0]?.name}'s`);
+  throw new Refusal(`No free slot for ${item.name}: ${[...busy, ...clouds, ...passed].join(', ')}.`);
 }
+
+/** The repo's cloud slot letters (every host's `slots` for it). */
+export const cloudLetters = (repo: Repo, hosts = loadHosts()): string[] => hosts.flatMap((h) => h.slots.get(repo.name) ?? []);
 
 /** Refuses while the machine or the project says nothing new starts. */
 function checkMayStart(item: Item, repo: Repo): void {
@@ -188,7 +237,7 @@ function checkMayStart(item: Item, repo: Repo): void {
  * over an hour isn't about to want its slot: on 12/16 five items stuck at design kept fourteen from starting, with
  * both slots empty, from 7:41 AM on.
  */
-export function checkTurn(item: Item, repo: Repo, items: Item[]): void {
+export function checkTurn(item: Item, repo: Repo, items: Item[], cloud: string[] = []): void {
   const urgent = (i: Item): boolean => prop(i, 'priority').startsWith('1');
   // One that can't start until an item it depends on is built (dispatchAgent's own refusals below) isn't about to want
   // a slot, and counted it would keep that very item waiting behind it: VAMP 12 waited for Fix Person merge, which
@@ -211,7 +260,8 @@ export function checkTurn(item: Item, repo: Repo, items: Item[]): void {
   if (prop(item, 'status') !== 'queued') return;
   // One in a slot this repo hasn't (another repo's item in its slot c) needs none of these: counted, a repo with two
   // slots waited a day behind three items while one of its slots was free (12/20, the workstation_tools nightly).
-  const letters = 'abcdefghij'.slice(0, Math.max(repo.slots, 1));
+  // Taking a cloud slot, the repo's cloud slots count as its own: items in them are counted, and there are more to share.
+  const letters = 'abcdefghij'.slice(0, Math.max(repo.slots, 1)) + cloud.join('');
   const elsewhere = (i: Item): boolean => holds(i).some((c) => c.startsWith('slot:') && !letters.includes(c.slice(5)));
   // OQ-43 (Mason, 12/21): only items that hold one of the repo's slots, or whose next stage wants one and is pending,
   // count. One out for a batch, or at a stage that needs no slot, gave its slot back: counted, items waited their turn
@@ -221,7 +271,7 @@ export function checkTurn(item: Item, repo: Repo, items: Item[]): void {
   const wantsSlot = (i: Item): boolean => holds(i).some((c) => c.startsWith('slot:') && letters.includes(c.slice(5)))
     || (prop(i, 'status') === 'active' && prop(i, 'stage_state') === 'pending' && !!workflow.stages.get(prop(i, 'stage'))?.needsSlot);
   const started = items.filter((i) => i.name !== item.name && ['active', 'waiting-batch'].includes(prop(i, 'status')) && prop(i, 'stage') !== 'ci' && !waitsTooLong(i, now()) && !waitsOnDependency(i) && (!urgent(item) || urgent(i)) && !elsewhere(i) && (!onlySlotUsers || wantsSlot(i)));
-  if (started.length >= Math.max(repo.slots, 1)) throw new Refusal(`${item.name} waits its turn: ${started.map((i) => i.name).join(' and ')} started first and finish first.`);
+  if (started.length >= Math.max(repo.slots, 1) + cloud.length) throw new Refusal(`${item.name} waits its turn: ${started.map((i) => i.name).join(' and ')} started first and finish first.`);
 }
 
 /** The stage's starting copies (D17: the section and plan-doc checks compare against them). */
@@ -322,6 +372,9 @@ function resumeStage(item: Item, args: Args): string[] {
   const run = prop(item, 'run');
   const s = sessionState(run);
   if (s.state !== 'interrupted') throw new Refusal(`${item.name}'s session is ${s.state}, not interrupted.`);
+  // A session on a cloud slot's host resumes there, once the host answers (the tick tries every 10 minutes).
+  const host = runHost(run);
+  if (host && !reachable(host)) throw new Refusal(`${item.name}'s ${prop(item, 'stage')} session ran on ${host.name}, which doesn't answer: it resumes there once it does.`);
   const started = prop(item, 'session_started') || s.started;
   if (started && now().getTime() - new Date(started).getTime() > 48 * 3600_000) throw new Refusal(`${item.name}'s ${prop(item, 'stage')} session started ${started}, more than 48 hours ago: restart it (--restart), don't resume it.`);
   const resumes = num(item, 'resumes') + 1;
@@ -507,8 +560,9 @@ export function dispatchAgent(args: Args): string[] {
       // Hot files before slots: a hot-file clash outlasts a slot coming free, so it is the reason worth
       // reporting (scenario 12, safety run of 12/12: both slots were full, and "waits for a slot" hid it).
       const hot = hotClaims(item, repo, items);
-      slot = chooseSlot(item, repo, flag(args, 'slot'), items, plan.stage);
-      if (plan.stage !== 'merge' || slot !== mergeSlot(repo)) checkTurn(item, repo, items);
+      const coDev = !!library || !!prop(item, 'honuware_branch') || !!flag(args, 'honuware-branch');
+      slot = chooseSlot(item, repo, flag(args, 'slot'), items, plan.stage, coDev);
+      if (plan.stage !== 'merge' || slot !== mergeSlot(repo)) checkTurn(item, repo, items, hostForSlot(repo.name, slot) ? cloudLetters(repo) : []);
       claims = [...claims, `slot:${slot}`, ...hot];
     }
     values.slot = slot;
@@ -570,6 +624,12 @@ export function dispatchAgent(args: Args): string[] {
       if (dryRunOnCopy()) writeItem(item, values);
       return [`would dispatch ${item.name}: ${plan.stage}${slot ? ` in slot ${slot}` : ''}, holding ${claims.join(', ') || 'nothing'}`];
     }
+    const host = slot ? hostForSlot(repo.name, slot) : undefined;
+    // A stopped host is started first (auto_start; cloud.ts checks the account before any AWS call).
+    if (host && startsSessions(args)) {
+      const up = startHost(host, { checkAccount });
+      if (!up.ok) throw new Refusal(`${item.name} can't start in cloud slot ${slot}: ${up.why}`);
+    }
     if (slot) makeSlot(repo, folder);
     if (slot) placeSlot(folder, String(values.branch ?? prop(item, 'branch')), plan.stage, repo.main);
     const honuware = String(values.honuware_branch ?? prop(item, 'honuware_branch'));
@@ -605,6 +665,8 @@ export function dispatchAgent(args: Args): string[] {
     let started = 'not started (--no-start): run it with WST_ITEM, WST_STAGE and WST_RUN set';
     if (startsSessions(args)) {
       try {
+        // A cloud slot: its host gets the slot's commits, the stage's files and the run folder (sync.ts).
+        if (host) pushDown({ run, host, shadow: folder, item: item.name, stage: plan.stage });
         const pid = startSession({ item: written, stage: plan.stage, run, cwd: fs.existsSync(folder) ? folder : repo.folder });
         started = `its session started (runner ${pid})`;
       } catch (e) {

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { checkWrite, loadState, loadWorkflow } from './definitions.ts';
 import type { Owner, Workflow } from './definitions.ts';
 import { git } from './git.ts';
+import { hostForSlot, ssh, toRemote } from './hosts.ts';
 import { getItem, getRepo, itemSlug, list, listItems, prop, slotPlace } from './items.ts';
 import type { Item } from './items.ts';
 import { localDate, localStamp, now, outboxPath, runsDir, workVault } from './paths.ts';
@@ -187,6 +188,18 @@ export function releaseSlot(item: Item): { values: Record<string, PropertyValue>
       if (git(folder, 'symbolic-ref', '-q', 'HEAD').code === 0) {
         if (git(folder, 'status', '--porcelain', '--untracked-files=no').stdout.trim()) problem = `uncommitted changes left in slot ${slot}`;
         else git(folder, 'checkout', '--quiet', '--detach');
+      }
+    }
+    // A cloud slot: the same two in the host's clone, over ssh. A host that doesn't answer is left as it is: the
+    // next dispatch there puts its clone where it needs it (sync.ts pushGit), and refuses over work it never saw.
+    const host = hostForSlot(linkTarget(item.props.repo), slot);
+    if (host && !problem) {
+      const clone = toRemote(host, folder);
+      const g = (...args: string[]): { code: number; stdout: string } => ssh(host, ['git', '-C', clone, ...args], { timeoutMs: 120_000 });
+      if (g('symbolic-ref', '-q', 'HEAD').code === 0) {
+        const status = g('status', '--porcelain', '--untracked-files=no');
+        if (status.code === 0 && status.stdout.trim()) problem = `uncommitted changes left in cloud slot ${slot} on ${host.name}`;
+        else if (status.code === 0) g('checkout', '--quiet', '--detach');
       }
     }
   }

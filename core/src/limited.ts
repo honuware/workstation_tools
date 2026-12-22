@@ -8,9 +8,14 @@ import { spawn, spawnSync } from 'node:child_process';
 const minutes = Number(process.argv[2]) || 120;
 const file = process.argv[3];
 const windows = process.platform === 'win32';
-const child = windows
+// A .sh script runs in bash even on Windows (a cloud slot's gate in the tests, where the host is played here):
+// WST_BASH names one that works there (Git's; System32's bash is WSL's, which may have no distribution). Git's bash
+// can't write to the log opened for appending, so there its output comes through here.
+const child = windows && !file.endsWith('.sh')
   ? spawn('cmd.exe', ['/d', '/s', '/c', `"${file}"`], { stdio: 'inherit', windowsHide: true, windowsVerbatimArguments: true })
-  : spawn('bash', [file], { stdio: 'inherit', detached: true });
+  : spawn(process.env.WST_BASH || 'bash', [file], { stdio: windows ? ['ignore', 'pipe', 'pipe'] : 'inherit', detached: !windows, windowsHide: true });
+child.stdout?.pipe(process.stdout);
+child.stderr?.pipe(process.stderr);
 
 const limit = setTimeout(() => {
   process.stdout.write(`\nSTOPPED: still running after ${minutes} minutes, the limit for one gate. This log's last lines show where.\n`);
@@ -25,7 +30,7 @@ child.on('error', (e) => {
   process.stderr.write(`${e.message}\n`);
   process.exit(127);
 });
-child.on('exit', (code) => {
+child.on('close', (code) => {
   clearTimeout(limit);
   process.exit(code ?? 1);
 });

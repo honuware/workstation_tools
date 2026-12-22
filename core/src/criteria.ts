@@ -308,14 +308,15 @@ export function partHappened(part: TracePart, calls: ToolCall[]): { happened: bo
  * after a placeholder is a path separator: on Linux (the kernel's own Linux gate) it becomes `/`.
  */
 export const PLACEHOLDER = /\{([a-z_]+)\}(\\(?![\\{]))?/g;
-export function separatorAfter(backslash: string | undefined, escape = false): string {
+/** `sep`: the separator of the machine the path is for (a cloud slot's host: `/`), this one's by default. */
+export function separatorAfter(backslash: string | undefined, escape = false, sep: string = path.sep): string {
   if (!backslash) return '';
-  if (path.sep === '/') return '/';
+  if (sep === '/') return '/';
   return escape ? '\\\\' : '\\';
 }
 
 /** Fills {placeholders}; a pattern's values are escaped so a path or commit matches itself. */
-export function fillPlaceholders(text: string, values: Record<string, string>, escape: boolean): { text: string; missing: string[] } {
+export function fillPlaceholders(text: string, values: Record<string, string>, escape: boolean, sep: string = path.sep): { text: string; missing: string[] } {
   const missing: string[] = [];
   const filled = text.replace(PLACEHOLDER, (all, name: string, backslash: string | undefined) => {
     const v = values[name];
@@ -323,7 +324,7 @@ export function fillPlaceholders(text: string, values: Record<string, string>, e
       missing.push(name);
       return all;
     }
-    return (escape ? v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : v) + separatorAfter(backslash, escape);
+    return (escape ? v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : v) + separatorAfter(backslash, escape, sep);
   });
   return { text: filled, missing };
 }

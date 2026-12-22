@@ -9,6 +9,8 @@ import { readTroubles, reportProblems } from './checkup.ts';
 import { loadWorkflow } from './definitions.ts';
 import { gateLines, gatesPassedOn, groupGates, latestPerGate, readGateRows, sameCode } from './gates.ts';
 import { git, isAncestor, parents, revParse } from './git.ts';
+import { runHost, toRemote } from './hosts.ts';
+import { remotePorts, remoteStatus } from './remote.ts';
 import { comparisonFor, FINISHED, getItem, getRepo, list, listItems, prop } from './items.ts';
 import type { Item } from './items.ts';
 import { flag, itemName, Refusal } from './kernel.ts';
@@ -297,13 +299,19 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
     async run(args) {
       const c = context(args);
       const problems: string[] = [];
-      for (const key of ['server_port', 'ng_serve_port']) {
+      // A cloud slot's servers and worktree are on its host: asked there (remote.ts ports and status).
+      const host = runHost(c.run);
+      const keys = ['server_port', 'ng_serve_port'];
+      const ports = keys.map((k) => Number(c.values[k])).filter(Boolean);
+      const up = host ? remotePorts(host, ports) : (await Promise.all(ports.map(async (p) => ((await listening(p)) ? p : 0)))).filter(Boolean);
+      for (const key of keys) {
         const port = Number(c.values[key]);
-        if (port && (await listening(port))) problems.push(`something still listens on ${port} (${key}).`);
+        if (port && up.includes(port)) problems.push(`something still listens on ${port} (${key})${host ? ` on ${host.name}` : ''}.`);
       }
       // A hostile stage (break it, explore) may not run `git checkout`: the kernel detaches its slot when the closer frees it.
       const hostile = loadWorkflow().stages.get(process.env.WST_STAGE || prop(c.item, 'stage'))?.settings === 'hostile';
-      if (!hostile && git(c.folder, 'symbolic-ref', '-q', 'HEAD').code === 0) problems.push(`${c.folder} isn't detached (git checkout --detach).`);
+      const onBranch = host ? !!remoteStatus(host, toRemote(host, c.folder)).branch : git(c.folder, 'symbolic-ref', '-q', 'HEAD').code === 0;
+      if (!hostile && onBranch) problems.push(`${host ? toRemote(host, c.folder) : c.folder} isn't detached (git checkout --detach).`);
       return problems.length ? unmet(...problems) : met(hostile ? 'The slot is idle; the kernel detaches it when the closer frees it.' : 'The slot is idle and detached.');
     },
   },

@@ -20,6 +20,11 @@ import type { Item, Repo } from './items.ts';
 import { appendJsonl, Refusal } from './kernel.ts';
 import { localStamp, now, toolsDir, workflowDir, workVault } from './paths.ts';
 import { resetTime } from './hooks.ts';
+import { fixPromptPaths, getHost, hostForSlot, mapText, mapValues, remoteCommand, remoteNode, sshArgs, sshProgram, toRemote } from './hosts.ts';
+import type { Host } from './hosts.ts';
+import { spawnForwarder } from './forward.ts';
+import { refreshSpent } from './remote.ts';
+import { pullUp, pushSessionFiles } from './sync.ts';
 import { recordUsageLimit, sessionEnded } from './state.ts';
 import { afterDispatch } from './tick.ts';
 import { placeholderValues } from './validator.ts';
@@ -91,6 +96,8 @@ export function promptValues(item: Item | null, run: string, extra: Record<strin
   }
   if (run && fs.existsSync(path.join(run, 'surface.md'))) v.surface = readText(path.join(run, 'surface.md'));
   v.findings_items_tonight = String(readStatus().findings_items_tonight ?? 0);
+  // workstation_tools' folder: the walkthrough's slot tools, the kit and the recorder (a cloud slot's: the host's copy).
+  v.tools = toolsDir();
   return { ...v, ...extra };
 }
 
@@ -132,8 +139,10 @@ export function modelName(model: string): string {
 }
 
 /** The prompt as sent: the stage's prompt, then (for a stage of an item) the rules for every stage. A placeholder with no value refuses. */
-export function buildPrompt(def: StageDef, item: Item | null, run: string, extra: Record<string, string> = {}): string {
-  const values: Record<string, string> = { ...promptValues(item, run, extra), model_name: modelName(def.model) };
+export function buildPrompt(def: StageDef, item: Item | null, run: string, extra: Record<string, string> = {}, host?: Host): string {
+  const here: Record<string, string> = { ...promptValues(item, run, extra), model_name: modelName(def.model) };
+  // A cloud slot's prompt names the host's folders (design 3.6.10): every value mapped, `/` after a placeholder.
+  const values = host ? mapValues(host, here) : here;
   let text = readText(path.join(workflowDir(), 'prompts', `${def.prompt}.md`)).trimEnd();
   if (item) text += '\n\n' + readText(path.join(workflowDir(), 'prompts', 'common.md')).trimEnd();
   const missing = new Set<string>();
@@ -148,10 +157,10 @@ export function buildPrompt(def: StageDef, item: Item | null, run: string, extra
       if (!skipped.has(n)) missing.add(k);
       return whole;
     }
-    return value + separatorAfter(backslash);
+    return value + separatorAfter(backslash, false, host ? '/' : path.sep);
   })).join('\n');
   if (missing.size) throw new Refusal(`The ${def.name} prompt has no value for ${[...missing].map((m) => `{${m}}`).join(', ')}${item ? ` (item ${item.name})` : ''}; a prompt never runs with a hole in it.`);
-  return filled + '\n';
+  return (host ? fixPromptPaths(host, filled) : filled) + '\n';
 }
 
 // ---------------------------------------------------------------- the command line and environment
@@ -404,6 +413,16 @@ export interface SessionRecord {
   dryRun?: boolean;
   /** Set for the session on top of the runner's own (a dry run's copy of the vault and its state folder). */
   env?: Record<string, string>;
+  /** A cloud slot's session: the host it runs on (`cwd` is then the shadow here), its slot and run folder there. */
+  host?: string;
+  remoteCwd?: string;
+  remoteRun?: string;
+}
+
+/** The host of the item's slot, when it's a cloud slot. */
+export function sessionHost(item: Item | null): Host | undefined {
+  const slot = item ? prop(item, 'slot') : '';
+  return item && slot ? hostForSlot(linkTarget(item.props.repo), slot) : undefined;
 }
 
 /** Added to a dry run's prompt (`wst tick --dry-run`): the vault is a copy, but the repos are real. */
@@ -453,15 +472,19 @@ export function startSession(o: StartOptions): number {
   const previous = o.resume ? readSessionRecord(o.run) : null;
   const sessionId = previous?.sessionId || randomUUID();
   const { model, effort } = modelAndEffort(def, o.item);
+  const host = sessionHost(o.item);
   const prompt = o.resume
     ? 'You were interrupted (a restart, a low-memory stop or the usage limit) and are resumed now. Follow common.R16 before anything else: run `git status` and `wst getTaskStatus`, then carry on with your stage and end with its closer.\n'
-    : buildPrompt(def, o.item, o.run, o.extra) + lastAttemptNote(o.run) + (o.dryRun ? DRY_RUN_NOTE : '');
+    : buildPrompt(def, o.item, o.run, o.extra, host) + lastAttemptNote(o.run) + (o.dryRun ? DRY_RUN_NOTE : '');
   fs.writeFileSync(path.join(o.run, o.resume ? `prompt-resume-${Date.now()}.md` : 'prompt.md'), prompt);
   const c = claudeProgram();
-  const args = [...c.prefix, ...sessionArgs(def, o.run, model, effort, { sessionId, resume: !!o.resume })];
+  const own = sessionArgs(def, o.run, model, effort, { sessionId, resume: !!o.resume });
+  // On a host, remote.ts runs claude (or its stand-in) itself, with the host's paths.
+  const args = host ? own.map((a) => mapText(host, a, 'toRemote')) : [...c.prefix, ...own];
   const record: SessionRecord = {
-    name: o.item?.name ?? o.stage, stage: o.stage, item: o.item?.name ?? '', cwd: o.cwd, program: c.program, args,
+    name: o.item?.name ?? o.stage, stage: o.stage, item: o.item?.name ?? '', cwd: o.cwd, program: host ? 'claude' : c.program, args,
     paysWith: def.paysWith, sessionId, resume: !!o.resume, started: localStamp(), dryRun: o.dryRun, env: o.env,
+    ...(host ? { host: host.name, remoteCwd: toRemote(host, o.cwd), remoteRun: toRemote(host, o.run) } : {}),
   };
   fs.writeFileSync(path.join(o.run, 'session.json'), JSON.stringify(record, null, 2));
   fs.rmSync(path.join(o.run, 'end.json'), { force: true });
@@ -559,9 +582,18 @@ export function runSession(run: string): void {
   const out = fs.openSync(jsonl, 'a');
   const err = fs.openSync(path.join(run, 'session.stderr.txt'), 'a');
   let exit = 1;
+  let hostLost = false;
+  let syncProblem = '';
   try {
-    const r = spawnSync(record.program, argsFor(record.args, pay, def, run), { cwd: record.cwd, env: pay.env, input: prompt, stdio: ['pipe', out, err], windowsHide: true, maxBuffer: 1024 * 1024 * 1024 });
-    exit = r.status ?? 1;
+    if (record.host) {
+      const ran = runOnHost(run, record, pay, prompt, out, err, from);
+      exit = ran.exit;
+      hostLost = ran.hostLost;
+      syncProblem = ran.syncProblem;
+    } else {
+      const r = spawnSync(record.program, argsFor(record.args, pay, def, run), { cwd: record.cwd, env: pay.env, input: prompt, stdio: ['pipe', out, err], windowsHide: true, maxBuffer: 1024 * 1024 * 1024 });
+      exit = r.status ?? 1;
+    }
   } finally {
     fs.closeSync(out);
     fs.closeSync(err);
@@ -584,17 +616,84 @@ export function runSession(run: string): void {
   }
   const usageLimit = !!limitedUntil;
   const head = fs.existsSync(path.join(record.cwd, '.git')) ? revParse(record.cwd, 'HEAD') : '';
-  const reason = usageLimit ? `stopped by the usage limit (until ${limitedUntil})` : result?.subtype === 'error_max_turns' ? 'its turn cap' : result?.subtype === 'error_max_budget_usd' ? 'its spend cap' : exit === 0 ? 'claude exited' : `claude exited with ${exit}`;
-  fs.writeFileSync(path.join(run, 'end.json'), JSON.stringify({ at: localStamp(), exit, reason, interrupted: usageLimit, head, turns: result?.turns ?? 0, spend: result?.spend ?? 0, subtype: result?.subtype ?? '', paidWith: pay.paidWith }, null, 2));
+  const reason = hostLost ? `${record.host} stopped answering (a spot interruption, or it stopped)` : usageLimit ? `stopped by the usage limit (until ${limitedUntil})` : result?.subtype === 'error_max_turns' ? 'its turn cap' : result?.subtype === 'error_max_budget_usd' ? 'its spend cap' : exit === 0 ? 'claude exited' : `claude exited with ${exit}`;
+  fs.writeFileSync(path.join(run, 'end.json'), JSON.stringify({
+    at: localStamp(), exit, reason, interrupted: usageLimit || hostLost, ...(hostLost ? { host_lost: true } : {}), ...(syncProblem ? { sync_problem: syncProblem } : {}),
+    head, turns: result?.turns ?? 0, spend: result?.spend ?? 0, subtype: result?.subtype ?? '', paidWith: pay.paidWith,
+  }, null, 2));
   if (pay.paidWith === 'credit' && result?.spend) addSpend(shareFor(record.stage), result.spend, `${record.stage} session`, record.item);
   fs.rmSync(path.join(run, 'runner.json'), { force: true });
   if (record.item) {
-    if (!usageLimit) endedWithoutCloser(record.item, run, reason);
+    // A host that stopped answering leaves the stage running, to be resumed there (the tick, once it answers).
+    if (!usageLimit && !hostLost) endedWithoutCloser(record.item, run, reason);
   } else if (record.stage === 'dispatcher' && !record.dryRun) {
     withLock(() => {
       if (String(readStatus().dispatcher_running ?? '') === run) afterDispatch(run);
     });
   }
+}
+
+/**
+ * A cloud slot's session (the cloud design 4.4): the forwarder here, then ssh with its reverse forward running
+ * `remote.ts session` in the host's clone. stdin is one header line (the plan's token, the forwarder's port and
+ * key, the run's values with the host's paths), then the prompt: the token is never on a command line or the host's
+ * disk. claude's stream-json comes back on stdout into session.jsonl. Afterwards the session's last work comes
+ * back (pullUp). ssh's own 255 with no result line is a lost host.
+ */
+function runOnHost(run: string, record: SessionRecord, pay: Payment, prompt: string, out: number, err: number, from: number): { exit: number; hostLost: boolean; syncProblem: string } {
+  const host = getHost(record.host!);
+  const target = { run, host, shadow: record.cwd, item: record.item, stage: record.stage };
+  const say = (line: string): void => void fs.writeSync(err, `wst: ${line}\n`);
+  try {
+    pushSessionFiles(target);
+  } catch (e) {
+    say(`the session's files didn't reach ${host.name}: ${(e as Error).message}`);
+    return { exit: 255, hostLost: true, syncProblem: '' };
+  }
+  try {
+    refreshSpent(host);
+  } catch (e) {
+    say(`${host.name}'s hours weren't read: ${(e as Error).message}`);
+  }
+  const forwarder = spawnForwarder({ run, host: host.name, shadow: record.cwd });
+  let exit = 255;
+  try {
+    const remoteRun = record.remoteRun ?? toRemote(host, run);
+    const header = {
+      token: pay.env.CLAUDE_CODE_OAUTH_TOKEN ?? '', forwardPort: forwarder.port, forwardKey: forwarder.key,
+      env: {
+        WST_ITEM: record.item, WST_STAGE: record.item ? record.stage : '', WST_RUN: remoteRun, PLAYWRIGHT_CLI_SESSION: browserSession(run),
+        WORKSTATION_WORK_VAULT: toRemote(host, workVault()),
+      },
+    };
+    const extra: string[] = [];
+    try {
+      const props = repoNoteProps(getRepo(linkTarget(getItem(record.item).props.repo)));
+      if (props.ui_folder) extra.push('--npm-ci', String(props.ui_folder));
+      for (const image of asList(props.cloud_images)) extra.push('--image', image);
+    } catch {
+      /* no item or repo: nothing to install */
+    }
+    const words = remoteNode(host, 'core/src/remote.ts', ['session', '--run', remoteRun, '--cwd', record.remoteCwd ?? toRemote(host, record.cwd), ...extra, '--', ...record.args]);
+    const s = sshProgram();
+    const r = spawnSync(s.program, [...s.prefix, ...sshArgs(host, { forwardPort: forwarder.port }), remoteCommand(words)], {
+      input: JSON.stringify(header) + '\n' + prompt, stdio: ['pipe', out, err], windowsHide: true, maxBuffer: 1024 * 1024 * 1024,
+    });
+    exit = r.status ?? 255;
+  } finally {
+    forwarder.stop();
+  }
+  const hostLost = exit === 255 && !sessionResult(run, from);
+  let syncProblem = '';
+  if (!hostLost) {
+    try {
+      pullUp(target, { final: true });
+    } catch (e) {
+      syncProblem = (e as Error).message;
+      say(`the session's last work didn't all come back from ${host.name}: ${syncProblem}`);
+    }
+  }
+  return { exit, hostLost, syncProblem };
 }
 
 function latestResumePrompt(run: string): string {
