@@ -25,7 +25,7 @@ import { displayTime, dryRunOnCopy, localStamp, now, stateDir, workVault } from 
 import { replayingIn } from './replays.ts';
 import { sessionState, startSession, writeStreamJson } from './sessions.ts';
 import { checkAccount } from './cloud.ts';
-import { hostForSlot, hostProblems, loadHosts, reachable, runHost, startHost, underCap } from './hosts.ts';
+import { HostUnreachable, hostForSlot, hostProblems, loadHosts, reachable, runHost, startHost, underCap } from './hosts.ts';
 import type { Host } from './hosts.ts';
 import { pushDown } from './sync.ts';
 import { assertTransitionsMatch } from './transitions.ts';
@@ -733,6 +733,15 @@ export function dispatchAgent(args: Args): string[] {
         const pid = startSession({ item: written, stage: plan.stage, run, cwd: fs.existsSync(folder) ? folder : repo.folder });
         started = `its session started (runner ${pid})`;
       } catch (e) {
+        // The host stopped answering while the stage's files went down: nothing ran, so nothing counts. The stage
+        // waits again for a slot, and the next dispatch sends everything again (12/22: two attempts were used so).
+        if (e instanceof HostUnreachable) {
+          const back = getItem(item.name);
+          const released = releaseSlot(back).values;
+          writeItem(back, { ...released, stage_state: 'pending' });
+          appendJsonl(path.join(run, 'wst.jsonl'), { at: localStamp(), command: 'dispatchAgent', host: host?.name ?? '', unreachable: (e as Error).message });
+          throw new Refusal(`${host?.name ?? 'The host'} stopped answering while ${item.name}'s files went to it (${(e as Error).message}). No attempt counted: its ${plan.stage} waits for a slot again.`);
+        }
         // A prompt with a hole, say: the stage counts an attempt instead of running, and gives back its
         // slot and claims, so another item can run (run 0517's option B waited behind option A's for good).
         sessionEnded({ _: [item.name], reason: (e as Error).message });

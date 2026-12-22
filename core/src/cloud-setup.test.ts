@@ -220,6 +220,15 @@ describe.skipIf(!onLinux)('setup.sh idle-check', () => {
     expect(poweredOff(setup('idle-check', '10'))).toBe(true);
   });
 
+  it('runs with no HOME, as systemd starts it, and still powers off', () => {
+    delete box.env.HOME;
+    aged(40);
+    const r = setup('idle-check', '30');
+    expect(r.out).not.toContain('unbound variable');
+    expect(r.code).toBe(0);
+    expect(poweredOff(r)).toBe(true);
+  });
+
   it('stays up while claude runs, an ssh login is open, or a gate container runs, and counts again from then', () => {
     for (const busy of [{ FAKE_CLAUDE: '1' }, { FAKE_SSHD: '1' }]) {
       aged(40);

@@ -368,6 +368,13 @@ export function remoteNode(host: Host, file: string, args: string[] = []): strin
 
 export interface SshResult { code: number; stdout: string; stderr: string }
 
+/**
+ * The host didn't answer or the connection dropped: ssh's own 255, or our time-out's 124. Never the stage's
+ * fault. On 12/22 Session Manager closed a connection ("Service temporarily unavailable") and ssh waited 5 minutes.
+ */
+export class HostUnreachable extends Error {}
+export const lostConnection = (code: number): boolean => code === 255 || code === 124;
+
 /** Runs a command on the host and waits. Exit 255 is ssh's own: the host didn't answer, or the connection dropped. */
 export function ssh(host: Host, args: string[], opts: { input?: string; timeoutMs?: number; forwardPort?: number } = {}): SshResult {
   const s = sshProgram();

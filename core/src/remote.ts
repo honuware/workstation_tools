@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { programFor, reachable, recordHours, remoteNode, ssh, sshArgs, remoteCommand, sshProgram, withSessionManagerPlugin } from './hosts.ts';
+import { HostUnreachable, lostConnection, programFor, reachable, recordHours, remoteNode, ssh, sshArgs, remoteCommand, sshProgram, withSessionManagerPlugin } from './hosts.ts';
 import type { Host } from './hosts.ts';
 import { parseArgs } from './kernel.ts';
 import type { Args } from './kernel.ts';
@@ -424,7 +424,11 @@ export function callRemote(host: Host, command: string, args: string[] = [], o: 
 }
 
 function remoteJson<T>(host: Host, command: string, args: string[], o: { input?: string; timeoutMs?: number } = {}): T {
-  const r = callRemote(host, command, args, o);
+  // Each command sent this way is safe to run twice (it reads, or writes the same files again), so a dropped
+  // connection gets one more try before it counts as the host not answering.
+  let r = callRemote(host, command, args, o);
+  if (lostConnection(r.code)) r = callRemote(host, command, args, o);
+  if (lostConnection(r.code)) throw new HostUnreachable(`remote.ts ${command} on ${host.name} exited ${r.code} twice: ${(r.stderr || r.stdout).trim().split(/\r?\n/).slice(-1)[0] ?? ''}`);
   if (r.code !== 0) throw new Error(`remote.ts ${command} on ${host.name} exited ${r.code}: ${(r.stderr || r.stdout).trim().split(/\r?\n/).slice(-1)[0] ?? ''}`);
   return JSON.parse(r.stdout.trim().split(/\r?\n/).slice(-1)[0]) as T;
 }
@@ -441,7 +445,7 @@ export function remotePut(host: Host, files: SentFile[]): void {
 /** Reads files on the host (sync.ts: the note and the doc), by the host's paths: their text, or null. */
 export function remoteGet(host: Host, paths: string[]): Map<string, string | null> {
   if (!paths.length) return new Map();
-  const r = remoteJson<{ files: SentFile[] }>(host, 'get', [], { input: JSON.stringify({ paths }), timeoutMs: 5 * 60_000 });
+  const r = remoteJson<{ files: SentFile[] }>(host, 'get', [], { input: JSON.stringify({ paths }), timeoutMs: 2 * 60_000 });
   return new Map(r.files.map((f) => [f.path, f.data === null ? null : Buffer.from(f.data, 'base64').toString('utf8')]));
 }
 
