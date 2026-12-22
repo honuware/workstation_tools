@@ -146,3 +146,99 @@ describe('the push', () => {
     expect(fs.existsSync(w.remote)).toBe(true);
   });
 });
+
+// A merge batch (OQ-45): the same five conditions for an ordered list of items, pushed once.
+const NAMES = ['Beta 1', 'Beta 2', 'Beta 3'];
+const BRANCHES = ['claude/ky/beta-1', 'claude/ky/beta-2', 'claude/ky/beta-3'];
+
+/**
+ * Three item branches (Beta 2 stacked on Beta 1, Beta 3 from master), merged in slot a in `order`, with `between`
+ * run after the first merge; Mason's master fast-forwarded to the top; the gates passed on it. The batch is 1, 2, 3.
+ */
+function batchReady(order = [0, 1, 2], between: (w: World, folder: string) => void = () => {}): { w: World; input: PushInput; head: string } {
+  const w = makeWorld();
+  const folder = w.slot('a');
+  w.git(folder, 'checkout', '-b', BRANCHES[0], 'master');
+  w.commit(folder, 'one.txt', '1\n', 'One');
+  w.git(folder, 'checkout', '-b', BRANCHES[1]);
+  w.commit(folder, 'two.txt', '2\n', 'Two');
+  w.git(folder, 'checkout', '-b', BRANCHES[2], 'master');
+  w.commit(folder, 'three.txt', '3\n', 'Three');
+  w.git(folder, 'checkout', '--detach', 'master');
+  order.forEach((i, n) => {
+    w.git(folder, 'merge', '--no-ff', '-m', `Merge ${BRANCHES[i]}: ${NAMES[i]}`, BRANCHES[i]);
+    if (n === 0) between(w, folder);
+  });
+  const head = w.git(folder, 'rev-parse', 'HEAD');
+  w.git(w.repo, 'merge', '--ff-only', head);
+  w.gate(NAMES[0], head, 'app-win', true);
+  w.gate(NAMES[0], head, 'app-linux', true);
+  const batch = NAMES.map((name, i) => ({ name, branch: BRANCHES[i], signedOff: true }));
+  const input: PushInput = { folder, masonFolder: w.repo, main: 'master', branch: BRANCHES[0], signedOff: true, batch, gateRows: readGateRows(NAMES[0]), requiredGates: ['app-win', 'app-linux'] };
+  return { w, input, head };
+}
+
+describe('the push of a merge batch', () => {
+  it('pushes three merges, one on top of the other, at once, and names each merge', () => {
+    const { w, input, head } = batchReady();
+    const before = remoteMaster(w);
+    const r = pushMerge(input);
+    expect(r).toMatchObject({ ok: true, commit: head });
+    expect(r.merges).toHaveLength(3);
+    expect(r.merges.map((m) => w.git(input.folder, 'log', '-1', '--format=%s', m))).toEqual(NAMES.map((n, i) => `Merge ${BRANCHES[i]}: ${n}`));
+    expect(r.merge).toBe(r.merges[0]);
+    expect(remoteMaster(w)).toBe(head);
+    // Three merges and the three items' own commits; Beta 2's stack brought nothing of Beta 1's twice.
+    expect(w.git(w.remote, 'rev-list', `${before}..${head}`).split('\n')).toHaveLength(6);
+    expect(w.git(w.remote, 'tag', '--list')).toBe('');
+  });
+
+  it('refuses when one item of the batch is not signed off', () => {
+    const { w, input } = batchReady();
+    const before = remoteMaster(w);
+    const r = pushMerge({ ...input, batch: input.batch!.map((b) => (b.name === 'Beta 2' ? { ...b, signedOff: false } : b)) });
+    expect(r.ok).toBe(false);
+    expect(r.why.join(' ')).toMatch(/Beta 2: `signed_off` isn't ticked/);
+    expect(remoteMaster(w)).toBe(before);
+  });
+
+  it('refuses a merge of something else between two of the batch', () => {
+    const { w, input } = batchReady([0, 1, 2], (world, folder) => {
+      const first = world.git(folder, 'rev-parse', 'HEAD');
+      world.git(folder, 'checkout', '-b', 'claude/ky/other', 'master');
+      world.commit(folder, 'other.txt', 'x\n', 'Not in the batch');
+      world.git(folder, 'checkout', '--detach', first);
+      world.git(folder, 'merge', '--no-ff', '-m', 'Merge claude/ky/other', 'claude/ky/other');
+    });
+    const before = remoteMaster(w);
+    const r = pushMerge(input);
+    expect(r.ok).toBe(false);
+    expect(r.why.join(' ')).toMatch(/has the merge [0-9a-f]{7} \(Merge claude\/ky\/other\), which isn't the merge of a batch item's branch tip/);
+    expect(remoteMaster(w)).toBe(before);
+  });
+
+  it('refuses the merges in another order than the batch', () => {
+    const { w, input } = batchReady([0, 2, 1]);
+    const before = remoteMaster(w);
+    const r = pushMerge(input);
+    expect(r.ok).toBe(false);
+    expect(r.why.join(' ')).toMatch(/isn't the batch's merges in order \(Beta 1, Beta 2, Beta 3\).*it has Beta 1, Beta 3, Beta 2/);
+    expect(remoteMaster(w)).toBe(before);
+  });
+
+  it('refuses a push that leaves one branch of the batch out', () => {
+    const { w, input } = batchReady([0, 1]);
+    const before = remoteMaster(w);
+    const r = pushMerge(input);
+    expect(r.ok).toBe(false);
+    expect(r.why.join(' ')).toMatch(/Beta 3 \(claude\/ky\/beta-3\) isn't in HEAD/);
+    expect(remoteMaster(w)).toBe(before);
+  });
+
+  it('checks a batch of one as the item alone', () => {
+    const { w, input, merge } = ready();
+    const r = pushMerge({ ...input, batch: [{ name: ITEM, branch: BRANCH, signedOff: true }] });
+    expect(r).toMatchObject({ ok: true, commit: merge, merge, merges: [merge] });
+    expect(remoteMaster(w)).toBe(merge);
+  });
+});
