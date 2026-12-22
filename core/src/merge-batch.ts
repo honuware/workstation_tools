@@ -5,7 +5,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { budget, loadWorkflow } from './definitions.ts';
-import { getProject, list, listItems, num, openTweaks, prop } from './items.ts';
+import { isAncestor } from './git.ts';
+import { getProject, list, listItems, listRepos, num, openTweaks, prop } from './items.ts';
 import type { Item } from './items.ts';
 import { dependenciesOf, holds, writeItem } from './kernel.ts';
 import { localStamp, now, workVault } from './paths.ts';
@@ -130,6 +131,19 @@ export function pickBatch(lead: Item, items: Item[], mayClaim: (c: Item) => stri
   return batch;
 }
 
+/**
+ * The commit step 2a pins for an item built on these server_components items: the latest of their `pushed_commit`s
+ * (the one the others are ancestors of), as an app item's own honuware commits merge after its library half and
+ * hold what its code calls (carry.ts). '' when one hasn't been pushed or they don't line up: step 2a's own text then.
+ */
+function pinText(library: string[], items: Item[]): string {
+  const pushed = library.map((d) => prop(items.find((i) => i.name === d)!, 'pushed_commit'));
+  if (pushed.some((c) => !c)) return '';
+  const lib = listRepos().find((r) => r.name === 'server_components');
+  const latest = pushed.find((c) => pushed.every((o) => o === c || (!!lib && isAncestor(lib.folder, o, c))));
+  return latest ? `: pin \`GIT_TAG\` to \`${latest}\` (${library[pushed.indexOf(latest)]}'s \`pushed_commit\`, the latest of them)` : '';
+}
+
 /** `{batch_items}`: each item of the batch, in merge order, with what its session needs to merge it. */
 export function batchItemsText(batch: Item[], items: Item[]): string {
   return batch.map((b, n) => {
@@ -137,7 +151,7 @@ export function batchItemsText(batch: Item[], items: Item[]): string {
     const plan = doc && fs.existsSync(doc) ? `plan \`${doc}\`, phase **${prop(b, 'phase')}**` : 'no plan doc (its note is the record: skip its completion summary)';
     const library = list(b, 'depends_on').map(linkTarget).filter((d) => linkTarget(items.find((i) => i.name === d)?.props.repo) === 'server_components');
     const lines = [`${n + 1}. **${b.name}**${n ? '' : ' (this session\'s own item)'}: branch \`${prop(b, 'branch')}\`; note \`${b.path}\`; ${plan}.`];
-    if (library.length) lines.push(`   It was built on ${library.join(', ')} in server_components: step 2a applies to it.`);
+    if (library.length) lines.push(`   It was built on ${library.join(', ')} in server_components: step 2a applies to it${pinText(library, items)}.`);
     return lines.join('\n');
   }).join('\n');
 }

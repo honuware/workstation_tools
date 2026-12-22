@@ -8,6 +8,8 @@ import { runCheck } from './checks.ts';
 import { close } from './closers.ts';
 import { getItem, getRepo, list, listItems, prop, signedOff, slotPlace } from './items.ts';
 import { parseArgs } from './kernel.ts';
+import { batchItemsText } from './merge-batch.ts';
+import { workflowDir } from './paths.ts';
 import { dispatchAgent, report } from './state.ts';
 import { folderFor } from './tick.ts';
 import { addLibrary, makeWorld, writeItemNote } from './testing/world.ts';
@@ -228,5 +230,24 @@ describe("an app item's own honuware commits", () => {
     expect(nameSafe('a"b<c>d|e')).toBe('a-b-c-d-e');
     expect(nameSafe('/x/')).toBe('x');
     expect(nameSafe('')).toBe('');
+  });
+  it("has a merge batch pin the carrying item's commit, the latest of what the app item was built on, not its library half's", () => {
+    vamp12();
+    withLock(() => carryStrayBranches());
+    // The carrying item merged and was pushed after the library half: its push holds the break-it fix's commit.
+    w.git(lib, 'merge', '--quiet', '--no-ff', '-m', `Merge claude/hw/beta-1-breakit-fix: ${CARRY}`, 'claude/hw/beta-1-breakit-fix');
+    const pushed = head(lib);
+    set(CARRY, { status: 'completed', stage: 'ci', stage_state: 'done', merge_commit: pushed, pushed_commit: pushed });
+    const half = prop(item('Beta 1 hw'), 'pushed_commit');
+    const text = batchItemsText([item('Beta 1')], listItems());
+    expect(text).toContain(`It was built on Beta 1 hw, ${CARRY} in server_components: step 2a applies to it: pin \`GIT_TAG\` to \`${pushed}\` (${CARRY}'s \`pushed_commit\`, the latest of them).`);
+    expect(text).not.toContain(half);
+    // Step 2a of the batch prompt says the same as the single merge's: every one of them, and the latest.
+    const step = fs.readFileSync(path.join(workflowDir(), 'prompts', 'merge-batch.md'), 'utf8').split('\n').find((l) => l.startsWith('2a.'))!;
+    expect(step).toMatch(/every server_components item it was built on/);
+    expect(step).toMatch(/the `pushed_commit` of each of them .* set it to the latest of them/);
+    // One not pushed yet: no pin named, and step 2a's own text decides.
+    set(CARRY, { pushed_commit: '' });
+    expect(batchItemsText([item('Beta 1')], listItems())).toMatch(/step 2a applies to it\.$/);
   });
 });
