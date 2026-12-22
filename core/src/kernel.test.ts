@@ -1226,9 +1226,10 @@ describe('findings (C6)', () => {
     set(two, { status: 'for-you', stage: 'design', stage_state: 'done', signed_off: true, branch: 'claude/ky/beta-2', slot: '', holds: [] });
     expect(() => dispatchAgent(args(upper, '--no-start'))).toThrow(/waits for Beta 1 or Beta 2 to merge/);
     expect(prop(item(upper), 'branch')).toBe('');
+    // Beta 1 is merged but still at its CI, so not completed: the build goes on the one still unmerged.
     w.git(w.repo, 'merge', '--quiet', '--no-ff', '-m', 'Beta 1', 'claude/ky/beta-1');
-    set(one, { status: 'completed' });
-    dispatchAgent(args(upper, '--base', 'claude/ky/beta-2', '--no-start'));
+    set(one, { status: 'active', stage: 'ci', stage_state: 'pending' });
+    dispatchAgent(args(upper, '--no-start'));
     expect(item(upper).props).toMatchObject({ stage: 'build', base: 'claude/ky/beta-2' });
   });
 

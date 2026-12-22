@@ -579,7 +579,7 @@ export function dispatchAgent(args: Args): string[] {
       // VAMP 26 and VAMP 12, both signed off), and then builds on the other.
       const open = stackable.filter((d) => !!revParse(repo.folder, `refs/heads/${prop(d, 'branch')}`) && !isAncestor(repo.folder, `refs/heads/${prop(d, 'branch')}`, `refs/heads/${repo.main}`));
       if (open.length > 1) throw new Refusal(`${item.name} waits for ${open.map((d) => d.name).join(' or ')} to merge: it builds on two unmerged branches (${open.map((d) => prop(d, 'branch')).join(', ')}), and a branch has one base.`);
-      const stackedOn = stackable[0];
+      const stackedOn = open[0] ?? stackable[0];
       // The dispatcher names the base (R5); without it, the one unmerged item it depends on, else the main branch.
       // Named, it must be that item's branch: built on the main branch, the item has none of what it builds on, and
       // its build can't change base (12/21, VAMP 26 started on master while VAMP 13, its base, was still in review).
