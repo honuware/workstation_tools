@@ -14,7 +14,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { HostUnreachable, lostConnection, programFor, reachable, recordHours, remoteNode, ssh, sshArgs, remoteCommand, sshProgram, withSessionManagerPlugin } from './hosts.ts';
+import { HostUnreachable, lostConnection, openAtEnd, programFor, reachable, recordHours, remoteNode, ssh, sshArgs, remoteCommand, sshProgram, withSessionManagerPlugin } from './hosts.ts';
 import type { Host } from './hosts.ts';
 import { parseArgs } from './kernel.ts';
 import type { Args } from './kernel.ts';
@@ -494,6 +494,7 @@ export function runRemoteGate(host: Host, o: { job: string; script: string; lang
   const lostAfter = o.lostAfterMs ?? 10 * 60_000;
   let started: { id: string; log: string } | null = null;
   let unreachableSince = 0;
+  let failed = 0;
   const gone = (): boolean => {
     if (!unreachableSince) unreachableSince = Date.now();
     return Date.now() - unreachableSince > lostAfter;
@@ -513,11 +514,12 @@ export function runRemoteGate(host: Host, o: { job: string; script: string; lang
       unreachableSince = 0;
       o.say?.(`  on ${host.name}: ${started!.log}`);
     }
-    const out = fs.openSync(o.log, 'a');
+    const before = fs.statSync(o.log).size;
+    const out = openAtEnd(o.log);
     let r: ReturnType<typeof spawnSync>;
     try {
       const s = sshProgram();
-      const args = remoteNode(host, REMOTE_TS, ['follow', started!.id, '--from', String(fs.statSync(o.log).size)]);
+      const args = remoteNode(host, REMOTE_TS, ['follow', started!.id, '--from', String(before)]);
       r = spawnSync(s.program, [...s.prefix, ...sshArgs(host), remoteCommand(args)], { stdio: ['ignore', out, 'pipe'], windowsHide: true, timeout: (minutes + 30) * 60_000, encoding: 'utf8', env: withSessionManagerPlugin() });
     } finally {
       fs.closeSync(out);
@@ -529,6 +531,14 @@ export function runRemoteGate(host: Host, o: { job: string; script: string; lang
       fs.appendFileSync(o.log, `\nThe gate's runner on ${host.name} ended without an exit code (the host restarted?).\n`);
       return { exitCode: 1, hostLost: false, remoteLog: started!.log };
     }
+    // Neither a result nor a dropped connection: ssh or the follower itself fails here. Said after a few tries, not
+    // tried for ever: on 12/22 two gates that had passed on the host were followed for hours, and the item was blocked.
+    if (!lostConnection(r.status ?? 255) && fs.statSync(o.log).size === before) {
+      if (++failed >= 5) {
+        fs.appendFileSync(o.log, `\nThe gate's log didn't come back from ${host.name} (ssh exited ${r.status}: ${err.trim() || 'no message'}). It's there: ${started!.log}\n`);
+        return { exitCode: 1, hostLost: true, remoteLog: started!.log };
+      }
+    } else failed = 0;
     // The connection dropped: follow again once the host answers, from what's here.
     if (reachable(host)) unreachableSince = 0;
     else if (gone()) return { exitCode: 1, hostLost: true, remoteLog: started!.log };

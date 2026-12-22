@@ -308,6 +308,18 @@ export function withSessionManagerPlugin(env: NodeJS.ProcessEnv = process.env, o
   return { ...env, [key]: current ? `${folder};${current}` : folder };
 }
 
+/**
+ * A file opened for a child's output at its end, without append mode: Git for Windows' ssh, handed an append handle,
+ * exits 1 at once and writes nothing (12/22: no gate on cloud-1 ever came back, and each session's log stayed empty,
+ * since the kernel finds that ssh first when Git Bash started it). The child writes from where this handle stands.
+ */
+export function openAtEnd(file: string): number {
+  const fd = fs.openSync(file, fs.constants.O_RDWR | fs.constants.O_CREAT);
+  const chunk = Buffer.alloc(1024 * 1024);
+  while (fs.readSync(fd, chunk, 0, chunk.length, null) > 0) { /* on to the end */ }
+  return fd;
+}
+
 /** The ssh program: WST_SSH (testing/fake-ssh.ts in the tests), else the system's ssh. */
 export const sshProgram = (): { program: string; prefix: string[] } => programFor('WST_SSH', 'ssh');
 

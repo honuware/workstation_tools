@@ -465,7 +465,7 @@ function designPlan(item: Item, step: number): Planned[] {
     return `- ${s.id}: ${found.length ? [...new Set(found)].join('; ') : 'nothing found'}`;
   }).join('\n');
   const rules = path.join(workflowDir(), 'Design rules.md');
-  const model = step >= 3 ? 'claude-sonnet-5-5' : def.model;
+  const model = step >= 3 ? 'claude-sonnet-5-6' : def.model;
   const values: Record<string, string> = {
     ...stringValues(item), design_rules: fs.existsSync(rules) ? readText(rules) : '', review_findings: findings || '- none', contact_sheets: sheets.join('\n'),
   };

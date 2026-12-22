@@ -283,7 +283,7 @@ describe('a design stage waiting on batches', () => {
 
     await sendDue(later(31));
     const design = allRecords().find((r) => r.purpose === 'design')!;
-    expect(design.requests[0]).toMatchObject({ model: 'claude-opus-5-5', steps: 'A1' });
+    expect(design.requests[0]).toMatchObject({ model: 'claude-opus-5-6', steps: 'A1' });
     expect(list(getItem(ITEM), 'batches')).toContain(design.id);
     await collectBatches(later(45));
     await sendDue(later(46));

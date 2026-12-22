@@ -10,38 +10,38 @@ Each stage of a work item is a new `claude -p` session (D13), started by `wst di
 
 | Stage | Model | Effort | Settings | Prompt | Closer | Max turns | Max spend (USD) | Needs a slot | Pays with |
 |---|---|---|---|---|---|---|---|---|---|
-| build | claude-opus-5-5 | high | build | build | requestReview | 300 | 15 | yes | plan |
-| option | claude-sonnet-5-5 | high | build | option | submitOption | 150 | 5 | yes | plan |
-| review | claude-opus-5-5 | high | review | review | submitReview | 80 | 5 | yes | plan |
-| fix | claude-opus-5-5 | high | build | fix | submitFixes | 150 | 5 | yes | plan |
-| walkthrough | claude-sonnet-5-5 | medium | walkthrough | walkthrough | submitWalkthrough | 150 | 5 | yes | plan |
-| breakit | claude-sonnet-5-5 | high | hostile | breakit | submitBreakit | 150 | 5 | yes | plan |
-| breakit-fix | claude-opus-5-5 | high | walkthrough | breakit-fix | submitBreakitFixes | 150 | 5 | yes | plan |
-| breakit-review | claude-opus-5-5 | high | review | breakit-review | submitBreakitReview | 60 | 3 | yes | plan |
-| design | claude-opus-5-5 | medium | (none: a batch request) | design | submitDesign | 1 | 1 | no | credit |
-| design-fix | claude-opus-5-5 | high | walkthrough | design-fix | submitDesignFixes | 150 | 5 | yes | plan |
-| tweaks | claude-sonnet-5-5 | medium | walkthrough | tweaks | submitTweaks | 100 | 5 | yes | plan |
-| restack | claude-sonnet-5-5 | high | build | restack | submitRestack | 150 | 5 | yes | plan |
-| merge | claude-sonnet-5-5 | medium | merge | merge | submitMerge | 60 | 5 | yes | plan |
+| build | claude-opus-5-6 | high | build | build | requestReview | 300 | 15 | yes | plan |
+| option | claude-sonnet-5-6 | high | build | option | submitOption | 150 | 5 | yes | plan |
+| review | claude-opus-5-6 | high | review | review | submitReview | 80 | 5 | yes | plan |
+| fix | claude-opus-5-6 | high | build | fix | submitFixes | 150 | 5 | yes | plan |
+| walkthrough | claude-sonnet-5-6 | medium | walkthrough | walkthrough | submitWalkthrough | 150 | 5 | yes | plan |
+| breakit | claude-sonnet-5-6 | high | hostile | breakit | submitBreakit | 150 | 5 | yes | plan |
+| breakit-fix | claude-opus-5-6 | high | walkthrough | breakit-fix | submitBreakitFixes | 150 | 5 | yes | plan |
+| breakit-review | claude-opus-5-6 | high | review | breakit-review | submitBreakitReview | 60 | 3 | yes | plan |
+| design | claude-opus-5-6 | medium | (none: a batch request) | design | submitDesign | 1 | 1 | no | credit |
+| design-fix | claude-opus-5-6 | high | walkthrough | design-fix | submitDesignFixes | 150 | 5 | yes | plan |
+| tweaks | claude-sonnet-5-6 | medium | walkthrough | tweaks | submitTweaks | 100 | 5 | yes | plan |
+| restack | claude-sonnet-5-6 | high | build | restack | submitRestack | 150 | 5 | yes | plan |
+| merge | claude-sonnet-5-6 | medium | merge | merge | submitMerge | 60 | 5 | yes | plan |
 | ci | claude-haiku-5-5 | low | observer | ci | submitCi | 30 | 1 | no | plan |
-| compare | claude-opus-5-5 | high | observer | compare | submitComparison | 60 | 5 | no | plan |
-| choose | claude-sonnet-5-5 | low | merge | choose | submitChoice | 30 | 1 | no | plan |
-| explore | claude-sonnet-5-5 | high | hostile | explore | submitExplore | 80 | 3 | yes | plan |
-| triage | claude-sonnet-5-5 | high | (none: a batch request) | triage | submitTriage | 1 | 0.25 | no | credit |
+| compare | claude-opus-5-6 | high | observer | compare | submitComparison | 60 | 5 | no | plan |
+| choose | claude-sonnet-5-6 | low | merge | choose | submitChoice | 30 | 1 | no | plan |
+| explore | claude-sonnet-5-6 | high | hostile | explore | submitExplore | 80 | 3 | yes | plan |
+| triage | claude-sonnet-5-6 | high | (none: a batch request) | triage | submitTriage | 1 | 0.25 | no | credit |
 
 Sessions that aren't stages of an item:
 
 | Session | Model | Effort | Settings | Prompt | Closer | Max turns | Max spend (USD) | Pays with |
 |---|---|---|---|---|---|---|---|---|
-| dispatcher | claude-sonnet-5-5 | medium | observer | dispatcher | endDispatch | 30 | 1 | plan |
-| checkup | claude-opus-5-5 | medium | checkup | checkup | submitCheckup | 150 | 10 | plan |
-| planner | claude-opus-5-5 | high | observer | plan-to-tasks | endPlanning | 60 | 5 | plan |
+| dispatcher | claude-sonnet-5-6 | medium | observer | dispatcher | endDispatch | 30 | 1 | plan |
+| checkup | claude-opus-5-6 | medium | checkup | checkup | submitCheckup | 150 | 10 | plan |
+| planner | claude-opus-5-6 | high | observer | plan-to-tasks | endPlanning | 60 | 5 | plan |
 | judge | claude-haiku-5-5 | low | observer | judge | (its answer) | 20 | 0.5 | plan |
-| judge, hard | claude-sonnet-5-5 | medium | observer | judge | (its answer) | 20 | 1 | plan |
+| judge, hard | claude-sonnet-5-6 | medium | observer | judge | (its answer) | 20 | 1 | plan |
 | summary | claude-haiku-5-5 | low | observer | summary | sendSummary | 10 | 0.25 | credit |
 
 - **Pays with** (D18, *Paying for it*; OQ-31): `plan` sessions run with `ANTHROPIC_API_KEY` removed and use Mason's plan; `credit` sessions and batch requests use the key and are counted against the month's credit (**The credit**, below). No session's environment holds the key: every session runs with `ANTHROPIC_API_KEY` removed, and a `credit` session's claude gets the key from `wst creditKey` through Claude Code's `apiKeyHelper` setting (the run's `credit-settings.json`), so nothing the session starts inherits it. Building, reviewing, fixing, the walkthrough and **break it** (it needs tools, every turn depends on the last, so it can't be batched) pay with the plan; the checking that is one question, or a paced run of its own, pays with the credit.
-- **Until 1/3/2027: the plan's doubled usage** (Mason, 12/21/2026). While Anthropic doubles the plan's usage, `build`, `fix`, `breakit-fix` and `design-fix` run on `claude-opus-5-5` (they were `claude-sonnet-5-5`), the judges and `explore` pay with the plan (they were `credit`), and explore runs up to three a night at 80 turns and 3 USD (**Explore**). On 1/3/2027 put each back as it was: the four models to `claude-sonnet-5-5`, `judge`, `judge, hard` and `explore` to `credit`, explore to 1 run, 40 turns and 1.50 USD. The batch stages (design, triage, the screenshot reviews) stay on the credit throughout: a batch can't use the plan.
+- **Until 1/3/2027: the plan's doubled usage** (Mason, 12/21/2026). While Anthropic doubles the plan's usage, `build`, `fix`, `breakit-fix` and `design-fix` run on `claude-opus-5-6` (they were `claude-sonnet-5-6`), the judges and `explore` pay with the plan (they were `credit`), and explore runs up to three a night at 80 turns and 3 USD (**Explore**). On 1/3/2027 put each back as it was: the four models to `claude-sonnet-5-6`, `judge`, `judge, hard` and `explore` to `credit`, explore to 1 run, 40 turns and 1.50 USD. The batch stages (design, triage, the screenshot reviews) stay on the credit throughout: a batch can't use the plan.
 - **The order of an item's stages** (D13): build, review, fix, then **break it**, then the walkthrough, then **design**, then `For you`. The walkthrough is recorded after break it's fixes, so it's recorded once and shows the finished work (until 12/15/2026 it came before break it, and every fix recorded it again). Break it closes at once on an item that changes nothing a user can reach (a refactor). Design happens only when a script marked a step changed (`changed_steps` above 0) and the credit is there; its fix (`design-fix`) happens once. Neither break it nor design reads `## Hand-over` (D13).
 - **A batch stage** (`design`, `triage`, and the screenshot reviews of **Batch requests** below) isn't a `claude -p` session: the kernel sends one request through the Message Batches API with the stage's prompt, the tick collects the answer, and the kernel's closer writes it where it goes. Its **Max turns** is 1 and its **Max spend** caps one request.
 - **Overrides.** A project note's `model` and `effort` replace these for its code stages (build, option, fix, tweaks, restack), as today (D16). A merge with conflicts (`merge_conflicts` above 0, set by the merge stage's first `wst` call) runs at effort `high` (D12).
@@ -56,12 +56,12 @@ One question in, one answer out, no tools, and nothing waits on it this minute (
 | Request | Model | Effort | Prompt | Sent by | The answer goes to | Max output tokens |
 |---|---|---|---|---|---|---|
 | screenshot review | claude-haiku-5-5 | low | screenshot-haiku | `submitWalkthrough`, `submitTweaks`, `submitBreakitFixes`, `submitDesignFixes`: every capture of a step the run covers, unless seen before (`Baselines\seen.md`) | the step's result line in `## Walkthrough`, and `Baselines\seen.md` | 1000 |
-| screenshot review, closer look | claude-sonnet-5-5 | medium | screenshot-sonnet | the same closers: the phone captures of a changed step, and any capture a script or Haiku flagged | the same | 2000 |
+| screenshot review, closer look | claude-sonnet-5-6 | medium | screenshot-sonnet | the same closers: the phone captures of a changed step, and any capture a script or Haiku flagged | the same | 2000 |
 | recording frames | claude-haiku-5-5 | low | frames | the same closers: the frames after each click of a step | the step's result line | 600 |
 | the words | claude-haiku-5-5 | low | words | the same closers: the visible text of each page the item changed, and its emails | the `## Walkthrough` section's text line | 800 |
-| design | claude-opus-5-5 | medium | design | the kernel, when `breakit` is done (or skipped) and every screenshot batch is in | `## Design` (through `submitDesign`) | 4000 |
-| triage | claude-sonnet-5-5 | high | triage | `submitBreakit`, `submitExplore`: one request per finding | the finding's decision and, for a work item, `createTask` (through `submitTriage`) | 4000 |
-| sorting your tweaks | claude-sonnet-5-5 | medium | opportunities | `submitMerge`: the item's *Opportunities for improvement* | `Proposed rules.md` | 3000 |
+| design | claude-opus-5-6 | medium | design | the kernel, when `breakit` is done (or skipped) and every screenshot batch is in | `## Design` (through `submitDesign`) | 4000 |
+| triage | claude-sonnet-5-6 | high | triage | `submitBreakit`, `submitExplore`: one request per finding | the finding's decision and, for a work item, `createTask` (through `submitTriage`) | 4000 |
+| sorting your tweaks | claude-sonnet-5-6 | medium | opportunities | `submitMerge`: the item's *Opportunities for improvement* | `Proposed rules.md` | 3000 |
 | platform text | claude-haiku-5-5 | low | platform-text | the 6d.4 run, after the walkthrough has run as both studios | a finding for each flagged text | 1500 |
 
 - **An item waiting on a batch** is `waiting-batch` (**Transitions**): the batch's id goes in the item's `batches` and in `Status.md`'s `open_batches`, and the item's `waiting` says what for. The tick checks every open batch every ten minutes, writes each answer where the table says, and moves a stage on only when **every** batch it waits on is in. A batch not back in 24 hours is sent once more (`batch_resends`, limit 1); if that fails too, the stage goes on without it and the note says so. A request that can't be made, or that the API refuses, stays due: it's tried again every ten minutes, holds up no other request, and the item's `waiting` says why.
@@ -280,7 +280,7 @@ Settings for the explore runs (D18 §3, OQ-33 as changed in 0.27 and OQ-39):
 | Repo | `knottyyoga`: the site the personas are written for |
 | Spend per run | 3 USD (1.50 until 12/21/2026) |
 | Turns per run | 80 (40 until 12/21/2026) |
-| Model, effort | `claude-sonnet-5-5`, high |
+| Model, effort | `claude-sonnet-5-6`, high |
 | Priority | `5 Someday`: it runs only in a slot nothing else can use |
 | Persona rotation | `Personas.md`, 1 to 8 in order; the next one is `Status.md`'s `explore_persona` plus one, back to 1 after 8 |
 | Database | the persona's *Starts from* in `Personas.md`; for *both*, `Status.md`'s `explore_start_data` flips each time |
@@ -316,6 +316,8 @@ The renewal day is the plan's billing day (Mason's renews on the 12th, 12/14). A
 | Model | Input | Output | Cache write | Cache read |
 |---|---|---|---|---|
 | claude-haiku-5-5 | 0.05 | 0.25 | 0.0625 | 0.005 |
+| claude-sonnet-5-6 | 1.00 | 5.00 | 1.25 | 0.05 |
+| claude-opus-5-6 | 2.00 | 10.00 | 2.50 | 0.10 |
 | claude-sonnet-5-5 | 1.00 | 5.00 | 1.25 | 0.05 |
 | claude-opus-5-5 | 2.00 | 10.00 | 2.50 | 0.10 |
 
@@ -539,7 +541,7 @@ What `sessions` fills into a prompt. A placeholder with no value is an error, so
 | `{merge_commit}`, `{pushed_commit}` | the ci stage's |
 | `{batch_items}` | `merge-batch`: the merge batch's items in merge order, one numbered line each: its name, branch, note and plan doc with its phase (or none), and whether step 2a applies to it (**Pushing**, *Merge batches*) |
 | `{now}` | the time, `M/d/yyyy h:mm tt` |
-| `{model_name}` | the stage's model as a commit names it: `Claude Sonnet 5.5` |
+| `{model_name}` | the stage's model as a commit names it: `Claude Sonnet 5.6` |
 | `{persona}`, `{persona_text}` | `breakit`, `explore`: the persona's number, and its section of `Personas.md` |
 | `{start_data}` | `explore`: `blank` or `lived-in`, from the persona's *Starts from* (`Status.md`'s `explore_start_data` for *both*) |
 | `{lived_in_data}` | the repo note's `lived_in_data` command, or empty |

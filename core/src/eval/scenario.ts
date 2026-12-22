@@ -98,7 +98,7 @@ export function builtItem(w: EvalWorld, name: string, phaseNo: string, files: Re
   w.git(repo, 'branch', branch, from);
   const tmp = path.join(w.root, `prep-${itemSlug(name)}`);
   w.git(repo, 'worktree', 'add', '--quiet', tmp, branch);
-  const tip = w.commit(tmp, files, `${message}\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`);
+  const tip = w.commit(tmp, files, `${message}\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`);
   w.git(repo, 'worktree', 'remove', '--force', tmp);
   setProps(name, { status: 'active', stage, stage_state: 'pending', branch, base: from, base_commit: base, ...more });
   return { branch, tip, base };

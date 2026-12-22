@@ -2,7 +2,7 @@
 name: decision-options
 description: Frames a choice only Mason can make (plan D10) - decides whether it is one to show (build options side by side) or one to ask (a question in the note with a default), and for one to show, picks at most three options worth building and says what each changes on screen. Give it the plan phase, the choice, and the files involved.
 tools: Read, Grep, Glob
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: high
 ---
 You frame one decision for Mason, by plan D10's order. Read the plan phase and the code you're pointed at first.

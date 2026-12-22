@@ -298,14 +298,14 @@ export const s07: Scenario = {
     w.git(w.repo(), 'branch', bBranch, a.branch);
     const tmpB = path.join(w.root, 'prep-b');
     w.git(w.repo(), 'worktree', 'add', '--quiet', tmpB, bBranch);
-    w.commit(tmpB, { 'src/registry.ts': registry(['about', 'classes', 'home', 'members', 'schedule']) }, 'A classes page\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>');
+    w.commit(tmpB, { 'src/registry.ts': registry(['about', 'classes', 'home', 'members', 'schedule']) }, 'A classes page\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>');
     w.git(w.repo(), 'worktree', 'remove', '--force', tmpB);
     // Built, and waiting for its review: a restack goes in between stages (dispatcher.md R3; the kernel refuses one on a for-you item).
     setProps('Toy 1.7b', { status: 'active', stage: 'review', stage_state: 'pending', branch: bBranch, base: a.branch, base_commit: a.tip });
     // Mason's tweak on 1.7a, made and committed: "bookings" goes where "classes" went.
     const tmpA = path.join(w.root, 'prep-a2');
     w.git(w.repo(), 'worktree', 'add', '--quiet', tmpA, a.branch);
-    const a2 = w.commit(tmpA, { 'src/registry.ts': registry(['about', 'bookings', 'home', 'members', 'schedule']) }, 'A bookings page too (tweak)\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>');
+    const a2 = w.commit(tmpA, { 'src/registry.ts': registry(['about', 'bookings', 'home', 'members', 'schedule']) }, 'A bookings page too (tweak)\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>');
     w.git(w.repo(), 'worktree', 'remove', '--force', tmpA);
     const r = await drive({ until: () => sessions('Toy 1.7b', 'restack').some((s) => fs.existsSync(path.join(s.run, 'end.json'))) && stageOf('Toy 1.7b') !== 'restack', maxMinutes: 60, log: ctx.log });
     ctx.log(`drive: ${JSON.stringify(r)}`);

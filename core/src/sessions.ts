@@ -20,7 +20,7 @@ import type { Item, Repo } from './items.ts';
 import { appendJsonl, Refusal } from './kernel.ts';
 import { localStamp, now, toolsDir, workflowDir, workVault } from './paths.ts';
 import { resetTime } from './hooks.ts';
-import { fixPromptPaths, getHost, hostForSlot, mapText, mapValues, remoteCommand, remoteNode, sshArgs, sshProgram, toRemote, withSessionManagerPlugin } from './hosts.ts';
+import { fixPromptPaths, getHost, hostForSlot, mapText, mapValues, openAtEnd, remoteCommand, remoteNode, sshArgs, sshProgram, toRemote, withSessionManagerPlugin } from './hosts.ts';
 import type { Host } from './hosts.ts';
 import { spawnForwarder } from './forward.ts';
 import { promptOf } from './merge-batch.ts';
@@ -133,7 +133,7 @@ export function criteriaNotApplying(text: string, held: Set<string>): Set<number
   return out;
 }
 
-/** `claude-sonnet-5-5` as a commit's signature names it: `Claude Sonnet 5.5`. */
+/** `claude-sonnet-5-6` as a commit's signature names it: `Claude Sonnet 5.6`. */
 export function modelName(model: string): string {
   const [, family, version] = model.match(/^claude-([a-z]+)-(\d+(?:-\d{1,2})*)(?:-\d{8})?$/) ?? [];
   return family ? `Claude ${family[0].toUpperCase()}${family.slice(1)} ${version.replaceAll('-', '.')}` : 'Claude';
@@ -580,8 +580,8 @@ export function runSession(run: string): void {
   // A resumed run appends: only what this run writes counts (an earlier run's result is never counted twice).
   const from = fs.existsSync(jsonl) ? fs.statSync(jsonl).size : 0;
   fs.rmSync(path.join(run, 'usage-limit.json'), { force: true });
-  const out = fs.openSync(jsonl, 'a');
-  const err = fs.openSync(path.join(run, 'session.stderr.txt'), 'a');
+  const out = record.host ? openAtEnd(jsonl) : fs.openSync(jsonl, 'a');
+  const err = record.host ? openAtEnd(path.join(run, 'session.stderr.txt')) : fs.openSync(path.join(run, 'session.stderr.txt'), 'a');
   let exit = 1;
   let hostLost = false;
   let syncProblem = '';

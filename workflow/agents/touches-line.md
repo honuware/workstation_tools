@@ -2,7 +2,7 @@
 name: touches-line
 description: Writes a plan phase's Touches line (plan D7) - which repos, which hot files (and whether it only adds to them), whether it needs a migration, and what it depends on - by reading the phase and the code it will change, and says whether the phase should be split so two streams can run side by side. Give it the plan doc, the phase, and the repos.
 tools: Read, Grep, Glob
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: high
 ---
 You plan how one phase of a plan doc runs as work items (plan D7, D15). Read the phase, then find in the code what it will change: don't guess from the phase's title.

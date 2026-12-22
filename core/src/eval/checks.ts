@@ -171,7 +171,7 @@ export function judge(root: string, id: string, what: string, question: string, 
   const c = claudeProgram();
   const env = { ...process.env };
   delete env.ANTHROPIC_API_KEY;
-  const model = process.env.WST_EVAL_JUDGE_MODEL || 'claude-sonnet-5-5';
+  const model = process.env.WST_EVAL_JUDGE_MODEL || 'claude-sonnet-5-6';
   const r = spawnSync(c.program, [...c.prefix, '-p', '--model', model, '--effort', 'medium', '--output-format', 'json', '--max-turns', '3', '--setting-sources', 'local'], {
     input: text, encoding: 'utf8', env, windowsHide: true, timeout: 600_000, maxBuffer: 64 * 1024 * 1024,
   });

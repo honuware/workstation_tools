@@ -352,7 +352,7 @@ describe('folders and the master list', () => {
 
 describe("a commit's signature", () => {
   it("names the stage's own model", () => {
-    expect(['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-4-5-20251001', 'claude-opus-5', 'sonnet'].map(modelName)).toEqual(['Claude Sonnet 5.5', 'Claude Opus 5.5', 'Claude Haiku 4.5', 'Claude Opus 5', 'Claude']);
+    expect(['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-4-5-20251001', 'claude-opus-5', 'sonnet'].map(modelName)).toEqual(['Claude Sonnet 5.6', 'Claude Opus 5.6', 'Claude Sonnet 5.5', 'Claude Opus 5.5', 'Claude Haiku 4.5', 'Claude Opus 5', 'Claude']);
     const w = makeWorld();
     writeItemNote(w, 'Beta 1', { status: 'active', stage: 'review', stage_state: 'running', slot: 'a', branch: 'claude/ky/beta-1', base: 'master', base_commit: 'abc' }, 'Active');
     const def = loadWorkflow().stages.get('review')!;

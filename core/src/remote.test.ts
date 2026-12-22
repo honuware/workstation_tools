@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { getHost, readHours, remoteNode, ssh } from './hosts.ts';
+import { getHost, openAtEnd, readHours, remoteNode, ssh } from './hosts.ts';
 import { toolsDir } from './paths.ts';
 import {
   bundleFiles, callRemote, hoursFromBoots, npmCiIfChanged, rebuildImageIfChanged, refreshSpent, remoteBundle, remotePorts, remoteStatus, runRemoteGate, sessionEnv,
@@ -68,10 +68,10 @@ describe('remote.ts session', () => {
     fs.mkdirSync(run, { recursive: true });
     const header = { token: TOKEN, forwardPort: 40123, forwardKey: 'k'.repeat(48), env: { PLAYWRIGHT_CLI_SESSION: 'beta-1-build-1-abc', WORKSTATION_WORK_VAULT: `${cloud.root}/Obsidian/Agent Work` } };
     try {
-      const r = ssh(cloud.host(), remoteNode(cloud.host(), 'core/src/remote.ts', ['session', '--run', run, '--cwd', slot, '--', '-p', '--model', 'claude-opus-5-5']), { input: `${JSON.stringify(header)}\nDo the stage.\nSecond line.\n` });
+      const r = ssh(cloud.host(), remoteNode(cloud.host(), 'core/src/remote.ts', ['session', '--run', run, '--cwd', slot, '--', '-p', '--model', 'claude-opus-5-6']), { input: `${JSON.stringify(header)}\nDo the stage.\nSecond line.\n` });
       expect(r.code, r.stderr).toBe(7);
       const seen = JSON.parse(r.stdout);
-      expect(seen.args).toEqual(['-p', '--model', 'claude-opus-5-5']);
+      expect(seen.args).toEqual(['-p', '--model', 'claude-opus-5-6']);
       expect(path.resolve(seen.cwd)).toBe(path.resolve(slot));
       expect(seen.prompt).toBe('Do the stage.\nSecond line.\n');
       expect(seen).toMatchObject({ token: TOKEN, run, port: '40123', key: 'k'.repeat(48), vault: `${cloud.root}/Obsidian/Agent Work`, play: 'beta-1-build-1-abc', auto: '1' });
@@ -207,6 +207,30 @@ describe('gates on the host', () => {
     expect(r.hostLost).toBe(true);
     cloud.up();
     waitFor(`${path.dirname(r.remoteLog)}/exit.json`);
+  });
+
+  it("whose log can't be followed is given up and says so, not followed for ever", () => {
+    fs.writeFileSync(`${cloud.root}.broken`, 'follow');
+    const log = path.join(w.state, 'queue', 'logs', 'broken.log');
+    const r = runRemoteGate(cloud.host(), { job: 'broken', script: script(1, 0), lang, minutes: 5, log, retryMs: 50 });
+    expect(r).toMatchObject({ exitCode: 1, hostLost: true });
+    expect(fs.readFileSync(log, 'utf8')).toContain(`It's there: ${r.remoteLog}`);
+    waitFor(`${path.dirname(r.remoteLog)}/exit.json`);
+  });
+
+  it("the file a child's output goes to is opened at its end, and not for appending (Git's ssh writes nothing to that)", () => {
+    const log = path.join(w.root, 'out.log');
+    for (const line of ['one', 'two', 'three']) {
+      const fd = openAtEnd(log);
+      spawnSync(process.execPath, ['-e', `process.stdout.write('${line}\\n')`], { stdio: ['ignore', fd, 'ignore'] });
+      fs.closeSync(fd);
+    }
+    expect(fs.readFileSync(log, 'utf8')).toBe('one\ntwo\nthree\n');
+    for (const f of ['remote.ts', 'sessions.ts']) {
+      const code = fs.readFileSync(path.join(toolsDir(), 'core', 'src', f), 'utf8');
+      expect(code, f).toContain('openAtEnd(');
+    }
+    expect(fs.readFileSync(path.join(toolsDir(), 'core', 'src', 'remote.ts'), 'utf8')).not.toMatch(/openSync\([^)]*, 'a'\)/);
   });
 });
 
