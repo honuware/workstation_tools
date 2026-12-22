@@ -25,13 +25,14 @@ import { deliver, isQuiet, queueNotice } from './notify.ts';
 import type { Notice } from './notify.ts';
 import { displayTime, DRY_RUN_MARK, localDate, localStamp, now, runsDir, stateDir, toolsDir, workflowDir, workVault } from './paths.ts';
 import { repoNoteProblems } from './reponotes.ts';
-import { loadHosts, reachable, runHost, underCap } from './hosts.ts';
-import { claudeVersion, sessionState, startSession } from './sessions.ts';
+import { loadHosts, reachable, runHost, toRemote, underCap } from './hosts.ts';
+import { remoteGet } from './remote.ts';
+import { claudeVersion, readSessionRecord, sessionState, startSession } from './sessions.ts';
 import { safetyHold } from './safetygate.ts';
 import type { SafetyHold } from './safetygate.ts';
 import { fileIssues } from './filed.ts';
 import { replayingIn } from './replays.ts';
-import { clearPutBack, dispatchAgent, machineStatus, mergeSlot } from './state.ts';
+import { clearPutBack, dispatchAgent, machineStatus, mergeSlot, sessionEnded } from './state.ts';
 import { createTask } from './tasks.ts';
 import { asBool, asList, asString, getSection, linkTarget, ownerAlive, readNote, readText, selfStarted, withLock, writeText } from './vault.ts';
 
@@ -378,6 +379,14 @@ export function cloudTick(interrupted: Item[], state: TickState, at: Date, dry: 
       continue;
     }
     try {
+      // Answering without the slot's clone, it's a new machine (the instance was terminated, not stopped): the
+      // session can't be resumed there, so the stage starts again as a new attempt, from the commit fetched here.
+      const cwd = readSessionRecord(prop(item, 'run'))?.cwd ?? '';
+      const head = cwd ? `${toRemote(host, cwd)}/.git/HEAD` : '';
+      if (head && remoteGet(host, [head]).get(head) == null) {
+        out.push(...sessionEnded({ _: [item.name], reason: `${host.name} came back without its disk (the instance was replaced), so the session couldn't be resumed; the stage starts again from the commit fetched at its last wst call` }));
+        continue;
+      }
       out.push(...dispatchAgent({ _: [item.name], resume: true }));
     } catch (e) {
       out.push(`${item.name}: not resumed on ${host.name}: ${(e as Error).message}`);
