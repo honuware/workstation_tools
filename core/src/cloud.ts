@@ -13,7 +13,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { parseSlots, programFor, sshAliasArgs, sshProgram } from './hosts.ts';
+import { parseSlots, programFor, sshAliasArgs, sshProgram, withSessionManagerPlugin } from './hosts.ts';
 import { listRepos } from './items.ts';
 import { flag, Refusal } from './kernel.ts';
 import type { Args } from './kernel.ts';
@@ -66,7 +66,7 @@ export interface Ran { code: number; stdout: string; stderr: string }
 
 function run(p: Program, args: string[], o: { input?: string; timeoutMs?: number; env?: NodeJS.ProcessEnv; show?: boolean } = {}): Ran {
   const r = spawnSync(p.program, [...p.prefix, ...args], {
-    encoding: 'utf8', input: o.input ?? '', timeout: o.timeoutMs ?? 180_000, env: o.env ?? process.env, windowsHide: true, maxBuffer: 64 * 1024 * 1024,
+    encoding: 'utf8', input: o.input ?? '', timeout: o.timeoutMs ?? 180_000, env: withSessionManagerPlugin(o.env ?? process.env), windowsHide: true, maxBuffer: 64 * 1024 * 1024,
     // A long set-up shows its progress as it goes; WST_CLOUD_QUIET (the tests) keeps it.
     stdio: o.show && process.env.WST_CLOUD_QUIET !== '1' ? ['pipe', 'inherit', 'inherit'] : 'pipe',
   });
@@ -665,7 +665,7 @@ function gitSshEnv(): NodeJS.ProcessEnv {
   const windowsSsh = 'C:/Windows/System32/OpenSSH/ssh.exe';
   const parts = process.env.WST_SSH ? [p.program, ...p.prefix] : [process.platform === 'win32' && fs.existsSync(windowsSsh) ? windowsSsh : 'ssh'];
   return {
-    ...process.env,
+    ...withSessionManagerPlugin(),
     GIT_SSH_COMMAND: `${parts.map((a) => `"${a.replaceAll('\\', '/')}"`).join(' ')} -o BatchMode=yes -o ServerAliveInterval=15`,
     GIT_SSH_VARIANT: 'ssh',
   };

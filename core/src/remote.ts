@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { programFor, reachable, recordHours, remoteNode, ssh, sshArgs, remoteCommand, sshProgram } from './hosts.ts';
+import { programFor, reachable, recordHours, remoteNode, ssh, sshArgs, remoteCommand, sshProgram, withSessionManagerPlugin } from './hosts.ts';
 import type { Host } from './hosts.ts';
 import { parseArgs } from './kernel.ts';
 import type { Args } from './kernel.ts';
@@ -460,7 +460,7 @@ export function refreshSpent(host: Host): number {
 /** A bundle from the host: its JSON line, and the tar of the files it lists (empty when none). sync.ts unpacks it. */
 export function remoteBundle(host: Host, req: BundleRequest, timeoutMs = 30 * 60_000): { root: string; files: BundleFile[]; slot?: SlotStatus; tar: Buffer } {
   const s = sshProgram();
-  const r = spawnSync(s.program, [...s.prefix, ...sshArgs(host), remoteCommand(remoteNode(host, REMOTE_TS, ['bundle']))], { input: JSON.stringify(req), windowsHide: true, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 * 1024 });
+  const r = spawnSync(s.program, [...s.prefix, ...sshArgs(host), remoteCommand(remoteNode(host, REMOTE_TS, ['bundle']))], { input: JSON.stringify(req), windowsHide: true, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 * 1024, env: withSessionManagerPlugin() });
   if (r.status !== 0) throw new Error(`remote.ts bundle on ${host.name} exited ${r.status ?? 'without a code'}: ${(r.stderr ?? Buffer.alloc(0)).toString('utf8').trim().split(/\r?\n/).slice(-1)[0] ?? ''}`);
   const out = r.stdout as Buffer;
   const nl = out.indexOf(10);
@@ -507,7 +507,7 @@ export function runRemoteGate(host: Host, o: { job: string; script: string; lang
     try {
       const s = sshProgram();
       const args = remoteNode(host, REMOTE_TS, ['follow', started!.id, '--from', String(fs.statSync(o.log).size)]);
-      r = spawnSync(s.program, [...s.prefix, ...sshArgs(host), remoteCommand(args)], { stdio: ['ignore', out, 'pipe'], windowsHide: true, timeout: (minutes + 30) * 60_000, encoding: 'utf8' });
+      r = spawnSync(s.program, [...s.prefix, ...sshArgs(host), remoteCommand(args)], { stdio: ['ignore', out, 'pipe'], windowsHide: true, timeout: (minutes + 30) * 60_000, encoding: 'utf8', env: withSessionManagerPlugin() });
     } finally {
       fs.closeSync(out);
     }

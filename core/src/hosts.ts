@@ -288,6 +288,26 @@ export function programFor(variable: string, fallback: string): { program: strin
   return { program: fallback, prefix: [] };
 }
 
+/** Where the AWS Session Manager plugin's installer puts it (`aws ssm start-session`, the ssh ProxyCommand, needs it). */
+export const SESSION_MANAGER_PLUGIN = 'C:\\Program Files\\Amazon\\SessionManagerPlugin\\bin';
+
+/**
+ * The environment for an ssh, aws or git-over-ssh child: on Windows, the Session Manager plugin's folder first on
+ * its PATH when the folder is there and the PATH lacks it. A process started before Mason installed the plugin
+ * (the tick's, the runner's) has the PATH of then, and without the plugin ssh's ProxyCommand fails with
+ * "SessionManagerPlugin is not found" and ssh exits 255, which looks like a lost host. Elsewhere it's the same env.
+ */
+export function withSessionManagerPlugin(env: NodeJS.ProcessEnv = process.env, o: { platform?: string; folder?: string; exists?: (folder: string) => boolean } = {}): NodeJS.ProcessEnv {
+  // WST_SESSION_MANAGER_PLUGIN: another folder, for the tests.
+  const folder = o.folder ?? (process.env.WST_SESSION_MANAGER_PLUGIN || SESSION_MANAGER_PLUGIN);
+  if ((o.platform ?? process.platform) !== 'win32' || !(o.exists ?? fs.existsSync)(folder)) return env;
+  const key = Object.keys(env).find((k) => k.toLowerCase() === 'path') ?? 'Path';
+  const current = String(env[key] ?? '');
+  const norm = (p: string): string => p.trim().replace(/[\\/]+$/, '').replace(/\//g, '\\').toLowerCase();
+  if (current.split(';').some((p) => norm(p) === norm(folder))) return env;
+  return { ...env, [key]: current ? `${folder};${current}` : folder };
+}
+
 /** The ssh program: WST_SSH (testing/fake-ssh.ts in the tests), else the system's ssh. */
 export const sshProgram = (): { program: string; prefix: string[] } => programFor('WST_SSH', 'ssh');
 
@@ -352,7 +372,7 @@ export interface SshResult { code: number; stdout: string; stderr: string }
 export function ssh(host: Host, args: string[], opts: { input?: string; timeoutMs?: number; forwardPort?: number } = {}): SshResult {
   const s = sshProgram();
   const r = spawnSync(s.program, [...s.prefix, ...sshArgs(host, { forwardPort: opts.forwardPort }), remoteCommand(args)], {
-    input: opts.input ?? '', encoding: 'utf8', windowsHide: true, timeout: opts.timeoutMs ?? 300_000, maxBuffer: 256 * 1024 * 1024,
+    input: opts.input ?? '', encoding: 'utf8', windowsHide: true, timeout: opts.timeoutMs ?? 300_000, maxBuffer: 256 * 1024 * 1024, env: withSessionManagerPlugin(),
   });
   if (r.error && (r.error as NodeJS.ErrnoException).code === 'ETIMEDOUT') return { code: 124, stdout: r.stdout ?? '', stderr: `${r.stderr ?? ''}ssh to ${host.name} gave up after ${Math.round((opts.timeoutMs ?? 300_000) / 1000)} s.` };
   if (r.error) return { code: 255, stdout: '', stderr: r.error.message };
@@ -391,7 +411,7 @@ export function assertCloudProfile(profile: string): void {
 export function aws(host: Host, args: string[], o: { profile?: string; timeoutMs?: number } = {}): SshResult {
   const profile = o.profile ?? CLOUD_PROFILE;
   assertCloudProfile(profile);
-  const env: NodeJS.ProcessEnv = { ...process.env, AWS_PAGER: '' };
+  const env: NodeJS.ProcessEnv = { ...withSessionManagerPlugin(), AWS_PAGER: '' };
   for (const k of ['AWS_PROFILE', 'AWS_DEFAULT_PROFILE', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN']) delete env[k];
   const a = awsProgram();
   const r = spawnSync(a.program, [...a.prefix, ...args, '--region', host.region, '--profile', profile, '--output', 'json'], { encoding: 'utf8', windowsHide: true, timeout: o.timeoutMs ?? 120_000, env });

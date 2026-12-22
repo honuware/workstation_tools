@@ -20,7 +20,7 @@ import type { Item, Repo } from './items.ts';
 import { appendJsonl, Refusal } from './kernel.ts';
 import { localStamp, now, toolsDir, workflowDir, workVault } from './paths.ts';
 import { resetTime } from './hooks.ts';
-import { fixPromptPaths, getHost, hostForSlot, mapText, mapValues, remoteCommand, remoteNode, sshArgs, sshProgram, toRemote } from './hosts.ts';
+import { fixPromptPaths, getHost, hostForSlot, mapText, mapValues, remoteCommand, remoteNode, sshArgs, sshProgram, toRemote, withSessionManagerPlugin } from './hosts.ts';
 import type { Host } from './hosts.ts';
 import { spawnForwarder } from './forward.ts';
 import { refreshSpent } from './remote.ts';
@@ -677,7 +677,7 @@ function runOnHost(run: string, record: SessionRecord, pay: Payment, prompt: str
     const words = remoteNode(host, 'core/src/remote.ts', ['session', '--run', remoteRun, '--cwd', record.remoteCwd ?? toRemote(host, record.cwd), ...extra, '--', ...record.args]);
     const s = sshProgram();
     const r = spawnSync(s.program, [...s.prefix, ...sshArgs(host, { forwardPort: forwarder.port }), remoteCommand(words)], {
-      input: JSON.stringify(header) + '\n' + prompt, stdio: ['pipe', out, err], windowsHide: true, maxBuffer: 1024 * 1024 * 1024,
+      input: JSON.stringify(header) + '\n' + prompt, stdio: ['pipe', out, err], windowsHide: true, maxBuffer: 1024 * 1024 * 1024, env: withSessionManagerPlugin(),
     });
     exit = r.status ?? 255;
   } finally {

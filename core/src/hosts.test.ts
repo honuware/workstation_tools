@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   aws, cloudSpent, fixPromptPaths, getHost, gitSshCommand, hostForSlot, hostProblems, hostSpent, hostsReport, isCloudSlot, loadHosts, mapJson, mapText,
-  parseSlots, reachable, readHours, recordHours, remoteCommand, ssh, sshArgs, startHost, toLocal, toRemote, underCap,
+  parseSlots, reachable, readHours, recordHours, remoteCommand, SESSION_MANAGER_PLUGIN, ssh, sshArgs, startHost, toLocal, toRemote, underCap, withSessionManagerPlugin,
 } from './hosts.ts';
 import type { Host } from './hosts.ts';
 import { toolsDir } from './paths.ts';
@@ -178,6 +178,40 @@ describe('ssh', () => {
     expect(fetch.status, fetch.stderr).toBe(0);
     expect(w.git(w.repo, 'rev-parse', 'refs/remotes/cloud/master')).toBe(back);
     expect(w.git(w.repo, 'rev-parse', 'refs/remotes/cloud/master~1')).toBe(head);
+  });
+});
+
+describe("the Session Manager plugin on an ssh or aws child's PATH", () => {
+  const there = (): boolean => true;
+
+  it('goes first on Windows when its folder is there and the PATH lacks it, whatever the PATH key is called', () => {
+    expect(withSessionManagerPlugin({ Path: 'C:\\Windows;C:\\Tools' }, { platform: 'win32', exists: there })).toEqual({ Path: `${SESSION_MANAGER_PLUGIN};C:\\Windows;C:\\Tools` });
+    expect(withSessionManagerPlugin({ PATH: 'C:\\Windows' }, { platform: 'win32', exists: there }).PATH).toBe(`${SESSION_MANAGER_PLUGIN};C:\\Windows`);
+    expect(withSessionManagerPlugin({}, { platform: 'win32', exists: there }).Path).toBe(SESSION_MANAGER_PLUGIN);
+  });
+
+  it('changes nothing when it is on the PATH already (any case, a trailing slash), not installed, or off Windows', () => {
+    const on = { Path: `C:\\Windows;${SESSION_MANAGER_PLUGIN.toLowerCase()}\\` };
+    expect(withSessionManagerPlugin(on, { platform: 'win32', exists: there })).toBe(on);
+    const env = { Path: 'C:\\Windows' };
+    expect(withSessionManagerPlugin(env, { platform: 'win32', exists: () => false })).toBe(env);
+    expect(withSessionManagerPlugin({ PATH: '/usr/bin' }, { platform: 'linux', exists: there })).toEqual({ PATH: '/usr/bin' });
+  });
+
+  it('is on the PATH ssh runs with (12/21: a tick started before the plugin was installed lost every host)', () => {
+    const cloud = makeCloud(w);
+    const plugin = path.join(w.root, 'SessionManagerPlugin', 'bin');
+    fs.mkdirSync(plugin, { recursive: true });
+    process.env.WST_SESSION_MANAGER_PLUGIN = plugin;
+    try {
+      const r = ssh(cloud.host(), ['node', '-e', 'process.stdout.write(process.env.PATH ?? process.env.Path ?? "")']);
+      expect(r.code, r.stderr).toBe(0);
+      const first = r.stdout.split(path.delimiter)[0];
+      if (process.platform === 'win32') expect(first).toBe(plugin);
+      else expect(r.stdout.split(path.delimiter)).not.toContain(plugin);
+    } finally {
+      delete process.env.WST_SESSION_MANAGER_PLUGIN;
+    }
   });
 });
 

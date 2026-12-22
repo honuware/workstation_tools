@@ -15,7 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { git, revParse } from './git.ts';
-import { gitSshCommand, mapText, ssh, toLocal, toRemote } from './hosts.ts';
+import { gitSshCommand, mapText, ssh, toLocal, toRemote, withSessionManagerPlugin } from './hosts.ts';
 import type { Host } from './hosts.ts';
 import { getItem, getRepo, prop } from './items.ts';
 import type { Item } from './items.ts';
@@ -76,7 +76,7 @@ export class SyncRefusal extends Error {}
 
 const cloneOf = (t: SyncTarget): string => toRemote(t.host, t.shadow);
 const url = (host: Host, folder: string): string => `${host.ssh}:${folder}`;
-const gitEnv = (): NodeJS.ProcessEnv => ({ ...process.env, GIT_SSH_COMMAND: gitSshCommand(), GIT_TERMINAL_PROMPT: '0' });
+const gitEnv = (): NodeJS.ProcessEnv => ({ ...withSessionManagerPlugin(), GIT_SSH_COMMAND: gitSshCommand(), GIT_TERMINAL_PROMPT: '0' });
 
 function gitHere(cwd: string, args: string[], timeoutMs = 30 * 60_000): { code: number; out: string } {
   const r = spawnSync('git', args, { cwd, env: gitEnv(), encoding: 'utf8', windowsHide: true, timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 });
