@@ -13,7 +13,7 @@ import { settleBatches } from './merge-batch.ts';
 import { workflowDir } from './paths.ts';
 import { buildPrompt } from './sessions.ts';
 import { dispatchAgent, dropBatch, escalateToHuman, planStage, report, sessionEnded } from './state.ts';
-import { tickFingerprint } from './tick.ts';
+import { neverStarted, tickFingerprint } from './tick.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 import { setProperties, withLock, writeText } from './vault.ts';
@@ -135,6 +135,11 @@ describe("a batch's other items", () => {
     for (const flags of [[], ['--restart'], ['--resume']]) expect(() => dispatchAgent(args('Beta 2', ...flags)), flags.join(' ')).toThrow(/Beta 2 merges in Beta 1's batch/);
     expect(() => escalateToHuman(args('--item', 'Beta 2', '--reason', 'stuck'))).toThrow(/merges in Beta 1's batch: escalate Beta 1/);
     expect(() => close('submitMerge', args('--item', 'Beta 2'))).toThrow(/merges in Beta 1's batch: its merge closes with Beta 1's submitMerge/);
+    // Nor does the tick take them for a stage whose session never started, however long the batch runs.
+    const old = new Date(Date.now() - 40 * 60_000);
+    for (const name of ['Beta 2', 'Beta 3']) fs.utimesSync(path.join(prop(item(name), 'run'), 'start.json'), old, old);
+    expect(neverStarted(new Date(), false)).toEqual([]);
+    expect(item('Beta 2').props).toMatchObject({ stage: 'merge', stage_state: 'running', merge_batch: ['Beta 1', 'Beta 2', 'Beta 3'] });
     // A session that ended would be news; theirs never started, and isn't.
     const before = tickFingerprint();
     set('Beta 2', { run: '' });

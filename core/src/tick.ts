@@ -401,7 +401,8 @@ export function cloudTick(interrupted: Item[], state: TickState, at: Date, dry: 
  * A stage marked running whose session never started: its dispatch was killed after it wrote the item and before
  * startSession wrote session.json. On 12/22 the dispatcher's own command gave up while a cloud slot's files went
  * down, and slot f was held 40 minutes with nothing running. After 15 minutes the stage waits for a slot again,
- * and no attempt counts, since nothing ran. Batch requests have no session, so they're never taken for this.
+ * and no attempt counts, since nothing ran. Batch requests and a merge batch's other items have no session of their
+ * own, so they're never taken for this.
  */
 export function neverStarted(at: Date, dry: boolean): string[] {
   const out: string[] = [];
@@ -409,6 +410,8 @@ export function neverStarted(at: Date, dry: boolean): string[] {
   for (const item of listItems()) {
     const run = prop(item, 'run'), stage = prop(item, 'stage');
     if (prop(item, 'stage_state') !== 'running' || !run || sessionState(run, at).state !== 'none') continue;
+    // A merge batch's other items never have a session of their own: their lead's runs them (settleBatches).
+    if (leadOf(item)) continue;
     const def = workflow.stages.get(stage) ?? workflow.sessions.get(stage);
     if (!def || def.settings.startsWith('(none')) continue;
     const start = path.join(run, 'start.json');
