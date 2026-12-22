@@ -94,6 +94,19 @@ describe('the AWS profile', () => {
 });
 
 describe('wst cloudProvision', () => {
+  it('starts a smaller host with --type c7i.2xlarge, prices that size, and refuses other sizes', () => {
+    expect(() => cloudProvision(args('--hosts', '1', '--type', 'm7i.48xlarge'))).toThrow(/--type takes c7i\.4xlarge or c7i\.2xlarge, not m7i\.48xlarge/);
+    expect(awsCalls()).toEqual([]);
+    const out = cloudProvision(args('--hosts', '1', '--type', 'c7i.2xlarge'));
+    expect(account().instances.map((i) => i.request.InstanceType)).toEqual(['c7i.2xlarge']);
+    expect(out.join('\n')).toMatch(/Expected price of a c7i\.2xlarge/);
+    const prices = awsCalls().filter((c) => c.argv.slice(0, 2).join(' ') === 'ec2 describe-spot-price-history');
+    expect(prices.every((c) => c.argv.includes('c7i.2xlarge'))).toBe(true);
+    // The next run without --type is back to the default.
+    cloudProvision(args('--hosts', '2'));
+    expect(account().instances.map((i) => i.request.InstanceType)).toEqual(['c7i.2xlarge', 'c7i.4xlarge']);
+  });
+
   it('makes eight hosts from nothing: the role, the security group, the key, the instances, the ssh block and the notes', () => {
     const out = cloudProvision(args());
     const a = account();

@@ -23,6 +23,19 @@ export const CLOUD_PROFILE = 'wst-cloud';
 export const PRODUCTION_PROFILE = 'knottyyoga-deploy';
 export const REGION = 'us-west-2';
 export const INSTANCE_TYPE = 'c7i.4xlarge';
+/**
+ * The sizes --type may name. c7i.2xlarge (8 vCPUs, 16 GB) is for trying a host while the account's
+ * vCPU quota is still AWS's starting 8; a slot is meant to run on the default.
+ */
+export const INSTANCE_TYPES = [INSTANCE_TYPE, 'c7i.2xlarge'];
+/** The size this command uses: INSTANCE_TYPE unless cloudProvision's --type names another. */
+let instanceType = INSTANCE_TYPE;
+
+function typeFrom(args: Args): void {
+  const given = args.type === undefined ? INSTANCE_TYPE : flag(args, 'type');
+  if (!INSTANCE_TYPES.includes(given)) throw new Refusal(`--type takes ${INSTANCE_TYPES.join(' or ')}, not ${given}.`);
+  instanceType = given;
+}
 export const DISK_GB = 150;
 /** gp3 in us-west-2, USD a GB-month (D9.4). */
 export const GP3_PER_GB_MONTH = 0.08;
@@ -180,14 +193,14 @@ export function parseOnDemand(priceList: string[]): number | null {
 export function readPrices(): Prices {
   const notes: string[] = [];
   let spot: { low: number; high: number } | null = null;
-  const history = aws(['ec2', 'describe-spot-price-history', '--instance-types', INSTANCE_TYPE, '--product-descriptions', 'Linux/UNIX', '--start-time', now().toISOString()]);
+  const history = aws(['ec2', 'describe-spot-price-history', '--instance-types', instanceType, '--product-descriptions', 'Linux/UNIX', '--start-time', now().toISOString()]);
   if (history.code === 0) spot = parseSpot(JSON.parse(history.stdout).SpotPriceHistory ?? []);
   if (!spot) {
     notes.push(`The spot price history couldn't be read (${history.code ? awsError(history).message : 'none given'}); using ${FALLBACK_SPOT} USD an hour, D9.4's figure of 12/21.`);
     spot = { low: FALLBACK_SPOT, high: FALLBACK_SPOT };
   }
   let onDemand: number | null = null;
-  const filters = [['instanceType', INSTANCE_TYPE], ['regionCode', REGION], ['operatingSystem', 'Linux'], ['tenancy', 'Shared'], ['preInstalledSw', 'NA'], ['capacitystatus', 'Used']]
+  const filters = [['instanceType', instanceType], ['regionCode', REGION], ['operatingSystem', 'Linux'], ['tenancy', 'Shared'], ['preInstalledSw', 'NA'], ['capacitystatus', 'Used']]
     .map(([field, value]) => `Type=TERM_MATCH,Field=${field},Value=${value}`);
   const list = aws(['pricing', 'get-products', '--service-code', 'AmazonEC2', '--filters', ...filters, '--max-results', '10'], 'us-east-1');
   if (list.code === 0) onDemand = parseOnDemand(JSON.parse(list.stdout).PriceList ?? []);
@@ -213,7 +226,7 @@ function priceLines(prices: Prices, hosts: { price: number }[]): string[] {
   const day = perDay(hosts.map((h) => h.price));
   return [
     ...prices.notes,
-    `Expected price of a ${INSTANCE_TYPE} in ${REGION}: spot ${usd(prices.spotLow, 4)} to ${usd(prices.spotHigh, 4)} USD an hour across the zones (the host notes take the highest), on-demand ${usd(prices.onDemand, 4)}.`,
+    `Expected price of a ${instanceType} in ${REGION}: spot ${usd(prices.spotLow, 4)} to ${usd(prices.spotHigh, 4)} USD an hour across the zones (the host notes take the highest), on-demand ${usd(prices.onDemand, 4)}.`,
     `For ${hosts.length} host${hosts.length === 1 ? '' : 's'} running all day: ${usd(day.instances)} USD a day for the instances, plus ${usd(day.disks)} for the ${hosts.length} x ${DISK_GB} GB disks (kept while stopped): ${usd(day.total)} USD a day.`,
     `The cap is ${CAP_USD} USD to ${CAP_UNTIL}; each host powers itself off after ${IDLE_MINUTES} idle minutes, so a day costs less than that.`,
   ];
@@ -366,7 +379,7 @@ function hostTags(n: number): { Key: string; Value: string }[] {
 export function launchRequest(n: number, o: { image: string; rootDevice: string; subnet: string; group: string; spot: boolean }): Record<string, unknown> {
   const tags = hostTags(n);
   return {
-    ImageId: o.image, InstanceType: INSTANCE_TYPE, MinCount: 1, MaxCount: 1, KeyName: KEY_NAME,
+    ImageId: o.image, InstanceType: instanceType, MinCount: 1, MaxCount: 1, KeyName: KEY_NAME,
     SubnetId: o.subnet, SecurityGroupIds: [o.group], IamInstanceProfile: { Name: ROLE },
     // The root disk outlives every stop (a spot interruption included, as its behaviour is "stop"); it
     // goes only when the instance is terminated, so a host Mason deletes leaves no disk to pay for.
@@ -506,7 +519,7 @@ export function hostNoteText(n: number, h: { instance: string; market: string; p
     '---',
     `# ${hostName(n)}`,
     '',
-    `A cloud slot host on AWS (agentic plan, Phase 12.3): a ${INSTANCE_TYPE} ${h.market === 'spot' ? 'spot instance (persistent; it stops, not terminates, when AWS takes the room back)' : 'on-demand instance'} in ${REGION} with a ${DISK_GB} GB disk that is kept while it's stopped. It holds knottyyoga's slot \`${CLOUD_LETTERS[n - 1]}\`.`,
+    `A cloud slot host on AWS (agentic plan, Phase 12.3): a ${instanceType} ${h.market === 'spot' ? 'spot instance (persistent; it stops, not terminates, when AWS takes the room back)' : 'on-demand instance'} in ${REGION} with a ${DISK_GB} GB disk that is kept while it's stopped. It holds knottyyoga's slot \`${CLOUD_LETTERS[n - 1]}\`.`,
     '',
     `- \`wst cloudProvision\` wrote this note; running it again updates only \`instance\`, \`market\` and \`price_per_hour\` when the instance changed. The other properties are yours to change (\`use\`, \`auto_start\`, the cap), and the kernel keeps its own here.`,
     `- \`wst cloudSetup --host ${hostName(n)}\` (a normal console) sets the machine up and fills in \`set_up\`.`,
@@ -545,6 +558,7 @@ function hostCount(args: Args): number {
 /** wst cloudProvision --hosts N: what N hosts need, made only where missing. */
 export function cloudProvision(args: Args): string[] {
   profileFrom(args);
+  typeFrom(args);
   const count = hostCount(args);
   const account = checkAccount();
   const out: string[] = [`Account ${account} (profile ${CLOUD_PROFILE}, ${REGION}), not the production one.`];
@@ -570,7 +584,7 @@ export function cloudProvision(args: Args): string[] {
       const request = requests.find((r) => r.host === name && r.instance);
       if (request) {
         awsJson(['ec2', 'create-tags', '--resources', request.instance, '--tags', ...hostTags(n).map((t) => `Key=${t.Key},Value=${t.Value}`)], `Tagging ${request.instance}`);
-        instance = { id: request.instance, host: name, state: 'relaunched', market: 'spot', zone: '', type: INSTANCE_TYPE, launched: '' };
+        instance = { id: request.instance, host: name, state: 'relaunched', market: 'spot', zone: '', type: instanceType, launched: '' };
         out.push(`${name}: its spot request ${request.id} had relaunched ${request.instance}; tagged it.`);
       } else if (requests.some((r) => r.host === name && r.state === 'open')) {
         out.push(`${name}: its spot request is open, waiting for room; nothing new was started.`);
