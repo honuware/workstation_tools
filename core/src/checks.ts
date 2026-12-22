@@ -82,6 +82,8 @@ interface Run {
 
 interface WalkthroughJson {
   started?: string;
+  /** The machine it ran on (the kit's process.platform): which baselines its screenshots go with. */
+  platform?: string;
   steps?: { id: string; text: string; part?: string; shots?: string[]; expects?: { text: string; ok: boolean; detail?: string }[]; checks?: StepChecks }[];
   parts?: { label: string; title?: string }[];
   failed?: number;

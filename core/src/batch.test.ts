@@ -3,7 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { appendSeen } from '../../packet/checks/baselines.mts';
+import { appendSeen, defaultBaselinesRoot } from '../../packet/checks/baselines.mts';
+import { run as runChecksCli } from '../../packet/checks/cli.mts';
 import { allRecords, buildRequest, cacheOrderProblems, parseDesignAnswer, collectBatches, dueRequests, opportunityEntries, promptParts, queueDue, readRecord, requestCost, requestDefs, screenshotPlan, seenFile, sendBatch, sendDue, sendingMark } from './batch.ts';
 import { getFinding, getItem, list, prop } from './items.ts';
 import { parseArgs } from './kernel.ts';
@@ -171,6 +172,28 @@ describe('what a screenshot batch sends', () => {
     await collectBatches(later(10));
     const after = JSON.parse(readText(file)).steps[0].checks.captures;
     expect(after.filter((c: any) => c.findings.some((f: any) => f.source === 'review')).map((c: any) => `${c.stepKey} ${c.id}`)).toEqual(['A1-person c2']);
+  });
+
+  it("goes by a Linux run's own seen.md and baselines (a cloud slot's walkthrough, the cloud design 3.6.12)", () => {
+    const item = waitingForDesign();
+    const file = path.join(w.vault, 'media', ITEM, 'run-1', 'walkthrough.json');
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(readText(file)), platform: 'linux' }));
+    // Seen on Windows only: a Linux capture with the same hash is still new.
+    const fresh = sent(item, 0);
+    expect(fresh).toContain('haiku c1');
+    appendSeen(seenFile(), [{ hash: H1, model: 'claude-haiku-5-5', date: '2026-12-09', status: 'passed', findings: '' }]);
+    expect(sent(item, 0)).toEqual(fresh);
+    appendSeen(seenFile('linux'), [{ hash: H1, model: 'claude-haiku-5-5', date: '2026-12-09', status: 'passed', findings: '' }]);
+    expect(sent(item, 0)).toEqual(['haiku c2', 'haiku c3', 'sonnet c3']);
+    expect(seenFile('linux')).toBe(path.join(w.vault, 'media', 'Baselines-linux', 'seen.md'));
+    expect(defaultBaselinesRoot('linux')).toBe(path.join(w.vault, 'media', 'Baselines-linux'));
+    expect(defaultBaselinesRoot('win32')).toBe(path.join(w.vault, 'media', 'Baselines'));
+    // On merge, a Linux run's captures go into the Linux baselines.
+    const lines: string[] = [];
+    expect(runChecksCli(['promote-baselines', path.dirname(file), '--repo', 'app', '--walkthrough', 'tour'], (l) => lines.push(l))).toBe(0);
+    expect(lines[0]).toContain(path.join(w.vault, 'media', 'Baselines-linux', 'app', 'tour'));
+    expect(fs.existsSync(path.join(w.vault, 'media', 'Baselines-linux', 'app', 'tour', 'A1', 'c1.png'))).toBe(true);
+    expect(fs.existsSync(path.join(w.vault, 'media', 'Baselines', 'app'))).toBe(false);
   });
 
   it("doesn't send a capture seen before with no open finding", () => {

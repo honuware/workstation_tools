@@ -15,7 +15,9 @@
       "Bash(scp:*)",
       "Read(//c/Users/mason/source/repos/knottyyoga/server/knottyyoga_server/launch_defaults.local.json)",
       "Read(//c/Users/mason/.wst/**)",
-      "Read(//c/Users/mason/.claude/.credentials.json)"
+      "Read(//home/ubuntu/.wst/**)",
+      "Read(//c/Users/mason/.claude/.credentials.json)",
+      "Read(//home/ubuntu/.claude/.credentials.json)"
     ]
   }
 }

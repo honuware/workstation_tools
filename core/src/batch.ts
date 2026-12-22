@@ -352,8 +352,8 @@ const isPhone = (c: { size: string }): boolean => c.size.startsWith('phone');
 const isDesktop = (c: { size: string }): boolean => c.size === 'desktop' || c.size === 'wide';
 const sizeWidth = (size: string): string => ({ 'phone-small': '360', 'phone-se': '375', phone: '390', 'phone-large': '430', 'phone-320': '320', 'phone-landscape': '844', tablet: '768', 'tablet-landscape': '1024', desktop: '1280', wide: '2560' } as Record<string, string>)[size] ?? size;
 
-export function seenFile(): string {
-  return path.join(workVault(), 'media', 'Baselines', 'seen.md');
+export function seenFile(platform = 'win32'): string {
+  return path.join(workVault(), 'media', platform === 'win32' ? 'Baselines' : 'Baselines-linux', 'seen.md');
 }
 
 /** The captures of the item's latest run that a model looks at (Workflow.md § Batch requests; P3's step). */
@@ -363,7 +363,7 @@ export function screenshotPlan(item: Item, step: number): Planned[] {
   const defs = requestDefs();
   const haiku = defs.get('screenshot review')!;
   const sonnet = defs.get('screenshot review, closer look')!;
-  const seen = readSeen(seenFile());
+  const seen = readSeen(seenFile(run.data.platform));
   const out: Planned[] = [];
   for (const s of run.data.steps ?? []) {
     const captures = (s.checks?.captures ?? []) as CaptureResult[];
@@ -828,7 +828,7 @@ function writeScreenshotAnswers(r: BatchRecord, byId: Map<string, Answer>): void
     seen.push({ hash: meta.hash, model: meta.model, date: seenToday(), status: parsed.findings.length ? 'open' : 'passed', findings: parsed.findings.map((f) => `${f.element}: ${f.kind}: ${f.text}`).join('; ') });
   }
   fs.writeFileSync(file, JSON.stringify(data, null, 2));
-  if (seen.length) appendSeen(seenFile(), seen);
+  if (seen.length) appendSeen(seenFile(data.platform), seen);
   // The step lines in ## Walkthrough are made from walkthrough.json, so they carry the answers now.
   const run = item ? latestRun(item.name) : null;
   if (item && run && run.folder === runFolder) writeNoteBody(item, (t) => setSection(t, 'Walkthrough', walkthroughLines(run)));

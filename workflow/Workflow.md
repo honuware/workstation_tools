@@ -383,7 +383,33 @@ As many slots as the repo note's `slots` says: `a`, `b` and `c` for Knotty Yoga 
 
 `sessions` writes the slot's `stream.json` from these before each stage (its fields: `name`, `slot`, `repo`, `project`, `item`, `branch`, `priority`, `repos`, `honuwareCoDev`, `linuxVolumes`, `cpus` 12, `server`, `env`, `ui`), so the gates and the repos' own tools pick up the slot's numbers.
 
+Letters run `a` to `m`: this machine's slots and the merges' letter first (`a` to `e` for Knotty Yoga), then the cloud slots' (`f` to `m`, each named in a host note; **Cloud slots**). A cloud slot's numbers come from the same table, on its host.
+
 An app item that depends on a library item (`server_components`) starts once that item has been reviewed, and is built on its branch (co-dev): `dispatchAgent` sets `honuware_branch` and puts the library's slot of the same letter on it. The library half waits in `Active` until the app half is ready, so both come to Mason together, with the app half's recording. He signs off both; the library merges first, and the app's merge moves its pin to it. A library item that has already merged is used by its pin, which the build moves.
+
+## Cloud slots
+
+Since 12/21/2026 (OQ-44): an item's stages may run on a cloud machine when every slot here is full. The kernel stays here; only the session and its gates run there.
+
+**The host note**, `Hosts\cloud-<n>.md` (`wst cloudProvision` writes it): `ssh` (the alias in `~/.ssh/config`, through Session Manager with the `wst-cloud` AWS profile, never `knottyyoga-deploy`), `instance`, `region`, `root` (its home folder), `slots` (`knottyyoga=f`), `market`, `price_per_hour`, `disk_per_month`, `cap_usd`, `cap_until`, `spent_usd` (the kernel's, from the boot history), `use` (`when-local-full`, `first` or `off`), `auto_start`, `idle_stop_minutes`, `set_up`.
+
+**Which slot.** `chooseSlot` tries this machine's letters first, then a host's, which it takes only when:
+- the host note has no problem and `use` isn't `off`;
+- the hosts' spend is under `cap_usd` until `cap_until` (200 USD to 1/3/2027); at the cap, no cloud slot is chosen and Mason is told once;
+- the item isn't co-dev (`honuware_branch`): those stay here;
+- the host answers, or `auto_start` lets the kernel start it.
+
+An item keeps its slot for its next stage. The merge always runs here, in the merges' slot.
+
+**The map.** Each folder here has its place on the host: the vault's parent is `<root>/Obsidian`, the state folder `<root>/wst-state`, `wt` is `<root>/wt`, and `workstation_tools` is `<root>/workstation_tools`. Prompts, arguments, `stream.json` and gate scripts are filled with the host's paths (`{tools}` among them); what comes back is mapped again.
+
+**What runs where.**
+- Here: the kernel, the closers, the validator, the judges, the merge, the push. The slot's folder here is its *shadow*: the same branch, fetched from the host.
+- There: `claude -p` in the slot's clone (`remote.ts session`), its gates' `sh` blocks through the host's own queue, the walkthrough's server and browser.
+- Every `wst` call there comes back here through the ssh connection's reverse forward (`forward.ts`). Before each, the kernel brings back the commits (compare-and-swap on the branch), the run folder, the media and the item's note and plan doc (a three-way merge). A clash, or a branch that moved here, writes nothing and blocks the item, keeping the host's copy as `note-from-cloud.md` or `doc-from-cloud.md` in the run's `sync` folder.
+- The Claude token goes in the session's stdin, never to the host's disk. The host never holds Git credentials: this machine pushes and fetches over ssh.
+
+**Budgets.** A gate run lost with the host isn't counted. A host that stops answering mid-session leaves the stage running (`end.json`'s `host_lost`); the tick tries it every 10 minutes and resumes it once the host answers. Back without the slot's clone (the instance was replaced), the stage starts again as a new attempt, from the commit fetched at its last `wst` call. A gate with only a `bat` block is refused on a cloud slot; its `#### name` needs a second, `sh` block. Walkthrough screenshots there are compared with `Baselines-linux\`.
 
 ## Folders
 
@@ -479,6 +505,7 @@ What `sessions` fills into a prompt. A placeholder with no value is an error, so
 | `{criterion}`, `{rule}`, `{evidence}` | the judge: the criterion's text, the rule it checks (or "none"), and the evidence files' paths |
 | `{vault}` | the work vault's folder |
 | `{workflow}` | the workflow folder (`workstation_tools\workflow`): where a prompt's `templates\…`, `prompts\…`, `settings\…`, `guard.md` and `Workflow.md` are |
+| `{tools}` | the `workstation_tools` folder (on a cloud slot, the host's copy) |
 | `{run}` | the session's run folder |
 | `{option_of}`, `{option}`, `{option_text}`, `{question}` | an option item's |
 | `{options}` | the compare stage: each option's letter, item and run folder |

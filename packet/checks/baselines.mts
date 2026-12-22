@@ -118,9 +118,14 @@ export function compareImages(a: Uint8Array, b: Uint8Array, options: Partial<Com
 
 // ---------------------------------------------------------------- baselines
 
-export function defaultBaselinesRoot(): string {
+/**
+ * The baselines for walkthroughs run on `platform` (a walkthrough.json's, or this machine's): `Baselines` for
+ * Windows, `Baselines-linux` for a cloud slot's (the cloud design 3.6.12: Linux draws text differently, so its
+ * screenshots are compared only with Linux ones). Each has its own seen.md.
+ */
+export function defaultBaselinesRoot(platform: string = process.platform): string {
   const vault = process.env.WORKSTATION_WORK_VAULT || 'C:\\Users\\mason\\Documents\\Obsidian\\Agent Work';
-  return join(vault, 'media', 'Baselines');
+  return join(vault, 'media', platform === 'win32' ? 'Baselines' : 'Baselines-linux');
 }
 
 export function baselinePath(root: string, repo: string, walkthrough: string, step: string, captureId: string): string {

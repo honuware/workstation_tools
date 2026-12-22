@@ -38,7 +38,15 @@ export function parseArgs(argv: string[]): { positional: string[]; flags: Record
 export function run(argv: string[], write: (line: string) => void = (l) => console.log(l)): number {
   const [command, ...rest] = argv;
   const { positional, flags } = parseArgs(rest);
-  const root = flags.baselines ?? defaultBaselinesRoot();
+  // A run's own platform (walkthrough.json's) chooses the baselines it promotes into and is checked against.
+  const runPlatform = (folder?: string): string | undefined => {
+    try {
+      return folder ? JSON.parse(readFileSync(join(folder, 'walkthrough.json'), 'utf8')).platform : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const root = flags.baselines ?? defaultBaselinesRoot(runPlatform(positional[0]));
   const seenFile = flags.seen ?? join(root, 'seen.md');
   if (command === 'promote-baselines') {
     const [runFolder] = positional;

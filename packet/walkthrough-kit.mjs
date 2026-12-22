@@ -182,6 +182,8 @@ export class WalkthroughRecord {
     return {
       title: this.title,
       started: this.started.toISOString(),
+      // Which baselines its screenshots are compared with and promoted into (Baselines or Baselines-linux).
+      platform: process.platform,
       finished: this.finished ? this.finished.toISOString() : null,
       crossedMidnight: Boolean(this.crossedMidnight),
       windows: Object.fromEntries(Object.entries(this.windows).map(([k, v]) => [k, v.video])),
