@@ -206,6 +206,27 @@ export function creditWorld(renewalDay = 1, options: { gates?: string } = {}): W
   return w;
 }
 
+/**
+ * Adds server_components to the world: its own project (Honuware, short name hw, so its branches are claude/hw/...),
+ * a checkout with one commit, and a bare remote it's pushed to. The repo note is app's, with its folder and names.
+ */
+export function addLibrary(world: World): { folder: string; remote: string } {
+  const folder = path.join(world.root, 'library');
+  const remote = path.join(world.root, 'library.git');
+  runGit(world.root, ['init', '--quiet', '--bare', '--initial-branch=master', remote]);
+  runGit(world.root, ['init', '--quiet', '--initial-branch=master', folder]);
+  world.commit(folder, 'CMakeLists.txt', 'project(server_components)\n', 'start');
+  runGit(folder, ['remote', 'add', 'origin', remote]);
+  runGit(folder, ['push', '--quiet', 'origin', 'master']);
+  runGit(folder, ['fetch', '--quiet', 'origin']);
+  fs.writeFileSync(path.join(world.vault, 'Projects', 'Honuware.md'), '---\nfileClass: Project\nshort_name: hw\ndescription: test\npriority: 3 Normal\nrank: 2\nstate: active\n---\n# Honuware\n');
+  const note = fs.readFileSync(path.join(world.vault, 'Repos', 'app.md'), 'utf8');
+  fs.writeFileSync(path.join(world.vault, 'Repos', 'server_components.md'), note
+    .replace(/^folder: .*$/m, `folder: ${JSON.stringify(folder)}`).replace('short_name: ky', 'short_name: hw').replace('project: "[[Knotty]]"', 'project: "[[Honuware]]"')
+    .replace('database_prefix: stream_ky', 'database_prefix: stream_hw').replace(/^# app$/m, '# server_components'));
+  return { folder, remote };
+}
+
 /** Writes a work item note directly (as createTask would), with the given properties. */
 export function writeItemNote(world: World, name: string, props: Record<string, unknown>, folder = 'Queued'): string {
   const template = fs.readFileSync(path.join(import.meta.dirname, '..', '..', '..', 'workflow', 'templates', 'Work item.md'), 'utf8');

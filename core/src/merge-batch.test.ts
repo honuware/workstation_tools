@@ -237,8 +237,8 @@ describe('dropBatch', () => {
 
 describe("a batch's push", () => {
   /** Beta 1 leads; Beta 2 is stacked on it and has no plan doc; Beta 3 is in phase 7.10. Merged, gated, summed up, fast-forwarded. */
-  function mergedBatch(masonsOwn = false): { folder: string; head: string; merges: string[]; before: string } {
-    signed('Beta 1');
+  function mergedBatch(masonsOwn = false, lead: Record<string, unknown> = {}): { folder: string; head: string; merges: string[]; before: string } {
+    signed('Beta 1', lead);
     signed('Beta 2', { depends_on: ['[[Beta 1]]'], doc: '', phase: '' }, 'claude/ky/beta-1');
     signed('Beta 3', { phase: '7.10' });
     // Mason's own commit, on master in his checkout and not pushed: the merges are made on top of it.
@@ -311,6 +311,19 @@ describe("a batch's push", () => {
     // The others' own history says so, and their merge run has ended.
     expect(itemHistory('Beta 3').join('\n')).toMatch(/wst submitMerge \(Beta 1's batch\) -> 0: pushed [0-9a-f]{7} to master in Beta 1's batch/);
     expect(fs.existsSync(path.join(prop(item('Beta 3'), 'run'), 'end.json'))).toBe(true);
+  });
+
+  it("pushes a batch whose lead is signed off with another item, while that one is (carry.ts)", async () => {
+    // The item the kernel makes for an app item's honuware commits: at its merge, pending, its sign-off the app item's.
+    writeItemNote(w, 'Approver', { status: 'active', stage: 'review', stage_state: 'running', signed_off: true }, 'Active');
+    const { head } = mergedBatch(false, { status: 'active', stage: 'merge', stage_state: 'pending', signed_off: false, signed_off_with: '[[Approver]]' });
+    // Unticked there while the batch merges: the merge stage's first check stops it.
+    set('Approver', { signed_off: false });
+    expect((await runCheck('signed-off', args())).lines.join(' ')).toMatch(/^Beta 1 isn't signed off: merge nothing, and stop\.$/);
+    set('Approver', { signed_off: true });
+    expect((await runCheck('signed-off', args())).ok).toBe(true);
+    expect(close('submitMerge', args())[0]).toBe(`pushed ${head.slice(0, 7)} to master; Beta 1 with Beta 2, Beta 3 go to their CI checks.`);
+    expect(prop(item('Beta 1'), 'signed_off')).toBe('false');
   });
 
   it("holds a batch's push like one item's: the lead goes to Mason, the others back to him signed off", () => {

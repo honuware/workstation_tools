@@ -181,13 +181,17 @@ The kernel allows only these. Anything else is refused, with this table's line f
 
 Only the kernel pushes, in `submitMerge`, and only when all of these hold. Otherwise it refuses, and the item goes to Mason with the reason.
 
-1. `signed_off` is ticked.
+1. `signed_off` is ticked (or, on an item that carries an app item's honuware commits, the app item's: below).
 2. `HEAD` in the slot is a merge whose second parent is the item's branch tip (`git merge-base --is-ancestor {branch} HEAD`).
 3. The gates recorded for the item passed on exactly that commit (`wst getGateResults --commit HEAD --passed`).
 4. `git rev-list origin/{main}..HEAD` lists only the merge commit, the item's own commits and fix-up commits made by the merge stage on top. Anything else (Mason's unpushed commits, say) holds the push.
 5. Mason's checkout was fast-forwarded to it, or the merge is kept on `{branch}-merged`.
 
 Then: `git push origin <commit>:refs/heads/{main}`, never with `--force`, never a tag. A refused push (the remote moved) isn't retried: the item is blocked with git's message. The pushed commit is recorded as `pushed_commit`, the item holds the claim `merge:{repo}` until its `ci` stage is green. The next merge in that repo doesn't wait for the green (12/18): it starts once this one is pushed, and its own push's pipeline covers both, GitLab cancelling the older one; the `ci` stage then judges a superseded push by the newest `{main}` pipeline that contains it. A push whose CI is red, or that's blocked, does hold the next merge.
+
+### An app item's own honuware commits (12/21, VAMP 12)
+
+An app item's library half can merge before its break it. Then a break-it fix, a design fix or a tweak that changes honuware commits on a library branch of the item's own (`claude/hw/<item>-breakit-fix`, or any `claude/hw/<item>` and `-` and more). No item merges that branch, so the app's merge would pin a honuware without them and fail its Linux gate. **Once Mason signs the app item off** (and it has no open tweaks), the tick (`carry.ts`) makes an item of `server_components` for each such branch that holds commits not in its main branch, here or on its remote: `<item> hw <rest of the branch name>`, on that branch, already `active / merge` (pending). It's **signed off with** the app item (`signed_off_with`): the commits were in the app item's packet and reviews, so his tick there covers them. The kernel never ticks the box itself, and it merges only while the app item is signed off. The app item depends on it, so the app's merge waits for it to complete and then pins the commit it was pushed as (`prompts\merge.md` step 2a). Until the tick has made it, `dispatchAgent` refuses the app's merge and names the branch. A branch another unfinished item has as its `branch` (a library half) is that item's, and a branch named by a longer item name is that item's.
 
 ### Merge batches (OQ-45, Mason 12/22)
 

@@ -28,6 +28,7 @@ The kernel checks every write against this file's tables: a property not listed,
 | `append_only` | createTask | a subset of `hot_files` | The ones it only adds to |
 | `needs_migration` | createTask | `true`, `false` | |
 | `signed_off` | Mason | `true`, `false` | Merge after this (D6) |
+| `signed_off_with` | kernel (from the tick, on an item it makes for an app item's honuware commits) | a link to a work item, or empty | Its sign-off is that item's: Mason's tick on the app item covers the honuware commits its later stages made (`Workflow.md` § Pushing, *An app item's own honuware commits*) |
 | `kind` | createTask | empty (a phase's work) or `explore` | An `explore` item is made by the tick, not a person: it plays one persona against `master` (D18 §3) |
 | `persona`, `start_data` | createTask (an `explore` item) | `1` to `8`; `blank` or `lived-in` | Which persona, and what database it starts from |
 | `status` | kernel; Mason may set `active`, `queued`, `rejected`, `dropped` | `queued`, `active`, `for-you`, `waiting-decision`, `waiting-options`, `waiting-choice`, `waiting-batch`, `option-ready`, `blocked`, `completed`, `rejected`, `dropped`, `chosen`, `not-chosen` | `Workflow.md` § Transitions. `waiting-batch`: a stage has sent a batch request and the item waits for its answer (D18, *Batches*); it holds no slot |

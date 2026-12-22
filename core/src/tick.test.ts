@@ -8,7 +8,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { getItem, listItems, prop, readStatus, writeStatus } from './items.ts';
 import { parseArgs } from './kernel.ts';
-import { creditWorld, makeWorld, writeItemNote } from './testing/world.ts';
+import { addLibrary, creditWorld, makeWorld, writeItemNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 import { stateDir } from './paths.ts';
 import { budget, loadWorkflow } from './definitions.ts';
@@ -282,6 +282,30 @@ describe('an item whose base has merged', () => {
     expect(prop(getItem('Over'), 'waiting')).toBe('');
     expect(prop(getItem('Over'), 'signed_off')).toBe('true');
     expect(prop(getItem('Over a rewrite'), 'base')).toBe('claude/app/rewritten');
+  });
+});
+
+describe("an app item's own honuware commits", () => {
+  it('are carried once Mason signs the app item off: an item of the library at its merge, which the app waits for (12/21, VAMP 12)', async () => {
+    const w = makeWorld();
+    const lib = addLibrary(w).folder;
+    process.env.WST_NOW = '2026-12-11T14:00:00';
+    withLock(() => writeStatus({ last_summary: '12/11/2026', last_cleanup: '2026-12-11' }));
+    w.git(lib, 'checkout', '--quiet', '-b', 'claude/hw/beta-1-breakit-fix');
+    w.commit(lib, 'rules.h', 'refuse\n', 'Refuse the signed-in account');
+    w.git(lib, 'checkout', '--quiet', 'master');
+    const app = writeItemNote(w, 'Beta 1', { status: 'for-you', stage: 'design', stage_state: 'done', branch: 'claude/ky/beta-1', base: 'master' }, 'For you');
+    expect((await tick(parseArgs([]))).out.join('\n')).not.toMatch(/carr/);
+    fs.writeFileSync(app, setProperties(fs.readFileSync(app, 'utf8'), { signed_off: true }));
+    expect((await tick(parseArgs(['--dry-run']))).out).toContain("would carry Beta 1's 1 honuware commit(s) on claude/hw/beta-1-breakit-fix: an item of server_components that merges first");
+    expect(listItems().map((i) => i.name)).toEqual(['Beta 1']);
+    const out = (await tick(parseArgs([]))).out;
+    expect(out).toContain("carried Beta 1's 1 honuware commit(s) on claude/hw/beta-1-breakit-fix: Beta 1 hw breakit-fix merges them first, and Beta 1's merge pins them");
+    expect(getItem('Beta 1 hw breakit-fix').props).toMatchObject({ status: 'active', stage: 'merge', stage_state: 'pending', signed_off_with: '[[Beta 1]]' });
+    expect(getItem('Beta 1').props.depends_on).toEqual(['[[Beta 1 hw breakit-fix]]']);
+    // Something changed, so the dispatcher starts, and the next tick carries nothing more.
+    expect(out).toContain('changed; would start the dispatcher (WST_NO_START)');
+    expect((await tick(parseArgs([]))).out.join('\n')).not.toMatch(/carr/);
   });
 });
 

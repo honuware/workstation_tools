@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { workVault, worktreeRoot } from './paths.ts';
-import { asList, asNumber, asString, getSection, linkTarget, readNote, setProperties, VaultError, writeText } from './vault.ts';
+import { asBool, asList, asNumber, asString, getSection, linkTarget, readNote, setProperties, VaultError, writeText } from './vault.ts';
 import type { Properties, PropertyValue } from './vault.ts';
 
 export const ITEM_FOLDERS = ['Queued', 'Active', 'For you', 'Options', 'Completed'];
@@ -53,6 +53,17 @@ export const list = (item: { props: Properties }, key: string): string[] => asLi
 
 export function isFinished(item: Item): boolean {
   return FINISHED.has(prop(item, 'status'));
+}
+
+/**
+ * Mason has signed it off: he ticked its `signed_off`, or it carries an app item's honuware commits (the kernel made
+ * it, `signed_off_with`, carry.ts) and he ticked the app item's, which covers them. The kernel never ticks his box.
+ */
+export function signedOff(item: { props: Properties }, items: Item[] = listItems()): boolean {
+  if (asBool(item.props.signed_off)) return true;
+  const app = linkTarget(item.props.signed_off_with);
+  const it = app ? items.find((i) => i.name === app) : undefined;
+  return !!it && asBool(it.props.signed_off);
 }
 
 /** How long an item may wait on a batch and still keep new items from starting: a batch is usually back in ten minutes. */

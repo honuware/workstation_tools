@@ -9,7 +9,7 @@ import { gatesPassedOn, groupGates, latestPerGate, readGateRows, sameCode, sameC
 import { git, gitOut, isAncestor, revParse } from './git.ts';
 import { itemHistory } from './history.ts';
 import {
-  comparisonFor, FINISHED, getItem, getProject, getRepo, itemSlug, list, listItems, listProjects, listRepos, num, openTweaks, prop, readStatus, slotPlace, writeStatus,
+  comparisonFor, FINISHED, getItem, getProject, getRepo, itemSlug, list, listItems, listProjects, listRepos, num, openTweaks, prop, readStatus, signedOff, slotPlace, writeStatus,
   waitsTooLong,
 } from './items.ts';
 import { readHeld } from './notify.ts';
@@ -21,6 +21,7 @@ import type { Args } from './kernel.ts';
 import { knownIssues } from './filed.ts';
 import { batchItemsText, leadOf, leadsBatch, pickBatch, releaseCompanion } from './merge-batch.ts';
 import { decideFinding } from './tasks.ts';
+import { LIBRARY, strayBranches } from './carry.ts';
 import { displayTime, dryRunOnCopy, localStamp, now, stateDir, workVault } from './paths.ts';
 import { replayingIn } from './replays.ts';
 import { sessionState, startSession, writeStreamJson } from './sessions.ts';
@@ -113,6 +114,13 @@ function checkMergeLine(item: Item, items: Item[], pending: boolean): void {
   const repo = linkTarget(item.props.repo);
   const unmerged = [...dependenciesOf(item.name, items)].filter((d) => prop(items.find((i) => i.name === d) ?? { props: {} }, 'status') !== 'completed');
   if (unmerged.length) throw new Refusal(`${item.name} merges after what it's built on: ${unmerged.join(', ')} hasn't completed.`);
+  // Its own honuware commits, made after its library half merged, merge first (carry.ts, 12/21: VAMP 12's merge failed
+  // its Linux gate without them). The tick makes the item that merges them; this covers the time until it has.
+  const stray = strayBranches(item, items);
+  if (stray.length) throw new Refusal(`${item.name}'s honuware commits on ${stray.map((s) => `${s.branch} (${s.commits.length})`).join(', ')} aren't in ${LIBRARY}'s main branch: the tick makes an item that merges them first, and ${item.name}'s merge pins them.`);
+  // One that carries an app item's honuware commits is signed off only while that item is.
+  const with_ = linkTarget(item.props.signed_off_with);
+  if (with_ && !signedOff(item, items)) throw new Refusal(`${item.name} merges once ${with_} is signed off: its sign-off is that item's.`);
   // The claim is taken by the push. Before it, a second merge would be made on the same commit, and the slower of
   // the two refused at its push (12/17: two fixes came free while VAMP 1 was merging).
   const under = items.find((i) => i.name !== item.name && linkTarget(i.props.repo) === repo && prop(i, 'status') === 'active' && prop(i, 'stage') === 'merge' && (!pending || prop(i, 'stage_state') === 'running'));
