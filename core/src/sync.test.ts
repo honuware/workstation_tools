@@ -145,6 +145,28 @@ describe('down to the host and back', () => {
     expect(() => pushDown(target('fix'))).toThrow(/hasn't got/);
   });
 
+  it("sends a stacked item's base commit, and a finding item's finding and replay script, to the host (12/22)", () => {
+    // The base: another item's branch, ahead of master, that this machine has but the host has never seen.
+    const BASE = 'claude/ky/the-base';
+    const elsewhere = path.join(w.root, 'base-wt');
+    w.git(w.repo, 'worktree', 'add', '-q', '-b', BASE, elsewhere, 'master');
+    const baseCommit = w.commit(elsewhere, 'base.txt', 'the base\n', 'the base item');
+    const script = 'media/The base/breakit/replay.mjs';
+    fs.mkdirSync(path.dirname(path.join(w.vault, script)), { recursive: true });
+    fs.writeFileSync(path.join(w.vault, script), 'console.log("FAIL");\n');
+    fs.mkdirSync(path.join(w.vault, 'Findings'), { recursive: true });
+    const finding = path.join(w.vault, 'Findings', 'A finding.md');
+    fs.writeFileSync(finding, `---\nfileClass: Finding\nkind: security\nreplay_script: ${script}\n---\n# A finding\n`);
+    note = writeItemNote(w, 'Cloud 1', { status: 'active', stage: 'build', stage_state: 'running', slot: 'f', holds: ['slot:f'], branch: BRANCH, base: BASE, base_commit: baseCommit, finding: '[[A finding]]', run }, 'Active');
+    pushDown(target());
+    expect(w.git(clone, 'cat-file', '-t', baseCommit)).toBe('commit');
+    expect(w.git(clone, 'rev-parse', `refs/heads/${BASE}`)).toBe(baseCommit);
+    expect(fs.readFileSync(there(finding), 'utf8')).toBe(fs.readFileSync(finding, 'utf8'));
+    expect(fs.existsSync(there(path.join(w.vault, script)))).toBe(true);
+    // The host's clone is still where the slot is: the build makes its branch from the base itself.
+    expect(w.git(clone, 'rev-parse', 'HEAD')).toBe(w.git(shadow, 'rev-parse', 'HEAD'));
+  });
+
   it("takes back only the session's new or bigger files, never the kernel's own", () => {
     pushDown(target());
     const runThere = `${cloud.root}/wst-state/${path.relative(w.state, run).replace(/\\/g, '/')}`;

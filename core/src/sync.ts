@@ -17,7 +17,7 @@ import { spawnSync } from 'node:child_process';
 import { git, revParse } from './git.ts';
 import { HostUnreachable, gitSshCommand, lostConnection, mapText, ssh, toLocal, toRemote, withSessionManagerPlugin } from './hosts.ts';
 import type { Host } from './hosts.ts';
-import { getItem, getRepo, prop } from './items.ts';
+import { getFinding, getItem, getRepo, prop } from './items.ts';
 import type { Item } from './items.ts';
 import { stateDir, toolsDir, workVault } from './paths.ts';
 import { remoteBundle, remoteGet, remoteGetWithCpus, remotePut } from './remote.ts';
@@ -147,6 +147,18 @@ export function filesDown(t: SyncTarget, item: Item): string[] {
       if (fs.existsSync(parent)) out.push(parent);
     }
   }
+  // An item made from a finding: the finding is its plan, and its replay script (often in another item's media) its test.
+  if (f.note && prop(item, 'finding')) {
+    try {
+      const finding = getFinding(prop(item, 'finding'));
+      out.push(finding.path);
+      const script = prop(finding, 'replay_script');
+      const local = script ? path.join(workVault(), ...script.split(/[\\/]/)) : '';
+      if (local && fs.existsSync(local) && fs.statSync(local).isFile()) out.push(local);
+    } catch {
+      /* the finding was renamed: the stage says so */
+    }
+  }
   out.push(...filesUnder(t.run, ['^sync/', '^forward/']));
   if (f.media) {
     out.push(...filesUnder(mediaDir(t.item), HEAVY));
@@ -196,7 +208,7 @@ export function pushTools(host: Host): string {
  * (or on the HEAD, detached, before the build makes the branch). A ref the host has at a commit this machine has
  * never seen is the host's own work: nothing is overwritten, and the dispatch is refused.
  */
-export function pushGit(t: SyncTarget, branch: string, main: string): SyncState {
+export function pushGit(t: SyncTarget, branch: string, main: string, base?: { branch: string; commit: string }): SyncState {
   const clone = cloneOf(t);
   const state = readState(t.run);
   const head = revParse(t.shadow, 'HEAD');
@@ -210,7 +222,13 @@ export function pushGit(t: SyncTarget, branch: string, main: string): SyncState 
   const refs = remoteRefs(t, clone);
   const want: [string, string][] = [[`refs/heads/${main}`, revParse(t.shadow, `refs/heads/${main}`)], ['refs/wst/head', head]];
   if (tip) want.push([`refs/heads/${branch}`, tip]);
-  const unseen = want.filter(([ref]) => refs.get(ref) && refs.get(ref) !== want.find((w) => w[0] === ref)![1] && git(t.shadow, 'cat-file', '-e', `${refs.get(ref)}^{commit}`).code !== 0 && ref !== 'refs/wst/head');
+  // A stacked item's base (12/22: a build on the cloud found its base commit missing there, and couldn't start).
+  if (base?.branch && base.branch !== main && base.branch !== branch) {
+    const baseTip = revParse(t.shadow, `refs/heads/${base.branch}`);
+    if (baseTip) want.push([`refs/heads/${base.branch}`, baseTip]);
+  }
+  if (base?.commit && git(t.shadow, 'cat-file', '-e', `${base.commit}^{commit}`).code === 0) want.push(['refs/wst/base', base.commit]);
+  const unseen = want.filter(([ref]) => refs.get(ref) && refs.get(ref) !== want.find((w) => w[0] === ref)![1] && git(t.shadow, 'cat-file', '-e', `${refs.get(ref)}^{commit}`).code !== 0 && !ref.startsWith('refs/wst/'));
   if (unseen.length) throw new SyncRefusal(`${t.host.name}'s clone has ${unseen.map(([r]) => r.replace('refs/heads/', '')).join(' and ')} at a commit this machine hasn't got: work there that never came back. Nothing was pushed.`);
   const moves = want.filter(([ref, sha]) => sha && refs.get(ref) !== sha).map(([ref, sha]) => `+${sha}:${ref}`);
   if (moves.length) {
@@ -255,7 +273,7 @@ export function pushDown(t: SyncTarget): { tools: string; files: number } {
   const item = getItem(t.item);
   const repo = getRepo(linkTarget(item.props.repo));
   const tools = pushTools(t.host);
-  pushGit(t, prop(item, 'branch'), repo.main);
+  pushGit(t, prop(item, 'branch'), repo.main, { branch: prop(item, 'base'), commit: prop(item, 'base_commit') });
   const locals = filesDown(t, item);
   const files = sendFiles(t.host, locals);
   fs.mkdirSync(syncDir(t.run), { recursive: true });
