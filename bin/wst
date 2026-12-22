@@ -1,0 +1,4 @@
+#!/bin/sh
+# wst on a cloud slot host: every call goes back to the kernel on Mason's machine (forward.ts, design 4.5).
+here="$(cd "$(dirname "$0")/.." && pwd)"
+exec node --no-warnings --experimental-strip-types "$here/core/src/forward.ts" "$@"

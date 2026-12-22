@@ -11,6 +11,8 @@ import { close, closersKnown, DEFERRED_CLOSERS } from './closers.ts';
 import { loadWorkflow } from './definitions.ts';
 import { recordDocEdit } from './doc-edits.ts';
 import { guardHook, stopFailureHook, stopHook } from './hooks.ts';
+import { listenCommand } from './forward.ts';
+import { hostsReport } from './hosts.ts';
 import { getItem, prop } from './items.ts';
 import { appendJsonl, parseArgs, Refusal } from './kernel.ts';
 import type { Args } from './kernel.ts';
@@ -64,6 +66,8 @@ const COMMANDS: Record<string, (args: Args, argv: string[]) => Outcome> = {
   wait: (a) => waitCommand(a),
   holdQueue: (a) => holdQueue(a),
   creditKey: () => ok(creditKey()),
+  // Cloud slot hosts (Hosts\cloud-<n>.md): each one's slots and spend, the cap, problems; --reach asks each over ssh.
+  hosts: (a) => ok(hostsReport({ reach: !!a.reach })),
   runSession: (a) => {
     runSession(path.resolve(a._[0] ?? ''));
     return ok([]);
@@ -76,6 +80,8 @@ const ASYNC_COMMANDS: Record<string, (args: Args) => Promise<Outcome>> = {
   saveClaudeToken: async (a) => ok(await saveClaudeToken(a._[0])),
   sendBatch: (a) => sendBatchCommand(a),
   batchAnswer: async (a) => batchAnswer(a),
+  // The listener a cloud session's `wst` calls come back to (forward.ts), started by the session's runner.
+  forwardListen: (a) => listenCommand(a._[0] ?? '', typeof a.host === 'string' ? a.host : '', typeof a.shadow === 'string' ? a.shadow : '', Number(a.port) || 0, Number(a.parent) || 0),
   // The workflow scenarios (Phase 9), loaded only when asked for.
   eval: async (a) => (await import('./eval/eval.ts')).evalCommand(a),
   evalRun: async (a) => {
