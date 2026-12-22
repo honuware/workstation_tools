@@ -15,7 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { git, revParse } from './git.ts';
-import { gitSshCommand, mapText, ssh, toLocal, toRemote, withSessionManagerPlugin } from './hosts.ts';
+import { HostUnreachable, gitSshCommand, lostConnection, mapText, ssh, toLocal, toRemote, withSessionManagerPlugin } from './hosts.ts';
 import type { Host } from './hosts.ts';
 import { getItem, getRepo, prop } from './items.ts';
 import type { Item } from './items.ts';
@@ -86,7 +86,7 @@ function gitHere(cwd: string, args: string[], timeoutMs = 30 * 60_000): { code: 
 /** git in a folder on the host, over ssh. */
 function gitThere(host: Host, folder: string, args: string[]): { code: number; out: string } {
   const r = ssh(host, ['git', '-C', folder, ...args], { timeoutMs: 10 * 60_000 });
-  if (r.code === 255) throw new Error(`${host.name} didn't answer.`);
+  if (lostConnection(r.code)) throw new HostUnreachable(`${host.name} didn't answer (ssh exited ${r.code}).`);
   return { code: r.code, out: `${r.stdout}${r.stderr}`.trim() };
 }
 

@@ -410,6 +410,8 @@ An item keeps its slot for its next stage. The merge always runs here, in the me
 - The Claude token goes in the session's stdin, never to the host's disk. The host never holds Git credentials: this machine pushes and fetches over ssh.
 
 **Budgets.** A gate run lost with the host isn't counted. A host that stops answering mid-session leaves the stage running (`end.json`'s `host_lost`); the tick tries it every 10 minutes and resumes it once the host answers. Back without the slot's clone (the instance was replaced), the stage starts again as a new attempt, from the commit fetched at its last `wst` call. A gate with only a `bat` block is refused on a cloud slot; its `#### name` needs a second, `sh` block. Walkthrough screenshots there are compared with `Baselines-linux\`.
+- **A dropped connection** (ssh's 255, or a time-out) gets one more try for every call that reads or writes files there; twice is the host not answering. When that happens while a stage's files go down at dispatch, nothing ran, so no attempt counts: the slot is given back and the stage waits for a slot again.
+- **A stage whose session never started** (its dispatch was killed after it wrote the item, before `session.json`): after 15 minutes the tick gives back its slot and puts it back in line, with no attempt counted. On 12/22 a dispatch killed so held slot `f` for 40 minutes with nothing running.
 
 ## Folders
 

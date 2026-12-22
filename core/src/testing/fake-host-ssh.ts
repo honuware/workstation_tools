@@ -8,6 +8,7 @@
 //   - The RemoteForward isn't needed: "remote" and here are one machine, so the host's 127.0.0.1 is this one's.
 //   - `<root>.down` (beside the host's folder) makes the host unreachable: ssh exits 255 at once, and a command
 //     already running is stopped and ssh exits 255, as when a spot host is taken back mid-session.
+//   - `<root>.drop` and `<root>.drop-once` drop the connection of the commands containing their text (below).
 // git probes GIT_SSH_COMMAND with -G; this answers "not OpenSSH", so git uses the plain `host command` form.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -74,6 +75,14 @@ function main(argv: string[]): void {
   const down = `${root}.down`;
   if (fs.existsSync(down)) {
     process.stderr.write(`ssh: connect to host ${alias} port 22: Connection timed out\n`);
+    process.exit(255);
+  }
+  // `<root>.drop` holds a text: each command containing it loses its connection (exit 255), as when Session
+  // Manager closes one; the host still answers the rest. `<root>.drop-once` does it once, and is then removed.
+  for (const [file, once] of [[`${root}.drop`, false], [`${root}.drop-once`, true]] as const) {
+    if (!fs.existsSync(file) || !command.includes(fs.readFileSync(file, 'utf8').trim())) continue;
+    if (once) fs.rmSync(file, { force: true });
+    process.stderr.write(`Connection to ${alias} closed by remote host.\n`);
     process.exit(255);
   }
   let words: string[];

@@ -9,7 +9,7 @@ import { separatorAfter } from './criteria.ts';
 import type { Criterion } from './criteria.ts';
 import { loadWorkflow } from './definitions.ts';
 import { fillScript, gateForCloud, loadGates, settingsOnHost, streamSettings } from './gatedefs.ts';
-import { toRemote } from './hosts.ts';
+import { HostUnreachable, toRemote } from './hosts.ts';
 import { getItem, getRepo, num, prop } from './items.ts';
 import { parseArgs, releaseSlot } from './kernel.ts';
 import { outboxPath, toolsDir } from './paths.ts';
@@ -17,7 +17,8 @@ import { runGates } from './queue.ts';
 import { buildPrompt, writeStreamJson } from './sessions.ts';
 import { dispatchAgent } from './state.ts';
 import { pushDown } from './sync.ts';
-import { cloudTick } from './tick.ts';
+import { remoteGet } from './remote.ts';
+import { cloudTick, neverStarted } from './tick.ts';
 import { checkCommand, checkTrace, stageContext } from './validator.ts';
 import { makeCloud, useGitBash } from './testing/cloud-host.ts';
 import type { Cloud } from './testing/cloud-host.ts';
@@ -208,6 +209,46 @@ describe("a cloud run's prompt and checks see the host's paths (design 3.3.5, 3.
     }
   });
 
+  it("a dropped connection gets one more try; a host that drops it twice doesn't answer", () => {
+    const { clone } = cloudItem('Dropped');
+    const head = `${clone}/.git/HEAD`;
+    fs.writeFileSync(`${cloud.root}.drop-once`, 'remote.ts get');
+    expect(remoteGet(cloud.host(), [head]).get(head)).toMatch(/^ref: |^[0-9a-f]{40}/);
+    expect(fs.existsSync(`${cloud.root}.drop-once`)).toBe(false);
+    fs.writeFileSync(`${cloud.root}.drop`, 'remote.ts get');
+    try {
+      expect(() => remoteGet(cloud.host(), [head])).toThrow(HostUnreachable);
+      expect(() => remoteGet(cloud.host(), [head])).toThrow(/remote\.ts get on cloud-1 exited 255 twice/);
+    } finally {
+      fs.rmSync(`${cloud.root}.drop`, { force: true });
+    }
+  });
+
+  it("a host that stops answering while a stage's files go down counts no attempt, and gives the slot back", () => {
+    busy('Busy A', 'a');
+    busy('Busy B', 'b');
+    writeItemNote(w, 'Mid-dispatch', {});
+    // The host answers the slot check, the git pushes and the files, then loses every connection that reads a file.
+    fs.writeFileSync(`${cloud.root}.drop`, 'remote.ts get');
+    // Sessions start here (should the dispatch get that far, a stand-in claude that does nothing runs).
+    const noop = path.join(w.root, 'noop-claude.mjs');
+    fs.writeFileSync(noop, 'process.exit(0);\n');
+    process.env.WST_CLAUDE = noop;
+    process.env.WST_NO_START = '0';
+    try {
+      expect(() => dispatch('Mid-dispatch')).toThrow(/cloud-1 stopped answering while Mid-dispatch's files went to it .*No attempt counted: its build waits for a slot again/);
+    } finally {
+      process.env.WST_NO_START = '1';
+      delete process.env.WST_CLAUDE;
+      fs.rmSync(`${cloud.root}.drop`, { force: true });
+    }
+    const after = getItem('Mid-dispatch');
+    expect([prop(after, 'stage_state'), prop(after, 'slot'), num(after, 'attempts')]).toEqual(['pending', '', 0]);
+    expect(String(after.props.holds ?? '')).not.toMatch(/slot:f/);
+    // And the next dispatch takes it again.
+    expect(dispatch('Mid-dispatch').join('\n')).toMatch(/in slot f /);
+  });
+
   it('releasing a cloud slot detaches its clone there, and names uncommitted changes left there', () => {
     const { clone } = cloudItem('Released');
     w.git(clone, 'checkout', '-q', '-b', 'claude/ky/released');
@@ -231,6 +272,33 @@ describe("the tick and the cloud slots (design 4.8, 4.9)", () => {
     expect(told[0].text).toMatch(/250\.00 USD of their 200 USD cap/);
     hostProps({ spent_usd: 250, cap_usd: 240 });
     expect(cloudTick([], state, at, false, () => undefined)).toEqual(['cloud slots: at the cap; Mason told']);
+  });
+
+  it("gives back the slot of a stage whose session never started, after 15 minutes, with no attempt counted", () => {
+    busy('Busy A', 'a');
+    busy('Busy B', 'b');
+    writeItemNote(w, 'Unstarted', {});
+    dispatch('Unstarted');
+    const run = prop(getItem('Unstarted'), 'run');
+    expect(prop(getItem('Unstarted'), 'slot')).toBe('f');
+    expect(fs.existsSync(path.join(run, 'session.json'))).toBe(false);
+    // Just dispatched: its session may still be starting (a cloud slot's files take a while to go down).
+    expect(neverStarted(new Date(), false)).toEqual([]);
+    const old = new Date(Date.now() - 20 * 60_000);
+    fs.utimesSync(path.join(run, 'start.json'), old, old);
+    expect(neverStarted(new Date(), true).join('\n')).toMatch(/would put Unstarted's build back in line/);
+    expect(prop(getItem('Unstarted'), 'slot')).toBe('f');
+    expect(neverStarted(new Date(), false).join('\n')).toMatch(/Unstarted: its build session never started; back in line, slot f given back, no attempt counted/);
+    const after = getItem('Unstarted');
+    expect([prop(after, 'stage_state'), prop(after, 'slot'), num(after, 'attempts')]).toEqual(['pending', '', 0]);
+    expect(String(after.props.holds ?? '')).not.toMatch(/slot:f/);
+    // Dispatched again, its session starts this time (session.json): it is left alone however old the dispatch.
+    expect(dispatch('Unstarted').join('\n')).toMatch(/in slot f /);
+    const again = prop(getItem('Unstarted'), 'run');
+    fs.writeFileSync(path.join(again, 'session.json'), JSON.stringify({ item: 'Unstarted', stage: 'build', host: 'cloud-1', cwd: path.join(w.wt, 'ky', 'f') }));
+    fs.utimesSync(path.join(again, 'start.json'), old, old);
+    expect(neverStarted(new Date(), false)).toEqual([]);
+    expect(prop(getItem('Unstarted'), 'slot')).toBe('f');
   });
 
   it('resumes a stage whose host was lost once the host answers, trying at most every 10 minutes', () => {

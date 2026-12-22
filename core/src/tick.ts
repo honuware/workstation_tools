@@ -17,9 +17,9 @@ import { creditSettings, mayStart, writeCreditStatus } from './credit.ts';
 import { loadWorkflow } from './definitions.ts';
 import { loadGates } from './gatedefs.ts';
 import { isAncestor, revParse } from './git.ts';
-import { comparisonFor, FINISHED, getProject, getRepo, list, listItems, num, openTweaks, prop, readStatus, slotPlace, waitsTooLong, writeStatus } from './items.ts';
+import { comparisonFor, FINISHED, getItem, getProject, getRepo, list, listItems, num, openTweaks, prop, readStatus, slotPlace, waitsTooLong, writeStatus } from './items.ts';
 import type { Item } from './items.ts';
-import { newRunFolder, parseArgs, Refusal, writeItem } from './kernel.ts';
+import { appendJsonl, newRunFolder, parseArgs, Refusal, releaseSlot, writeItem } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { deliver, isQuiet, queueNotice } from './notify.ts';
 import type { Notice } from './notify.ts';
@@ -395,6 +395,39 @@ export function cloudTick(interrupted: Item[], state: TickState, at: Date, dry: 
   return out;
 }
 
+/**
+ * A stage marked running whose session never started: its dispatch was killed after it wrote the item and before
+ * startSession wrote session.json. On 12/22 the dispatcher's own command gave up while a cloud slot's files went
+ * down, and slot f was held 40 minutes with nothing running. After 15 minutes the stage waits for a slot again,
+ * and no attempt counts, since nothing ran. Batch requests have no session, so they're never taken for this.
+ */
+export function neverStarted(at: Date, dry: boolean): string[] {
+  const out: string[] = [];
+  const workflow = loadWorkflow();
+  for (const item of listItems()) {
+    const run = prop(item, 'run'), stage = prop(item, 'stage');
+    if (prop(item, 'stage_state') !== 'running' || !run || sessionState(run, at).state !== 'none') continue;
+    const def = workflow.stages.get(stage) ?? workflow.sessions.get(stage);
+    if (!def || def.settings.startsWith('(none')) continue;
+    const start = path.join(run, 'start.json');
+    if (!fs.existsSync(start) || Date.now() - fs.statSync(start).mtimeMs < 15 * 60_000) continue;
+    if (dry) {
+      out.push(`would put ${item.name}'s ${stage} back in line: its session never started`);
+      continue;
+    }
+    withLock(() => {
+      const fresh = getItem(item.name);
+      if (prop(fresh, 'stage_state') !== 'running' || prop(fresh, 'run') !== run) return;
+      const slot = prop(fresh, 'slot');
+      const released = releaseSlot(fresh);
+      writeItem(fresh, { ...released.values, stage_state: 'pending' });
+      appendJsonl(path.join(run, 'wst.jsonl'), { at: localStamp(at), command: 'tick', neverStarted: true, slot });
+      out.push(`${item.name}: its ${stage} session never started; back in line${slot ? `, slot ${slot} given back` : ''}, no attempt counted`);
+    });
+  }
+  return out;
+}
+
 /** What the repo notes are now, cheaply: each note's name, size and time. */
 export function repoNotesKey(vault = workVault()): string {
   const dir = path.join(vault, 'Repos');
@@ -663,6 +696,7 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
     }
     if (!dry) withLock(() => writeStatus({ last_tick: localStamp(at), last_boot: boot }));
     out.push(...cloudTick(interrupted, state, at, dry, saveTick));
+    out.push(...neverStarted(at, dry));
 
     // The repo notes' problems (state.md `repo_problems`): checked when a note changed, and every 10 minutes
     // for what changes in the repos themselves. A change is news to the dispatcher.
