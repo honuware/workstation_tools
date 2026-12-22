@@ -222,6 +222,40 @@ describe('a tick stopped while sending', () => {
     expect(cut.why).toMatch(/may have gone already; it is not sent twice/);
     expect(sentFiles()).toBe(1);
   });
+
+  it('takes a batch made by a send that timed out as the request\'s, and never sends it again (12/21: 30 screenshots batches paid for and lost)', async () => {
+    waitingForDesign();
+    queueDue('screenshots', ITEM);
+    const sentFiles = (): number => (fs.existsSync(fake) ? fs.readdirSync(fake).filter((f) => f.endsWith('.requests.jsonl')).length : 0);
+    fs.mkdirSync(fake, { recursive: true });
+    fs.writeFileSync(path.join(fake, 'timeout-next'), '');
+    expect((await sendDue(later(1))).join('\n')).toMatch(/screenshots for Beta 1 not sent: .*timed out/);
+    expect(sentFiles()).toBe(1);
+    expect(allRecords()).toEqual([]);
+    const shots = (): unknown[] => dueRequests().filter((d) => d.due.purpose === 'screenshots');
+    expect(shots()).toHaveLength(1);
+    expect((await sendDue(later(12))).join('\n')).toMatch(/sent msgbatch_fake_001: screenshots for Beta 1/);
+    expect(allRecords().filter((r) => r.purpose === 'screenshots').map((r) => r.id)).toEqual(['msgbatch_fake_001']);
+    expect(list(getItem(ITEM), 'batches')).toContain('msgbatch_fake_001');
+    expect(shots()).toEqual([]);
+  });
+
+  it('looks for a batch a timed-out send may yet make for half an hour, then takes it as lost, and never sends it again', async () => {
+    waitingForDesign();
+    queueDue('screenshots', ITEM);
+    fs.mkdirSync(fake, { recursive: true });
+    fs.writeFileSync(path.join(fake, 'timeout-next'), '');
+    await sendDue(later(1));
+    // Not made yet: the API can make it minutes later.
+    for (const f of fs.readdirSync(fake).filter((x) => x.endsWith('.requests.jsonl'))) fs.renameSync(path.join(fake, f), path.join(fake, `${f}.unmade`));
+    const shots = (): unknown[] => dueRequests().filter((d) => d.due.purpose === 'screenshots');
+    expect((await sendDue(later(12))).join('\n')).toMatch(/screenshots for Beta 1 not sent: its send timed out .* looked for again/);
+    expect(shots()).toHaveLength(1);
+    expect(allRecords().filter((r) => r.purpose === 'screenshots')).toEqual([]);
+    expect((await sendDue(later(35))).join('\n')).toMatch(/screenshots for Beta 1 not sent: .*it is not sent twice/);
+    expect(shots()).toEqual([]);
+    expect(allRecords().filter((r) => r.purpose === 'screenshots')).toEqual([]);
+  });
 });
 
 describe('a design stage waiting on batches', () => {

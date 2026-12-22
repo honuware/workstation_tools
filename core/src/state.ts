@@ -643,6 +643,9 @@ export function dispatchAgent(args: Args): string[] {
     // A new attempt at the same stage: its work starts where the stage did, not where the last attempt stopped.
     const again = putBack || num(item, 'attempts') > 0 || (!!prop(item, 'run') && fs.existsSync(path.join(prop(item, 'run'), 'put-back.json')));
     const last = again ? lastAttempt(prop(item, 'run'), plan.stage, folder, head) : null;
+    // Explore makes no commits, and each attempt is put on the main branch as it is now: its start is where it is.
+    // Carrying the last attempt's start made explored-head refuse once master had moved (12/21, Explore persona 1).
+    if (last && plan.stage === 'explore') last.head = '';
     snapshot(run, written, plan.stage, last?.head || head, revParse(repo.folder, `refs/heads/${repo.main}`));
     if (last) fs.writeFileSync(path.join(run, 'last-attempt.md'), lastAttemptText(item, last, head));
     if (plan.stage === 'breakit-review') {

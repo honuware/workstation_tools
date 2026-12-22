@@ -148,6 +148,8 @@ export interface Answer { custom_id: string; ok: boolean; text: string; usage: U
 
 interface Transport {
   send(requests: BuiltRequest[]): Promise<string>;
+  /** A batch of `count` requests made since `since` that isn't one of `known`: a send that timed out may have made it. */
+  find(since: Date, count: number, known: string[]): Promise<string | null>;
   ended(id: string): Promise<boolean>;
   results(id: string): Promise<Answer[]>;
 }
@@ -159,7 +161,20 @@ function fakeTransport(folder: string): Transport {
       const n = fs.readdirSync(folder).filter((f) => f.endsWith('.requests.jsonl')).length + 1;
       const id = `msgbatch_fake_${String(n).padStart(3, '0')}`;
       fs.writeFileSync(path.join(folder, `${id}.requests.jsonl`), requests.map((r) => JSON.stringify(r)).join('\n') + '\n');
+      // `timeout-next`: the batch is made, but its answer doesn't come in time (12/21).
+      const late = path.join(folder, 'timeout-next');
+      if (fs.existsSync(late)) {
+        fs.rmSync(late);
+        throw new Anthropic.APIConnectionTimeoutError({ message: 'Request to api.anthropic.com timed out after 120s' });
+      }
       return id;
+    },
+    async find(since, count, known) {
+      if (!fs.existsSync(folder)) return null;
+      const made = fs.readdirSync(folder).filter((f) => f.endsWith('.requests.jsonl')).sort()
+        .map((f) => ({ id: f.replace(/\.requests\.jsonl$/, ''), file: path.join(folder, f) }))
+        .filter((b) => !known.includes(b.id) && fs.statSync(b.file).mtimeMs >= since.getTime() - 60_000 && readText(b.file).split(/\r?\n/).filter(Boolean).length === count);
+      return made[0]?.id ?? null;
     },
     async ended(id) {
       return fs.existsSync(path.join(folder, `${id}.results.jsonl`));
@@ -183,8 +198,18 @@ function apiTransport(): Transport {
   return {
     async send(requests) {
       // No retries: a retried create after a timeout could make (and bill) a second batch.
-      const b = await client.messages.batches.create({ requests: requests as any }, { maxRetries: 0 });
+      // Ten minutes: on 12/21 the API took over 120s to answer 50 to 80 MB screenshots batches; the client gave up,
+      // the batches were made all the same, and each was sent (and paid for) again every ten minutes, 30 in all.
+      const b = await client.messages.batches.create({ requests: requests as any }, { maxRetries: 0, timeout: CREATE_TIMEOUT_MS });
       return b.id;
+    },
+    async find(since, count, known) {
+      for await (const b of client.messages.batches.list({ limit: 100 })) {
+        if (new Date(b.created_at).getTime() < since.getTime() - 60_000) break;
+        const c = b.request_counts;
+        if (!known.includes(b.id) && c.processing + c.succeeded + c.errored + c.canceled + c.expired === count) return b.id;
+      }
+      return null;
     },
     async ended(id) {
       return (await client.messages.batches.retrieve(id)).processing_status === 'ended';
@@ -196,6 +221,12 @@ function apiTransport(): Transport {
     },
   };
 }
+
+const CREATE_TIMEOUT_MS = 10 * 60_000;
+const LOOK_FOR_MS = 30 * 60_000;
+
+/** A send whose answer didn't come in time: the batch may have been made all the same. */
+const mayHaveGone = (e: unknown): boolean => e instanceof Anthropic.APIConnectionTimeoutError || /timed out/i.test(String((e as Error)?.message ?? ''));
 
 const transport = (): Transport => (process.env.WST_BATCH_FAKE ? fakeTransport(process.env.WST_BATCH_FAKE) : apiTransport());
 
@@ -300,14 +331,23 @@ export function sendingMark(key: string): string {
  */
 async function sendOnce(mark: string, requests: BuiltRequest[], t: Transport = transport()): Promise<string> {
   fs.mkdirSync(path.dirname(mark), { recursive: true });
-  fs.writeFileSync(mark, JSON.stringify({ at: localStamp(), requests: requests.length }));
+  fs.writeFileSync(mark, JSON.stringify({ at: localStamp(), since: now().toISOString(), requests: requests.length }));
   try {
     return await t.send(requests);
   } catch (e) {
-    // Refused or unreachable before anything was made: it may be sent again.
-    fs.rmSync(mark, { force: true });
+    // Refused or unreachable before anything was made: it may be sent again. Timed out: it may have been made, so the
+    // mark stays, and the next try looks for the batch before anything is sent again.
+    if (!mayHaveGone(e)) fs.rmSync(mark, { force: true });
     throw e;
   }
+}
+
+function recordSent(id: string, purpose: Purpose, item: string, planned: Planned[], at: Date): BatchRecord {
+  const file = path.join(batchesDir(), `${id}.requests.jsonl`);
+  fs.writeFileSync(file, planned.map((p) => JSON.stringify(p.request)).join('\n') + '\n');
+  const record: BatchRecord = { id, purpose, item, sent: localStamp(at), resends: 0, state: 'open', requests: planned.map((p) => p.meta), file };
+  writeRecord(record);
+  return record;
 }
 
 /** Sends one batch, if the credit allows it (P7). Returns its record, or why it wasn't sent. */
@@ -318,21 +358,30 @@ export async function sendBatch(purpose: Purpose, item: string, planned: Planned
   const intent = sendingMark(key || `${planned.map((p) => p.meta.custom_id).join('|')} ${Date.now()} ${process.pid}`);
   let record: BatchRecord | null = null;
   if (fs.existsSync(intent)) {
-    const sentAs = String(JSON.parse(readText(intent)).id ?? '');
-    if (!sentAs) return { record: null, why: 'a tick was stopped while sending it, so it may have gone already; it is not sent twice' };
-    // Sent and recorded by a tick stopped before it finished: finish its bookkeeping, don't send again.
-    record = allRecords().find((r) => r.id === sentAs) ?? null;
-    if (!record) return { record: null, why: `it went as ${sentAs}, but that batch has no record` };
+    const mark = JSON.parse(readText(intent));
+    const sentAs = String(mark.id ?? '');
+    if (!sentAs) {
+      // Timed out, or a tick stopped while sending: a batch it made is taken as this request's, and nothing is sent again.
+      const since = new Date(String(mark.since ?? ''));
+      const found = Number.isNaN(since.getTime()) ? null : await transport().find(since, planned.length, allRecords().map((r) => r.id));
+      // The API can make a big batch minutes after its send timed out (12/21: eight minutes), so it is looked for again
+      // for half an hour before it is taken as lost; it is never sent again either way.
+      if (!found && at.getTime() - since.getTime() < LOOK_FOR_MS) throw new Error(`its send timed out at ${displayTime(since)}, and the batch it may have made is looked for again before anything is sent`);
+      if (!found) return { record: null, why: 'a tick was stopped while sending it, so it may have gone already; it is not sent twice' };
+      record = recordSent(found, purpose, item, planned, at);
+      fs.writeFileSync(intent, JSON.stringify({ at: localStamp(), id: found }));
+    } else {
+      // Sent and recorded by a tick stopped before it finished: finish its bookkeeping, don't send again.
+      record = allRecords().find((r) => r.id === sentAs) ?? null;
+      if (!record) return { record: null, why: `it went as ${sentAs}, but that batch has no record` };
+    }
   } else {
     const prices = batchPrices();
     const cap = planned.reduce((n, p) => n + requestCost(p.meta.model, { output_tokens: p.request.params.max_tokens, input_tokens: 20_000 }, prices), 0);
     const verdict = mayStart(purpose === 'platform text' ? 'daily' : 'items', cap, at);
     if (!verdict.ok) return { record: null, why: verdict.why };
     const id = await sendOnce(intent, planned.map((p) => p.request));
-    const file = path.join(batchesDir(), `${id}.requests.jsonl`);
-    fs.writeFileSync(file, planned.map((p) => JSON.stringify(p.request)).join('\n') + '\n');
-    record = { id, purpose, item, sent: localStamp(at), resends: 0, state: 'open', requests: planned.map((p) => p.meta), file };
-    writeRecord(record);
+    record = recordSent(id, purpose, item, planned, at);
     fs.writeFileSync(intent, JSON.stringify({ at: localStamp(), id }));
   }
   const sent = record;

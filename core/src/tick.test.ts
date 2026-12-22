@@ -461,6 +461,18 @@ describe("the night's explore item", () => {
     // Its settings deny `git checkout`, so the kernel put the slot on master, detached.
     expect(w.git(folder, 'rev-parse', 'HEAD').trim()).toBe(w.git(w.repo, 'rev-parse', 'master').trim());
     expect(() => w.git(folder, 'symbolic-ref', '-q', 'HEAD')).toThrow();
+    // Master moves on, and the explore is tried again: it starts from master as it is now, not the last start (12/21).
+    const firstRun = prop(item, 'run');
+    const firstStart = JSON.parse(fs.readFileSync(path.join(firstRun, 'start.json'), 'utf8')).head;
+    fs.writeFileSync(path.join(firstRun, 'end.json'), JSON.stringify({ reason: 'claude exited' }));
+    const moved = w.commit(w.repo, 'other.txt', 'merged\n', 'Another item merged');
+    fs.writeFileSync(item.path, setProperties(fs.readFileSync(item.path, 'utf8'), { stage_state: 'pending', attempts: 1, slot: '', holds: [] }));
+    dispatchAgent(parseArgs([made.name, '--no-start']));
+    const again = getItem(made.name);
+    expect(prop(again, 'run')).not.toBe(firstRun);
+    expect(w.git(folder, 'rev-parse', 'HEAD').trim()).toBe(moved);
+    expect(moved).not.toBe(firstStart);
+    expect(JSON.parse(fs.readFileSync(path.join(prop(again, 'run'), 'start.json'), 'utf8')).head).toBe(moved);
   });
 
   it("isn't made when today's explore allowance is used, and per-item checks still go (paid with the credit)", () => {
