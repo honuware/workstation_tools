@@ -20,6 +20,10 @@
 # The tests point these at a scratch folder, and put stand-ins for apt-get, docker and the rest on PATH.
 set -euo pipefail
 
+# systemd runs the idle timer's check with no HOME (12/22: every check failed on "HOME: unbound variable",
+# so cloud-1 never powered itself off): the user's own home folder, from the password file.
+HOME="${HOME:-$(getent passwd "$(id -un)" | cut -d: -f6)}"
+
 ETC="${WST_SETUP_ETC:-/etc}"
 LIB="${WST_SETUP_LIB:-/usr/local/lib/wst-cloud}"
 SUDO="${WST_SETUP_SUDO-sudo}"
