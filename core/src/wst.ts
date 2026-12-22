@@ -8,6 +8,7 @@ import path from 'node:path';
 import { CHECKS, runCheck } from './checks.ts';
 import { mergeCheckup, putBack } from './checkup.ts';
 import { close, closersKnown, DEFERRED_CLOSERS } from './closers.ts';
+import { cloudProvision, cloudSetup, cloudStatus, cloudStop } from './cloud.ts';
 import { loadWorkflow } from './definitions.ts';
 import { recordDocEdit } from './doc-edits.ts';
 import { guardHook, stopFailureHook, stopHook } from './hooks.ts';
@@ -64,6 +65,11 @@ const COMMANDS: Record<string, (args: Args, argv: string[]) => Outcome> = {
   wait: (a) => waitCommand(a),
   holdQueue: (a) => holdQueue(a),
   creditKey: () => ok(creditKey()),
+  // The cloud slots' hosts (Phase 12.3): Mason's, in a normal console, through the wst-cloud profile only.
+  cloudProvision: (a) => ok(cloudProvision(a)),
+  cloudStatus: (a) => ok(cloudStatus(a)),
+  cloudSetup: (a) => ok(cloudSetup(a)),
+  cloudStop: (a) => ok(cloudStop(a)),
   runSession: (a) => {
     runSession(path.resolve(a._[0] ?? ''));
     return ok([]);
