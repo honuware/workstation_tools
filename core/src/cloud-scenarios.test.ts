@@ -90,7 +90,29 @@ const calls = (): { stage: string; wst: string[]; code: number; out: string; err
 };
 
 /** Lets the worker answer Vitest between long stretches of waiting on processes (see testing/breathe.ts). */
-const breathe = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 20); });
+const breathe = (ms = 20): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+/**
+ * The session's runner as its own process (startSession without wait, as dispatchAgent starts it), waited for
+ * here without blocking the worker: a stage on the host takes 20 to 50 seconds, and Vitest's messages go
+ * unanswered if the worker is held that long (`Timeout calling "onTaskUpdate"`).
+ */
+async function runSession(o: Parameters<typeof startSession>[0]): Promise<void> {
+  const pid = startSession({ ...o, wait: false });
+  const alive = (): boolean => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  // Ended: its process is gone (after end.json and the note's last write).
+  const done = (): boolean => !alive();
+  for (const until = Date.now() + 240_000; !done(); await breathe(200)) {
+    if (Date.now() > until) throw new Error(`The runner for ${o.run} didn't end in 4 minutes.\n${why(o.run)}`);
+  }
+}
 
 /** dispatchAgent as the dispatcher calls it, then the session as its runner runs it (waited for here). */
 async function runStage(expected: string, ...more: string[]): Promise<string> {
@@ -102,7 +124,7 @@ async function runStage(expected: string, ...more: string[]): Promise<string> {
   const shadow = path.join(w.wt, 'ky', 'f');
   if (!more.includes('--resume')) pushDown({ run, host: cloud.host(), shadow, item: ITEM, stage: expected });
   await breathe();
-  startSession({ item, stage: expected, run, cwd: shadow, wait: true, resume: more.includes('--resume') });
+  await runSession({ item, stage: expected, run, cwd: shadow, resume: more.includes('--resume') });
   await breathe();
   return run;
 }
@@ -219,7 +241,7 @@ describe('the cloud design 7.2 scenarios', () => {
     expect(resumed).toMatch(/resumed Cloud 1's build/);
     expect(num(getItem(ITEM), 'resumes')).toBe(1);
     await breathe();
-    startSession({ item: getItem(ITEM), stage: 'build', run, cwd: path.join(w.wt, 'ky', 'f'), wait: true, resume: true });
+    await runSession({ item: getItem(ITEM), stage: 'build', run, cwd: path.join(w.wt, 'ky', 'f'), resume: true });
     expect(end(run)).toMatchObject({ exit: 0, interrupted: false });
     expect(w.git(w.repo, 'log', '--format=%s', '-2', BRANCH).split('\n')).toEqual(['After the resume', 'First commit']);
   });
