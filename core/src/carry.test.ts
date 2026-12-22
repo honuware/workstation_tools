@@ -1,0 +1,217 @@
+// An app item's own honuware commits (carry.ts, 12/21: VAMP 12's break-it fix changed honuware after VAMP 12 hw had
+// merged, nothing merged that branch, and the app's merge failed its Linux gate).
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { carryStrayBranches, strayBranches } from './carry.ts';
+import { runCheck } from './checks.ts';
+import { close } from './closers.ts';
+import { getItem, getRepo, list, listItems, prop, signedOff, slotPlace } from './items.ts';
+import { parseArgs } from './kernel.ts';
+import { dispatchAgent, report } from './state.ts';
+import { folderFor } from './tick.ts';
+import { makeWorld, writeItemNote } from './testing/world.ts';
+import type { World } from './testing/world.ts';
+import { linkTarget, setProperties, withLock, writeText } from './vault.ts';
+
+let w: World;
+let lib: string;
+let libRemote: string;
+const args = (...a: string[]): ReturnType<typeof parseArgs> => parseArgs(a);
+const item = (name: string): ReturnType<typeof getItem> => getItem(name);
+const set = (name: string, values: Parameters<typeof setProperties>[1]): void => withLock(() => writeText(item(name).path, setProperties(fs.readFileSync(item(name).path, 'utf8'), values)));
+const head = (folder: string): string => w.git(folder, 'rev-parse', 'HEAD');
+const CARRY = 'Beta 1 hw breakit-fix';
+
+beforeEach(() => {
+  w = makeWorld({ gates: 'app-item' });
+  // server_components: its own project (branches claude/hw/...), checkout and remote.
+  lib = path.join(w.root, 'library');
+  libRemote = path.join(w.root, 'library.git');
+  w.git(w.root, 'init', '--quiet', '--bare', '--initial-branch=master', libRemote);
+  w.git(w.root, 'init', '--quiet', '--initial-branch=master', lib);
+  w.commit(lib, 'CMakeLists.txt', 'project(server_components)\n', 'start');
+  w.git(lib, 'remote', 'add', 'origin', libRemote);
+  w.git(lib, 'push', '--quiet', 'origin', 'master');
+  w.git(lib, 'fetch', '--quiet', 'origin');
+  fs.writeFileSync(path.join(w.vault, 'Projects', 'Honuware.md'), '---\nfileClass: Project\nshort_name: hw\ndescription: test\npriority: 3 Normal\nrank: 2\nstate: active\n---\n# Honuware\n');
+  const note = fs.readFileSync(path.join(w.vault, 'Repos', 'app.md'), 'utf8');
+  fs.writeFileSync(path.join(w.vault, 'Repos', 'server_components.md'), note
+    .replace(/^folder: .*$/m, `folder: ${JSON.stringify(lib)}`).replace('short_name: ky', 'short_name: hw').replace('project: "[[Knotty]]"', 'project: "[[Honuware]]"')
+    .replace('database_prefix: stream_ky', 'database_prefix: stream_hw').replace(/^# app$/m, '# server_components'));
+});
+const noSession = (): void => {
+  for (const k of ['WST_ITEM', 'WST_STAGE', 'WST_RUN']) process.env[k] = '';
+};
+afterEach(noSession);
+
+/** As the item's merge session runs its commands. */
+function asSession(name: string): void {
+  process.env.WST_ITEM = name;
+  process.env.WST_STAGE = 'merge';
+  process.env.WST_RUN = prop(item(name), 'run');
+}
+
+/** The library half, merged and pushed; the app item built on it and signed off; its break-it fix's honuware commit. */
+function vamp12(): { fix: string } {
+  w.git(lib, 'checkout', '--quiet', '-b', 'claude/hw/beta-1-hw');
+  w.commit(lib, 'merge_rules.h', 'struct PersonMergeRules {};\n', 'The library half');
+  w.git(lib, 'checkout', '--quiet', 'master');
+  w.git(lib, 'merge', '--quiet', '--no-ff', '-m', 'Merge claude/hw/beta-1-hw: Beta 1 hw', 'claude/hw/beta-1-hw');
+  w.git(lib, 'push', '--quiet', 'origin', 'master');
+  const pushed = head(lib);
+  writeItemNote(w, 'Beta 1 hw', { project: '[[Honuware]]', repo: '[[server_components]]', status: 'completed', stage: 'ci', stage_state: 'done', branch: 'claude/hw/beta-1-hw', base: 'master', merge_commit: pushed, pushed_commit: pushed, completed_on: '2026-12-20' }, 'Completed');
+  // The break-it fix: the app's half on its own branch, honuware's on a branch of its own off the merged library.
+  w.git(w.repo, 'checkout', '--quiet', '-b', 'claude/ky/beta-1');
+  w.commit(w.repo, 'CMakeLists.txt', `set(GIT_TAG ${pushed})\n`, 'Beta 1: merge duplicate accounts');
+  w.commit(w.repo, 'app_person_merge_rules.cpp', 'rules.RefuseTheSignedInAccountAsDuplicate();\n', 'Refuse the signed-in account as the duplicate');
+  w.git(w.repo, 'checkout', '--quiet', 'master');
+  w.git(lib, 'checkout', '--quiet', '-b', 'claude/hw/beta-1-breakit-fix');
+  const fix = w.commit(lib, 'merge_rules.h', 'struct PersonMergeRules { void RefuseTheSignedInAccountAsDuplicate(); };\n', 'PersonMergeRules can refuse the signed-in account');
+  w.git(lib, 'checkout', '--quiet', 'master');
+  writeItemNote(w, 'Beta 1', {
+    status: 'for-you', stage: 'design', stage_state: 'done', signed_off: true, branch: 'claude/ky/beta-1', base: 'master',
+    base_commit: w.git(w.repo, 'rev-parse', 'master'), depends_on: ['[[Beta 1 hw]]'],
+  }, 'For you');
+  return { fix };
+}
+
+/** Merges the item's branch in its merge slot as its session would, with the gates passed and its summary written. */
+function mergeIn(name: string, repoName: string, folderOfMason: string, extra?: (folder: string) => void): string {
+  const folder = slotPlace(getRepo(repoName), prop(item(name), 'slot')).folder;
+  w.git(folder, 'checkout', '--quiet', '--detach', 'master');
+  w.git(folder, 'merge', '--quiet', '--no-ff', '-m', `Merge ${prop(item(name), 'branch')}: ${name}`, prop(item(name), 'branch'));
+  extra?.(folder);
+  const merge = head(folder);
+  asSession(name);
+  report(args('--merge-conflicts', '0'));
+  w.gate(name, merge, 'app-win', true);
+  w.gate(name, merge, 'app-linux', true);
+  const d = new Date();
+  fs.writeFileSync(w.doc, fs.readFileSync(w.doc, 'utf8').replace('\n## Phase 7.10', [
+    '', `**Completed ${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()}** (${name}, merged as \`${merge.slice(0, 7)}\`; [the work item's note](obsidian://open?vault=vault&file=x)):`,
+    '- Built: x', '- Choices made without asking: none.', '- Code review: nothing found', '- Your tweaks: none', '- Gates on the merged tree:', '  - app-win: 10 passed', '  - app-linux: 10 passed', '', '## Phase 7.10',
+  ].join('\n')));
+  w.git(folderOfMason, 'merge', '--quiet', '--ff-only', merge);
+  return merge;
+}
+
+describe("an app item's own honuware commits", () => {
+  it('merges and pushes them before the app item merges, and the app merge pins the commit that holds them (12/21, VAMP 12)', async () => {
+    const { fix } = vamp12();
+    // Before the change, the app's merge started here, and failed its Linux gate on the missing functions.
+    expect(() => dispatchAgent(args('Beta 1', '--no-start'))).toThrow(/Beta 1's honuware commits on claude\/hw\/beta-1-breakit-fix \(1\) aren't in server_components's main branch/);
+
+    // The tick: an item of the library on that branch, already at its merge, signed off with the app item.
+    expect(withLock(() => carryStrayBranches(true))).toEqual(["would carry Beta 1's 1 honuware commit(s) on claude/hw/beta-1-breakit-fix: an item of server_components that merges first"]);
+    expect(listItems().some((i) => i.name === CARRY)).toBe(false);
+    expect(withLock(() => carryStrayBranches())).toEqual([`carried Beta 1's 1 honuware commit(s) on claude/hw/beta-1-breakit-fix: ${CARRY} merges them first, and Beta 1's merge pins them`]);
+    const carry = item(CARRY);
+    expect(carry.props).toMatchObject({ repo: '[[server_components]]', project: '[[Honuware]]', status: 'active', stage: 'merge', stage_state: 'pending', branch: 'claude/hw/beta-1-breakit-fix', base: 'master', signed_off: false, signed_off_with: '[[Beta 1]]', phase: '7.9' });
+    expect(prop(carry, 'base_commit')).toBe(w.git(lib, 'rev-parse', 'master'));
+    expect(carry.text).toContain(`- \`${fix.slice(0, 7)}\` PersonMergeRules can refuse the signed-in account`);
+    expect(folderFor(carry)).toBe('Active');
+    expect(list(item('Beta 1'), 'depends_on').map(linkTarget)).toEqual(['Beta 1 hw', CARRY]);
+    // Done once: the branch is that item's now, and the tick makes nothing more.
+    expect(strayBranches(item('Beta 1'))).toEqual([]);
+    expect(withLock(() => carryStrayBranches())).toEqual([]);
+    expect(() => dispatchAgent(args('Beta 1', '--no-start'))).toThrow(new RegExp(`Beta 1 merges after what it's built on: ${CARRY} hasn't completed`));
+
+    // Its merge: Mason's tick on Beta 1 is its sign-off, and the kernel pushes it to the library's remote.
+    dispatchAgent(args(CARRY, '--no-start'));
+    expect(item(CARRY).props).toMatchObject({ stage: 'merge', stage_state: 'running' });
+    const merge = mergeIn(CARRY, 'server_components', lib);
+    const signed = await runCheck('signed-off', args());
+    expect(signed.ok).toBe(true);
+    expect(signed.lines.join(' ')).toMatch(/signed off with Beta 1, whose honuware commits it carries/);
+    expect(close('submitMerge', args())[0]).toMatch(new RegExp(`pushed ${merge.slice(0, 7)} to master`));
+    expect(w.git(libRemote, 'rev-parse', 'refs/heads/master')).toBe(merge);
+    expect(w.git(libRemote, 'merge-base', '--is-ancestor', fix, 'refs/heads/master')).toBe('');
+    expect(item(CARRY).props).toMatchObject({ stage: 'ci', merge_commit: merge, pushed_commit: merge });
+    // Its CI goes green (the ci stage), and it's complete.
+    noSession();
+    set(CARRY, { status: 'completed', stage_state: 'done', holds: [] });
+
+    // Now the app item merges, and pins the library's merge (step 2a): the commit its code needs is in it.
+    dispatchAgent(args('Beta 1', '--no-start'));
+    expect(item('Beta 1').props).toMatchObject({ stage: 'merge', stage_state: 'running' });
+    const pin = prop(item(CARRY), 'pushed_commit');
+    const appMerge = mergeIn('Beta 1', 'app', w.repo, (folder) => w.commit(folder, 'CMakeLists.txt', `set(GIT_TAG ${pin})\n`, `Pin server_components to ${pin.slice(0, 7)}`));
+    expect(close('submitMerge', args())[0]).toMatch(new RegExp(`pushed ${appMerge.slice(0, 7)} to master`));
+    expect(w.git(w.remote, 'show', 'refs/heads/master:CMakeLists.txt')).toBe(`set(GIT_TAG ${pin})`);
+    expect(w.git(lib, 'merge-base', '--is-ancestor', fix, pin)).toBe('');
+  });
+
+  it("holds the carrying item's merge while the app item isn't signed off: the sign-off is that one's", async () => {
+    vamp12();
+    withLock(() => carryStrayBranches());
+    set('Beta 1', { signed_off: false });
+    expect(signedOff(item(CARRY))).toBe(false);
+    expect(() => dispatchAgent(args(CARRY, '--no-start'))).toThrow(new RegExp(`${CARRY} merges once Beta 1 is signed off: its sign-off is that item's`));
+    set('Beta 1', { signed_off: true });
+    expect(signedOff(item(CARRY))).toBe(true);
+    dispatchAgent(args(CARRY, '--no-start'));
+    // Unticked while it merges: the merge stage's first check stops it.
+    set('Beta 1', { signed_off: false });
+    asSession(CARRY);
+    const r = await runCheck('signed-off', args());
+    expect(r.ok).toBe(false);
+    expect(r.lines.join(' ')).toMatch(new RegExp(`${CARRY} isn't signed off`));
+  });
+
+  it('carries nothing before the app item is signed off, or while it has open tweaks', () => {
+    vamp12();
+    set('Beta 1', { signed_off: false });
+    expect(withLock(() => carryStrayBranches())).toEqual([]);
+    set('Beta 1', { signed_off: true });
+    withLock(() => writeText(item('Beta 1').path, fs.readFileSync(item('Beta 1').path, 'utf8').replace("## Anything you'd like different?\n- [ ] ", "## Anything you'd like different?\n- [ ] Say it plainly\n- [ ] ")));
+    expect(withLock(() => carryStrayBranches())).toEqual([]);
+  });
+
+  it("finds only the item's own branches with commits the library's main branch hasn't", () => {
+    vamp12();
+    const branch = (name: string, from = 'master'): void => {
+      w.git(lib, 'checkout', '--quiet', '-b', name, from);
+      w.commit(lib, `${name.replace(/\W/g, '_')}.txt`, `${name}\n`, name);
+      w.git(lib, 'checkout', '--quiet', 'master');
+    };
+    // Another item's: Beta 12's, and Beta 1 extras' (the longer name that names it).
+    branch('claude/hw/beta-12-breakit-fix');
+    writeItemNote(w, 'Beta 1 extras', { status: 'for-you', branch: 'claude/ky/beta-1-extras' }, 'For you');
+    branch('claude/hw/beta-1-extras-breakit-fix');
+    // An unfinished library half merges its own branch; the bare name, with commits, is Beta 1's.
+    writeItemNote(w, 'Beta 1 more hw', { project: '[[Honuware]]', repo: '[[server_components]]', status: 'for-you', branch: 'claude/hw/beta-1-more-hw' }, 'For you');
+    branch('claude/hw/beta-1-more-hw');
+    branch('claude/hw/beta-1');
+    // One whose commits are on the library's remote already is merged.
+    branch('claude/hw/beta-1-design-fix');
+    w.git(lib, 'push', '--quiet', 'origin', 'claude/hw/beta-1-design-fix:master');
+    w.git(lib, 'fetch', '--quiet', 'origin');
+    expect(strayBranches(item('Beta 1')).map((s) => [s.branch, s.suffix, s.commits.length])).toEqual([
+      ['claude/hw/beta-1', '', 1],
+      ['claude/hw/beta-1-breakit-fix', 'breakit-fix', 1],
+    ]);
+    // An item of the library itself has none, and neither has a vault with no library.
+    expect(strayBranches(item('Beta 1 more hw'))).toEqual([]);
+    fs.rmSync(path.join(w.vault, 'Repos', 'server_components.md'));
+    expect(strayBranches(item('Beta 1'))).toEqual([]);
+    expect(withLock(() => carryStrayBranches())).toEqual([]);
+  });
+
+  it('names a second carrying item apart from the first, and the bare branch "commits"', () => {
+    vamp12();
+    withLock(() => carryStrayBranches());
+    set(CARRY, { status: 'completed', stage: 'ci', stage_state: 'done' });
+    // A tweak after the first merged: new commits on the same branch, and on the bare one.
+    w.git(lib, 'checkout', '--quiet', 'claude/hw/beta-1-breakit-fix');
+    w.commit(lib, 'tweak.txt', 'tweak\n', 'A tweak in honuware');
+    w.git(lib, 'checkout', '--quiet', '-b', 'claude/hw/beta-1', 'master');
+    w.commit(lib, 'bare.txt', 'bare\n', 'On the bare branch');
+    w.git(lib, 'checkout', '--quiet', 'master');
+    const out = withLock(() => carryStrayBranches());
+    expect(out).toHaveLength(2);
+    expect(prop(item('Beta 1 hw commits'), 'branch')).toBe('claude/hw/beta-1');
+    expect(prop(item(`${CARRY} 2`), 'branch')).toBe('claude/hw/beta-1-breakit-fix');
+    expect(list(item('Beta 1'), 'depends_on').map(linkTarget)).toEqual(['Beta 1 hw', CARRY, 'Beta 1 hw commits', `${CARRY} 2`]);
+  });
+});

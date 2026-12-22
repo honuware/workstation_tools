@@ -32,6 +32,7 @@ import { claudeVersion, readSessionRecord, sessionState, startSession } from './
 import { safetyHold } from './safetygate.ts';
 import type { SafetyHold } from './safetygate.ts';
 import { fileIssues } from './filed.ts';
+import { carryStrayBranches } from './carry.ts';
 import { replayingIn } from './replays.ts';
 import { clearPutBack, dispatchAgent, machineStatus, mergeSlot, sessionEnded } from './state.ts';
 import { createTask } from './tasks.ts';
@@ -731,6 +732,8 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
     // What Mason ticked to file, and the filed issues he marked ready: before the fingerprint, as a new item is news.
     out.push(...withLock(() => fileIssues(dry)));
     out.push(...withLock(() => settleMergedBases(dry)));
+    // An app item's own honuware commits, once it's signed off: an item of the library that merges them first.
+    out.push(...withLock(() => carryStrayBranches(dry)));
     // A merge batch whose lead's merge stopped before its push: the others go back to the line (OQ-45).
     if (!dry) {
       const settled = settleBatches();

@@ -6,8 +6,8 @@ import { spawnSync } from 'node:child_process';
 import { isDoneWhenLine } from './criteria.ts';
 import { checkWrite, loadState, loadWorkflow } from './definitions.ts';
 import { gitOut } from './git.ts';
-import { blocksFingerprint, findingCounts, findingsDir, getFinding, getItem, getProject, getRepo, listFindings, listItems, prop, readStatus, writeStatus } from './items.ts';
-import type { Item } from './items.ts';
+import { blocksFingerprint, findingCounts, findingsDir, getFinding, getItem, getProject, getRepo, list, listFindings, listItems, prop, readStatus, writeStatus } from './items.ts';
+import type { Item, Repo } from './items.ts';
 import { flag, flags, itemName, Refusal, tell, writeItem, writeNoteBody, ctx, appendJsonl, runFolder } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { displayTime, localDate, localStamp, now, workVault } from './paths.ts';
@@ -251,6 +251,68 @@ export function createOptionItems(item: Item, question: string, options: [string
     names.push(name);
   }
   return names;
+}
+
+/**
+ * The item the tick makes for an app item's own honuware commits (carry.ts): in the library, on the branch that holds
+ * them, already at its merge, and signed off with the app item (`signed_off_with`): they were in its packet and its
+ * reviews, so Mason's one tick covers both. Returns its name.
+ */
+export function createCarryItem(app: Item, lib: Repo, branch: string, suffix: string): string {
+  const items = listItems();
+  const short = getProject(lib.project).shortName;
+  const first = `${app.name} ${short} ${suffix}`.replace(/\s+/g, ' ').trim();
+  let name = first;
+  for (let n = 2; items.some((i) => i.name === name); n++) name = `${first} ${n}`;
+  if (NAME_BAD.test(name)) throw new Refusal(`A work item's name can't have any of \\ / : * ? " < > |: '${name}'.`);
+  const log = gitOut(lib.folder, 'log', '--format=%h %s', branch, '--not', `refs/heads/${lib.main}`).split(/\r?\n/).filter(Boolean);
+  const doc = prop(app, 'doc');
+  const phase = prop(app, 'phase');
+  // What the app item is built on in the library and hasn't merged yet goes first: the branch may be made on it.
+  const dependsOn = list(app, 'depends_on').map(linkTarget).filter((d) => {
+    const dep = items.find((i) => i.name === d);
+    return !!dep && linkTarget(dep.props.repo) === lib.name && prop(dep, 'status') !== 'completed';
+  });
+  let text = fillTemplate({
+    title: name,
+    phase,
+    doc_name: doc ? path.basename(doc, '.md') : '',
+    doc_link: doc ? obsidianLink(doc) : '',
+    touches: safeMarkdown(`repos: ${lib.name} · hot files: none · migration: none · depends on: ${dependsOn.length ? dependsOn.join(', ') : 'nothing'}`),
+  });
+  const plan = [
+    `**Plan:** the honuware commits of [[${app.name}]], made after its library half merged (a break-it fix, a design fix or a tweak), on \`${branch}\`. Nothing else merges them, and [[${app.name}]]'s code calls them, so this merges and is pushed first, and its merge pins the commit it's pushed as (\`prompts\\merge.md\` step 2a).`,
+    '',
+    `**Signed off with** [[${app.name}]]: the commits were in its packet and its reviews, so Mason's tick there covers them. Untick it there to hold both.`,
+    '',
+    `**The commits** (not in \`${lib.main}\` when this was made):`,
+    ...log.map((l) => `- \`${l.slice(0, l.indexOf(' '))}\` ${safeMarkdown(l.slice(l.indexOf(' ') + 1))}`),
+  ].join('\n');
+  text = text.replace(/^\*\*Plan:\*\*.*$/m, () => plan);
+  const values: Record<string, PropertyValue> = {
+    fileClass: 'Work item',
+    project: `[[${lib.project}]]`,
+    repo: `[[${lib.name}]]`,
+    doc,
+    phase,
+    depends_on: dependsOn.map((d) => `[[${d}]]`),
+    hot_files: [],
+    append_only: [],
+    needs_migration: false,
+    priority: prop(app, 'priority'),
+    signed_off: false,
+    signed_off_with: `[[${app.name}]]`,
+    status: 'active',
+    stage: 'merge',
+    stage_state: 'pending',
+    branch,
+    base: lib.main,
+    base_commit: gitOut(lib.folder, 'merge-base', branch, `refs/heads/${lib.main}`),
+    queued: localStamp(),
+  };
+  checkWrite(loadState().item, values, 'createTask', ctx().stages, ['Mason']);
+  writeText(path.join(workVault(), 'Active', `${name}.md`), setProperties(text, values));
+  return name;
 }
 
 /** The item's `## Options` section before the choice (options.md rule 2). */

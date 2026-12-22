@@ -8,7 +8,7 @@ import path from 'node:path';
 import { budget, loadWorkflow } from './definitions.ts';
 import { groupGates, readGateRows } from './gates.ts';
 import { git, revParse } from './git.ts';
-import { comparisonFor, getItem, getRepo, list, listFindings, listItems, num, prop, readStatus, slotPlace } from './items.ts';
+import { comparisonFor, getItem, getRepo, list, listFindings, listItems, num, prop, readStatus, signedOff, slotPlace } from './items.ts';
 import type { Item } from './items.ts';
 import { appendJsonl, flag, flags, holds, itemName, Refusal, releaseSlot, STAGE_BUDGETS, tell, today, writeItem, writeNoteBody } from './kernel.ts';
 import type { Args } from './kernel.ts';
@@ -460,8 +460,8 @@ function submitMerge(item: Item): string[] {
     masonFolder: repo.folder,
     main: repo.main,
     branch: prop(item, 'branch'),
-    signedOff: asBool(item.props.signed_off),
-    ...(companions.length ? { batch: batch.map((b) => ({ name: b.name, branch: prop(b, 'branch'), signedOff: asBool(b.props.signed_off) })) } : {}),
+    signedOff: signedOff(item),
+    ...(companions.length ? { batch: batch.map((b) => ({ name: b.name, branch: prop(b, 'branch'), signedOff: signedOff(b) })) } : {}),
     gateRows: readGateRows(item.name),
     requiredGates: groupGates(repo.name, repo.gates),
     repo: repo.name,
