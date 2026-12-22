@@ -256,9 +256,17 @@ export async function startForwarder(o: ForwarderOptions): Promise<Forwarder> {
   return { port, close: () => new Promise<void>((resolve) => server.close(() => resolve())) };
 }
 
-/** sync.ts's pull and push for a run (no-ops until it is built): `wst forwardListen` uses these. */
-export function defaultSyncHooks(_run: string, _host: Host, _shadow: string): SyncHooks {
-  return {};
+/**
+ * sync.ts's pull and push for a run: `wst forwardListen` uses these. sync.ts (and the kernel behind it) is loaded
+ * only here, on this machine: the host's client needs none of it.
+ */
+export function defaultSyncHooks(run: string, host: Host, shadow: string): SyncHooks {
+  let hooks: ReturnType<typeof import('./sync.ts').syncHooks> | null = null;
+  const load = async (): Promise<NonNullable<typeof hooks>> => (hooks ??= (await import('./sync.ts')).syncHooks(run, host, shadow));
+  return {
+    beforeCall: async () => (await load()).beforeCall(),
+    afterCall: async (call) => (await load()).afterCall(call),
+  };
 }
 
 /**

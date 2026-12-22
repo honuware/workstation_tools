@@ -172,6 +172,8 @@ describe('the wst forwarder', () => {
   });
 
   it("runs as the runner's child process (wst forwardListen), serving the real wst", async () => {
+    // A run of no item: nothing to bring back first (sync.test.ts and the scenarios cover an item's).
+    fs.writeFileSync(path.join(run, 'session.json'), JSON.stringify({ item: '', stage: 'dispatcher' }));
     const f = spawnForwarder({ run, host: 'cloud-1', shadow });
     try {
       expect(f.key).toHaveLength(48);

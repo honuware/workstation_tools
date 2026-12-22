@@ -315,6 +315,43 @@ function bundle(): number {
   }
 }
 
+/** A file sent down or read back by sync.ts: its host path, and its bytes in base64 (null: not there). */
+export interface SentFile { path: string; data: string | null; mtimeMs?: number }
+
+const insideRoot = (p: string): boolean => {
+  const root = remoteRoot();
+  return slash(p).startsWith(root + '/') && !slash(p).split('/').includes('..');
+};
+
+/** `put`: stdin {files}: each written under the host's home (a null one removed); a path outside it is refused. */
+function put(): number {
+  const req: { files: SentFile[] } = JSON.parse(readStdin().toString('utf8') || '{"files":[]}');
+  const bad = req.files.filter((f) => !insideRoot(f.path));
+  if (bad.length) {
+    say(`put refuses paths outside ${remoteRoot()}: ${bad.map((f) => f.path).join(', ')}`);
+    return 2;
+  }
+  for (const f of req.files) {
+    if (f.data === null) {
+      fs.rmSync(f.path, { force: true });
+      continue;
+    }
+    fs.mkdirSync(path.posix.dirname(slash(f.path)), { recursive: true });
+    fs.writeFileSync(f.path, Buffer.from(f.data, 'base64'));
+    if (f.mtimeMs) fs.utimesSync(f.path, new Date(f.mtimeMs), new Date(f.mtimeMs));
+  }
+  process.stdout.write(JSON.stringify({ wrote: req.files.length }) + '\n');
+  return 0;
+}
+
+/** `get`: stdin {paths}: one JSON line with each file's bytes (null when it isn't there). */
+function get(): number {
+  const req: { paths: string[] } = JSON.parse(readStdin().toString('utf8') || '{"paths":[]}');
+  const files: SentFile[] = req.paths.map((p) => ({ path: p, data: insideRoot(p) && fs.existsSync(p) && fs.statSync(p).isFile() ? fs.readFileSync(p).toString('base64') : null }));
+  process.stdout.write(JSON.stringify({ files }) + '\n');
+  return 0;
+}
+
 /** Which of these ports something listens on, on the host's 127.0.0.1. */
 export async function listening(ports: number[]): Promise<number[]> {
   const probe = (port: number): Promise<boolean> => new Promise((resolve) => {
@@ -366,11 +403,13 @@ export async function remoteMain(argv: string[]): Promise<number> {
     case 'run-gate': return runGate(a._[0]);
     case 'follow': return follow(a._[0], Number(a.from ?? 0) || 0);
     case 'bundle': return bundle();
+    case 'put': return put();
+    case 'get': return get();
     case 'status': process.stdout.write(JSON.stringify(slotStatus(a._[0])) + '\n'); return 0;
     case 'ports': process.stdout.write(JSON.stringify({ listening: await listening(a._.map(Number).filter(Boolean)) }) + '\n'); return 0;
     case 'hours': return hours(a);
     default:
-      say(`not a remote.ts command: ${command ?? ''}. They are session, gate, follow, bundle, status, ports, hours.`);
+      say(`not a remote.ts command: ${command ?? ''}. They are session, gate, follow, bundle, put, get, status, ports, hours.`);
       return 2;
   }
 }
@@ -392,6 +431,19 @@ function remoteJson<T>(host: Host, command: string, args: string[], o: { input?:
 
 /** The cloud slot's HEAD, branch and uncommitted changes (the queue's dirty check; releasing the slot). */
 export const remoteStatus = (host: Host, folder: string): SlotStatus => remoteJson(host, 'status', [folder], { timeoutMs: 60_000 });
+
+/** Writes files on the host (sync.ts: the note, the doc, the run folder, media), all under its home. */
+export function remotePut(host: Host, files: SentFile[]): void {
+  if (!files.length) return;
+  remoteJson(host, 'put', [], { input: JSON.stringify({ files }), timeoutMs: 30 * 60_000 });
+}
+
+/** Reads files on the host (sync.ts: the note and the doc), by the host's paths: their text, or null. */
+export function remoteGet(host: Host, paths: string[]): Map<string, string | null> {
+  if (!paths.length) return new Map();
+  const r = remoteJson<{ files: SentFile[] }>(host, 'get', [], { input: JSON.stringify({ paths }), timeoutMs: 5 * 60_000 });
+  return new Map(r.files.map((f) => [f.path, f.data === null ? null : Buffer.from(f.data, 'base64').toString('utf8')]));
+}
 
 /** Which ports listen on the host (the slot-idle and listening checks). */
 export const remotePorts = (host: Host, ports: number[]): number[] => remoteJson<{ listening: number[] }>(host, 'ports', ports.map(String), { timeoutMs: 60_000 }).listening;

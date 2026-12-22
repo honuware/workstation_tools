@@ -1,0 +1,185 @@
+// sync.ts (the cloud design 4.3, 4.6, 7.1 item 2): a cloud slot's git and files between this machine and the
+// stand-in host (testing/cloud-host.ts), merges both ways, the compare-and-swap, a restack's rewritten branch, the
+// bundle, and the vault files each stage gets against what its prompt names.
+import fs from 'node:fs';
+import path from 'node:path';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { loadWorkflow } from './definitions.ts';
+import { getItem, getRepo, prop } from './items.ts';
+import { writeStreamJson } from './sessions.ts';
+import { workflowDir } from './paths.ts';
+import { mergeThree, pullUp, pushDown, stageFiles, SyncRefusal } from './sync.ts';
+import type { SyncTarget } from './sync.ts';
+import { makeCloud } from './testing/cloud-host.ts';
+import type { Cloud } from './testing/cloud-host.ts';
+import { makeWorld, writeItemNote } from './testing/world.ts';
+import type { World } from './testing/world.ts';
+
+let w: World;
+let cloud: Cloud;
+let shadow: string;
+let run: string;
+let note: string;
+let clone: string;
+const BRANCH = 'claude/ky/cloud-1';
+const NOTE_BODY = '\n## Hand-over\n\n(none yet)\n\n## Notes\n\nMason: first thoughts.\n';
+
+beforeEach(() => {
+  w = makeWorld();
+  cloud = makeCloud(w);
+  shadow = w.slot('f');
+  clone = `${cloud.root}/wt/ky/f`;
+  run = path.join(w.state, 'runs', '2026-12-21', 'cloud-1-build-1');
+  fs.mkdirSync(run, { recursive: true });
+  fs.writeFileSync(path.join(run, 'session.json'), JSON.stringify({ item: 'Cloud 1', stage: 'build' }));
+  fs.writeFileSync(path.join(run, 'known-issues.md'), 'None.\n');
+  note = writeItemNote(w, 'Cloud 1', { status: 'active', stage: 'build', stage_state: 'running', slot: 'f', holds: ['slot:f'], branch: BRANCH, run }, 'Active');
+  fs.appendFileSync(note, NOTE_BODY);
+});
+
+const target = (stage = 'build'): SyncTarget => ({ run, host: cloud.host(), shadow, item: 'Cloud 1', stage });
+const there = (local: string): string => local.replace(/\\/g, '/').replace(w.root.replace(/\\/g, '/'), `${cloud.root}/Obsidian`);
+const cloudNote = (): string => there(note);
+
+/** The session's work on the host: a branch from where the slot was, a commit, and the note's Hand-over. */
+function sessionBuilds(text = 'built on the cloud\n'): string {
+  w.git(clone, 'checkout', '-q', '-b', BRANCH);
+  return w.commit(clone, 'greeting.txt', text, 'build on the host');
+}
+
+describe('down to the host and back', () => {
+  it("puts the host's clone where the slot is, sends the note, doc and run folder, and brings the build's branch back here", () => {
+    writeStreamJson(getItem('Cloud 1'), getRepo('app'), 'f');
+    const sent = pushDown(target());
+    expect(sent.tools).toBe(''); // the stand-in host's workstation_tools is this one: the same commit, nothing pushed
+    expect(w.git(clone, 'rev-parse', 'HEAD')).toBe(w.git(shadow, 'rev-parse', 'HEAD'));
+    expect(fs.readFileSync(cloudNote(), 'utf8')).toBe(fs.readFileSync(note, 'utf8'));
+    expect(fs.existsSync(there(w.doc))).toBe(true);
+    expect(fs.readFileSync(`${cloud.root}/wst-state/${path.relative(w.state, run).replace(/\\/g, '/')}/known-issues.md`, 'utf8')).toBe('None.\n');
+    // The cloud's stream.json has the host's folders; the shadow's names the host.
+    expect(JSON.parse(fs.readFileSync(`${clone}/stream.json`, 'utf8')).repos.app).toBe(clone);
+    expect(JSON.parse(fs.readFileSync(path.join(shadow, 'stream.json'), 'utf8')).host).toBe('cloud-1');
+    expect(fs.readFileSync(`${clone}/.git/info/exclude`, 'utf8')).toContain('/stream.json');
+
+    const head = sessionBuilds();
+    fs.writeFileSync(`${cloud.root}/wst-state/${path.relative(w.state, run).replace(/\\/g, '/')}/findings.md`, 'Nothing found.\n');
+    const back = pullUp(target());
+    expect(back.moved).toBe(true);
+    expect(w.git(w.repo, 'rev-parse', `refs/heads/${BRANCH}`)).toBe(head);
+    expect(w.git(shadow, 'symbolic-ref', '--short', 'HEAD')).toBe(BRANCH);
+    expect(fs.readFileSync(path.join(shadow, 'greeting.txt'), 'utf8').replace(/\r\n/g, '\n')).toBe('built on the cloud\n');
+    expect(fs.readFileSync(path.join(run, 'findings.md'), 'utf8')).toBe('Nothing found.\n');
+  });
+
+  it('merges a session write and a kernel write in different sections, both ways, and the base moves on', () => {
+    pushDown(target());
+    fs.writeFileSync(cloudNote(), fs.readFileSync(cloudNote(), 'utf8').replace('(none yet)', 'Built the thing.'));
+    fs.writeFileSync(note, fs.readFileSync(note, 'utf8').replace('Mason: first thoughts.', 'Mason: first thoughts. And a second.'));
+    const back = pullUp(target());
+    expect(back.texts.find((t) => t.kind === 'note')).toMatchObject({ wroteHere: true, wroteThere: true });
+    for (const text of [fs.readFileSync(note, 'utf8'), fs.readFileSync(cloudNote(), 'utf8')]) {
+      expect(text).toContain('Built the thing.');
+      expect(text).toContain('And a second.');
+    }
+    expect(fs.readFileSync(path.join(run, 'sync', 'note-base.md'), 'utf8')).toBe(fs.readFileSync(note, 'utf8'));
+    // Nothing new on either side: nothing written.
+    expect(pullUp(target()).texts.find((t) => t.kind === 'note')).toMatchObject({ wroteHere: false, wroteThere: false });
+  });
+
+  it('a clash writes nothing on either side, keeps the host copy, and blocks the item', () => {
+    pushDown(target());
+    fs.writeFileSync(cloudNote(), fs.readFileSync(cloudNote(), 'utf8').replace('Mason: first thoughts.', 'Session: my thoughts.'));
+    fs.writeFileSync(note, fs.readFileSync(note, 'utf8').replace('Mason: first thoughts.', 'Mason: other thoughts.'));
+    const cloudText = fs.readFileSync(cloudNote(), 'utf8');
+    expect(() => pullUp(target())).toThrow(SyncRefusal);
+    const item = getItem('Cloud 1');
+    expect(prop(item, 'status')).toBe('blocked');
+    expect(prop(item, 'blocked_reason')).toMatch(/changed here and on cloud-1 in the same place \(Notes\)/);
+    expect(item.text).toContain('Mason: other thoughts.');
+    expect(item.text).not.toContain('Session: my thoughts.');
+    expect(fs.readFileSync(cloudNote(), 'utf8')).toBe(cloudText);
+    expect(fs.readFileSync(path.join(run, 'sync', 'note-from-cloud.md'), 'utf8')).toBe(cloudText);
+  });
+
+  it('refuses, and blocks the item, when the branch moved here since it went down', () => {
+    w.git(w.repo, 'branch', BRANCH, 'master');
+    w.git(shadow, 'checkout', '-q', BRANCH);
+    pushDown(target('fix'));
+    w.commit(clone, 'greeting.txt', 'fixed on the cloud\n', 'fix on the host');
+    // Meanwhile here (Mason in another worktree, say), the branch moves.
+    const elsewhere = path.join(w.root, 'elsewhere');
+    w.git(w.repo, 'worktree', 'add', '-q', '--detach', elsewhere, 'master');
+    const mine = w.commit(elsewhere, 'other.txt', 'mine\n', 'moved here');
+    w.git(w.repo, 'update-ref', `refs/heads/${BRANCH}`, mine);
+    expect(() => pullUp(target('fix'))).toThrow(/moved here/);
+    expect(w.git(w.repo, 'rev-parse', `refs/heads/${BRANCH}`)).toBe(mine);
+    expect(prop(getItem('Cloud 1'), 'status')).toBe('blocked');
+  });
+
+  it("brings a restack's rewritten (non-fast-forward) branch back", () => {
+    w.git(w.repo, 'branch', BRANCH, 'master');
+    w.git(shadow, 'checkout', '-q', BRANCH);
+    const old = w.commit(shadow, 'greeting.txt', 'before the restack\n', 'the old build');
+    pushDown(target('restack'));
+    w.git(clone, 'reset', '-q', '--hard', 'master');
+    const rewritten = w.commit(clone, 'greeting.txt', 'after the restack\n', 'the build, restacked');
+    pullUp(target('restack'));
+    expect(w.git(w.repo, 'rev-parse', `refs/heads/${BRANCH}`)).toBe(rewritten);
+    // Not a descendant of the old tip: its parent is master, which the old build was on top of.
+    expect(w.git(w.repo, 'rev-parse', `${rewritten}~1`)).toBe(w.git(w.repo, 'rev-parse', 'master'));
+    expect(w.git(w.repo, 'rev-parse', `${old}~1`)).toBe(w.git(w.repo, 'rev-parse', 'master'));
+    expect(w.git(shadow, 'rev-parse', 'HEAD')).toBe(rewritten);
+  });
+
+  it("refuses to overwrite a branch the host has at a commit this machine hasn't got", () => {
+    w.git(w.repo, 'branch', BRANCH, 'master');
+    w.git(shadow, 'checkout', '-q', BRANCH);
+    pushDown(target('fix'));
+    w.commit(clone, 'greeting.txt', 'never came back\n', 'lost work');
+    // A second stage's dispatch, before anything came back.
+    expect(() => pushDown(target('fix'))).toThrow(/hasn't got/);
+  });
+
+  it("takes back only the session's new or bigger files, never the kernel's own", () => {
+    pushDown(target());
+    const runThere = `${cloud.root}/wst-state/${path.relative(w.state, run).replace(/\\/g, '/')}`;
+    fs.writeFileSync(path.join(run, 'wst.jsonl'), '{"here":1}\n');
+    fs.writeFileSync(`${runThere}/wst.jsonl`, '{"the host should never write this":1}\n'.repeat(3));
+    fs.writeFileSync(`${runThere}/breakit.md`, '# Break it\n');
+    const back = pullUp(target());
+    expect(back.files).toBe(1);
+    expect(fs.readFileSync(path.join(run, 'wst.jsonl'), 'utf8')).toBe('{"here":1}\n');
+    expect(fs.readFileSync(path.join(run, 'breakit.md'), 'utf8')).toBe('# Break it\n');
+    expect(pullUp(target()).files).toBe(0);
+  });
+});
+
+describe('the three-way merge', () => {
+  it('is clean for edits in different places, and counts a clash in the same one', () => {
+    const base = 'a\n\nb\n\nc\n';
+    expect(mergeThree('A\n\nb\n\nc\n', base, 'a\n\nb\n\nC\n')).toEqual({ text: 'A\n\nb\n\nC\n', clashes: 0 });
+    expect(mergeThree('a\n\nB1\n\nc\n', base, 'a\n\nB2\n\nc\n').clashes).toBe(1);
+  });
+});
+
+describe('the vault files each stage gets', () => {
+  it("covers every vault file a slot stage's prompt names, unless its settings deny reading it", () => {
+    const workflow = loadWorkflow();
+    const common = fs.readFileSync(path.join(workflowDir(), 'prompts', 'common.md'), 'utf8');
+    const checked: string[] = [];
+    for (const def of workflow.stages.values()) {
+      if (!def.needsSlot || def.name === 'merge' || def.settings.startsWith('(none')) continue;
+      const text = fs.readFileSync(path.join(workflowDir(), 'prompts', `${def.prompt}.md`), 'utf8') + '\n' + common;
+      const settings = JSON.stringify(JSON.parse(fs.readFileSync(path.join(workflowDir(), 'settings', `${def.settings}.json`), 'utf8')).permissions?.deny ?? []);
+      const deniesWorkVault = settings.includes('Read(//c/Users/mason/Documents/Obsidian/Agent Work/**)');
+      const f = stageFiles(def.name);
+      if (/\{note\}/.test(text) && !deniesWorkVault) expect(f.note, `${def.name} names {note}`).toBe(true);
+      if (/\{doc\}/.test(text)) expect(f.doc, `${def.name} names {doc}`).toBe(true);
+      if (/\{vault\}[\\/]media/.test(text) && !deniesWorkVault) expect(f.media, `${def.name} names {vault}\\media`).toBe(true);
+      if (/\{option_of\}/.test(text) && !deniesWorkVault) expect(f.parent, `${def.name} names {option_of}'s note`).toBe(true);
+      if (deniesWorkVault) expect(f.note, `${def.name} may not read the work vault, so its note isn't sent`).toBe(false);
+      checked.push(def.name);
+    }
+    expect(checked).toEqual(expect.arrayContaining(['build', 'review', 'fix', 'walkthrough', 'breakit']));
+  });
+});

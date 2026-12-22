@@ -1,0 +1,495 @@
+// A cloud slot's files and git, between this machine and its host (the cloud design §3.2.3, §4.3, §4.6).
+//
+// pushDown, at dispatch: workstation_tools to the host's copy when its commit differs; the main branch, the item's
+// branch and the slot's HEAD to the host's clone, which is then put where the shadow is; the stage's vault files,
+// the whole run folder, the item's media (no videos) and the repo's Linux baselines; the slot's stream.json with
+// the host's paths.
+//
+// pullUp, before each forwarded call and when the session ends: one bundle (new run-folder and media files, and
+// the clone's HEAD and status); a fetch when HEAD moved; the branch moved here by compare-and-swap (never when it
+// moved here meanwhile: the item is blocked); the shadow reset to it; then the note and plan doc merged three ways
+// with the copy last synced (`<run>\sync\`). A clash writes nothing, keeps the host's copy beside the base and
+// blocks the item. syncTexts runs the same merge after a call, for what the kernel wrote meanwhile.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { git, revParse } from './git.ts';
+import { gitSshCommand, mapText, ssh, toLocal, toRemote } from './hosts.ts';
+import type { Host } from './hosts.ts';
+import { getItem, getRepo, prop } from './items.ts';
+import type { Item } from './items.ts';
+import { stateDir, toolsDir, workVault } from './paths.ts';
+import { remoteBundle, remoteGet, remotePut } from './remote.ts';
+import { blockItem } from './state.ts';
+import type { SentFile } from './remote.ts';
+import { linkTarget, readText, withLock, writeText } from './vault.ts';
+
+const ZERO = '0'.repeat(40);
+
+// ---------------------------------------------------------------- what each stage gets (design 4.6.1)
+
+export interface StageFiles {
+  /** The item's note: not for the stages whose settings deny reading the work vault (review, break-it, explore). */
+  note: boolean;
+  /** The plan doc: every stage (the Knotty Yoga vault is readable by all of them). */
+  doc: boolean;
+  /** `media\<item>` and `media\Baselines-linux\<repo>` with its seen.md: the stages that walk the site. */
+  media: boolean;
+  /** The note of the item an option is of. */
+  parent: boolean;
+}
+
+const NO_NOTE = new Set(['review', 'breakit', 'breakit-review', 'explore']);
+const MEDIA = new Set(['walkthrough', 'tweaks', 'breakit-fix', 'design-fix']);
+
+/** The vault files a stage's session gets on the host. The prompts' names for any other file are tested against this. */
+export function stageFiles(stage: string): StageFiles {
+  return { note: !NO_NOTE.has(stage), doc: true, media: MEDIA.has(stage), parent: stage === 'option' };
+}
+
+/** Never sent down with the item's media: recordings and raw frames (they come back once, at the end). */
+const HEAVY = ['\\.(mp4|webm|mkv|mov)$', '(^|/)frames/'];
+/** The kernel's own files in a run folder: never taken back from the host, whatever their times say. */
+const KERNEL_OWNED = ['^(wst|hooks|verdicts|kernel-writes)\\.jsonl$', '^(session|end|command|start|runner|forward|placeholders)\\.json$', '^session\\.(jsonl|stderr\\.txt)$', '^start-(note|doc)\\.md$', '^prompt(-resume-\\d+)?\\.md$', '^sync/', '^forward/', '^forward\\.log$', '^evidence/', '^long/'];
+
+// ---------------------------------------------------------------- the run's sync state
+
+export interface SyncTarget { run: string; host: Host; shadow: string; item: string; stage: string }
+
+interface SyncState { tips: Record<string, string>; head: string }
+
+const syncDir = (run: string): string => path.join(run, 'sync');
+function readState(run: string): SyncState {
+  try {
+    return { tips: {}, head: '', ...JSON.parse(fs.readFileSync(path.join(syncDir(run), 'state.json'), 'utf8')) };
+  } catch {
+    return { tips: {}, head: '' };
+  }
+}
+function writeState(run: string, s: SyncState): void {
+  fs.mkdirSync(syncDir(run), { recursive: true });
+  fs.writeFileSync(path.join(syncDir(run), 'state.json'), JSON.stringify(s, null, 2));
+}
+
+export class SyncRefusal extends Error {}
+
+const cloneOf = (t: SyncTarget): string => toRemote(t.host, t.shadow);
+const url = (host: Host, folder: string): string => `${host.ssh}:${folder}`;
+const gitEnv = (): NodeJS.ProcessEnv => ({ ...process.env, GIT_SSH_COMMAND: gitSshCommand(), GIT_TERMINAL_PROMPT: '0' });
+
+function gitHere(cwd: string, args: string[], timeoutMs = 30 * 60_000): { code: number; out: string } {
+  const r = spawnSync('git', args, { cwd, env: gitEnv(), encoding: 'utf8', windowsHide: true, timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 });
+  return { code: r.status ?? 1, out: `${r.stdout ?? ''}${r.stderr ?? ''}`.trim() };
+}
+
+/** git in a folder on the host, over ssh. */
+function gitThere(host: Host, folder: string, args: string[]): { code: number; out: string } {
+  const r = ssh(host, ['git', '-C', folder, ...args], { timeoutMs: 10 * 60_000 });
+  if (r.code === 255) throw new Error(`${host.name} didn't answer.`);
+  return { code: r.code, out: `${r.stdout}${r.stderr}`.trim() };
+}
+
+/** The host's refs, by name (`git ls-remote` through the same ssh). */
+function remoteRefs(t: SyncTarget, folder: string): Map<string, string> {
+  const r = gitHere(t.shadow, ['ls-remote', url(t.host, folder)], 5 * 60_000);
+  if (r.code !== 0) throw new Error(`git ls-remote on ${t.host.name}:${folder} failed: ${r.out}`);
+  return new Map(r.out.split(/\r?\n/).map((l) => l.split(/\s+/)).filter((p) => p.length === 2).map(([sha, ref]) => [ref, sha]));
+}
+
+// ---------------------------------------------------------------- files down
+
+function fileEntry(local: string, host: Host): SentFile {
+  const st = fs.statSync(local);
+  return { path: toRemote(host, local), data: fs.readFileSync(local).toString('base64'), mtimeMs: Math.round(st.mtimeMs) };
+}
+
+/** Every file under a folder here, skipping paths (relative, with `/`) that match. */
+function filesUnder(folder: string, skip: string[] = []): string[] {
+  const res = skip.map((s) => new RegExp(s));
+  const out: string[] = [];
+  const walk = (dir: string): void => {
+    if (!fs.existsSync(dir)) return;
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, e.name);
+      const rel = path.relative(folder, full).replace(/\\/g, '/');
+      if (res.some((r) => r.test(rel) || r.test(rel + '/'))) continue;
+      if (e.isDirectory()) walk(full);
+      else if (e.isFile()) out.push(full);
+    }
+  };
+  walk(folder);
+  return out;
+}
+
+const mediaDir = (item: string): string => path.join(workVault(), 'media', item);
+const baselinesDir = (repo: string): string => path.join(workVault(), 'media', 'Baselines-linux', repo);
+
+/** The note and doc this target syncs, with their base copies in `<run>\sync\`. */
+function texts(t: SyncTarget, item: Item): { kind: 'note' | 'doc'; local: string; base: string }[] {
+  const f = stageFiles(t.stage);
+  const out: { kind: 'note' | 'doc'; local: string; base: string }[] = [];
+  if (f.note) out.push({ kind: 'note', local: item.path, base: path.join(syncDir(t.run), 'note-base.md') });
+  const doc = prop(item, 'doc');
+  if (f.doc && doc && fs.existsSync(doc)) out.push({ kind: 'doc', local: doc, base: path.join(syncDir(t.run), 'doc-base.md') });
+  return out;
+}
+
+/** The files that go down at dispatch (design 4.6.1), by their paths here. */
+export function filesDown(t: SyncTarget, item: Item): string[] {
+  const f = stageFiles(t.stage);
+  const out = texts(t, item).map((x) => x.local);
+  if (f.parent && prop(item, 'option_of')) {
+    const parent = path.join(path.dirname(item.path), `${linkTarget(item.props.option_of)}.md`);
+    try {
+      out.push(getItem(linkTarget(item.props.option_of)).path);
+    } catch {
+      if (fs.existsSync(parent)) out.push(parent);
+    }
+  }
+  out.push(...filesUnder(t.run, ['^sync/', '^forward/']));
+  if (f.media) {
+    out.push(...filesUnder(mediaDir(t.item), HEAVY));
+    const repo = linkTarget(item.props.repo);
+    out.push(...filesUnder(baselinesDir(repo)));
+    const seen = path.join(workVault(), 'media', 'Baselines-linux', 'seen.md');
+    if (fs.existsSync(seen)) out.push(seen);
+  }
+  return out;
+}
+
+/** Sends files here to their places on the host, in parts of about 32 MB. */
+export function sendFiles(host: Host, locals: string[]): number {
+  let part: SentFile[] = [];
+  let size = 0;
+  let sent = 0;
+  for (const local of locals) {
+    const e = fileEntry(local, host);
+    part.push(e);
+    size += e.data!.length;
+    if (size > 32 * 1024 * 1024) {
+      remotePut(host, part);
+      sent += part.length;
+      part = [];
+      size = 0;
+    }
+  }
+  remotePut(host, part);
+  return sent + part.length;
+}
+
+// ---------------------------------------------------------------- git down
+
+/** workstation_tools on the host at this machine's commit: its copy's kernel and shim always match the kernel here. */
+export function pushTools(host: Host): string {
+  const here = revParse(toolsDir(), 'HEAD');
+  const folder = toRemote(host, toolsDir());
+  const there = gitThere(host, folder, ['rev-parse', 'HEAD']);
+  if (there.code === 0 && there.out.trim() === here) return '';
+  const r = gitHere(toolsDir(), ['push', '--quiet', url(host, folder), `+${here}:refs/heads/master`]);
+  if (r.code !== 0) throw new Error(`workstation_tools didn't reach ${host.name}: ${r.out}`);
+  return here;
+}
+
+/**
+ * The main branch, the item's branch and the slot's HEAD to the host's clone, which is then put on the branch
+ * (or on the HEAD, detached, before the build makes the branch). A ref the host has at a commit this machine has
+ * never seen is the host's own work: nothing is overwritten, and the dispatch is refused.
+ */
+export function pushGit(t: SyncTarget, branch: string, main: string): SyncState {
+  const clone = cloneOf(t);
+  const state = readState(t.run);
+  const head = revParse(t.shadow, 'HEAD');
+  const tip = branch ? revParse(t.shadow, `refs/heads/${branch}`) : '';
+  if (gitThere(t.host, clone, ['rev-parse', '--git-dir']).code !== 0) {
+    const made = ssh(t.host, ['git', 'init', '--quiet', '-b', main, clone]);
+    if (made.code !== 0) throw new Error(`${t.host.name} has no clone at ${clone}, and one couldn't be made: ${made.stderr.trim()}`);
+    gitThere(t.host, clone, ['config', 'receive.denyCurrentBranch', 'updateInstead']);
+    gitThere(t.host, clone, ['config', 'core.autocrlf', 'false']);
+  }
+  const refs = remoteRefs(t, clone);
+  const want: [string, string][] = [[`refs/heads/${main}`, revParse(t.shadow, `refs/heads/${main}`)], ['refs/wst/head', head]];
+  if (tip) want.push([`refs/heads/${branch}`, tip]);
+  const unseen = want.filter(([ref]) => refs.get(ref) && refs.get(ref) !== want.find((w) => w[0] === ref)![1] && git(t.shadow, 'cat-file', '-e', `${refs.get(ref)}^{commit}`).code !== 0 && ref !== 'refs/wst/head');
+  if (unseen.length) throw new SyncRefusal(`${t.host.name}'s clone has ${unseen.map(([r]) => r.replace('refs/heads/', '')).join(' and ')} at a commit this machine hasn't got: work there that never came back. Nothing was pushed.`);
+  const moves = want.filter(([ref, sha]) => sha && refs.get(ref) !== sha).map(([ref, sha]) => `+${sha}:${ref}`);
+  if (moves.length) {
+    const r = gitHere(t.shadow, ['push', '--quiet', url(t.host, clone), ...moves]);
+    if (r.code !== 0) throw new SyncRefusal(`The slot's branches didn't reach ${t.host.name}: ${r.out}`);
+  }
+  const at = gitThere(t.host, clone, ['symbolic-ref', '--short', '-q', 'HEAD']).out.trim();
+  const atHead = gitThere(t.host, clone, ['rev-parse', 'HEAD']).out.trim();
+  const onBranch = !!tip && git(t.shadow, 'symbolic-ref', '--short', '-q', 'HEAD').stdout.trim() === branch;
+  if (onBranch ? at !== branch || atHead !== tip : at !== '' || atHead !== head) {
+    const r = onBranch ? gitThere(t.host, clone, ['checkout', '--quiet', branch]) : gitThere(t.host, clone, ['checkout', '--quiet', '--detach', head]);
+    if (r.code !== 0) throw new SyncRefusal(`${t.host.name}'s clone couldn't be put on ${onBranch ? branch : head.slice(0, 7)}: ${r.out}`);
+  }
+  if (tip) state.tips[branch] = tip;
+  state.head = head;
+  writeState(t.run, state);
+  return state;
+}
+
+/** The slot's stream.json as the host sees it, in the host's clone; the shadow's names the host. */
+export function pushStreamJson(t: SyncTarget): void {
+  const file = path.join(t.shadow, 'stream.json');
+  if (!fs.existsSync(file)) return;
+  const j = JSON.parse(readText(file));
+  j.host = t.host.name;
+  fs.writeFileSync(file, JSON.stringify(j, null, 4) + '\n');
+  const there = JSON.parse(mapText(t.host, JSON.stringify(j), 'toRemote'));
+  delete there.host;
+  const clone = cloneOf(t);
+  const exclude = `${clone}/.git/info/exclude`;
+  const had = remoteGet(t.host, [exclude]).get(exclude) ?? '';
+  const files: SentFile[] = [{ path: `${clone}/stream.json`, data: Buffer.from(JSON.stringify(there, null, 4) + '\n').toString('base64') }];
+  if (!had.split(/\r?\n/).includes('/stream.json')) files.push({ path: exclude, data: Buffer.from(`${had}${had && !had.endsWith('\n') ? '\n' : ''}/stream.json\n`).toString('base64') });
+  remotePut(t.host, files);
+}
+
+/** Everything a stage needs on the host before its session starts (design 4.3.2, 4.6.1). */
+export function pushDown(t: SyncTarget): { tools: string; files: number } {
+  const item = getItem(t.item);
+  const repo = getRepo(linkTarget(item.props.repo));
+  const tools = pushTools(t.host);
+  pushGit(t, prop(item, 'branch'), repo.main);
+  const locals = filesDown(t, item);
+  const files = sendFiles(t.host, locals);
+  fs.mkdirSync(syncDir(t.run), { recursive: true });
+  for (const x of texts(t, item)) fs.writeFileSync(x.base, readText(x.local));
+  pushStreamJson(t);
+  return { tools, files };
+}
+
+/** The run folder's session-start files again (a resume's prompt, its session.json and mcp.json): written since dispatch. */
+export function pushSessionFiles(t: SyncTarget): void {
+  const names = fs.readdirSync(t.run).filter((f) => /^(prompt(-resume-\d+)?\.md|mcp\.json|session\.json|command\.json)$/.test(f));
+  sendFiles(t.host, names.map((n) => path.join(t.run, n)));
+}
+
+// ---------------------------------------------------------------- back
+
+/** The three-way merge (`git merge-file -p`): the merged text and how many clashes. */
+export function mergeThree(here: string, base: string, there: string): { text: string; clashes: number } {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-merge-'));
+  try {
+    const f = (n: string, s: string): string => {
+      const p = path.join(dir, n);
+      fs.writeFileSync(p, s);
+      return p;
+    };
+    const r = spawnSync('git', ['merge-file', '-p', '-L', 'here', '-L', 'base', '-L', 'cloud', f('here', here), f('base', base), f('there', there)], { encoding: 'utf8', windowsHide: true });
+    if ((r.status ?? -1) < 0) throw new Error(`git merge-file failed: ${r.stderr}`);
+    return { text: r.stdout ?? '', clashes: r.status ?? 0 };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** The `## ` heading above the first clash in a merged text, for the blocked reason. */
+function clashSection(merged: string): string {
+  let section = '(above the first heading)';
+  for (const line of merged.split(/\r?\n/)) {
+    if (/^<{7}( |$)/.test(line)) return section;
+    const h = /^#{1,3}\s+(.+?)\s*$/.exec(line);
+    if (h) section = h[1];
+  }
+  return section;
+}
+
+export interface TextSync { kind: string; wroteHere: boolean; wroteThere: boolean; clash?: string }
+
+/**
+ * The note and the doc, both ways, under the kernel's lock: here, the host's copy and the copy last synced,
+ * merged three ways. A clean merge is written to both sides and becomes the base. A clash writes nothing on
+ * either side, keeps the host's copy as `<run>\sync\<kind>-from-cloud.md`, blocks the item and throws.
+ */
+export function syncTexts(t: SyncTarget): TextSync[] {
+  const out: TextSync[] = [];
+  withLock(() => {
+    const item = getItem(t.item);
+    const list = texts(t, item).filter((x) => fs.existsSync(x.base));
+    if (!list.length) return;
+    const there = remoteGet(t.host, list.map((x) => toRemote(t.host, x.local)));
+    const send: SentFile[] = [];
+    for (const x of list) {
+      const remotePath = toRemote(t.host, x.local);
+      const cloud = there.get(remotePath);
+      const base = readText(x.base);
+      const here = readText(x.local);
+      if (cloud === null || cloud === undefined) {
+        send.push({ path: remotePath, data: Buffer.from(here).toString('base64') });
+        out.push({ kind: x.kind, wroteHere: false, wroteThere: true });
+        continue;
+      }
+      if (cloud === base && here === base) {
+        out.push({ kind: x.kind, wroteHere: false, wroteThere: false });
+        continue;
+      }
+      const merged = cloud === base ? { text: here, clashes: 0 } : here === base ? { text: cloud, clashes: 0 } : mergeThree(here, base, cloud);
+      if (merged.clashes) {
+        const kept = path.join(syncDir(t.run), `${x.kind}-from-cloud.md`);
+        fs.writeFileSync(kept, cloud);
+        const section = clashSection(merged.text);
+        const reason = `the ${x.kind === 'note' ? 'note' : 'plan doc'} was changed here and on ${t.host.name} in the same place (${section}): nothing was written; this copy is unchanged, the host's is ${kept}, and the copy both started from is ${x.base}`;
+        blockFromSync(t.item, reason);
+        out.push({ kind: x.kind, wroteHere: false, wroteThere: false, clash: reason });
+        continue;
+      }
+      if (merged.text !== here) writeText(x.local, merged.text, here);
+      // writeText may escape what Obsidian can't show: the base is what's here now.
+      const now = readText(x.local);
+      if (now !== cloud) send.push({ path: remotePath, data: Buffer.from(now).toString('base64') });
+      fs.writeFileSync(x.base, now);
+      out.push({ kind: x.kind, wroteHere: now !== here, wroteThere: now !== cloud });
+    }
+    remotePut(t.host, send);
+  });
+  const clash = out.find((o) => o.clash);
+  if (clash) throw new SyncRefusal(`${t.item} is blocked: ${clash.clash}.`);
+  return out;
+}
+
+/** Blocks the item for a clash or a moved branch (under the lock; the lock is taken again inside it safely). */
+function blockFromSync(item: string, reason: string): void {
+  withLock(() => blockItem(getItem(item), reason));
+}
+
+export interface PullResult { files: number; head: string; branch: string; moved: boolean; dirty: string[]; texts: TextSync[] }
+
+/** What this machine has under a folder, by the host's paths: the bundle sends only what's newer or bigger. */
+function manifest(host: Host, folder: string): Record<string, { size: number; mtimeMs: number }> {
+  const out: Record<string, { size: number; mtimeMs: number }> = {};
+  for (const f of filesUnder(folder)) {
+    const st = fs.statSync(f);
+    out[toRemote(host, f)] = { size: st.size, mtimeMs: Math.round(st.mtimeMs) };
+  }
+  return out;
+}
+
+/** Unpacks a bundle's tar into a scratch folder and moves each file to its place here. */
+function unpack(host: Host, root: string, files: { path: string; mtimeMs: number }[], tar: Buffer, runRemote: string): number {
+  if (!files.length) return 0;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-bundle-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'b.tar'), tar);
+    const r = spawnSync('tar', ['-x', '-f', 'b.tar'], { cwd: dir, encoding: 'utf8', windowsHide: true });
+    if (r.status !== 0) throw new Error(`tar couldn't unpack ${host.name}'s files: ${r.stderr}`);
+    const owned = KERNEL_OWNED.map((s) => new RegExp(s));
+    let n = 0;
+    for (const f of files) {
+      if (f.path.startsWith(runRemote + '/') && owned.some((o) => o.test(f.path.slice(runRemote.length + 1)))) continue;
+      const from = path.join(dir, ...f.path.slice(root.length + 1).split('/'));
+      const to = toLocal(host, f.path);
+      if (to === f.path || !fs.existsSync(from)) continue;
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      fs.copyFileSync(from, to);
+      fs.utimesSync(to, new Date(f.mtimeMs), new Date(f.mtimeMs));
+      n++;
+    }
+    return n;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Brings the session's work back: its new files, its commits (the branch by compare-and-swap, the shadow reset to
+ * it), and the note and doc merged. `final` (the session ended) brings the videos too. Refuses, and blocks the
+ * item, when the branch moved here since it went down or last came back.
+ */
+export function pullUp(t: SyncTarget, o: { final?: boolean } = {}): PullResult {
+  const runRemote = toRemote(t.host, t.run);
+  const roots = [runRemote, toRemote(t.host, mediaDir(t.item))];
+  const have = { ...manifest(t.host, t.run), ...manifest(t.host, mediaDir(t.item)) };
+  const clone = cloneOf(t);
+  const b = remoteBundle(t.host, { roots, have, skip: o.final ? [] : HEAVY, slot: clone });
+  const files = unpack(t.host, b.root, b.files, b.tar, runRemote);
+  const slot = b.slot ?? { head: '', branch: '', dirty: [] };
+  let moved = false;
+  if (slot.head) moved = takeCommits(t, slot.head, slot.branch);
+  const textSync = syncTexts(t);
+  return { files, head: slot.head, branch: slot.branch, moved, dirty: slot.dirty, texts: textSync };
+}
+
+/** The host's HEAD (and its branch) here: fetched, the branch moved by compare-and-swap, the shadow reset to it. */
+function takeCommits(t: SyncTarget, head: string, branch: string): boolean {
+  const state = readState(t.run);
+  const haveIt = git(t.shadow, 'cat-file', '-e', `${head}^{commit}`).code === 0;
+  const clone = cloneOf(t);
+  const ns = `refs/wst-cloud/${t.host.name}`;
+  if (!haveIt) {
+    const refspecs = [`+HEAD:${ns}/HEAD`, ...(branch ? [`+refs/heads/${branch}:${ns}/${branch}`] : [])];
+    const r = gitHere(t.shadow, ['fetch', '--quiet', '--no-tags', url(t.host, clone), ...refspecs]);
+    if (r.code !== 0) throw new Error(`The commits on ${t.host.name} didn't come back: ${r.out}`);
+  }
+  let moved = false;
+  if (branch) {
+    const ref = `refs/heads/${branch}`;
+    const here = revParse(t.shadow, ref);
+    const old = state.tips[branch] ?? '';
+    if (here !== head) {
+      if (here !== old) {
+        const reason = `its branch ${branch} moved here (to ${here.slice(0, 7) || 'nothing'}) while the session on ${t.host.name} worked on it (from ${old.slice(0, 7) || 'nothing'}): the host's ${head.slice(0, 7)} wasn't taken, and nothing was overwritten`;
+        blockFromSync(t.item, reason);
+        throw new SyncRefusal(`${t.item} is blocked: ${reason}.`);
+      }
+      const r = git(t.shadow, 'update-ref', '-m', `wst: from ${t.host.name}`, ref, head, old || ZERO);
+      if (r.code !== 0) {
+        const reason = `its branch ${branch} moved here while the host's ${head.slice(0, 7)} came back (${(r.stderr || r.stdout).trim()})`;
+        blockFromSync(t.item, reason);
+        throw new SyncRefusal(`${t.item} is blocked: ${reason}.`);
+      }
+      moved = true;
+    }
+    state.tips[branch] = head;
+    const on = git(t.shadow, 'symbolic-ref', '--short', '-q', 'HEAD').stdout.trim();
+    if (on === branch) {
+      if (moved) git(t.shadow, 'reset', '--quiet', '--hard', head);
+    } else {
+      const r = git(t.shadow, 'checkout', '--quiet', '-f', branch);
+      if (r.code !== 0) throw new Error(`The shadow ${t.shadow} couldn't be put on ${branch}: ${(r.stderr || r.stdout).trim()}`);
+      moved = true;
+    }
+  } else if (revParse(t.shadow, 'HEAD') !== head || git(t.shadow, 'symbolic-ref', '-q', 'HEAD').code === 0) {
+    const r = git(t.shadow, 'checkout', '--quiet', '-f', '--detach', head);
+    if (r.code !== 0) throw new Error(`The shadow ${t.shadow} couldn't be put on ${head.slice(0, 7)}: ${(r.stderr || r.stdout).trim()}`);
+    moved = true;
+  }
+  state.head = head;
+  writeState(t.run, state);
+  return moved;
+}
+
+/** The gate logs written during a call, to their places on the host (the session reads the `log:` line it was given). */
+export function pushNewLogs(host: Host, since: number): number {
+  const logs = path.join(stateDir(), 'queue', 'logs');
+  const fresh = filesUnder(logs).filter((f) => fs.statSync(f).mtimeMs >= since - 1000);
+  return fresh.length ? sendFiles(host, fresh) : 0;
+}
+
+// ---------------------------------------------------------------- the forwarder's hooks
+
+/** A run's target: its session.json names the item and stage. */
+export function targetFor(run: string, host: Host, shadow: string): SyncTarget {
+  const record = JSON.parse(fs.readFileSync(path.join(run, 'session.json'), 'utf8'));
+  return { run, host, shadow, item: String(record.item ?? ''), stage: String(record.stage ?? '') };
+}
+
+/** forward.ts's beforeCall and afterCall for a cloud run: pull before each call, the kernel's writes down after. */
+export function syncHooks(run: string, host: Host, shadow: string): { beforeCall: () => void; afterCall: (call: { argv: string[] }) => void } {
+  let started = Date.now();
+  return {
+    beforeCall: () => {
+      started = Date.now();
+      const t = targetFor(run, host, shadow);
+      if (t.item) pullUp(t);
+    },
+    afterCall: (call) => {
+      const t = targetFor(run, host, shadow);
+      if (!t.item) return;
+      syncTexts(t);
+      if (call.argv[0] === 'gate') pushNewLogs(host, started);
+    },
+  };
+}

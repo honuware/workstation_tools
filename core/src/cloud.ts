@@ -13,11 +13,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { parseSlots, programFor, sshAliasArgs, sshProgram } from './hosts.ts';
 import { listRepos } from './items.ts';
 import { flag, Refusal } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { localStamp, now, stateDir, toolsDir, workVault } from './paths.ts';
-import { asList, asNumber, asString, readNote, readText, setNoteProperties, sleep, withLock, writeText } from './vault.ts';
+import { asNumber, asString, readNote, readText, setNoteProperties, sleep, withLock, writeText } from './vault.ts';
 
 export const CLOUD_PROFILE = 'wst-cloud';
 export const PRODUCTION_PROFILE = 'knottyyoga-deploy';
@@ -49,12 +50,6 @@ const NO_ROOM = new Set(['InsufficientInstanceCapacity', 'InsufficientCapacity',
 
 interface Program { program: string; prefix: string[] }
 export interface Ran { code: number; stdout: string; stderr: string }
-
-function programFor(envName: string, real: string): Program {
-  const fake = process.env[envName];
-  if (fake) return /\.(m?js|ts)$/.test(fake) ? { program: process.execPath, prefix: ['--no-warnings', '--experimental-strip-types', fake] } : { program: fake, prefix: [] };
-  return { program: real, prefix: [] };
-}
 
 function run(p: Program, args: string[], o: { input?: string; timeoutMs?: number; env?: NodeJS.ProcessEnv; show?: boolean } = {}): Ran {
   const r = spawnSync(p.program, [...p.prefix, ...args], {
@@ -473,17 +468,8 @@ function writeSshConfig(hosts: { n: number; instance: string }[], out: string[])
 export const hostsFolder = (): string => path.join(workVault(), 'Hosts');
 export const hostNotePath = (name: string): string => path.join(hostsFolder(), `${name}.md`);
 
-/** `knottyyoga=f` (or `knottyyoga=f g, other=h`, or a list of those) -> repo -> letters. */
-export function parseSlots(value: unknown): Map<string, string[]> {
-  const slots = new Map<string, string[]>();
-  for (const part of asList(value).flatMap((v) => v.split(/[,;]/))) {
-    const m = part.trim().match(/^([\w.-]+)\s*=\s*(.+)$/);
-    if (!m) continue;
-    const letters = m[2].split(/[^a-z]+/).filter(Boolean);
-    slots.set(m[1], [...(slots.get(m[1]) ?? []), ...letters]);
-  }
-  return slots;
-}
+/** `knottyyoga=f` (or `knottyyoga=f g, other=h`, or a list of those) -> repo -> letters: the kernel's own reading (hosts.ts). */
+export { parseSlots };
 
 export function hostNoteText(n: number, h: { instance: string; market: string; price: number }): string {
   return [
@@ -654,13 +640,9 @@ export function cloudStop(args: Args): string[] {
 
 const shq = (s: string): string => `'${s.replaceAll("'", `'\\''`)}'`;
 
-function sshArgsFor(alias: string, command: string): string[] {
-  return ['-o', 'BatchMode=yes', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=8', '-o', 'ConnectTimeout=60', alias, command];
-}
-
-/** One command on the host over ssh (WST_SSH stands in for ssh in the tests). */
+/** One command on the host over ssh, with the kernel's ssh options (hosts.ts; WST_SSH stands in for ssh in the tests). */
 export function sshRun(alias: string, command: string, o: { input?: string; timeoutMs?: number; show?: boolean } = {}): Ran {
-  return run(programFor('WST_SSH', 'ssh'), sshArgsFor(alias, command), { input: o.input, timeoutMs: o.timeoutMs ?? 120_000, show: o.show });
+  return run(sshProgram(), [...sshAliasArgs(alias), command], { input: o.input, timeoutMs: o.timeoutMs ?? 120_000, show: o.show });
 }
 
 /** The ssh git runs for a push: the stand-in in the tests; Windows' own OpenSSH here (Git's bundled ssh would do too, but this is the one the kernel uses). */

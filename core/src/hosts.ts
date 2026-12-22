@@ -299,11 +299,38 @@ export const sshProgram = (): { program: string; prefix: string[] } => programFo
  * word: the shape both ssh stand-ins (testing/fake-host-ssh.ts, and cloud.ts's fake-ssh.ts) read.
  */
 export function sshArgs(host: Host, o: { forwardPort?: number } = {}): string[] {
+  return sshAliasArgs(host.ssh, o);
+}
+
+/** sshArgs for an alias alone (cloud.ts sets a host up before its note is complete). */
+export function sshAliasArgs(alias: string, o: { forwardPort?: number } = {}): string[] {
   return [
     '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=8', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=60',
     ...(o.forwardPort ? ['-o', 'ExitOnForwardFailure=yes', '-o', `RemoteForward=127.0.0.1:${o.forwardPort} 127.0.0.1:${o.forwardPort}`] : []),
-    host.ssh,
+    alias,
   ];
+}
+
+/** The host a run's session ran on (its session.json's `host`), or undefined for a run here. */
+export function runHost(run: string, hosts?: Host[]): Host | undefined {
+  if (!run) return undefined;
+  try {
+    const name = String(JSON.parse(fs.readFileSync(path.join(run, 'session.json'), 'utf8')).host ?? '');
+    return name ? (hosts ?? loadHosts()).find((h) => h.name === name) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The host a stream.json names (`host`, written for a cloud slot's shadow), or undefined. */
+export function streamHost(streamFile: string | null, hosts?: Host[]): Host | undefined {
+  if (!streamFile) return undefined;
+  try {
+    const name = String(JSON.parse(fs.readFileSync(streamFile, 'utf8').replace(/^﻿/, '')).host ?? '');
+    return name ? (hosts ?? loadHosts()).find((h) => h.name === name) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** One word for the host's shell: as it is when that's safe, else in single quotes. */
