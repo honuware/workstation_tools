@@ -345,11 +345,11 @@ function put(): number {
   return 0;
 }
 
-/** `get`: stdin {paths}: one JSON line with each file's bytes (null when it isn't there). */
+/** `get`: stdin {paths}: one JSON line with each file's bytes (null when it isn't there), and the host's CPU count. */
 function get(): number {
   const req: { paths: string[] } = JSON.parse(readStdin().toString('utf8') || '{"paths":[]}');
   const files: SentFile[] = req.paths.map((p) => ({ path: p, data: insideRoot(p) && fs.existsSync(p) && fs.statSync(p).isFile() ? fs.readFileSync(p).toString('base64') : null }));
-  process.stdout.write(JSON.stringify({ files }) + '\n');
+  process.stdout.write(JSON.stringify({ files, cpus: os.availableParallelism() }) + '\n');
   return 0;
 }
 
@@ -409,9 +409,8 @@ export async function remoteMain(argv: string[]): Promise<number> {
     case 'status': process.stdout.write(JSON.stringify(slotStatus(a._[0])) + '\n'); return 0;
     case 'ports': process.stdout.write(JSON.stringify({ listening: await listening(a._.map(Number).filter(Boolean)) }) + '\n'); return 0;
     case 'hours': return hours(a);
-    case 'cpus': process.stdout.write(JSON.stringify({ cpus: os.availableParallelism() }) + '\n'); return 0;
     default:
-      say(`not a remote.ts command: ${command ?? ''}. They are session, gate, follow, bundle, put, get, status, ports, hours, cpus.`);
+      say(`not a remote.ts command: ${command ?? ''}. They are session, gate, follow, bundle, put, get, status, ports, hours.`);
       return 2;
   }
 }
@@ -444,15 +443,18 @@ export function remotePut(host: Host, files: SentFile[]): void {
   remoteJson(host, 'put', [], { input: JSON.stringify({ files }), timeoutMs: 30 * 60_000 });
 }
 
-/** Reads files on the host (sync.ts: the note and the doc), by the host's paths: their text, or null. */
-export function remoteGet(host: Host, paths: string[]): Map<string, string | null> {
-  if (!paths.length) return new Map();
-  const r = remoteJson<{ files: SentFile[] }>(host, 'get', [], { input: JSON.stringify({ paths }), timeoutMs: 2 * 60_000 });
-  return new Map(r.files.map((f) => [f.path, f.data === null ? null : Buffer.from(f.data, 'base64').toString('utf8')]));
+/**
+ * Reads files on the host (sync.ts: the note and the doc), by the host's paths: their text, or null; and how many
+ * CPUs the host has (a slot's stream.json there asks for no more: 12/22, cloud-1 has 8 and the slots' default is 12).
+ */
+export function remoteGetWithCpus(host: Host, paths: string[]): { files: Map<string, string | null>; cpus?: number } {
+  const r = remoteJson<{ files: SentFile[]; cpus?: number }>(host, 'get', [], { input: JSON.stringify({ paths }), timeoutMs: 2 * 60_000 });
+  return { files: new Map(r.files.map((f) => [f.path, f.data === null ? null : Buffer.from(f.data, 'base64').toString('utf8')])), cpus: r.cpus };
 }
 
-/** How many CPUs the host has: a slot's stream.json there asks for no more (12/22: cloud-1 has 8, the slots' default is 12). */
-export const remoteCpus = (host: Host): number => remoteJson<{ cpus: number }>(host, 'cpus', [], { timeoutMs: 60_000 }).cpus;
+export function remoteGet(host: Host, paths: string[]): Map<string, string | null> {
+  return paths.length ? remoteGetWithCpus(host, paths).files : new Map();
+}
 
 /** Which ports listen on the host (the slot-idle and listening checks). */
 export const remotePorts = (host: Host, ports: number[]): number[] => remoteJson<{ listening: number[] }>(host, 'ports', ports.map(String), { timeoutMs: 60_000 }).listening;
