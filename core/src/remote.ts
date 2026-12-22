@@ -1,0 +1,470 @@
+// What runs on a cloud slot host (the cloud design §4.4, §4.5, §4.7, §4.9), called over ssh from the kernel:
+//   node core/src/remote.ts session --run <run> --cwd <slot> [--npm-ci <folder>] [--image <name>=<Dockerfile>] -- <claude args>
+//       stdin: one JSON line {token, forwardPort, forwardKey, env}, then the prompt. Runs claude in the slot.
+//   node core/src/remote.ts gate <job> [--lang sh] [--stream s] [--priority n] [--minutes m] [--min-free-gb g]
+//       stdin: the filled gate script. Starts it through this host's own queue, detached; prints {id, log}.
+//   node core/src/remote.ts follow <id> [--from <bytes>]   the gate's log from that byte on, until it ends
+//   node core/src/remote.ts bundle        stdin: {roots, have, skip, slot}; a JSON line, then a tar of what's new
+//   node core/src/remote.ts status <folder>   node core/src/remote.ts ports <port>...   node core/src/remote.ts hours [--since <date>]
+// Every path here is the host's own, with `/`. Nothing here writes the Claude token anywhere: it lives only in
+// claude's environment. Below the host's side is this machine's: the calls the kernel makes to it.
+import { createHash, randomBytes } from 'node:crypto';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { programFor, reachable, recordHours, remoteNode, ssh, sshArgs, remoteCommand, sshProgram } from './hosts.ts';
+import type { Host } from './hosts.ts';
+import { parseArgs } from './kernel.ts';
+import type { Args } from './kernel.ts';
+import { toolsDir } from './paths.ts';
+import { ownerAlive, sleep, withLock } from './vault.ts';
+
+const slash = (p: string): string => p.replace(/\\/g, '/').replace(/\/+$/, '');
+/** The host's home: WST_REMOTE_ROOT (the ssh stand-in sets it), else the folder workstation_tools is in. */
+export const remoteRoot = (): string => slash(process.env.WST_REMOTE_ROOT || path.dirname(toolsDir()));
+const tools = (): string => slash(toolsDir());
+
+/** The folders the kernel's code reads on the host (paths.ts), all inside its home. A value already set wins. */
+export function cloudEnv(root = remoteRoot()): Record<string, string> {
+  return {
+    WORKSTATION_TOOLS_STATE: `${root}/wst-state`,
+    WORKSTATION_WORK_VAULT: `${root}/Obsidian/Agent Work`,
+    WORKSTATION_WORKTREE_ROOT: `${root}/wt`,
+    WST_WORKFLOW_DIR: `${tools()}/workflow`,
+    FFMPEG: '/usr/bin/ffmpeg',
+  };
+}
+
+const say = (line: string): void => void process.stderr.write(`wst-remote: ${line}\n`);
+const state = (): string => slash(process.env.WORKSTATION_TOOLS_STATE || `${remoteRoot()}/wst-state`);
+const sha256 = (file: string): string => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+
+function readStdin(): Buffer {
+  try {
+    return fs.readFileSync(0);
+  } catch {
+    return Buffer.alloc(0);
+  }
+}
+
+/** Runs a program with its output on stderr (stdout is claude's stream-json); returns its exit code. */
+function runToStderr(variable: string, fallback: string, args: string[], cwd: string): number {
+  const p = programFor(variable, fallback);
+  const r = spawnSync(p.program, [...p.prefix, ...args], { cwd, stdio: ['ignore', 2, 2], windowsHide: true, shell: !p.prefix.length && process.platform === 'win32' });
+  return r.status ?? 1;
+}
+
+/**
+ * `npm ci` in a folder of the slot when its package-lock.json isn't the one last installed: the host's
+ * node_modules is its own. The lock's hash is kept inside node_modules, so a deleted node_modules installs again.
+ */
+export function npmCiIfChanged(folder: string): boolean {
+  const lock = `${folder}/package-lock.json`;
+  if (!fs.existsSync(lock)) return false;
+  const mark = `${folder}/node_modules/.wst-lock-hash`;
+  const hash = sha256(lock);
+  if (fs.existsSync(mark) && fs.readFileSync(mark, 'utf8').trim() === hash) return false;
+  say(`npm ci in ${folder}: its package-lock.json changed since the last install.`);
+  if (runToStderr('WST_NPM', 'npm', ['ci', '--no-audit', '--no-fund'], folder) !== 0) {
+    say(`npm ci failed in ${folder}; the session goes on without it.`);
+    return true;
+  }
+  fs.mkdirSync(path.dirname(mark), { recursive: true });
+  fs.writeFileSync(mark, hash + '\n');
+  return true;
+}
+
+/**
+ * Rebuilds a build image when its Dockerfile isn't the one it was built from. On this machine CI rebuilds it;
+ * nothing would on the host (design 3.5.3). `spec` is `<image>=<Dockerfile, from the slot>`.
+ */
+export function rebuildImageIfChanged(spec: string, cwd: string): boolean {
+  const [image, file] = spec.split('=');
+  const dockerfile = path.posix.isAbsolute(file) || /^[A-Za-z]:/.test(file) ? file : `${cwd}/${file}`;
+  if (!image || !file || !fs.existsSync(dockerfile)) return false;
+  const mark = `${state()}/images/${image.replace(/[^\w.-]+/g, '_')}.hash`;
+  const hash = sha256(dockerfile);
+  if (fs.existsSync(mark) && fs.readFileSync(mark, 'utf8').trim() === hash) return false;
+  say(`Building ${image}: ${file} changed since it was built.`);
+  if (runToStderr('WST_DOCKER', 'docker', ['build', '-t', image, '-f', dockerfile, path.posix.dirname(slash(dockerfile))], cwd) !== 0) {
+    say(`docker build of ${image} failed; the gates will say so.`);
+    return true;
+  }
+  fs.mkdirSync(path.dirname(mark), { recursive: true });
+  fs.writeFileSync(mark, hash + '\n');
+  return true;
+}
+
+export interface SessionHeader { token?: string; forwardPort?: number; forwardKey?: string; env?: Record<string, string> }
+
+/** claude's environment on the host: the host's folders, the kernel's values, the forwarder, the token, and `bin` (the wst shim) first on PATH. */
+export function sessionEnv(header: SessionHeader, run: string, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...base, ...cloudEnv(), ...(header.env ?? {}) };
+  env.WST_RUN = run;
+  env.PATH = `${tools()}/bin${path.delimiter}${base.PATH ?? ''}`;
+  env.DISABLE_AUTOUPDATER = '1';
+  env.WST_FORWARD_PORT = String(header.forwardPort ?? '');
+  env.WST_FORWARD_KEY = header.forwardKey ?? '';
+  delete env.ANTHROPIC_API_KEY;
+  if (header.token) env.CLAUDE_CODE_OAUTH_TOKEN = header.token;
+  else delete env.CLAUDE_CODE_OAUTH_TOKEN;
+  return env;
+}
+
+async function session(argv: string[]): Promise<number> {
+  const split = argv.indexOf('--');
+  const a = parseArgs(split < 0 ? argv : argv.slice(0, split));
+  const claudeArgs = split < 0 ? [] : argv.slice(split + 1);
+  const run = String(a.run ?? '');
+  const cwd = String(a.cwd ?? '');
+  if (!run || !cwd) {
+    say('session needs --run and --cwd.');
+    return 2;
+  }
+  const input = readStdin();
+  const nl = input.indexOf(10);
+  let header: SessionHeader;
+  try {
+    header = JSON.parse(input.subarray(0, nl < 0 ? input.length : nl).toString('utf8'));
+  } catch {
+    say("stdin's first line isn't the session's header (JSON).");
+    return 2;
+  }
+  const prompt = nl < 0 ? Buffer.alloc(0) : input.subarray(nl + 1);
+  for (const f of list(a, 'npm-ci')) npmCiIfChanged(path.posix.isAbsolute(f) ? f : `${cwd}/${f}`);
+  for (const spec of list(a, 'image')) rebuildImageIfChanged(spec, cwd);
+  const claude = programFor('WST_CLAUDE', 'claude');
+  const child = spawn(claude.program, [...claude.prefix, ...claudeArgs], { cwd, env: sessionEnv(header, run), stdio: ['pipe', 'inherit', 'inherit'], windowsHide: true });
+  // The connection dropped (ssh's end hangs up): claude stops too, to be resumed when the host answers again.
+  for (const signal of ['SIGHUP', 'SIGTERM', 'SIGINT'] as const) process.on(signal, () => child.kill('SIGTERM'));
+  child.stdin.on('error', () => undefined);
+  child.stdin.end(prompt);
+  return new Promise((resolve) => {
+    child.on('error', (e) => {
+      say(`claude didn't start: ${e.message}`);
+      resolve(127);
+    });
+    child.on('exit', (code) => resolve(code ?? 1));
+  });
+}
+
+const list = (a: Args, key: string): string[] => {
+  const v = a[key];
+  return v === undefined || typeof v === 'boolean' ? [] : Array.isArray(v) ? v : [v];
+};
+
+// ---------------------------------------------------------------- gates (design §4.7)
+
+const gateDir = (id: string): string => `${state()}/remote-gates/${id}`;
+
+interface GateJob { job: string; lang: 'sh' | 'bat'; stream: string; priority: number; minutes: number; minFreeGB?: number }
+
+/** Starts a gate: its script on stdin. The worker runs detached, so a dropped connection leaves it running. */
+function gate(a: Args): number {
+  const job = a._[0];
+  if (!job) {
+    say('gate needs the gate name.');
+    return 2;
+  }
+  const id = `${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}-${job.replace(/[^\w.-]+/g, '_')}-${randomBytes(3).toString('hex')}`;
+  const dir = gateDir(id);
+  fs.mkdirSync(dir, { recursive: true });
+  const spec: GateJob = {
+    job, lang: a.lang === 'bat' ? 'bat' : 'sh', stream: String(a.stream ?? 'master'), priority: Number(a.priority ?? 3) || 3, minutes: Number(a.minutes ?? 120) || 120,
+    ...(a['min-free-gb'] ? { minFreeGB: Number(a['min-free-gb']) } : {}),
+  };
+  fs.writeFileSync(`${dir}/script`, readStdin());
+  fs.writeFileSync(`${dir}/job.json`, JSON.stringify(spec));
+  fs.writeFileSync(`${dir}/gate.log`, '');
+  const worker = spawn(process.execPath, ['--no-warnings', '--experimental-strip-types', import.meta.filename, 'run-gate', id], { detached: true, stdio: 'ignore', windowsHide: true, env: process.env });
+  fs.writeFileSync(`${dir}/worker.json`, JSON.stringify({ pid: worker.pid, started: Date.now() }));
+  worker.unref();
+  process.stdout.write(JSON.stringify({ id, log: `${dir}/gate.log` }) + '\n');
+  return 0;
+}
+
+/** The detached worker: the host's own queue (one heavy job at a time there too), then the script; its code goes in exit.json. */
+async function runGate(id: string): Promise<number> {
+  const dir = gateDir(id);
+  const spec: GateJob = JSON.parse(fs.readFileSync(`${dir}/job.json`, 'utf8'));
+  const log = `${dir}/gate.log`;
+  const q = await import('./queue.ts');
+  const started = new Date();
+  let exitCode = 1;
+  try {
+    const handle = q.enterQueue(spec.job, { stream: spec.stream, priority: spec.priority, log, ready: q.quietCheck({ minFreeGB: spec.minFreeGB, job: spec.job }) });
+    try {
+      q.waitQuiet({ minFreeGB: spec.minFreeGB, job: spec.job });
+      exitCode = q.runScript(fs.readFileSync(`${dir}/script`, 'utf8'), spec.lang, log, spec.minutes);
+    } finally {
+      q.exitQueue(handle);
+    }
+  } catch (e) {
+    fs.appendFileSync(log, `\nThe gate didn't run on the host: ${(e as Error).message}\n`);
+  }
+  fs.writeFileSync(`${dir}/exit.json`, JSON.stringify({ exitCode, started: started.toISOString(), ended: new Date().toISOString() }));
+  return exitCode;
+}
+
+export const EXIT_MARK = 'wst-remote-exit';
+export const LOST_MARK = 'wst-remote-lost';
+
+/** Writes the gate's log from byte `from` on as it grows; at the end, `wst-remote-exit <code>` on stderr. */
+async function follow(id: string, from: number): Promise<number> {
+  const dir = gateDir(id);
+  if (!fs.existsSync(`${dir}/job.json`)) {
+    say(`no gate ${id} on this host.`);
+    return 2;
+  }
+  let offset = from;
+  const log = `${dir}/gate.log`;
+  for (;;) {
+    const ended = fs.existsSync(`${dir}/exit.json`);
+    const size = fs.existsSync(log) ? fs.statSync(log).size : 0;
+    if (size > offset) {
+      const fd = fs.openSync(log, 'r');
+      const chunk = Buffer.alloc(Math.min(size - offset, 1024 * 1024));
+      const n = fs.readSync(fd, chunk, 0, chunk.length, offset);
+      fs.closeSync(fd);
+      offset += n;
+      if (!process.stdout.write(chunk.subarray(0, n))) await new Promise((r) => process.stdout.once('drain', r));
+      continue;
+    }
+    if (ended) {
+      const { exitCode } = JSON.parse(fs.readFileSync(`${dir}/exit.json`, 'utf8'));
+      process.stderr.write(`${EXIT_MARK} ${exitCode}\n`);
+      return 0;
+    }
+    const worker = JSON.parse(fs.readFileSync(`${dir}/worker.json`, 'utf8'));
+    if (!ownerAlive(Number(worker.pid), Number(worker.started))) {
+      process.stderr.write(`${LOST_MARK} the gate's worker on the host ended without an exit code\n`);
+      return 3;
+    }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+}
+
+// ---------------------------------------------------------------- files, git, ports and hours
+
+export interface BundleRequest {
+  /** The host's folders to look in (the run folder, `media/<item>`). */
+  roots: string[];
+  /** What this machine has already, by the host's path: anything new, bigger or newer comes back. */
+  have?: Record<string, { size: number; mtimeMs: number }>;
+  /** Regexes for paths (relative to a root, with `/`) never sent: videos and raw frames until the end. */
+  skip?: string[];
+  /** The slot, for its HEAD and `git status`. */
+  slot?: string;
+}
+
+export interface BundleFile { path: string; size: number; mtimeMs: number }
+
+/** What a bundle would send: each file under the roots that this machine hasn't, or has smaller or older. */
+export function bundleFiles(req: BundleRequest): BundleFile[] {
+  const skip = (req.skip ?? []).map((s) => new RegExp(s));
+  const out: BundleFile[] = [];
+  const walk = (root: string, dir: string): void => {
+    if (!fs.existsSync(dir)) return;
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = `${dir}/${e.name}`;
+      if (e.isDirectory()) walk(root, full);
+      else if (e.isFile()) {
+        const rel = full.slice(root.length + 1);
+        if (skip.some((r) => r.test(rel))) continue;
+        const st = fs.statSync(full);
+        const had = req.have?.[full];
+        if (!had || st.size > had.size || st.mtimeMs > had.mtimeMs + 2000) out.push({ path: full, size: st.size, mtimeMs: Math.round(st.mtimeMs) });
+      }
+    }
+  };
+  for (const r of req.roots) walk(slash(r), slash(r));
+  return out;
+}
+
+export interface SlotStatus { head: string; branch: string; dirty: string[] }
+
+export function slotStatus(folder: string): SlotStatus {
+  const g = (...args: string[]): string => {
+    const r = spawnSync('git', ['-C', folder, ...args], { encoding: 'utf8', windowsHide: true });
+    return r.status === 0 ? r.stdout ?? '' : '';
+  };
+  // Porcelain lines start with a space for a change not staged: only the ends are trimmed.
+  const dirty = g('status', '--porcelain', '--untracked-files=no').split(/\r?\n/).map((l) => l.trimEnd()).filter(Boolean);
+  return { head: g('rev-parse', 'HEAD').trim(), branch: g('symbolic-ref', '--short', '-q', 'HEAD').trim(), dirty };
+}
+
+/** One JSON line (what's sent, the slot's HEAD and status), then a tar of those files, by path from the host's home. */
+function bundle(): number {
+  const req: BundleRequest = JSON.parse(readStdin().toString('utf8') || '{}');
+  const root = remoteRoot();
+  const files = bundleFiles(req).filter((f) => f.path.startsWith(root + '/'));
+  const slot = req.slot ? slotStatus(req.slot) : null;
+  fs.writeSync(1, JSON.stringify({ root, files, ...(slot ? { slot } : {}) }) + '\n');
+  if (!files.length) return 0;
+  const listFile = `${state()}/bundle-${process.pid}.txt`;
+  fs.mkdirSync(path.dirname(listFile), { recursive: true });
+  fs.writeFileSync(listFile, files.map((f) => f.path.slice(root.length + 1)).join('\n') + '\n');
+  try {
+    const r = spawnSync('tar', ['-c', '-f', '-', '-C', root, '-T', listFile], { stdio: ['ignore', 'inherit', 2], windowsHide: true });
+    return r.status ?? 1;
+  } finally {
+    fs.rmSync(listFile, { force: true });
+  }
+}
+
+/** Which of these ports something listens on, on the host's 127.0.0.1. */
+export async function listening(ports: number[]): Promise<number[]> {
+  const probe = (port: number): Promise<boolean> => new Promise((resolve) => {
+    const s = net.connect({ port, host: '127.0.0.1' });
+    const done = (ok: boolean): void => {
+      s.destroy();
+      resolve(ok);
+    };
+    s.setTimeout(1000, () => done(false));
+    s.on('connect', () => done(true));
+    s.on('error', () => done(false));
+  });
+  const up = await Promise.all(ports.map(probe));
+  return ports.filter((_, i) => up[i]);
+}
+
+/**
+ * Hours the host ran, from `journalctl --list-boots -o json` (each boot's first and last entry, in microseconds),
+ * counting only time after `since`. journald must keep its journal on disk (setup.sh), or only this boot shows.
+ */
+export function hoursFromBoots(json: string, since?: string): { hours: number; boots: number } {
+  const boots = JSON.parse(json) as { first_entry: number; last_entry: number }[];
+  const from = since ? new Date(since).getTime() : 0;
+  let ms = 0;
+  for (const b of boots) ms += Math.max(0, b.last_entry / 1000 - Math.max(b.first_entry / 1000, from));
+  return { hours: Math.round(ms / 36_000) / 100, boots: boots.length };
+}
+
+function hours(a: Args): number {
+  const j = programFor('WST_JOURNALCTL', 'journalctl');
+  const r = spawnSync(j.program, [...j.prefix, '--list-boots', '-o', 'json', '--no-pager'], { encoding: 'utf8', windowsHide: true });
+  if (r.status !== 0) {
+    say(`journalctl --list-boots failed: ${(r.stderr ?? '').trim()}`);
+    return 1;
+  }
+  process.stdout.write(JSON.stringify(hoursFromBoots(r.stdout, a.since ? String(a.since) : undefined)) + '\n');
+  return 0;
+}
+
+export async function remoteMain(argv: string[]): Promise<number> {
+  for (const [k, v] of Object.entries(cloudEnv())) if (!process.env[k]) process.env[k] = v;
+  const [command, ...rest] = argv;
+  const a = parseArgs(rest);
+  switch (command) {
+    case 'session': return session(rest);
+    case 'gate': return gate(a);
+    case 'run-gate': return runGate(a._[0]);
+    case 'follow': return follow(a._[0], Number(a.from ?? 0) || 0);
+    case 'bundle': return bundle();
+    case 'status': process.stdout.write(JSON.stringify(slotStatus(a._[0])) + '\n'); return 0;
+    case 'ports': process.stdout.write(JSON.stringify({ listening: await listening(a._.map(Number).filter(Boolean)) }) + '\n'); return 0;
+    case 'hours': return hours(a);
+    default:
+      say(`not a remote.ts command: ${command ?? ''}. They are session, gate, follow, bundle, status, ports, hours.`);
+      return 2;
+  }
+}
+
+// ---------------------------------------------------------------- this machine's side: the kernel's calls to a host
+
+const REMOTE_TS = 'core/src/remote.ts';
+
+/** remote.ts on the host, over ssh. */
+export function callRemote(host: Host, command: string, args: string[] = [], o: { input?: string; timeoutMs?: number } = {}): { code: number; stdout: string; stderr: string } {
+  return ssh(host, remoteNode(host, REMOTE_TS, [command, ...args]), o);
+}
+
+function remoteJson<T>(host: Host, command: string, args: string[], o: { input?: string; timeoutMs?: number } = {}): T {
+  const r = callRemote(host, command, args, o);
+  if (r.code !== 0) throw new Error(`remote.ts ${command} on ${host.name} exited ${r.code}: ${(r.stderr || r.stdout).trim().split(/\r?\n/).slice(-1)[0] ?? ''}`);
+  return JSON.parse(r.stdout.trim().split(/\r?\n/).slice(-1)[0]) as T;
+}
+
+/** The cloud slot's HEAD, branch and uncommitted changes (the queue's dirty check; releasing the slot). */
+export const remoteStatus = (host: Host, folder: string): SlotStatus => remoteJson(host, 'status', [folder], { timeoutMs: 60_000 });
+
+/** Which ports listen on the host (the slot-idle and listening checks). */
+export const remotePorts = (host: Host, ports: number[]): number[] => remoteJson<{ listening: number[] }>(host, 'ports', ports.map(String), { timeoutMs: 60_000 }).listening;
+
+/** Asks the host its boot hours since the cap began and writes them, and the spend they make, into its note. */
+export function refreshSpent(host: Host): Host {
+  const h = remoteJson<{ hours: number }>(host, 'hours', host.capFrom ? ['--since', host.capFrom] : [], { timeoutMs: 60_000 });
+  return withLock(() => recordHours(host, h.hours));
+}
+
+/** A bundle from the host: its JSON line, and the tar of the files it lists (empty when none). sync.ts unpacks it. */
+export function remoteBundle(host: Host, req: BundleRequest, timeoutMs = 30 * 60_000): { root: string; files: BundleFile[]; slot?: SlotStatus; tar: Buffer } {
+  const s = sshProgram();
+  const r = spawnSync(s.program, [...s.prefix, ...sshArgs(host), remoteCommand(remoteNode(host, REMOTE_TS, ['bundle']))], { input: JSON.stringify(req), windowsHide: true, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 * 1024 });
+  if (r.status !== 0) throw new Error(`remote.ts bundle on ${host.name} exited ${r.status ?? 'without a code'}: ${(r.stderr ?? Buffer.alloc(0)).toString('utf8').trim().split(/\r?\n/).slice(-1)[0] ?? ''}`);
+  const out = r.stdout as Buffer;
+  const nl = out.indexOf(10);
+  const head = JSON.parse(out.subarray(0, nl).toString('utf8'));
+  return { ...head, tar: out.subarray(nl + 1) };
+}
+
+export interface RemoteGateRun { exitCode: number; hostLost: boolean; remoteLog: string }
+
+/**
+ * Runs a filled gate script on the host's own queue and follows its log into `log` here. A dropped connection
+ * is followed again from the bytes already here; a host that stays unreachable for `lostAfterMs` (10 minutes)
+ * is lost (`hostLost`), which the kernel doesn't count against the stage's gate runs.
+ */
+export function runRemoteGate(host: Host, o: { job: string; script: string; lang?: 'sh' | 'bat'; stream?: string; priority?: number; minutes?: number; minFreeGB?: number; log: string; lostAfterMs?: number; retryMs?: number; say?: (line: string) => void }): RemoteGateRun {
+  fs.mkdirSync(path.dirname(o.log), { recursive: true });
+  fs.writeFileSync(o.log, '');
+  const minutes = o.minutes ?? 120;
+  const startArgs = [o.job, '--lang', o.lang ?? 'sh', '--stream', o.stream ?? 'master', '--priority', String(o.priority ?? 3), '--minutes', String(minutes), ...(o.minFreeGB ? ['--min-free-gb', String(o.minFreeGB)] : [])];
+  const lostAfter = o.lostAfterMs ?? 10 * 60_000;
+  let started: { id: string; log: string } | null = null;
+  let unreachableSince = 0;
+  const gone = (): boolean => {
+    if (!unreachableSince) unreachableSince = Date.now();
+    return Date.now() - unreachableSince > lostAfter;
+  };
+  for (;;) {
+    if (!started) {
+      const r = callRemote(host, 'gate', startArgs, { input: o.script, timeoutMs: 120_000 });
+      if (r.code === 0) started = JSON.parse(r.stdout.trim().split(/\r?\n/).slice(-1)[0]);
+      else if (r.code !== 255 && r.code !== 124) {
+        fs.appendFileSync(o.log, `The gate didn't start on ${host.name}: ${r.stderr.trim()}\n`);
+        return { exitCode: 1, hostLost: false, remoteLog: '' };
+      } else if (gone()) return { exitCode: 1, hostLost: true, remoteLog: '' };
+      else {
+        sleep(o.retryMs ?? 5_000);
+        continue;
+      }
+      unreachableSince = 0;
+      o.say?.(`  on ${host.name}: ${started!.log}`);
+    }
+    const out = fs.openSync(o.log, 'a');
+    let r: ReturnType<typeof spawnSync>;
+    try {
+      const s = sshProgram();
+      const args = remoteNode(host, REMOTE_TS, ['follow', started!.id, '--from', String(fs.statSync(o.log).size)]);
+      r = spawnSync(s.program, [...s.prefix, ...sshArgs(host), remoteCommand(args)], { stdio: ['ignore', out, 'pipe'], windowsHide: true, timeout: (minutes + 30) * 60_000, encoding: 'utf8' });
+    } finally {
+      fs.closeSync(out);
+    }
+    const err = String(r.stderr ?? '');
+    const exit = new RegExp(`${EXIT_MARK} (-?\\d+)`).exec(err);
+    if (exit) return { exitCode: Number(exit[1]), hostLost: false, remoteLog: started!.log };
+    if (err.includes(LOST_MARK)) {
+      fs.appendFileSync(o.log, `\nThe gate's runner on ${host.name} ended without an exit code (the host restarted?).\n`);
+      return { exitCode: 1, hostLost: false, remoteLog: started!.log };
+    }
+    // The connection dropped: follow again once the host answers, from what's here.
+    if (reachable(host)) unreachableSince = 0;
+    else if (gone()) return { exitCode: 1, hostLost: true, remoteLog: started!.log };
+    sleep(o.retryMs ?? 5_000);
+  }
+}
+
+const invoked = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename);
+if (invoked) void remoteMain(process.argv.slice(2)).then((code) => { process.exitCode = code; });
