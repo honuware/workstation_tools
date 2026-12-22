@@ -8,6 +8,12 @@ echo "STEP setup exit=$code"
 [ $code -ne 0 ] && exit 1
 
 rsync -a --exclude node_modules --exclude .venv --exclude .git /src/ /work/
+# The copy is made its own git repository, as a CI checkout is: the cloud tests read workstation_tools' own
+# commit (sync.ts pushTools), and a worktree's .git names a Windows path this container can't follow.
+cd /work && git init -q && git add -A && git -c user.name=gate -c user.email=gate@localhost commit -qm snapshot
+code=$?
+echo "STEP snapshot exit=$code"
+[ $code -ne 0 ] && exit 1
 cd /work/core
 npm ci --no-audit --no-fund > /tmp/npm_ci.log 2>&1
 code=$?
