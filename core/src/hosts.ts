@@ -1,0 +1,444 @@
+// Cloud slot hosts (agentic plan D9.2, D9.3, Phase 12; the cloud design §4.2, §4.9). Each host is a
+// vault note Hosts\cloud-<n>.md, kept by hand like the repo notes. This file reads them, maps paths
+// between this machine and a host (four folder pairs, built from the host's `root`), runs ssh to a
+// host, starts a stopped one through the AWS CLI, and sums what the hosts have cost against the cap.
+// What runs on a host is remote.ts; the `wst` forwarder is forward.ts.
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { listRepos } from './items.ts';
+import { now, stateDir, toolsDir, workVault, worktreeRoot } from './paths.ts';
+import { asBool, asList, asNumber, asString, readNote, readText, setProperties, sleep, writeText } from './vault.ts';
+
+export interface Host {
+  name: string;              // 'cloud-1'
+  ssh: string;               // the ~/.ssh/config alias, 'wst-cloud-1'
+  instance: string;          // EC2 instance id
+  region: string;            // 'us-west-2'
+  root: string;              // '/home/ubuntu'
+  slots: Map<string, string[]>; // repo -> letters
+  pricePerHour: number; diskPerMonth: number;
+  capUsd: number; capUntil: string; // shared cap: read from every host note; the sum of spent counts
+  use: 'when-local-full' | 'first' | 'off'; autoStart: boolean; idleStopMinutes: number;
+  /** The AWS CLI profile: `wst-cloud` unless the note says otherwise; never the production one. */
+  awsProfile: string;
+  /** When the cap's window starts (boot hours before it don't count). */
+  capFrom: string;
+  /** The day the host's disk was made: it costs by the day from then, running or not. */
+  diskSince: string;
+  /** Hours the host has run since cap_from, as `remote.ts hours` last said (recordHours). */
+  bootHours: number;
+  path: string;
+}
+
+export const HOSTS_FOLDER = 'Hosts';
+export const DEFAULT_PROFILE = 'wst-cloud';
+/** The production account's profile, and the AWS CLI's default (which could be it): never used for slots. */
+export const REFUSED_PROFILES = ['knottyyoga-deploy', 'default'];
+const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
+
+/** `knottyyoga=k`, `knottyyoga=k, server_components=k`, or a list of those: repo -> letters. */
+export function parseSlots(value: unknown): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const part of asList(value).flatMap((v) => v.split(/[,\s]+/)).filter(Boolean)) {
+    const [repo, letter] = part.split('=').map((s) => s.trim());
+    if (!repo || !letter) continue;
+    out.set(repo, [...(out.get(repo) ?? []), letter]);
+  }
+  return out;
+}
+
+function hostFrom(file: string): Host | null {
+  const note = readNote(file);
+  if (asString(note.props.fileClass) !== 'Host') return null;
+  const p = note.props;
+  const use = asString(p.use) || 'when-local-full';
+  return {
+    name: note.name,
+    ssh: asString(p.ssh),
+    instance: asString(p.instance),
+    region: asString(p.region) || 'us-west-2',
+    root: asString(p.root) || '/home/ubuntu',
+    slots: parseSlots(p.slots),
+    pricePerHour: asNumber(p.price_per_hour),
+    diskPerMonth: asNumber(p.disk_per_month),
+    capUsd: asNumber(p.cap_usd),
+    capUntil: asString(p.cap_until),
+    use: (['when-local-full', 'first', 'off'].includes(use) ? use : 'off') as Host['use'],
+    autoStart: p.auto_start === undefined ? true : asBool(p.auto_start),
+    idleStopMinutes: asNumber(p.idle_stop_minutes, 30),
+    awsProfile: asString(p.aws_profile) || DEFAULT_PROFILE,
+    capFrom: asString(p.cap_from),
+    diskSince: asString(p.disk_since),
+    bootHours: asNumber(p.boot_hours),
+    path: file,
+  };
+}
+
+/** Every host note in the work vault's Hosts folder, by name. */
+export function loadHosts(vault = workVault()): Host[] {
+  const dir = path.join(vault, HOSTS_FOLDER);
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).filter((f) => f.endsWith('.md')).sort()
+    .map((f) => hostFrom(path.join(dir, f))).filter((h): h is Host => !!h);
+}
+
+export function hostForSlot(repo: string, letter: string, hosts = loadHosts()): Host | undefined {
+  return hosts.find((h) => h.slots.get(repo)?.includes(letter));
+}
+
+export function isCloudSlot(repo: string, letter: string, hosts = loadHosts()): boolean {
+  return !!hostForSlot(repo, letter, hosts);
+}
+
+export function getHost(name: string, hosts = loadHosts()): Host {
+  const h = hosts.find((x) => x.name === name);
+  if (!h) throw new Error(`No host note called '${name}' in ${path.join(workVault(), HOSTS_FOLDER)}.`);
+  return h;
+}
+
+/**
+ * What's wrong with the host notes, one sentence each. A host with a problem is never used. A cloud
+ * letter may not be one this machine's slots or its merge slot use (state.ts mergeSlot: the letter
+ * after the most slots any repo has).
+ */
+export function hostProblems(hosts = loadHosts()): string[] {
+  const out: string[] = [];
+  const repos = listRepos();
+  const most = Math.max(1, ...repos.map((r) => r.slots || 0));
+  const reserved = LETTERS.slice(0, Math.min(most, 9) + 1);
+  const seen = new Map<string, string>();
+  for (const h of hosts) {
+    if (!h.ssh) out.push(`${h.name}: no ssh alias.`);
+    if (!/^([A-Za-z]:)?\//.test(h.root)) out.push(`${h.name}: root '${h.root}' isn't an absolute path on the host.`);
+    if (h.autoStart && !h.instance) out.push(`${h.name}: auto_start is on but there's no instance id.`);
+    if (REFUSED_PROFILES.includes(h.awsProfile.toLowerCase())) out.push(`${h.name}: aws_profile '${h.awsProfile}' is refused: the cloud slots use their own account's profile, ${DEFAULT_PROFILE}.`);
+    if (!h.slots.size) out.push(`${h.name}: no slots.`);
+    for (const [repo, letters] of h.slots) {
+      if (!repos.some((r) => r.name === repo)) out.push(`${h.name}: slots names ${repo}, which has no repo note.`);
+      for (const l of letters) {
+        if (l.length !== 1 || !LETTERS.includes(l)) out.push(`${h.name}: '${l}' isn't a slot letter (a to z).`);
+        else if (reserved.includes(l)) out.push(`${h.name}: ${repo} slot ${l} is one of this machine's (a to ${reserved.slice(-1)}, the last for merges).`);
+        const key = `${repo}:${l}`;
+        if (seen.has(key)) out.push(`${h.name}: ${repo} slot ${l} is also ${seen.get(key)}'s.`);
+        else seen.set(key, h.name);
+      }
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- the path map (design §4.2)
+
+export interface PathPair { local: string; remote: string; windows: boolean }
+
+const isWindowsPath = (p: string): boolean => /^[A-Za-z]:[\\/]/.test(p) || p.startsWith('\\\\');
+const trimEnd = (p: string): string => p.replace(/[\\/]+$/, '');
+/** The folder a path is in, whichever separators it uses (path.dirname on Linux doesn't know `\`). */
+const parentOf = (p: string): string => {
+  const t = trimEnd(p);
+  const at = Math.max(t.lastIndexOf('/'), t.lastIndexOf('\\'));
+  return at > 0 ? t.slice(0, at) : t;
+};
+
+/** The four folder pairs, longest local folder first: both vaults' folder, the state, the worktrees, workstation_tools. */
+export function pathPairs(host: Host): PathPair[] {
+  const r = trimEnd(host.root.replace(/\\/g, '/'));
+  return [
+    { local: parentOf(workVault()), remote: `${r}/Obsidian` },
+    { local: stateDir(), remote: `${r}/wst-state` },
+    { local: worktreeRoot(), remote: `${r}/wt` },
+    { local: toolsDir(), remote: `${r}/workstation_tools` },
+  ].map((p) => ({ local: trimEnd(p.local), remote: p.remote, windows: isWindowsPath(p.local) }))
+    .sort((a, b) => b.local.length - a.local.length);
+}
+
+/** The rest of `p` after the pair's local folder ('' for the folder itself, else starting with `/`), or null. */
+function underLocal(pair: PathPair, p: string): string | null {
+  const norm = (s: string): string => (pair.windows ? s.replace(/\\/g, '/').toLowerCase() : s);
+  const whole = norm(p);
+  const base = norm(pair.local);
+  if (whole === base) return '';
+  return whole.startsWith(base + '/') ? p.replace(/\\/g, '/').slice(pair.local.length) : null;
+}
+
+/** A path here as the host sees it. A path in none of the four folders comes back unchanged. */
+export function toRemote(host: Host, localPath: string): string {
+  for (const pair of pathPairs(host)) {
+    const rest = underLocal(pair, localPath);
+    if (rest !== null) return pair.remote + rest;
+  }
+  return localPath;
+}
+
+/** A path on the host as this machine sees it. A path in none of the four folders comes back unchanged. */
+export function toLocal(host: Host, remotePath: string): string {
+  const pairs = pathPairs(host).sort((a, b) => b.remote.length - a.remote.length);
+  for (const pair of pairs) {
+    if (remotePath !== pair.remote && !remotePath.startsWith(pair.remote + '/')) continue;
+    const rest = remotePath.slice(pair.remote.length);
+    return pair.local + (pair.windows ? rest.replace(/\//g, '\\') : rest);
+  }
+  return remotePath;
+}
+
+const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** A folder in running text: either separator, no name character on either side. */
+function folderPattern(folder: string, windows: boolean): RegExp {
+  const body = folder.split(/[\\/]+/).map(escapeRe).join('[\\\\/]+');
+  return new RegExp(`(?<![\\w.\\\\/-])${body}(?![\\w.-])`, windows ? 'gi' : 'g');
+}
+
+const STOPS = new Set(['"', "'", '`', '<', '>', '|', '*', '?', '\r', '\n']);
+
+/**
+ * How far a path runs after its folder in running text. Inside quotes, to the closing quote. Otherwise to the
+ * next space, and on over each space whose next word has a separator in it ("Agent Work\media\x"), unless that
+ * word starts a path of its own (a separator, a drive or an option).
+ */
+function pathEnd(text: string, from: number, quote: string): number {
+  if (quote) {
+    let i = from;
+    while (i < text.length && text[i] !== quote && text[i] !== '\n') i++;
+    return i;
+  }
+  const wordEnd = (i: number): number => {
+    while (i < text.length && !/\s/.test(text[i]) && !STOPS.has(text[i])) i++;
+    return i;
+  };
+  let end = wordEnd(from);
+  for (;;) {
+    let next = end;
+    while (next < text.length && text[next] === ' ') next++;
+    if (next === end || next >= text.length) return end;
+    const after = wordEnd(next);
+    const word = text.slice(next, after);
+    if (!/[\\/]/.test(word) || /^([\\/-]|[A-Za-z]:)/.test(word)) return end;
+    end = after;
+  }
+}
+
+/** Every path in the four folders inside `text`, mapped one way: forwarded output, argv, hook input, commands. */
+export function mapText(host: Host, text: string, direction: 'toRemote' | 'toLocal'): string {
+  const pairs = pathPairs(host);
+  const finders = pairs.map((pair) => ({ pair, re: direction === 'toRemote' ? folderPattern(pair.local, pair.windows) : folderPattern(pair.remote, false) }));
+  let out = '';
+  let at = 0;
+  for (;;) {
+    let best: { pair: PathPair; index: number; length: number } | null = null;
+    for (const f of finders) {
+      f.re.lastIndex = at;
+      const m = f.re.exec(text);
+      if (m && (!best || m.index < best.index || (m.index === best.index && m[0].length > best.length))) best = { pair: f.pair, index: m.index, length: m[0].length };
+    }
+    if (!best) return out + text.slice(at);
+    const start = best.index + best.length;
+    const quote = ['"', "'", '`'].includes(text[best.index - 1] ?? '') ? text[best.index - 1] : '';
+    const end = /[\\/]/.test(text[start] ?? '') ? pathEnd(text, start, quote) : start;
+    const rest = text.slice(start, end);
+    const mapped = direction === 'toRemote'
+      ? best.pair.remote + rest.replace(/\\/g, '/')
+      : best.pair.local + (best.pair.windows ? rest.replace(/\//g, '\\') : rest);
+    out += text.slice(at, best.index) + mapped;
+    at = end;
+  }
+}
+
+/** Every string in a JSON value mapped (the hook input on stdin: its `cwd`, `tool_input.command`, file paths). */
+export function mapJson(host: Host, value: unknown, direction: 'toRemote' | 'toLocal'): unknown {
+  if (typeof value === 'string') return mapText(host, value, direction);
+  if (Array.isArray(value)) return value.map((v) => mapJson(host, v, direction));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, mapJson(host, v, direction)]));
+  return value;
+}
+
+/** A prompt's values (Workflow.md § Placeholders) as the host sees them. */
+export function mapValues(host: Host, values: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(values).map(([k, v]) => [k, mapText(host, v, 'toRemote')]));
+}
+
+const PROMPT_FOLDERS = ['templates\\', 'prompts\\', 'settings\\', 'media\\', 'checks\\', 'packet\\', 'streams\\'];
+
+/**
+ * A cloud run's prompt (design 3.6.10): the prompts join placeholders with backslashes (`{vault}\media\{item}`).
+ * Inside each backticked span that names one of the host's folders, or starts with a workflow folder
+ * (`templates\…`), every backslash becomes `/`. Backticked regexes (`git\s+push`) name neither, so they stay.
+ */
+export function fixPromptPaths(host: Host, text: string): string {
+  const roots = pathPairs(host).map((p) => p.remote + '/');
+  return text.replace(/`([^`\n]+)`/g, (whole, span: string) => {
+    const names = roots.some((r) => span.includes(r)) || PROMPT_FOLDERS.some((f) => span.startsWith(f));
+    return names ? `\`${span.replace(/\\/g, '/')}\`` : whole;
+  });
+}
+
+// ---------------------------------------------------------------- ssh
+
+/** A program, or the stand-in a variable names for tests (as WST_CLAUDE: a .mjs, .js or .ts runs with node). */
+export function programFor(variable: string, fallback: string): { program: string; prefix: string[] } {
+  const fake = process.env[variable];
+  if (fake) return /\.(m?js|ts)$/.test(fake) ? { program: process.execPath, prefix: ['--no-warnings', '--experimental-strip-types', fake] } : { program: fake, prefix: [] };
+  return { program: fallback, prefix: [] };
+}
+
+/** The ssh program: WST_SSH (testing/fake-ssh.ts in the tests), else the system's ssh. */
+export const sshProgram = (): { program: string; prefix: string[] } => programFor('WST_SSH', 'ssh');
+
+/**
+ * ssh's options and the host's alias. The keep-alives notice a dead host within 2 minutes (15 s x 8): without
+ * them a half-open SSM connection hangs the runner for hours. BatchMode: nothing ever waits at a prompt. With
+ * `forwardPort`, the host's 127.0.0.1:<port> comes back to this machine's (the `wst` forwarder), and ssh gives
+ * up at once if it can't listen there.
+ */
+export function sshArgs(host: Host, o: { forwardPort?: number } = {}): string[] {
+  return [
+    '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=8', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=30',
+    ...(o.forwardPort ? ['-o', 'ExitOnForwardFailure=yes', '-R', `127.0.0.1:${o.forwardPort}:127.0.0.1:${o.forwardPort}`] : []),
+    host.ssh,
+  ];
+}
+
+/** One word for the host's shell: as it is when that's safe, else in single quotes. */
+export function shellQuote(word: string): string {
+  return /^[A-Za-z0-9_\-+=.,/:@%]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`;
+}
+
+/** The remote command as ssh sends it: the host's shell splits it back into exactly these words. */
+export const remoteCommand = (args: string[]): string => args.map(shellQuote).join(' ');
+
+/** node running one of workstation_tools' TypeScript files on the host (`core/src/remote.ts`, say). */
+export function remoteNode(host: Host, file: string, args: string[] = []): string[] {
+  return ['node', '--no-warnings', '--experimental-strip-types', `${trimEnd(host.root.replace(/\\/g, '/'))}/workstation_tools/${file}`, ...args];
+}
+
+export interface SshResult { code: number; stdout: string; stderr: string }
+
+/** Runs a command on the host and waits. Exit 255 is ssh's own: the host didn't answer, or the connection dropped. */
+export function ssh(host: Host, args: string[], opts: { input?: string; timeoutMs?: number; forwardPort?: number } = {}): SshResult {
+  const s = sshProgram();
+  const r = spawnSync(s.program, [...s.prefix, ...sshArgs(host, { forwardPort: opts.forwardPort }), remoteCommand(args)], {
+    input: opts.input ?? '', encoding: 'utf8', windowsHide: true, timeout: opts.timeoutMs ?? 300_000, maxBuffer: 256 * 1024 * 1024,
+  });
+  if (r.error && (r.error as NodeJS.ErrnoException).code === 'ETIMEDOUT') return { code: 124, stdout: r.stdout ?? '', stderr: `${r.stderr ?? ''}ssh to ${host.name} gave up after ${Math.round((opts.timeoutMs ?? 300_000) / 1000)} s.` };
+  if (r.error) return { code: 255, stdout: '', stderr: r.error.message };
+  return { code: r.status ?? 255, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
+}
+
+/**
+ * GIT_SSH_COMMAND for git's pushes to and fetches from the host's clone (sync.ts), so git goes through the same
+ * ssh, keep-alives and stand-in. git runs it through a shell, so the stand-in's paths are given with `/`.
+ */
+export function gitSshCommand(): string {
+  const s = sshProgram();
+  const q = (w: string): string => `"${w.replace(/\\/g, '/')}"`;
+  return [q(s.program), ...s.prefix.map(q), '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=8', '-o', 'BatchMode=yes'].join(' ');
+}
+
+/** Whether the host answers ssh now (a short `true`). */
+export function reachable(host: Host): boolean {
+  return ssh(host, ['true'], { timeoutMs: 60_000 }).code === 0;
+}
+
+// ---------------------------------------------------------------- starting a host (design §4.9)
+
+/** The AWS CLI: WST_AWS (testing/fake-aws.ts in the tests), else `aws`. */
+export const awsProgram = (): { program: string; prefix: string[] } => programFor('WST_AWS', 'aws');
+
+/**
+ * Runs the AWS CLI for a host, always with its own profile and region. The production profile is refused by
+ * name, and the environment's own AWS credentials and profile are dropped, so nothing here can reach the
+ * production account.
+ */
+export function aws(host: Host, args: string[], timeoutMs = 120_000): SshResult {
+  if (REFUSED_PROFILES.includes(host.awsProfile.toLowerCase())) throw new Error(`${host.name}: the AWS profile '${host.awsProfile}' is refused; the cloud slots use ${DEFAULT_PROFILE}, their own account.`);
+  const env = { ...process.env };
+  for (const k of ['AWS_PROFILE', 'AWS_DEFAULT_PROFILE', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN']) delete env[k];
+  const a = awsProgram();
+  const r = spawnSync(a.program, [...a.prefix, ...args, '--region', host.region, '--profile', host.awsProfile, '--output', 'json'], { encoding: 'utf8', windowsHide: true, timeout: timeoutMs, env });
+  if (r.error) return { code: 127, stdout: '', stderr: r.error.message };
+  return { code: r.status ?? 1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
+}
+
+/**
+ * Starts a stopped host and waits up to 5 minutes for ssh to answer. Nothing else on AWS: the host stops
+ * itself after its idle minutes (setup.sh's timer).
+ */
+export function startHost(host: Host, o: { waitMs?: number; pollMs?: number; say?: (line: string) => void } = {}): { ok: boolean; why: string } {
+  if (reachable(host)) return { ok: true, why: '' };
+  if (!host.autoStart) return { ok: false, why: `${host.name} doesn't answer, and auto_start is off in its note.` };
+  if (!host.instance) return { ok: false, why: `${host.name} has no instance id in its note.` };
+  o.say?.(`Starting ${host.name} (${host.instance}).`);
+  const r = aws(host, ['ec2', 'start-instances', '--instance-ids', host.instance]);
+  if (r.code !== 0) return { ok: false, why: `AWS wouldn't start ${host.name}: ${(r.stderr || r.stdout).trim().split(/\r?\n/)[0] ?? ''}` };
+  const deadline = Date.now() + (o.waitMs ?? 300_000);
+  for (;;) {
+    if (reachable(host)) return { ok: true, why: '' };
+    if (Date.now() > deadline) return { ok: false, why: `${host.name} was started but ssh didn't answer within ${Math.round((o.waitMs ?? 300_000) / 60_000)} minutes.` };
+    sleep(o.pollMs ?? 10_000);
+  }
+}
+
+// ---------------------------------------------------------------- the cap (design §4.9, plan OQ-44)
+
+const DAY_MS = 86_400_000;
+const dayStart = (d: string): Date => { const [y, m, day] = d.slice(0, 10).split('-').map(Number); return new Date(y, m - 1, day); };
+const dayEnd = (d: string): Date => new Date(dayStart(d).getTime() + DAY_MS - 1);
+
+/** One host's spend: its boot hours times its price, plus its disk by the day (each day begun counts). */
+export function hostSpent(host: Host, at: Date = now()): number {
+  let disk = 0;
+  if (host.diskSince && host.diskPerMonth) {
+    const end = host.capUntil ? Math.min(at.getTime(), dayEnd(host.capUntil).getTime()) : at.getTime();
+    const days = Math.max(0, Math.ceil((end - dayStart(host.diskSince).getTime()) / DAY_MS));
+    disk = days * host.diskPerMonth * 12 / 365;
+  }
+  return host.bootHours * host.pricePerHour + disk;
+}
+
+export function cloudSpent(at: Date = now(), hosts = loadHosts()): { usd: number; byHost: Record<string, number> } {
+  const byHost: Record<string, number> = {};
+  for (const h of hosts) byHost[h.name] = Math.round(hostSpent(h, at) * 100) / 100;
+  return { usd: Math.round(Object.values(byHost).reduce((a, b) => a + b, 0) * 100) / 100, byHost };
+}
+
+/**
+ * Whether a cloud slot may start: the hosts together are under the cap, before its last day. The cap and its
+ * last day are shared: the smallest cap_usd and earliest cap_until of the notes hold.
+ */
+export function underCap(at: Date = now(), hosts = loadHosts()): { ok: boolean; why?: string } {
+  if (!hosts.length) return { ok: false, why: `There are no host notes in ${HOSTS_FOLDER}.` };
+  const caps = hosts.map((h) => h.capUsd).filter((c) => c > 0);
+  const untils = hosts.map((h) => h.capUntil).filter(Boolean).sort();
+  if (!caps.length || !untils.length) return { ok: false, why: 'No host note sets cap_usd and cap_until, so no cloud slot starts.' };
+  const cap = Math.min(...caps);
+  const until = untils[0];
+  if (at > dayEnd(until)) return { ok: false, why: `The cloud cap ran until ${until}: set a new cap_until and cap_usd in the host notes to use the cloud slots again.` };
+  const spent = cloudSpent(at, hosts).usd;
+  if (spent >= cap) return { ok: false, why: `The cloud slots have spent about ${spent.toFixed(2)} USD of their ${cap} USD cap (to ${until}), so no cloud slot starts until the cap is raised in the host notes.` };
+  return { ok: true };
+}
+
+/** `wst hosts [--reach]`: each host, its slots and spend, the cap, and any problem in the notes. */
+export function hostsReport(o: { reach?: boolean } = {}): string[] {
+  const hosts = loadHosts();
+  if (!hosts.length) return [`No host notes in ${path.join(workVault(), HOSTS_FOLDER)}, so there are no cloud slots.`];
+  const spent = cloudSpent(now(), hosts);
+  const lines = hosts.map((h) => {
+    const slots = [...h.slots].map(([repo, letters]) => `${repo} ${letters.join(', ')}`).join('; ');
+    const answers = o.reach ? `; ${reachable(h) ? 'answers' : "doesn't answer"}` : '';
+    return `${h.name} (${h.ssh}): ${slots || 'no slots'}; use ${h.use}; auto_start ${h.autoStart ? 'on' : 'off'}; about ${spent.byHost[h.name].toFixed(2)} USD${answers}`;
+  });
+  const cap = underCap(now(), hosts);
+  lines.push(`Together about ${spent.usd.toFixed(2)} USD. ${cap.ok ? 'Under the cap: cloud slots may start.' : cap.why}`);
+  for (const p of hostProblems(hosts)) lines.push(`Problem: ${p}`);
+  return lines;
+}
+
+/** Writes what `remote.ts hours` said into the host note: its boot hours, when, and the spend they make. Under the caller's lock. */
+export function recordHours(host: Host, hours: number, at: Date = now()): Host {
+  const text = readText(host.path);
+  const next = { ...host, bootHours: Math.round(hours * 100) / 100 };
+  const stamp = new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
+  writeText(host.path, setProperties(text, { boot_hours: next.bootHours, hours_at: stamp, spent_usd: Math.round(hostSpent(next, at) * 100) / 100 }), text);
+  return next;
+}

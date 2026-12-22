@@ -27,7 +27,8 @@ import { fileURLToPath } from 'node:url';
 import { runToTheEnd } from './keep-alive.mts';
 
 export const MAILPIT_IMAGE = 'axllent/mailpit:v1.34.1';
-export const SLOT_LETTERS = 'abcdefghij';
+// a to j are this machine's slots; k to z are cloud slots' (Hosts\cloud-<n>.md), whose walkthroughs run there.
+export const SLOT_LETTERS = 'abcdefghijklmnopqrstuvwxyz';
 export const MAIL_HOST = '127.0.0.1';
 export const SMTP_BASE = 21025;
 export const WEB_BASE = 28025;
@@ -35,10 +36,10 @@ export const PLACEHOLDER_MAIL_PASSWORD = 'scratch-not-a-real-password';
 
 export interface MailPorts { smtp: number; web: number }
 
-/** A slot letter's Mailpit ports (D1). Throws for anything but a to j: your own checkout has no Mailpit. */
+/** A slot letter's Mailpit ports (D1). Throws for anything but a to z: your own checkout has no Mailpit. */
 export function mailPorts(slot: string): MailPorts {
   const index = SLOT_LETTERS.indexOf(slot);
-  if (slot.length !== 1 || index < 0) throw new Error(`A slot is a letter a to j, not '${slot}'.`);
+  if (slot.length !== 1 || index < 0) throw new Error(`A slot is a letter a to z, not '${slot}'.`);
   return { smtp: SMTP_BASE + 100 * (index + 1), web: WEB_BASE + 100 * (index + 1) };
 }
 

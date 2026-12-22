@@ -21,10 +21,10 @@ import { checksFromEnvironment } from '../checks/env.mts';
 test('each slot gets its own mail ports, as D1 lists them: a is 21125 and 28125, b is 21225 and 28225', () => {
   assert.deepEqual(mailPorts('a'), { smtp: 21125, web: 28125 });
   assert.deepEqual(mailPorts('b'), { smtp: 21225, web: 28225 });
-  assert.throws(() => mailPorts(''), /a letter a to j/);
-  assert.throws(() => mailPorts('ab'), /a letter a to j/);
-  const all = 'abcdefghij'.split('').flatMap((s) => [mailPorts(s).smtp, mailPorts(s).web]);
-  assert.equal(new Set(all).size, 20);
+  assert.throws(() => mailPorts(''), /a letter a to z/);
+  assert.throws(() => mailPorts('ab'), /a letter a to z/);
+  const all = 'abcdefghijklmnopqrstuvwxyz'.split('').flatMap((s) => [mailPorts(s).smtp, mailPorts(s).web]);
+  assert.equal(new Set(all).size, 52);
   // Nothing collides with a server (18080 + 100 a slot), ng serve (4200 + 10) or your own checkout.
   for (const port of all) assert.ok(![18080, 18180, 18280, 18081, 4200, 4300, 4210, 4310, 5400].includes(port));
 });
@@ -32,7 +32,7 @@ test('each slot gets its own mail ports, as D1 lists them: a is 21125 and 28125,
 test('no mail port is in a range Windows can reserve: this machine\'s dynamic range (1024 to 15000) or Windows\' default (49152 up)', () => {
   // Hyper-V reserves blocks of 100 from the dynamic range at boot; on 12/11 that took 1031-1530 and 7904-8503,
   // which held the old ports (1125, 8125, ...).
-  for (const s of 'abcdefghij') {
+  for (const s of 'abcdefghijklmnopqrstuvwxyz') {
     for (const port of [mailPorts(s).smtp, mailPorts(s).web]) assert.ok(port > 15000 && port < 49152, `${s}: ${port}`);
   }
 });

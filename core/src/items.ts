@@ -153,10 +153,13 @@ export interface SlotPlace {
   database: string;
 }
 
-/** Workflow.md § Slots and ports: slot a is index 1, b is 2. */
+/**
+ * Workflow.md § Slots and ports: slot a is index 1, b is 2. This machine's slots and its merge slot are a to j;
+ * k to z are cloud slots' letters (Hosts\cloud-<n>.md), each with its shadow folder here.
+ */
 export function slotPlace(repo: Repo, slot: string): SlotPlace {
-  const index = 'abcdefghij'.indexOf(slot) + 1;
-  if (slot.length !== 1 || index < 1) throw new VaultError(`A slot is a letter a to j, not '${slot}'.`);
+  const index = 'abcdefghijklmnopqrstuvwxyz'.indexOf(slot) + 1;
+  if (slot.length !== 1 || index < 1) throw new VaultError(`A slot is a letter a to z, not '${slot}'.`);
   const plus = (base: number, step: number): number => (base ? base + step * index : 0);
   return {
     slot,
