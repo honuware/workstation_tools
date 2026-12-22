@@ -579,7 +579,13 @@ export function dispatchAgent(args: Args): string[] {
       // VAMP 26 and VAMP 12, both signed off), and then builds on the other.
       const open = stackable.filter((d) => !!revParse(repo.folder, `refs/heads/${prop(d, 'branch')}`) && !isAncestor(repo.folder, `refs/heads/${prop(d, 'branch')}`, `refs/heads/${repo.main}`));
       if (open.length > 1) throw new Refusal(`${item.name} waits for ${open.map((d) => d.name).join(' or ')} to merge: it builds on two unmerged branches (${open.map((d) => prop(d, 'branch')).join(', ')}), and a branch has one base.`);
-      const stackedOn = open[0] ?? stackable[0];
+      // One merged and at its CI, its merge commit in the main branch, isn't built on: the merge deletes its branch
+      // (12/22, VAMP 21 on VAMP 12, with VAMP 26 completed), and the main branch has it.
+      const mergedIn = (d: Item): boolean => {
+        const m = prop(d, 'merge_commit');
+        return !!m && !!revParse(repo.folder, m) && isAncestor(repo.folder, m, `refs/heads/${repo.main}`);
+      };
+      const stackedOn = open[0] ?? stackable.find((d) => !mergedIn(d));
       // The dispatcher names the base (R5); without it, the one unmerged item it depends on, else the main branch.
       // Named, it must be that item's branch: built on the main branch, the item has none of what it builds on, and
       // its build can't change base (12/21, VAMP 26 started on master while VAMP 13, its base, was still in review).

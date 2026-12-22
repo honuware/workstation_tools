@@ -1233,6 +1233,26 @@ describe('findings (C6)', () => {
     expect(item(upper).props).toMatchObject({ stage: 'build', base: 'claude/ky/beta-2' });
   });
 
+  it('builds on the main branch once both its same-repo items have merged, one still at its CI with its branch deleted (12/22, VAMP 21)', () => {
+    for (const b of ['claude/ky/beta-1', 'claude/ky/beta-2']) {
+      w.git(w.repo, 'checkout', '--quiet', '-b', b, 'master');
+      w.commit(w.repo, `${b.slice(-6)}.txt`, 'x\n', `The ${b} item`);
+    }
+    w.git(w.repo, 'checkout', '--quiet', 'master');
+    w.git(w.repo, 'merge', '--quiet', '--no-ff', '-m', 'Beta 1', 'claude/ky/beta-1');
+    w.git(w.repo, 'merge', '--quiet', '--no-ff', '-m', 'Beta 2', 'claude/ky/beta-2');
+    const merge2 = w.git(w.repo, 'rev-parse', 'HEAD').trim();
+    w.git(w.repo, 'branch', '--quiet', '-D', 'claude/ky/beta-2');
+    const one = task('Beta 1');
+    const two = task('Beta 2');
+    const upper = task('Beta 3', '--depends-on', one, '--depends-on', two);
+    const set = (n: string, v: Record<string, unknown>): void => withLock(() => writeText(item(n).path, setProperties(fs.readFileSync(item(n).path, 'utf8'), v as never)));
+    set(one, { status: 'completed', branch: 'claude/ky/beta-1', slot: '', holds: [] });
+    set(two, { status: 'active', stage: 'ci', stage_state: 'pending', signed_off: true, branch: 'claude/ky/beta-2', merge_commit: merge2, pushed_commit: merge2, slot: '', holds: [] });
+    dispatchAgent(args(upper, '--no-start'));
+    expect(item(upper).props).toMatchObject({ stage: 'build', base: 'master' });
+  });
+
   it("refuses 'waits for Mason' for a signed-off item with nothing open: it's the merge's (12/21, VAMP 26)", () => {
     const name = task('Beta 1');
     const set = (v: Record<string, unknown>): void => withLock(() => writeText(item(name).path, setProperties(fs.readFileSync(item(name).path, 'utf8'), v as never)));
