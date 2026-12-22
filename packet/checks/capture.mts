@@ -95,6 +95,14 @@ export interface ShotRequest {
   slowPhone?: boolean;
 }
 
+/** The document types the page checks are for. A picture or PDF the browser opens on its own isn't a page of the site. */
+const WEB_PAGE_TYPES = new Set(['text/html', 'application/xhtml+xml']);
+
+/** The finding a shot of something other than a web page gets instead of the page checks. */
+export function notAWebPageFinding(contentType: string): Finding {
+  return { source: 'layout', kind: 'not-a-web-page', severity: 'info', detail: `not a web page (${contentType}): checks skipped` };
+}
+
 export async function defaultSettle(page: any): Promise<void> {
   await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => undefined);
   await page.evaluate(() => (document as any).fonts?.ready).catch(() => undefined);
@@ -170,17 +178,22 @@ export async function createChecks(options: ChecksOptions) {
       await settle(page);
 
       const findings: Finding[] = [];
-      if (layoutSource) {
+      // A bare picture (the browser's own image page) has no language, no alt text and no layout of the site's: only the screenshot and the error watch.
+      const contentType: string = await page.evaluate(() => document.contentType).catch(() => 'text/html');
+      const webPage = WEB_PAGE_TYPES.has(contentType);
+      if (!webPage) {
+        findings.push(notAWebPageFinding(contentType));
+      } else if (layoutSource) {
         const minTap = await page.evaluate(touchTargetMin);
         const layout = await runLayoutChecks(page, layoutSource, { minTapTarget: minTap, minInputFontPx: 16, checkInputFont: size.isPhone, ignore: [] });
         findings.push(...layout.findings.filter((f) => size.hasTouch || f.kind !== 'tap-target'));
       } else {
         findings.push(...await sidewaysFinding(page));
       }
-      if (options.axe !== false && options.uiFolder) findings.push(...await runAxe(page, options.uiFolder));
+      if (webPage && options.axe !== false && options.uiFolder) findings.push(...await runAxe(page, options.uiFolder));
 
-      const labels: string[] = await page.evaluate(visibleLabels);
-      if (size.isPhone) {
+      const labels: string[] = webPage ? await page.evaluate(visibleLabels) : [];
+      if (webPage && size.isPhone) {
         findings.push(...await coveredFindings(page));
         const shift = await layoutShiftFinding(page);
         if (shift) findings.push(shift);
@@ -193,7 +206,7 @@ export async function createChecks(options: ChecksOptions) {
       let platform: Finding[] | undefined;
       if (size.name === 'desktop' && engine === 'chromium') {
         text = await visibleText(page);
-        platform = await platformOnPage(page);
+        platform = webPage ? await platformOnPage(page) : [];
       }
 
       const folder = join(options.out, 'captures', request.stepKey);
@@ -205,11 +218,11 @@ export async function createChecks(options: ChecksOptions) {
       });
       writeFileSync(join(folder, `${capture.id}.marks.json`), JSON.stringify(marks, null, 1));
 
-      if (options.layoutlens !== false && size.name === 'desktop' && engine === 'chromium') {
+      if (webPage && options.layoutlens !== false && size.name === 'desktop' && engine === 'chromium') {
         findings.push(...await runLayoutlens(page, join(folder, 'layoutlens'), capture.id));
       }
       // Last, because it focuses a field and cuts the window to half height (and puts it back).
-      if (size.isPhone) findings.push(...await keyboardFindings(page, size.width, size.height));
+      if (webPage && size.isPhone) findings.push(...await keyboardFindings(page, size.width, size.height));
       findings.push(...watch.findings());
       const marked = applyExpected(findings, request.expected);
 
@@ -254,10 +267,12 @@ export async function createChecks(options: ChecksOptions) {
       // The desktop capture goes first: the phones are compared with what it shows.
       const ordered = [...matrix].sort((a, b) => Number(b.size.name === 'desktop' && b.engine === 'chromium') - Number(a.size.name === 'desktop' && a.engine === 'chromium'));
       const results = new Map<string, CaptureResult>();
+      let webPage = true;
       for (const capture of ordered) {
         const { result, labels, text, platform } = await runCapture(capture, request, storageState, url, desktopLabels);
         if (capture.size.name === 'desktop' && capture.engine === 'chromium') {
           desktopLabels.value = labels;
+          webPage = !result.findings.some((f) => f.kind === 'not-a-web-page');
           if (platform) (into.platform ??= []).push(...applyExpected(platform, request.expected).findings);
           if (text !== undefined) {
             const textFile = `captures/${request.stepKey}/text.txt`;
@@ -270,7 +285,7 @@ export async function createChecks(options: ChecksOptions) {
       for (const capture of matrix) into.captures.push(results.get(capture.id)!);
 
       const p = options.platform;
-      if (p?.keyboard) {
+      if (webPage && p?.keyboard) {
         // A desktop-sized copy: the Tab-through and the ARIA snapshot (what a screen reader is told).
         const desktop = sizes.find((s) => s.name === 'desktop') ?? { width: 1280, height: 800 };
         await withCopy(request, storageState, url, { viewport: { width: desktop.width, height: desktop.height } }, async (page) => {
@@ -282,7 +297,7 @@ export async function createChecks(options: ChecksOptions) {
           (into.platform ??= []).push(...applyExpected(found, request.expected).findings);
         });
       }
-      if (p?.text200) {
+      if (webPage && p?.text200) {
         const found = await withCopy(request, storageState, url, { viewport: { width: TEXT_ZOOM_WIDTH, height: TEXT_ZOOM_HEIGHT }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, (page) => runTextZoomCheck(page, { layoutSource }));
         (into.platform ??= []).push(...applyExpected(found, request.expected).findings);
       }
@@ -306,7 +321,7 @@ export async function createChecks(options: ChecksOptions) {
           into.emails.push(e);
         }
       }
-      if (request.slowPhone) {
+      if (webPage && request.slowPhone) {
         const slow = await runSlowPhone(options.chromium, request.page, url, { settle });
         into.slowPhone.push(...applyExpected(slow, request.expected).findings);
       }

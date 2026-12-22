@@ -18,6 +18,8 @@ import { runAriaCheck, runKeyboardCheck } from '../checks/keyboard.mts';
 import { runTextZoomCheck, sidewaysFinding } from '../checks/text-size.mts';
 import { compareLocaleText, scanDateText } from '../checks/locale.mts';
 import { startWalkthrough } from '../walkthrough-kit.mjs';
+import { createChecks } from '../checks/capture.mts';
+import { createServer } from 'node:http';
 
 // A clock that starts at noon and runs on, so these tests pass at any hour (a walkthrough won't start near midnight).
 const fromNoon = () => { const started = Date.now(); return () => new Date(2026, 11, 8, 12).getTime() + Date.now() - started; };
@@ -189,6 +191,47 @@ test('in the kit: the site-wide checks run at each step, reach the step\'s line,
     // A step that failed leaves the kit's browser open, and an open browser keeps this process running.
     await open?.finish().catch(() => undefined);
     await site.close();
+    rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test('a bare picture the step opens gets one info finding and none of the page checks; a web page showing the same picture still gets them', { skip: missing, timeout: 120000 }, async () => {
+  const { chromium } = await import(pathToFileURL(playwrightFile).href);
+  // A 1x1 PNG, and a page that shows it with no language and no alt text.
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const server = createServer((req, res) => {
+    if (req.url === '/icon.png') { res.writeHead(200, { 'content-type': 'image/png' }); res.end(png); return; }
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end('<!doctype html><html><head><title>Icon</title></head><body><img src="/icon.png"></body></html>');
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const origin = `http://127.0.0.1:${(server.address() as any).port}`;
+  const out = mkdtempSync(join(tmpdir(), 'bare-image-'));
+  const browser = await chromium.launch();
+  const sizes = (await loadSizes(ui)).filter((s) => s.name === 'desktop' || s.isPhone).slice(0, 2).map((s) => ({ ...s, webkit: false }));
+  const checks = await createChecks({ out, chromium, uiFolder: ui, sizes, layoutlens: false });
+  try {
+    const shoot = async (path: string, stepKey: string) => {
+      const page = await (await browser.newContext()).newPage();
+      await page.goto(`${origin}${path}`);
+      const into: any = { captures: [], emails: [], slowPhone: [], live: [], unused: [] };
+      await checks.checkShot({ page, stepId: stepKey, stepKey }, into);
+      return into.captures.flatMap((c: any) => c.findings);
+    };
+    const bare = await shoot('/icon.png', 'E1');
+    assert.ok(bare.length > 0);
+    for (const f of bare) {
+      assert.equal(f.kind, 'not-a-web-page', JSON.stringify(f));
+      assert.equal(f.severity, 'info');
+      assert.equal(f.detail, 'not a web page (image/png): checks skipped');
+    }
+    const page = await shoot('/', 'E2');
+    assert.ok(page.some((f: any) => f.source === 'axe' && f.kind === 'image-alt'), JSON.stringify(page));
+    assert.ok(!page.some((f: any) => f.kind === 'not-a-web-page'));
+  } finally {
+    await checks.close();
+    await browser.close();
+    server.close();
     rmSync(out, { recursive: true, force: true });
   }
 });
