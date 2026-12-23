@@ -152,7 +152,7 @@ A claim is a name an item holds. `claim` refuses a name another unfinished item 
 | Claim | Taken by | Refused when | Released |
 |---|---|---|---|
 | `slot:{slot}` | `dispatchAgent` | another item holds it | at any closer that leaves the item holding no slot (`Workflow.md` § Transitions), or `release` |
-| `hot:{repo}:{file}` | `dispatchAgent`, one per `hot_files` entry | another item holds it, unless both have the file in `append_only`, or one is built on the other (in its `depends_on`, directly or through others) | with the slot |
+| `hot:{repo}:{file}` | `dispatchAgent`, one per `hot_files` entry | another item holds it, unless this is a merge (signed-off work goes first, 12/23: it takes only the free ones), both have the file in `append_only`, or one is built on the other (in its `depends_on`, directly or through others) | with the slot |
 | `hot:{repo}:everything` | `dispatchAgent`, for `hot_files: everything` | any other item holds any `hot:{repo}:…` | with the slot |
 | `migration:{repo}:{nnnn}` | the build stage, `wst claim migration:{repo}:{nnnn}` | another item holds that number, or it's not above the highest number on `{main}` | made permanent at the merge; freed if the item is dropped |
 | `merge:{repo}` | `submitMerge` (by every item of a merge batch) | another item holds it and its push is red or blocked (one whose CI is still running doesn't hold the next merge, 12/18) | at `submitCi --state green`; held while red |

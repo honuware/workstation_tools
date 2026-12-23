@@ -88,9 +88,8 @@ function listPlaces(): Map<string, number> {
 /**
  * Why `c` can't merge now beside the batch so far, by the test the line uses for a merge (dispatchAgent's), less
  * the one-at-a-time rule the batch replaces; or ''. What it's built on has completed or is earlier in the batch.
- * `mayClaim` is dispatchAgent's hot-file test against the items outside the batch.
  */
-export function joinRefusal(c: Item, batch: Item[], items: Item[], mayClaim: (c: Item) => string): string {
+export function joinRefusal(c: Item, batch: Item[], items: Item[]): string {
   const lead = batch[0];
   if (linkTarget(c.props.repo) !== linkTarget(lead.props.repo)) return 'another repo';
   if (prop(c, 'status') !== 'for-you') return `it's ${prop(c, 'status')}`;
@@ -108,8 +107,7 @@ export function joinRefusal(c: Item, batch: Item[], items: Item[], mayClaim: (c:
   }
   const names = new Set(batch.map((b) => b.name));
   const waits = [...dependenciesOf(c.name, items)].filter((d) => !names.has(d) && prop(items.find((i) => i.name === d) ?? { props: {} }, 'status') !== 'completed');
-  if (waits.length) return `it merges after ${waits.join(', ')}`;
-  return mayClaim(c);
+  return waits.length ? `it merges after ${waits.join(', ')}` : '';
 }
 
 /**
@@ -118,7 +116,7 @@ export function joinRefusal(c: Item, batch: Item[], items: Item[], mayClaim: (c:
  * Each pass takes the first that may join and starts again, so an item stacked on one just taken joins after it.
  * None when the lead merges alone, or the setting is 1.
  */
-export function pickBatch(lead: Item, items: Item[], mayClaim: (c: Item) => string): Item[] {
+export function pickBatch(lead: Item, items: Item[]): Item[] {
   const limit = budget(loadWorkflow(), 'merge_batch_size');
   if (limit <= 1 || mergesAlone(lead)) return [lead];
   const batch = [lead];
@@ -126,7 +124,7 @@ export function pickBatch(lead: Item, items: Item[], mayClaim: (c: Item) => stri
   for (let added = true; added && batch.length < limit;) {
     added = false;
     for (const c of candidates) {
-      if (batch.includes(c) || joinRefusal(c, batch, items, mayClaim)) continue;
+      if (batch.includes(c) || joinRefusal(c, batch, items)) continue;
       batch.push(c);
       added = true;
       break;

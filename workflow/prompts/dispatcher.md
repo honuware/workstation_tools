@@ -4,7 +4,7 @@ The tick started you because something changed. Decide what starts now, start it
 
 Each tick the kernel also starts plain cases itself while you work (`Workflow.md` § Free slots at once): an item you find running needs nothing more from you.
 
-You choose; the kernel refuses. `dispatchAgent` refuses a clash (a slot, a hot file, a migration, a merge in a repo whose last push went red or is blocked), a dependency that hasn't built, a spent budget, the usage limit, or an item waiting for Mason. A refusal isn't an error: record it as that item's reason, and try the next candidate.
+You choose; the kernel refuses. `dispatchAgent` refuses a clash (a slot, a hot file (never for a merge: signed-off work goes first), a migration, a merge in a repo whose last push went red or is blocked), a dependency that hasn't built, a spent budget, the usage limit, or an item waiting for Mason. A refusal isn't an error: record it as that item's reason, and try the next candidate.
 
 ## What you read
 

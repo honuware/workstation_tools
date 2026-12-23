@@ -97,6 +97,24 @@ describe('picking a merge batch', () => {
     expect(prompt).toMatch(/1\. \*\*Beta 1\*\*.*`claude\/ky\/beta-1`[\s\S]*2\. \*\*Beta 4\*\*[\s\S]*3\. \*\*Beta 3\*\*[\s\S]*4\. \*\*Beta 2\*\*: branch `claude\/ky\/beta-2`; note `[^`]*Beta 2\.md`; plan `[^`]*Plan\.md`, phase \*\*7\.9\*\*/);
   });
 
+  it('merges what is signed off though an unfinished item holds its hot files, and takes only the free ones (Mason, 12/23)', () => {
+    batchSize(10);
+    const files = { hot_files: ['main.cpp', 'free.cpp'] };
+    writeItemNote(w, 'Building', { status: 'active', stage: 'build', stage_state: 'running', slot: 'a', branch: 'claude/ky/building', hot_files: ['main.cpp'], holds: ['slot:a', 'hot:app:main.cpp'] }, 'Active');
+    signed('Beta 1', files);
+    signed('Beta 2', { hot_files: ['main.cpp'] });
+    signed('Sweep', { hot_files: ['everything'] });
+    expect(dispatchAgent(args('Beta 1', '--no-start'))[0]).toMatch(/with Beta 2, Sweep in its batch/);
+    expect(list(item('Beta 1'), 'holds')).toEqual(['slot:c', 'hot:app:free.cpp']);
+    for (const name of ['Beta 2', 'Sweep']) expect(list(item(name), 'holds'), name).toEqual([]);
+    expect(list(item('Building'), 'holds')).toEqual(['slot:a', 'hot:app:main.cpp']);
+    // Anything but a merge is still refused, on the merge's file too.
+    for (const f of ['main.cpp', 'free.cpp']) {
+      writeItemNote(w, `New ${f}`, { status: 'queued', hot_files: [f] });
+      expect(() => dispatchAgent(args(`New ${f}`, '--no-start')), f).toThrow(new RegExp(`holds the hot file ${f}`));
+    }
+  });
+
   it('merges one item alone at a setting of 1, exactly as before', () => {
     batchSize(1);
     signed('Beta 1');

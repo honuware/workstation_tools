@@ -160,6 +160,18 @@ export function hotClaims(item: Item, repo: Repo, items: Item[]): string[] {
 }
 
 /**
+ * The hot-file claims a merge takes: those no other item holds, and it is never refused one. What Mason signed off
+ * goes first (Mason, 12/23: "prioritize signed off work"): VAMP 29 and the five signed-off fixes built on it waited
+ * behind one unfinished item after another that held a file of its. The unfinished one meets the change at its own merge.
+ */
+export function mergeClaims(item: Item, repo: Repo, items: Item[]): string[] {
+  const own = `hot:${repo.name}:`;
+  const held = new Set(items.filter((i) => i.name !== item.name && !FINISHED.has(prop(i, 'status'))).flatMap((i) => holds(i).filter((c) => c.startsWith(own))));
+  if (held.has(`${own}everything`)) return [];
+  return list(item, 'hot_files').map((f) => `${own}${f}`).filter((c) => !held.has(c) && !(c === `${own}everything` && held.size));
+}
+
+/**
  * A blocked merge that's already on the main branch here and not on the remote's. One made on top of it carries its
  * commits, and push.ts pushes an item's own only (12/17: VAMP 6 started on VAMP 2's, whose push a check had refused).
  */
@@ -727,7 +739,7 @@ export function dispatchAgent(args: Args): string[] {
     if (def.needsSlot) {
       // Hot files before slots: a hot-file clash outlasts a slot coming free, so it is the reason worth
       // reporting (scenario 12, safety run of 12/12: both slots were full, and "waits for a slot" hid it).
-      const hot = hotClaims(item, repo, items);
+      const hot = plan.stage === 'merge' ? mergeClaims(item, repo, items) : hotClaims(item, repo, items);
       const coDev = !!library || !!prop(item, 'honuware_branch') || !!flag(args, 'honuware-branch');
       slot = chooseSlot(item, repo, flag(args, 'slot'), items, plan.stage, coDev);
       if (plan.stage !== 'merge' || slot !== mergeSlot(repo)) checkTurn(item, repo, items, hostForSlot(repo.name, slot) ? cloudLetters(repo) : []);
@@ -803,14 +815,7 @@ export function dispatchAgent(args: Args): string[] {
     // By its merge the library half is merged, and the merge stage moves the app's pin to it.
     if (plan.stage === 'merge') values.honuware_branch = '';
     // A merge batch (OQ-45): the other items of the repo that may merge now join this one's session, up to the setting.
-    const batch = plan.stage === 'merge' ? pickBatch(item, items, (c) => {
-      try {
-        hotClaims(c, repo, items);
-        return '';
-      } catch (e) {
-        return (e as Error).message;
-      }
-    }) : [item];
+    const batch = plan.stage === 'merge' ? pickBatch(item, items) : [item];
     const companions = batch.slice(1);
     const batchNames = batch.map((b) => b.name);
     if (companions.length) {
@@ -819,7 +824,7 @@ export function dispatchAgent(args: Args): string[] {
     } else if (list(item, 'merge_batch').length) values.merge_batch = [];
     const companionValues = (c: Item): Record<string, PropertyValue> => ({
       ...STAGE_BUDGETS, status: 'active', stage: 'merge', stage_state: 'running', merge_batch: batchNames, honuware_branch: '', slot: '',
-      waiting: '', waiting_since: '', blocked_reason: '', not_before: '', holds: [...holds(c).filter((h) => !h.startsWith('slot:') && !h.startsWith('hot:')), ...hotClaims(c, repo, items)],
+      waiting: '', waiting_since: '', blocked_reason: '', not_before: '', holds: [...holds(c).filter((h) => !h.startsWith('slot:') && !h.startsWith('hot:')), ...mergeClaims(c, repo, items)],
     });
     const inBatch = companions.length ? ` with ${companions.map((c) => c.name).join(', ')} in its batch` : '';
 
