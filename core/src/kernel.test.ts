@@ -1762,6 +1762,41 @@ describe('the next stage at once (Mason, 12/18)', () => {
     writeItemNote(w, name, { status: 'for-you', stage: 'design', stage_state: 'done', signed_off: true, base: 'master', base_commit, branch, ...props }, 'For you');
   }
 
+  it('goes on with an item built on another branch, and restacks it itself once that branch moves or merges (12/23)', async () => {
+    const { baseNeeds, chainable, startRestacks } = await import('./tick.ts');
+    const names = (): string[] => chainable(listItems()).map((i) => i.name);
+    signed('Beta 1', { signed_off: false });
+    const under = prop(item('Beta 1'), 'branch');
+    const tip = (b: string): string => w.git(w.repo, 'rev-parse', b);
+    w.git(w.repo, 'checkout', '--quiet', '-b', 'claude/ky/beta-2', under);
+    const first = w.commit(w.repo, 'two.txt', 'two\n', 'Two');
+    w.git(w.repo, 'checkout', '--quiet', 'master');
+    writeItemNote(w, 'Beta 2', { status: 'active', stage: 'review', stage_state: 'pending', slot: 'a', holds: ['slot:a'], branch: 'claude/ky/beta-2', base: under, base_commit: tip(under), depends_on: ['[[Beta 1]]'] }, 'Active');
+    expect(tip('claude/ky/beta-2')).toBe(first);
+    // Its base hasn't moved: nothing to wait for.
+    expect([names(), startRestacks(true)]).toEqual([['Beta 2'], []]);
+    // One on top of it is as settled as it is.
+    writeItemNote(w, 'Beta 3', { status: 'active', stage: 'fix', stage_state: 'pending', slot: 'b', holds: ['slot:b'], branch: 'claude/ky/beta-3', base: 'claude/ky/beta-2', base_commit: first, depends_on: ['[[Beta 2]]'] }, 'Active');
+    w.git(w.repo, 'branch', 'claude/ky/beta-3', first);
+    expect(names().sort()).toEqual(['Beta 2', 'Beta 3']);
+    // Its base has a new commit: it is restacked, and the one above it waits for that.
+    w.git(w.repo, 'checkout', '--quiet', under);
+    w.commit(w.repo, 'more.txt', 'more\n', 'More');
+    w.git(w.repo, 'checkout', '--quiet', 'master');
+    expect([names(), startRestacks(true)]).toEqual([[], [`would restack Beta 2 onto ${under}`]]);
+    expect(baseNeeds(item('Beta 3'), listItems())).toBe('waits');
+    // Not while the base's own stage is still adding to it.
+    writeItem(item('Beta 1'), { status: 'active', stage: 'fix', stage_state: 'running' });
+    expect([names(), startRestacks(true)]).toEqual([[], []]);
+    // The base has merged: onto the main branch.
+    w.git(w.repo, 'merge', '--quiet', '--no-edit', under);
+    writeItem(item('Beta 1'), { status: 'completed', stage: 'ci', stage_state: 'done' });
+    await withSettingOff('kernel_fills_slots', () => expect(startRestacks()).toEqual([]));
+    expect(startRestacks()).toEqual(["Beta 2's restack onto master started"]);
+    expect(item('Beta 2').props).toMatchObject({ stage: 'restack', stage_state: 'running', resume_stage: 'review', base: 'master', slot: 'a' });
+    expect([names(), startRestacks()]).toEqual([[], []]);
+  });
+
   it("starts a repo's next merge itself, past one that is refused, one at a time (12/23: nine waited for the dispatcher)", async () => {
     const { startMerges } = await import('./tick.ts');
     w = makeWorld({ gates: 'app-item' });

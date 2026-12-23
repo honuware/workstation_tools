@@ -474,13 +474,70 @@ function writeTick(s: TickState): void {
 
 // ---------------------------------------------------------------- the next stage at once
 
+/**
+ * What an item needs of the branch it's built on (dispatcher.R3): `fresh`, nothing; a base and its tip, a restack onto
+ * them; `waits`, something under it is restacked or finished first, or it isn't plain enough to tell here.
+ */
+export function baseNeeds(i: Item, items: Item[], seen: string[] = []): 'fresh' | 'waits' | { base: string; tip: string } {
+  const repoName = linkTarget(i.props.repo);
+  const repo = getRepo(repoName);
+  const base = prop(i, 'base');
+  if (!base || base === repo.main) return 'fresh';
+  if (!prop(i, 'base_commit') || seen.includes(i.name)) return 'waits';
+  const under = items.find((x) => x.name !== i.name && prop(x, 'branch') === base && linkTarget(x.props.repo) === repoName);
+  // Bottom up: whatever it depends on here is settled on its own base first.
+  for (const d of new Set([under?.name, ...list(i, 'depends_on').map(linkTarget)])) {
+    const dep = items.find((x) => x.name === d);
+    if (!dep || prop(dep, 'status') === 'completed' || linkTarget(dep.props.repo) !== repoName) continue;
+    if (FINISHED.has(prop(dep, 'status')) || prop(dep, 'stage') === 'restack' && prop(dep, 'stage_state') !== 'done') return 'waits';
+    if (baseNeeds(dep, items, [...seen, i.name]) !== 'fresh') return 'waits';
+  }
+  const own = revParse(repo.folder, `refs/heads/${base}`);
+  if (!own || (under && prop(under, 'status') === 'completed')) {
+    const tip = revParse(repo.folder, `refs/heads/${repo.main}`);
+    return tip ? { base: repo.main, tip } : 'waits';
+  }
+  if (own === prop(i, 'base_commit')) return 'fresh';
+  // Its base's own stage is still adding commits: one restack once that's done, not one for each commit.
+  return under && prop(under, 'stage_state') === 'running' ? 'waits' : { base, tip: own };
+}
+
+/**
+ * Starts the restacks dispatcher.R3 asks for, each tick: the item is between stages, and the branch it's built on has
+ * moved or merged. On 12/23 twelve items held slots and stood still up to 20 minutes, four for a restack and eight
+ * with nothing to wait for but the dispatcher, whose round took 45. A refusal is the dispatcher's to record.
+ */
+export function startRestacks(dry = false, at: Date = now()): string[] {
+  const out: string[] = [];
+  if (budget(loadWorkflow(), 'kernel_fills_slots') !== 1) return out;
+  const items = listItems();
+  for (const i of items) {
+    if (prop(i, 'status') !== 'active' || prop(i, 'stage_state') !== 'pending' || !(CHAIN.has(prop(i, 'stage')) || prop(i, 'stage') === 'build') || !prop(i, 'branch')) continue;
+    const due = prop(i, 'not_before');
+    if (due && new Date(due) > at) continue;
+    const needs = baseNeeds(i, items);
+    if (typeof needs === 'string') continue;
+    if (dry) {
+      out.push(`would restack ${i.name} onto ${needs.base}`);
+      continue;
+    }
+    try {
+      dispatchAgent(parseArgs([i.name, '--stage', 'restack', '--base', needs.base, '--base-now', needs.tip]));
+      out.push(`${i.name}'s restack onto ${needs.base} started`);
+    } catch (e) {
+      if (!(e instanceof Refusal)) throw e;
+    }
+  }
+  return out;
+}
+
 /** The stages an item goes straight on to in the slot it holds (Workflow.md § The next stage at once). */
 const CHAIN = new Set(['review', 'fix', 'breakit', 'breakit-fix', 'breakit-review', 'walkthrough', 'design-fix']);
 
 /**
  * Items whose next stage starts at once, without waiting for the dispatcher (Mason, 12/18: a stage waited a median 5
  * minutes for it, one in ten 18, 12 slot-hours that day). Only the plain case, where the dispatcher has nothing to
- * decide: pending, in the slot the item holds, due, built on its repo's main branch (no restack), nothing it depends
+ * decide: pending, in the slot the item holds, due, needing no restack (`baseNeeds`), nothing it depends
  * on rejected or dropped, and no waiting item of a higher priority that its slot should go to (dispatcher.R7): one
  * that could start now, in that slot, with no free slot to start in instead. Counting every waiting item, two urgent
  * ones whose dependencies weren't built held back every other item's next stage (12/22, Helpdesk H and S).
@@ -509,7 +566,7 @@ export function chainable(items: Item[], at: Date = now()): Item[] {
     if (prop(i, 'status') !== 'active' || prop(i, 'stage_state') !== 'pending' || !prop(i, 'slot') || !CHAIN.has(prop(i, 'stage'))) return false;
     const due = prop(i, 'not_before');
     if (due && new Date(due) > at) return false;
-    if (prop(i, 'base') && prop(i, 'base') !== getRepo(linkTarget(i.props.repo)).main) return false;
+    if (baseNeeds(i, items) !== 'fresh') return false;
     const deps = list(i, 'depends_on').map(linkTarget).map((d) => items.find((x) => x.name === d));
     if (deps.some((d) => d && ['rejected', 'dropped'].includes(prop(d, 'status')))) return false;
     // A started item keeps its slot until For you, whatever waits (Mason, 12/22); the setting's 0 lets a higher one have it.
@@ -547,7 +604,7 @@ const FILL_AT_ONCE = 5;
  * its round goes through every waiting item with a model, and took 40 to 60 minutes with 40 of them, so a slot that
  * came free stood empty that long (12/22). Only the plain case: a build that can start, or the next stage of an item
  * that holds no slot, due, on its repo's main branch or not begun, with everything it depends on there and built.
- * Explore, options, restacks and tweaks stay the dispatcher's; merges are startMerges'.
+ * Explore, options and tweaks stay the dispatcher's; merges are startMerges', restacks startRestacks'.
  */
 export function fillable(items: Item[], at: Date = now()): Item[] {
   const inputs = new Map(listTasksJson().map((t) => [String(t.name), t.effective_inputs as Record<string, unknown>]));
@@ -582,7 +639,7 @@ export function fillable(items: Item[], at: Date = now()): Item[] {
     if ((!queued && !pending) || prop(i, 'kind') === 'explore' || prop(i, 'option_of') || leadOf(i)) return false;
     const due = prop(i, 'not_before');
     if (due && new Date(due) > at) return false;
-    if (prop(i, 'base') && prop(i, 'base') !== getRepo(linkTarget(i.props.repo)).main) return false;
+    if (baseNeeds(i, items) !== 'fresh') return false;
     const deps = list(i, 'depends_on').map(linkTarget).map((d) => items.find((x) => x.name === d));
     return !deps.some((d) => !d || ['rejected', 'dropped'].includes(prop(d, 'status'))) && !waitsToBeBuiltOn(i, items);
   }).sort(compare);
@@ -923,7 +980,7 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
       if (settled.length) out.push(`merge batches settled: ${settled.join(', ')}`);
     }
     // The next stage of an item in its own slot, at once (Workflow.md § The next stage at once).
-    if (!limited && String(readStatus().paused ?? '') !== 'true' && !safetyHold(claudeVersion(), { dry: true }).hold) out.push(...chainStages(dry), ...startMerges(dry), ...fillSlots(dry));
+    if (!limited && String(readStatus().paused ?? '') !== 'true' && !safetyHold(claudeVersion(), { dry: true }).hold) out.push(...startRestacks(dry), ...chainStages(dry), ...startMerges(dry), ...fillSlots(dry));
 
     // 1 and 2: the dispatcher, when something changed.
     const fingerprint = tickFingerprint(at);
