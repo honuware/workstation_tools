@@ -209,7 +209,7 @@ The result line is `gate.ps1`'s (`Format-GateResult`): the label, the honuware i
 | `ky-cpp` | `ky-win`, `ky-linux` |
 | `ky-ui` | `ky-ui-win`, `ky-ui-linux` |
 | `ky-item` | `ky-linux`, `ky-ui-linux`: an item's gates (this note's `gates`) |
-| `nightly-win` | `hw-win`, `ky-win`, `ky-ui-win`, `cf-win`, `cf-ui-win`, `hwui-win`, `tools-core-win`: the nightly Windows run |
+| `nightly-win` | `hw-win`, `ky-win`, `ky-ui-win`, `cf-win`, `cf-ui-win`, `hwui-win`, `obs-win`, `cs-win`, `tools-core-win`: the nightly Windows run |
 | `night` | `night-random-cpp`, `night-random-ui`, `night-clock-edges`, `night-static`, `night-passive-scan`, `night-slow-queries`, `night-public-pages`, `night-mutation`, `night-monkey-crawl`, `night-data-health`, `night-races`, `night-api-fuzz`, `night-network-faults`: every night check below |
 
 A group's gates run one at a time, in this order. `wst gate` also takes a comma list of gates and groups (`hw,ky-cpp`).

@@ -215,6 +215,34 @@ describe('the gates, from the repo notes', () => {
   });
 });
 
+describe('a repo with several Linux builds (creator_studio: the app, its server and the OBS probe)', () => {
+  it("builds each in its own volume, a slot's own in a slot, and the server on the right honuware", () => {
+    const w = makeWorld();
+    const template = path.join(import.meta.dirname, '..', '..', 'vault', 'template', 'Repos');
+    for (const file of fs.readdirSync(template).filter((x) => x.endsWith('.md'))) fs.copyFileSync(path.join(template, file), path.join(w.vault, 'Repos', file));
+    const c = loadGates();
+    const volumeOf = (gate: string, s: ReturnType<typeof streamSettings>) => fillScript(c, c.gates.get(gate)!, s).match(/-v (\S+):\/build\b/)?.[1];
+    const own = streamSettings(null);
+    expect(volumeOf('cs-app-linux', own)).toBe('creator-studio-app-linux-build');
+    expect(volumeOf('cs-server-linux', own)).toBe('creator-studio-server-linux-build-pinned');
+    expect(volumeOf('cs-server-linux', { ...own, coDev: true })).toBe('creator-studio-server-linux-build');
+    expect(volumeOf('obs-linux', own)).toBe('creator-studio-obs-probe-linux-build');
+    const slot = { ...own, volumes: { ...own.volumes, creator_app: 'creator-studio-app-linux-build-a', obs_probe: 'creator-studio-obs-probe-linux-build-a' } };
+    expect(volumeOf('cs-app-linux', slot)).toBe('creator-studio-app-linux-build-a');
+    expect(volumeOf('obs-linux', slot)).toBe('creator-studio-obs-probe-linux-build-a');
+  });
+
+  it("runs an item's gates on Linux only, and the app's with no network", () => {
+    const w = makeWorld();
+    const template = path.join(import.meta.dirname, '..', '..', 'vault', 'template', 'Repos');
+    for (const file of fs.readdirSync(template).filter((x) => x.endsWith('.md'))) fs.copyFileSync(path.join(template, file), path.join(w.vault, 'Repos', file));
+    const c = loadGates();
+    expect(resolveGates(c, ['cs-item'])).toEqual(['cs-app-linux', 'cs-server-linux', 'cs-ui-linux', 'obs-linux']);
+    expect(fillScript(c, c.gates.get('cs-app-linux')!, streamSettings(null))).toContain(' --network none ');
+    expect(resolveGates(c, ['nightly-win'])).toContain('cs-win');
+  });
+});
+
 describe("a closer's gates check", () => {
   const row = (gate: string, passed = true): GateRow => ({ started: '2026-12-15 02:05', stream: 'b', gate, passed, line: '', log: '', item: 'Beta 12.4f', branch: '', commit: 'de36afc' });
 

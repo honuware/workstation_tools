@@ -367,7 +367,7 @@ At most **2** heavy jobs at once on this machine, for every session and every re
 - **A time limit:** a job is stopped, with everything it started, after **four times the gate's longest passing run on record**, never under 20 minutes or over 2 hours (2 hours with no record), and its result says so. A hung one would otherwise hold the queue for good.
 - **The lock** is a file, `running.json` in the state folder's `queue`, naming the running job's process. A job whose process has died no longer holds it (the next in line sets the file aside and takes over), so a job killed for low memory never leaves the queue stuck. Waiting jobs are one ticket file each beside it.
 - **A quiet machine first.** Before a job starts, it waits until none of this runs outside the queue, and says what it's waiting for. It waits first in line, without taking the queue, so a higher-priority job that comes meanwhile still goes first:
-  - programs: `cl`, `link`, `ninja`, `knottyyoga_tests`, `honuware_test_runner`, `communityfinder_tests`, `obs_probe_tests`;
+  - programs: `cl`, `link`, `ninja`, `knottyyoga_tests`, `honuware_test_runner`, `communityfinder_tests`, `obs_probe_tests`, `creator_tests`;
   - `node` running `ng test`, `ng build`, `ng lint`, Karma, vitest or `playwright test` (not `ng serve`);
   - any Docker container except the ones always running: `gitlab-runner`, `knotty-postgres-docker`, `mailpit-*`, `wst-server-*`, `wst-scheduler-*`, `wst-scratch-*` (a slot's or `wst dev`'s servers and Mailpit, and a test's throwaway database);
   - and at least **10 GB** of memory free.

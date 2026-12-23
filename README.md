@@ -66,12 +66,15 @@ knottyyoga Windows (pinned a3fd7ef): 6356 passed; knottyyoga_the_server not buil
 | `cf-ui-win`, `cf-ui-linux` | CommunityFinder Angular: Vitest (and build, on Windows) |
 | `hwui-win`, `hwui-linux` | `@honuware/ui`: Karma, lint, build |
 | `obs-win`, `obs-linux` | creator_studio's `obs_probe`: build and tests |
+| `cs-app-linux`, `cs-win` | creator_studio's desktop app: build and tests |
+| `cs-server-linux` | its demo server: tests, then the three programs |
+| `cs-ui-linux` | its demo site: Vitest and build |
 | `tools-core-win`, `tools-core-linux` | this repo: tsc and vitest (and, on Windows, the node tests outside `core`) |
 
 Groups: `ky`, `ky-cpp`, `ky-ui`, `hw`, `cf`, `hwui`, `obs`, `tools-core`.
 
 An item's gates are Linux only (OQ-40, plan 6e.2): `ky-item` (`ky-linux`, `ky-ui-linux`),
-`cf-item`, `hw-item`, `hwui-item`, `tools-item`; the repo notes' `gates` name them. Windows runs
+`cf-item`, `hw-item`, `hwui-item`, `cs-item`, `tools-item`; the repo notes' `gates` name them. Windows runs
 once a night on `master` instead, at priority 5, one gate after another: the tick starts
 `nightly\windows.mts` from 1 AM.
 

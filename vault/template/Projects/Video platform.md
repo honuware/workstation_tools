@@ -10,8 +10,10 @@ vault_name: Knotty Yoga
 vault_remote: https://github.com/masonbendixen/knotty_vault
 plan_folder: Claude
 uses:
+  - "[[honuware]]"
+  - "[[honuware ui]]"
 never_unattended:
 model:
 effort:
 ---
-Repos: `creator_studio` (not under git yet, plan 2.4) and `video_library` (the older Qt app it copies its toolchain from).
+Repos: `creator_studio` (the creator app, and its demo server and site) and `video_library` (the older Qt app it copies its toolchain from). The demo server uses honuware by its commit pin, and the demo site `@honuware/ui` by its npm version.

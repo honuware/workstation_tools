@@ -1,9 +1,9 @@
 // The nightly Windows run (plan OQ-40, Phase 6e.2). An item's gates run on Linux only; once a
-// night, honuware, knottyyoga and CommunityFinder are built and tested on Windows from `master`,
+// night, honuware, knottyyoga, CommunityFinder and the creator app are built and tested on Windows from `master`,
 // with the UIs' Windows tests and this repo's own (Mason, 12/16/2026), at the lowest priority in the build queue, one after another, so
 // Windows stays an option for you.
 //
-//   node --experimental-strip-types nightly/windows.mts [--repos hw,ky,cf,hwui] [--dry-run]
+//   node --experimental-strip-types nightly/windows.mts [--repos hw,ky,cf,hwui,cs] [--dry-run]
 //
 // Each repo builds in its own long-lived worktree, `C:\Users\mason\wt\<short>\night` (made the first
 // night, detached at `master`, so its build stays incremental and your checkout is never touched).
@@ -38,6 +38,7 @@ export const NIGHT_REPOS: NightRepo[] = [
   { repo: 'knottyyoga', short: 'ky', gates: ['ky-win', 'ky-ui-win'], ui: 'ui' },
   { repo: 'communityfinder', short: 'cf', gates: ['cf-win', 'cf-ui-win'], ui: 'ui' },
   { repo: 'honuware-web-components', short: 'hwui', gates: ['hwui-win'], ui: '.' },
+  { repo: 'creator_studio', short: 'cs', gates: ['obs-win', 'cs-win'] },
   { repo: 'workstation_tools', short: 'tools', gates: ['tools-core-win'] },
 ];
 

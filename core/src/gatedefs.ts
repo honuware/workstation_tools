@@ -42,6 +42,9 @@ export const DEFAULT_VOLUMES: Record<string, string> = {
   'communityfinder-codev': 'communityfinder-linux-build',
   honuware: 'honuware-linux-build',
   obs_probe: 'creator-studio-obs-probe-linux-build',
+  creator_app: 'creator-studio-app-linux-build',
+  'creator-server-pinned': 'creator-studio-server-linux-build-pinned',
+  'creator-server-codev': 'creator-studio-server-linux-build',
   'honuware-asan': 'honuware-linux-build-asan',
   'knottyyoga-asan': 'knottyyoga-linux-build-asan',
   'npm-cache': 'workstation-tools-npm-cache',
@@ -301,6 +304,8 @@ export function fillScript(catalog: Catalog, gate: GateDef, s: StreamSettings, o
     karma_filter: o.filter ? ` -e "GATE_INCLUDE=${o.filter}"` : '',
     night_slot: s.file ? (o.tools ? s.file.replace(/[\\/][^\\/]+$/, '') : path.dirname(s.file)) : path.join(worktreeRoot(), note.shortName, 'b'),
   };
+  // A repo with several builds (creator_studio) names the volume it means: {volume_creator_app} is its creator_app entry.
+  for (const key of note.volumes) values[`volume_${key.replace(/-/g, '_')}`] = volume(key);
   // A "Filled with" cell that is one code span is a template of other placeholders (build_folder) or a value (vsdevcmd).
   for (const [key, filled] of note.placeholders) {
     if (key in values) continue;

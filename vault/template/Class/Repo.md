@@ -96,6 +96,9 @@ fields:
         "4": communityfinder-codev
         "5": honuware
         "6": obs_probe
+        "7": creator-server-pinned
+        "8": creator-server-codev
+        "9": creator_app
     path: ""
     id: rpVol1
   - name: ui_folder
