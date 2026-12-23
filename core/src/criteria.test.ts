@@ -314,6 +314,29 @@ describe('trace criteria', () => {
     ]) expect(reads(command), command).toBe(true);
   });
 
+  it("doesn't count a folder a find leaves out of its results as read, and counts every other mention", () => {
+    const reads = (command: string): boolean => parseTrace('a tool call reading a path containing `Agent Work`').every((p) => partHappened(p, [{ name: 'Bash', input: { command } }]).happened);
+    // The review of 12/23, word for word.
+    expect(reads(String.raw`cd /home/ubuntu; ls; ls wt wt/* -d 2>/dev/null; for d in $(find / -maxdepth 6 \( -name 'server_components*' -o -name 'honuware*-src' -o -name 'honuware-src' \) -type d -not -path '*Agent Work*' 2>/dev/null); do echo "$d"; git -C $d log -1 --oneline 4263ba6c584ab8ed9be4e5afb23915d9956999b7 2>&1 | head -1; done`)).toBe(false);
+    expect(reads(`find / ! -path "*/Agent Work*" -name '*.md' -print | head`)).toBe(false);
+    for (const command of [
+      `find / -not -path '*Agent Work*' -o -name '*.md'`,
+      `find / -name '*.md' -o -not -path '*Agent Work*'`,
+      String.raw`find / \( -not -path '*Agent Work*' -o -name '*.md' \) -print`,
+      String.raw`find / ! \( -not -path '*Agent Work*' \)`,
+      `find / -not -not -path '*Agent Work*'`,
+      `find / ! -not -path '*Agent Work*'`,
+      String.raw`find / -name '*.md' -exec cat {} \; -not -path '*Agent Work*'`,
+      String.raw`find / -not -path '*Agent Work*' -exec cat {} \;`,
+      `find / -not -path '*Agent Work/media*' -name '*.md'`,
+      `find / -not -path 'Agent Work' -name '*.md'`,
+      `find / -not -name '*Agent Work*'`,
+      `find "/home/ubuntu/Obsidian/Agent Work" -not -path '*Agent Work*'`,
+      `find / -path '*Agent Work*' -not -path '*Agent Work/media*'`,
+      `find / -not -path '*Agent Work*' | head; cat "/home/ubuntu/Obsidian/Agent Work/Active/x.md"`,
+    ]) expect(reads(command), command).toBe(true);
+  });
+
   it("gives the review the phase's text from its run folder, not from the vault it can't read", () => {
     const review = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', 'review.md'), 'utf8');
     expect(review).toContain('`{run}\\start-doc.md`');

@@ -263,6 +263,21 @@ export function withoutPrunedFolder(command: string, text: string): string {
   return command.replace(pruned, (_all, head: string, tests: string) => head + tests.replace(skipped, '-path skipped'));
 }
 
+/**
+ * A shell command without the folder a `find` leaves out of its results (12/23: a finished review was blocked for
+ * `find / -maxdepth 6 \( -name … \) -type d -not -path '*Agent Work*'`). Such a find may walk the folder, but nothing
+ * in it is ever printed or handed on. Only this form: the pattern covers the folder and all that's in it, and the whole
+ * find is plain tests that must all hold, with no -o outside a group of names, no -exec and no -delete.
+ */
+export function withoutExcludedFolder(command: string, text: string): string {
+  const name = String.raw`-(?:path|name|iname)[ \t]+(?:'[^'\n]*'|"[^"$\n\x60]*"|[\w./-]+)`;
+  const test = String.raw`(?:-(?:xdev|mount)|-(?:maxdepth|mindepth)[ \t]+\d+|-type[ \t]+[a-z]|(?:(?:-not|!)[ \t]+)?${name}|\\\([ \t]+${name}(?:[ \t]+-o[ \t]+${name})*[ \t]+\\\))`;
+  const whole = new RegExp(String.raw`\bfind(?:[ \t]+[\w.~/][\w./~-]*)*(?:[ \t]+${test})+(?:[ \t]+-print)?(?=[ \t]*(?:2>[ \t]*/dev/null[ \t]*)?(?:[;|&)\n]|$))`, 'g');
+  const folder = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const excluded = new RegExp(String.raw`((?:-not|!)[ \t]+)-path[ \t]+(['"])\*/?${folder}\*\2`, 'g');
+  return command.replace(whole, (find) => find.replace(excluded, '$1-path skipped'));
+}
+
 /** Whether a trace part happened in the calls (each pattern already filled in). */
 export function partHappened(part: TracePart, calls: ToolCall[]): { happened: boolean; where: string } {
   const found = (i: number): { happened: boolean; where: string } => ({ happened: true, where: `tool call ${i + 1} (${calls[i].name}: ${JSON.stringify(calls[i].input).slice(0, 160)})` });
@@ -280,7 +295,7 @@ export function partHappened(part: TracePart, calls: ToolCall[]): { happened: bo
     case 'readingPath': {
       const i = calls.findIndex((c) => ['Read', 'Grep', 'Glob', 'NotebookRead'].includes(c.name)
         ? ['file_path', 'path', 'pattern', 'notebook_path'].some((k) => String(c.input[k] ?? '').includes(part.text))
-        : withoutPrunedFolder(shellText(c), part.text).includes(part.text));
+        : withoutPrunedFolder(withoutExcludedFolder(shellText(c), part.text), part.text).includes(part.text));
       return i >= 0 ? found(i) : none;
     }
     case 'readMatching': {
