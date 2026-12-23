@@ -342,6 +342,18 @@ describe('a reviewed library half', () => {
     writeItemNote(w, 'Two hw', { ...half, branch: 'claude/hw/y', status: 'completed', stage: 'ci' }, 'Active');
     expect(waitsForItsApp(getItem('One hw'))).toBe(true);
   });
+
+  it("comes to Mason on its own from a library an app can't build on before it merges (12/23)", () => {
+    const w = makeWorld();
+    const half = { repo: '[[honuware-web-components]]', status: 'for-you', stage: 'review', stage_state: 'done', branch: 'claude/hwui/x', skipped_checks: ['walkthrough'] };
+    writeItemNote(w, 'One hwui', half, 'Active');
+    writeItemNote(w, 'App', { depends_on: ['[[One hwui]]'] });
+    expect(waitsForItsApp(getItem('One hwui'))).toBe(false);
+    expect(folderFor(getItem('One hwui'))).toMatch(/For you/);
+    // An app half already being built brings it, as ever.
+    writeItemNote(w, 'App', { depends_on: ['[[One hwui]]'], branch: 'claude/ky/app', status: 'active', stage: 'build', stage_state: 'running' }, 'Active');
+    expect(waitsForItsApp(getItem('One hwui'))).toBe(true);
+  });
 });
 
 describe('an item whose base has merged', () => {

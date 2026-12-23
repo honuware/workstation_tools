@@ -411,7 +411,7 @@ export function makeSlot(repo: Repo, folder: string): void {
 }
 
 /** The library whose apps can build on an unmerged branch of it (co-dev). */
-const CO_DEV_REPO = 'server_components';
+export const CO_DEV_REPO = 'server_components';
 
 /**
  * The library commits the app's main branch pins (a full commit id on a `GIT_TAG` or `…_PIN` line of a CMakeLists.txt)

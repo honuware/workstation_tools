@@ -35,7 +35,7 @@ import type { SafetyHold } from './safetygate.ts';
 import { fileIssues } from './filed.ts';
 import { carryStrayBranches } from './carry.ts';
 import { replayingIn } from './replays.ts';
-import { clearPutBack, dispatchAgent, machineStatus, mergeSlot, sessionEnded, couldUseSlot, freeSlotsFor, hotClaims, listTasksJson, waitsToBeBuiltOn } from './state.ts';
+import { clearPutBack, CO_DEV_REPO, dispatchAgent, machineStatus, mergeSlot, sessionEnded, couldUseSlot, freeSlotsFor, hotClaims, listTasksJson, waitsToBeBuiltOn } from './state.ts';
 import { createTask } from './tasks.ts';
 import { asBool, asList, asString, getSection, linkTarget, ownerAlive, readNote, readText, selfStarted, withLock, writeText } from './vault.ts';
 
@@ -169,7 +169,8 @@ const localDay = (s: string): Date => new Date(/^\d{4}-\d{2}-\d{2}$/.test(s) ? `
  * A reviewed library half whose app half isn't ready: there's nothing to see yet, so it isn't Mason's. Both halves
  * come together, with the app half's recording (12/16: VAMP 2's library came alone, and looked like no work at all).
  * An app item with two or more library halves still to merge can't be built until all but one have: it isn't waited
- * for, or he'd never see the halves and it would never start (12/22: five security fixes and one app item).
+ * for, or he'd never see the halves and it would never start (12/22: five security fixes and one app item). Nor is one
+ * that builds on a library's merged version alone, any but CO_DEV_REPO's (12/23: Video W2, in the UI library).
  */
 export function waitsForItsApp(item: Item, all?: Item[]): boolean {
   if (prop(item, 'status') !== 'for-you' || !list(item, 'skipped_checks').includes('walkthrough') || asBool(item.props.signed_off)) return false;
@@ -178,7 +179,8 @@ export function waitsForItsApp(item: Item, all?: Item[]): boolean {
   const users = items.filter((i) => !FINISHED.has(prop(i, 'status')) && linkTarget(i.props.repo) !== linkTarget(item.props.repo) && list(i, 'depends_on').map(linkTarget).includes(item.name));
   const unmergedHalves = (i: Item): number => list(i, 'depends_on').map(linkTarget)
     .filter((d) => items.some((x) => x.name === d && !FINISHED.has(prop(x, 'status')) && linkTarget(x.props.repo) === linkTarget(item.props.repo))).length;
-  return users.some((i) => prop(i, 'branch') || unmergedHalves(i) < 2) && !users.some((i) => prop(i, 'status') === 'for-you');
+  const canStart = (i: Item): boolean => linkTarget(item.props.repo) === CO_DEV_REPO && unmergedHalves(i) < 2;
+  return users.some((i) => prop(i, 'branch') || canStart(i)) && !users.some((i) => prop(i, 'status') === 'for-you');
 }
 
 /** When Mason hears that a library half is ready (with its app half), or that an item is blocked: once the checkup has looked and left it, and not at all if it's going again. */
