@@ -152,6 +152,10 @@ export function createTask(args: Args): string {
     if (FINISHED.has(prop(by, 'status')) || !['', 'build'].includes(prop(by, 'stage')) || prop(by, 'stage_state') === 'running') {
       throw new Refusal(`${n} can't wait for a new item: it's ${prop(by, 'status')}, at ${prop(by, 'stage') || 'no stage'} (${prop(by, 'stage_state') || 'not started'}), and only one not built yet can.`);
     }
+    // Its library half may be made already, by someone else meanwhile (12/23: a checkup made a second one 13 minutes after the first).
+    const half = linkTarget(by.props.repo) === repo.name ? undefined : list(by, 'depends_on').map(linkTarget)
+      .find((d) => !dependsOn.includes(d) && items.some((i) => i.name === d && linkTarget(i.props.repo) === repo.name && !FINISHED.has(prop(i, 'status'))));
+    if (half) throw new Refusal(`${n} already waits for ${half}, in ${repo.name}: read it first, as it may be this same work. If this is other work, add --depends-on "${half}".`);
     return by;
   });
   checkDependencies(name, dependsOn, items, neededBy.map((i) => i.name));

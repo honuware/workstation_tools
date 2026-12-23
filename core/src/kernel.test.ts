@@ -126,6 +126,24 @@ describe('createTask', () => {
     expect(list(item(two), 'depends_on').map(linkTarget)).toEqual([one, 'Beta hw']);
   });
 
+  it('refuses a second library half for an item that already waits for one, unless it builds on the first (12/23, two for the same limits)', () => {
+    const plan = path.join(w.root, 'plan.md');
+    fs.writeFileSync(plan, '# Limit it\n\n## Phase 1 — Limit it\n\n**Done when**\n- C1 *(judge)* It is limited.\n');
+    const set = (n: string, v: Record<string, unknown>): void => withLock(() => writeText(item(n).path, setProperties(fs.readFileSync(item(n).path, 'utf8'), v as never)));
+    const half = (name: string, ...a: string[]): string => withLock(() => createTask(args('--name', name, '--repo', 'app', '--plan-file', plan, '--needed-by', 'Beta 1', ...a)));
+    task('Beta 1');
+    set('Beta 1', { repo: '[[lib]]' });
+    half('Beta hw');
+    expect(() => half('Beta again hw')).toThrow(/Beta 1 already waits for Beta hw, in app: read it first/);
+    expect(fs.existsSync(path.join(w.vault, 'Started', 'Beta again hw plan.md'))).toBe(false);
+    expect(list(item('Beta 1'), 'depends_on').map(linkTarget)).toEqual(['Beta hw']);
+    half('Beta more hw', '--depends-on', 'Beta hw');
+    set('Beta hw', { status: 'completed' });
+    set('Beta more hw', { status: 'completed' });
+    half('Beta later hw');
+    expect(list(item('Beta 1'), 'depends_on').map(linkTarget)).toEqual(['Beta hw', 'Beta more hw', 'Beta later hw']);
+  });
+
   it("writes triage's --note under the plan line", () => {
     const name = task('Beta 5', '--note', 'its fix is a design choice: show options (D10) when building');
     expect(item(name).text).toMatch(/^\*\*Plan:\*\*.*\n\n\*\*Note from triage:\*\* its fix is a design choice: show options \(D10\) when building$/m);
