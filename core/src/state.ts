@@ -28,7 +28,7 @@ import { sessionState, startSession, writeStreamJson } from './sessions.ts';
 import { checkAccount } from './cloud.ts';
 import { HostUnreachable, hostForSlot, hostProblems, loadHosts, notStartedLately, reachable, recordNotStarted, runHost, startHost, underCap } from './hosts.ts';
 import type { Host } from './hosts.ts';
-import { pushDown, sendMediaAhead } from './sync.ts';
+import { pushDown, sendMediaAhead, takeLeftBehind } from './sync.ts';
 import { assertTransitionsMatch } from './transitions.ts';
 import type { TransitionKey } from './transitions.ts';
 import { asBool, getSection, linkTarget, readNote, readText, withLock, setSection } from './vault.ts';
@@ -772,6 +772,7 @@ export function dispatchAgent(args: Args): string[] {
       }
     }
     if (slot) makeSlot(repo, folder);
+    const leftBehind = slot ? takeLeftBehind(prop(item, 'run'), repo.folder, prop(item, 'branch'), repo.main) : '';
     if (slot) placeSlot(folder, String(values.branch ?? prop(item, 'branch')), plan.stage, repo.main);
     const honuware = String(values.honuware_branch ?? prop(item, 'honuware_branch'));
     if (slot && honuware) placeLibrary(getRepo(CO_DEV_REPO), slot, honuware);
@@ -806,7 +807,7 @@ export function dispatchAgent(args: Args): string[] {
         item_tip: revParse(repo.folder, `refs/heads/${prop(written, 'branch')}`),
       }, null, 2));
     }
-    appendJsonl(path.join(run, 'wst.jsonl'), { at: localStamp(), command: 'dispatchAgent', args: process.argv.slice(3), slot, holds: claims, ...(companions.length ? { batch: batchNames } : {}) });
+    appendJsonl(path.join(run, 'wst.jsonl'), { at: localStamp(), command: 'dispatchAgent', args: process.argv.slice(3), slot, holds: claims, ...(leftBehind ? { note: `the branch took the last attempt's commits, up to ${leftBehind.slice(0, 7)}` } : {}), ...(companions.length ? { batch: batchNames } : {}) });
     // Each companion is at the merge too, with a run of its own (its history, its note's and plan doc's starting
     // copies), and no session: the lead's merges it.
     const mainTip = revParse(repo.folder, `refs/heads/${repo.main}`);

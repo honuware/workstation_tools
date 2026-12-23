@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { git, revParse } from './git.ts';
+import { git, isAncestor, revParse } from './git.ts';
 import { HostUnreachable, gitSshCommand, lostConnection, mapText, runHost, ssh, toLocal, toRemote, withSessionManagerPlugin } from './hosts.ts';
 import type { Host } from './hosts.ts';
 import { getFinding, getItem, getProject, getRepo, itemSlug, listItems, prop, slotPlace } from './items.ts';
@@ -590,9 +590,39 @@ export function pullUp(t: SyncTarget, o: { final?: boolean } = {}): PullResult {
   return { files, head: slot.head, branch: slot.branch, moved, dirty: slot.dirty, texts: textSync, library };
 }
 
+/** Stages whose detached HEAD isn't work on the item's branch: the merge and explore work on the main branch, choose moves none. */
+const NOT_ON_BRANCH = new Set(['merge', 'explore', 'choose']);
+
+/** Whether a detached HEAD holds commits made on a branch at `tip`: past it, and not just the main branch. */
+const pastBranch = (folder: string, stage: string, tip: string, head: string, main: string): boolean =>
+  !NOT_ON_BRANCH.has(stage) && !!tip && tip !== head && isAncestor(folder, tip, head) && !isAncestor(folder, head, `refs/heads/${main}`);
+
+/**
+ * A stage's commits its branch never got, before the stage starts again: its last session committed and left the slot
+ * detached in one command, so its HEAD came here and its branch stayed (12/23, VAMP 31's three commits). Only forward,
+ * from exactly where the branch last came back, and never while a worktree is on it. The commit taken, or ''.
+ */
+export function takeLeftBehind(run: string, folder: string, branch: string, main: string): string {
+  const read = (name: string): Record<string, unknown> => {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(run, name), 'utf8')) as Record<string, unknown>;
+    } catch {
+      return {};
+    }
+  };
+  if (!run || !branch) return '';
+  const head = String(read('end.json').head ?? '');
+  const tip = revParse(folder, `refs/heads/${branch}`);
+  if (!head || !tip || readState(run).tips[branch] !== tip || git(folder, 'cat-file', '-e', `${head}^{commit}`).code !== 0) return '';
+  if (!pastBranch(folder, String(read('start.json').stage ?? ''), tip, head, main)) return '';
+  if (git(folder, 'worktree', 'list', '--porcelain').stdout.split(/\r?\n/).includes(`branch refs/heads/${branch}`)) return '';
+  return git(folder, 'update-ref', '-m', 'wst: the last attempt\'s commits', `refs/heads/${branch}`, head, tip).code === 0 ? head : '';
+}
+
 /** The host's HEAD (and its branch) here: fetched, the branch moved by compare-and-swap, the shadow reset to it. */
-function takeCommits(t: SyncTarget, head: string, branch: string): boolean {
+function takeCommits(t: SyncTarget, head: string, on: string): boolean {
   const state = readState(t.run);
+  let branch = on;
   const haveIt = git(t.shadow, 'cat-file', '-e', `${head}^{commit}`).code === 0;
   const clone = cloneOf(t);
   const ns = `refs/wst-cloud/${t.host.name}`;
@@ -600,6 +630,12 @@ function takeCommits(t: SyncTarget, head: string, branch: string): boolean {
     const refspecs = [`+HEAD:${ns}/HEAD`, ...(branch ? [`+refs/heads/${branch}:${ns}/${branch}`] : [])];
     const r = gitHere(t.shadow, ['fetch', '--quiet', '--no-tags', url(t.host, clone), ...refspecs]);
     if (r.code !== 0) throw new Error(`The commits on ${t.host.name} didn't come back: ${r.out}`);
+  }
+  if (!on) {
+    // It committed on the item's branch and left the slot detached since the last call: those commits are the branch's.
+    const item = getItem(t.item);
+    const own = prop(item, 'branch');
+    if (own && pastBranch(t.shadow, t.stage, state.tips[own] ?? '', head, getRepo(linkTarget(item.props.repo)).main)) branch = own;
   }
   let moved = false;
   if (branch) {
@@ -621,8 +657,10 @@ function takeCommits(t: SyncTarget, head: string, branch: string): boolean {
       moved = true;
     }
     state.tips[branch] = head;
-    const on = git(t.shadow, 'symbolic-ref', '--short', '-q', 'HEAD').stdout.trim();
-    if (on === branch) {
+  }
+  if (on) {
+    const at = git(t.shadow, 'symbolic-ref', '--short', '-q', 'HEAD').stdout.trim();
+    if (at === branch) {
       if (moved) git(t.shadow, 'reset', '--quiet', '--hard', head);
     } else {
       const r = git(t.shadow, 'checkout', '--quiet', '-f', branch);

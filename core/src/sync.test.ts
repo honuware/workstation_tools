@@ -10,7 +10,7 @@ import { getItem, getRepo, prop, slotPlace } from './items.ts';
 import { writeStreamJson } from './sessions.ts';
 import { workflowDir } from './paths.ts';
 import { placeLibrary } from './state.ts';
-import { mergeThree, pullUp, pushDown, sendFiles, sendMediaAhead, stageFiles, SyncRefusal } from './sync.ts';
+import { mergeThree, pullUp, pushDown, sendFiles, sendMediaAhead, stageFiles, SyncRefusal, takeLeftBehind } from './sync.ts';
 import type { SyncTarget } from './sync.ts';
 import { makeCloud } from './testing/cloud-host.ts';
 import type { Cloud } from './testing/cloud-host.ts';
@@ -219,6 +219,45 @@ describe('down to the host and back', () => {
       expect(prop(getItem('Cloud 1'), 'status')).toBe('blocked');
       expect(fs.readFileSync(w.doc, 'utf8')).toContain('- [x] ours');
     });
+  });
+
+  it("commits made and left detached between two calls move the item's branch, but a merge's or the main branch's don't (12/23)", () => {
+    pushDown(target());
+    const first = sessionBuilds();
+    pullUp(target());
+    const tip = (): string => w.git(w.repo, 'rev-parse', `refs/heads/${BRANCH}`);
+    const second = w.commit(clone, 'greeting.txt', 'more\n', 'then detached');
+    w.git(clone, 'checkout', '-q', '--detach');
+    pullUp(target('merge'));
+    expect(tip()).toBe(first);
+    pullUp(target());
+    expect(tip()).toBe(second);
+    expect(w.git(shadow, 'rev-parse', 'HEAD')).toBe(second);
+    expect(w.git(shadow, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('HEAD');
+  });
+
+  it("a new attempt's branch takes what the last one left detached, only forward and only from where it last came back", () => {
+    pushDown(target());
+    const first = sessionBuilds();
+    pullUp(target());
+    w.git(shadow, 'checkout', '-q', '--detach');
+    const second = w.commit(shadow, 'greeting.txt', 'more\n', 'then detached');
+    const end = (head: string, stage = 'build'): void => {
+      fs.writeFileSync(path.join(run, 'start.json'), JSON.stringify({ stage }));
+      fs.writeFileSync(path.join(run, 'end.json'), JSON.stringify({ head }));
+    };
+    const tip = (): string => w.git(w.repo, 'rev-parse', `refs/heads/${BRANCH}`);
+    end(second, 'merge');
+    expect(takeLeftBehind(run, w.repo, BRANCH, 'master')).toBe('');
+    end(w.git(w.repo, 'rev-parse', 'master'));
+    expect(takeLeftBehind(run, w.repo, BRANCH, 'master')).toBe('');
+    expect(tip()).toBe(first);
+    end(second);
+    expect(takeLeftBehind(run, w.repo, BRANCH, 'master')).toBe(second);
+    expect(tip()).toBe(second);
+    // The branch moved since it last came back: left alone.
+    w.git(w.repo, 'update-ref', `refs/heads/${BRANCH}`, w.git(w.repo, 'rev-parse', 'master'));
+    expect(takeLeftBehind(run, w.repo, BRANCH, 'master')).toBe('');
   });
 
   it('refuses, and blocks the item, when the branch moved here since it went down', () => {
