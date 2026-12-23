@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { refuse } from './closers.ts';
 import { separatorAfter } from './criteria.ts';
 import type { Criterion } from './criteria.ts';
 import { loadWorkflow } from './definitions.ts';
@@ -424,6 +425,48 @@ describe("a cloud run's prompt and checks see the host's paths (design 3.3.5, 3.
     } finally {
       delete process.env.WST_RUN;
     }
+  });
+
+  it("asks git status once more when the connection drops, and counts no attempt when the host doesn't answer (12/23)", () => {
+    const { run, clone } = cloudItem('Asked');
+    process.env.WST_RUN = run;
+    const calls = `${cloud.root}.calls`;
+    try {
+      const ctx = stageContext('Asked', 'build');
+      const clean: Criterion = { id: 'C2', kind: 'command', hard: true, must: true, only: [], not: [], text: '`git status --porcelain --untracked-files=no` prints nothing', line: 1 };
+      fs.writeFileSync(`${cloud.root}.drop-once`, 'status --porcelain');
+      fs.writeFileSync(calls, '');
+      expect(checkCommand(clean, ctx)).toEqual({ id: 'C2', kind: 'command', ok: true, why: '' });
+      const asked = fs.readFileSync(calls, 'utf8').split('\n').filter((l) => l.includes('status --porcelain'));
+      expect(asked).toHaveLength(2);
+      for (const a of asked) expect(a).toContain('ServerAliveCountMax=3');
+
+      fs.writeFileSync(`${cloud.root}.drop`, 'status --porcelain');
+      const lost = checkCommand(clean, ctx);
+      expect(lost).toMatchObject({ ok: false, lost: true, why: expect.stringContaining("cloud-1 didn't answer") });
+      const refused = (...verdicts: (typeof lost)[]) => () => refuse('Asked', 'requestReview', { verdicts, ownership: [], judgesPending: [] }, { stage: 'build', run });
+      expect(refused(lost)).toThrow(/no attempt counted[\s\S]*Call it again/);
+      expect(num(getItem('Asked'), 'attempts')).toBe(0);
+      fs.rmSync(`${cloud.root}.drop`);
+
+      // Uncommitted work still counts, beside a lost check too.
+      fs.writeFileSync(`${clone}/greeting.txt`, 'uncommitted on the host\n');
+      const dirty = checkCommand(clean, ctx);
+      expect(dirty.lost).toBeUndefined();
+      expect(refused(lost, dirty)).toThrow(/attempt 1 of 3/);
+      expect(num(getItem('Asked'), 'attempts')).toBe(1);
+    } finally {
+      delete process.env.WST_RUN;
+      for (const f of ['.drop', '.drop-once', '.calls']) fs.rmSync(`${cloud.root}${f}`, { force: true });
+    }
+  });
+
+  it('a closer that comes back after its item went on to another run counts nothing against that one (12/23)', () => {
+    const { run } = cloudItem('Moved on');
+    const v = { verdicts: [{ id: 'C2', kind: 'command' as const, ok: false, why: 'not met' }], ownership: [], judgesPending: [] };
+    writeItem(getItem('Moved on'), { run: `${run}-later` });
+    expect(() => refuse('Moved on', 'requestReview', v, { stage: 'build', run })).toThrow(/changed while its criteria were checked/);
+    expect(num(getItem('Moved on'), 'attempts')).toBe(0);
   });
 
   it("a dropped connection gets one more try; a host that drops it twice doesn't answer", () => {

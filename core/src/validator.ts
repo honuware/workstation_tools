@@ -10,7 +10,7 @@ import { CriterionError, fillCommand, fillPlaceholders, parseCommand, parseDoneW
 import type { Criterion, Kind, ToolCall } from './criteria.ts';
 import { budget, loadState, loadWorkflow } from './definitions.ts';
 import { git, revParse } from './git.ts';
-import { mapText, mapValues, runHost, ssh, toRemote } from './hosts.ts';
+import { lostConnection, mapText, mapValues, runHost, ssh, toRemote } from './hosts.ts';
 import { itemHistory, runHistory } from './history.ts';
 import { getProject, getRepo, getItem, isFinished, list, listFindings, listItems, prop, slotPlace } from './items.ts';
 import type { Item } from './items.ts';
@@ -24,6 +24,8 @@ export interface Verdict {
   kind: Kind;
   ok: boolean;
   why: string;
+  /** The host didn't answer, so the check never ran: refused, but no attempt counts (closers.ts, refuse). */
+  lost?: boolean;
 }
 
 export interface StageContext {
@@ -124,15 +126,19 @@ export const clauseTimeoutMs = { stopHook: 600_000, closer: 7_200_000 };
 /** git's commands that read the working tree, not only commits: on a cloud slot they run in the host's clone. */
 const WORKTREE_GIT = new Set(['status', 'diff', 'stash', 'ls-files', 'clean']);
 
-function runClause(command: string, cwd: string, ctx: StageContext, timeout: number): { code: number; stdout: string; stderr: string } {
+function runClause(command: string, cwd: string, ctx: StageContext, timeout: number): { code: number; stdout: string; stderr: string; lost?: string } {
   const argv = splitCommand(command);
   const [program, ...rest] = argv;
   const env = { ...process.env, WST_STAGE: ctx.stage, WST_RUN: ctx.run, WST_ITEM: ctx.item?.name ?? '' };
   // On a cloud slot the shadow here is always clean: what the working tree holds is asked in the host's clone.
   const host = program === 'git' && WORKTREE_GIT.has(rest.find((a) => !a.startsWith('-')) ?? '') ? runHost(ctx.run) : undefined;
   if (host) {
-    const r = ssh(host, ['git', '-C', toRemote(host, cwd), ...rest.map((a) => mapText(host, a, 'toRemote'))], { timeoutMs: timeout });
-    return { ...r, stdout: mapText(host, r.stdout, 'toLocal'), stderr: mapText(host, r.stderr, 'toLocal') };
+    // A short question: a dead connection is given up in a minute and asked once more. On 12/23 a closer waited its
+    // whole two hours on one, and another took a dropped connection for uncommitted work: a finished review was blocked.
+    const ask = () => ssh(host, ['git', '-C', toRemote(host, cwd), ...rest.map((a) => mapText(host, a, 'toRemote'))], { timeoutMs: Math.min(timeout, 60_000), quick: true });
+    let r = ask();
+    if (lostConnection(r.code)) r = ask();
+    return { ...r, ...(lostConnection(r.code) ? { lost: host.name } : {}), stdout: mapText(host, r.stdout, 'toLocal'), stderr: mapText(host, r.stderr, 'toLocal') };
   }
   const r = program === 'wst'
     ? spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', WST_ENTRY(), ...rest], { cwd, encoding: 'utf8', env, windowsHide: true, timeout })
@@ -166,6 +172,7 @@ export function checkCommand(c: Criterion, ctx: StageContext, timeoutMs = clause
     const filled = fillCommand(clause.command, ctx.values);
     if (filled.missing.length) return { id: c.id, kind: c.kind, ok: false, why: `{${filled.missing.join('}, {')}} has no value, so \`${clause.command}\` can't run` };
     const r = runClause(filled.text, cwd, ctx, timeoutMs);
+    if (r.lost) return { id: c.id, kind: c.kind, ok: false, lost: true, why: `\`${filled.text}\` never ran: ${r.lost} didn't answer, twice (exit ${r.code})` };
     const out = r.stdout.trim();
     const said = whatItSaid(r.stderr || r.stdout);
     const e = clause.expect;

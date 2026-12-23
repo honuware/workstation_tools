@@ -344,6 +344,7 @@ export function close(closer: string, args: Args): string[] {
   if (process.env.WST_STAGE && process.env.WST_STAGE !== stage) throw new Refusal(`This session is the ${process.env.WST_STAGE} stage; ${closer} closes ${stage}.`);
   if (prop(item, 'stage_state') !== 'running') throw new Refusal(`${name}'s ${stage} stage isn't running (${prop(item, 'stage_state') || 'no state'}); nothing to close.`);
 
+  const was = { stage, run: prop(item, 'run') };
   const ctx = stageContext(name, stage, closer, closer === 'submitCi' && flag(args, 'state') === 'green' ? ['green'] : []);
   restoreLineEndings(ctx);
   const v = validate(ctx, { judges: true });
@@ -352,12 +353,12 @@ export function close(closer: string, args: Args): string[] {
   for (const o of v.ownership) appendJsonl(run && path.join(run, 'verdicts.jsonl'), { at: localStamp(), closer, id: 'ownership', ok: false, why: o });
 
   const failed = v.verdicts.filter((x) => !x.ok);
-  if (failed.length || v.ownership.length) return refuse(name, closer, v);
+  if (failed.length || v.ownership.length) return refuse(name, closer, v, was);
 
   return withLock(() => {
     assertTransitionsMatch(workflow);
     const fresh = getItem(name);
-    if (prop(fresh, 'stage') !== stage || prop(fresh, 'stage_state') !== 'running') throw new Refusal(`${name} changed while its criteria were checked (${prop(fresh, 'status')} / ${prop(fresh, 'stage')}); nothing was written.`);
+    assertNotMovedOn(fresh, was);
     if (closer === 'requestOptions') return requestOptions(fresh, args);
     if (closer === 'submitMerge') return submitMerge(fresh);
     const lines = apply(fresh, EFFECTS[closer](fresh, args, run));
@@ -366,13 +367,28 @@ export function close(closer: string, args: Args): string[] {
   });
 }
 
-/** A failed closer counts an attempt (a judge's fail, a send-back); past the budget, the item is blocked. */
-function refuse(name: string, closer: string, v: Validation): string[] {
+/**
+ * The item is still in the run whose criteria were checked. On 12/23 a closer stuck for two hours came back after its
+ * session had ended and later ones had run, and counted its refusal against the item's next stage.
+ */
+function assertNotMovedOn(fresh: Item, was: { stage: string; run: string }): void {
+  if (prop(fresh, 'stage') === was.stage && prop(fresh, 'stage_state') === 'running' && prop(fresh, 'run') === was.run) return;
+  throw new Refusal(`${fresh.name} changed while its criteria were checked (${prop(fresh, 'status')} / ${prop(fresh, 'stage')}); nothing was written.`);
+}
+
+/**
+ * A failed closer counts an attempt (a judge's fail, a send-back); past the budget, the item is blocked. When all that
+ * failed is checks the host never answered, nothing counts: that's never the stage's fault.
+ */
+export function refuse(name: string, closer: string, v: Validation, was: { stage: string; run: string }): string[] {
   const failed = v.verdicts.filter((x) => !x.ok);
   const onlyJudge = !v.ownership.length && failed.every((f) => f.kind === 'judge');
   const unmet = [...failed.map((f) => `${f.id} (${f.kind}): ${f.why}`), ...v.ownership.map((o) => `Ownership: ${o}`)];
+  const onlyLost = !v.ownership.length && failed.every((f) => f.lost);
   const outcome = withLock(() => {
     const item = getItem(name);
+    assertNotMovedOn(item, was);
+    if (onlyLost) return 'no attempt counted';
     const workflow = loadWorkflow();
     if (onlyJudge) {
       const sendbacks = num(item, 'judge_sendbacks') + 1;
@@ -391,7 +407,7 @@ function refuse(name: string, closer: string, v: Validation): string[] {
     writeItem(item, { attempts });
     return `attempt ${attempts} of ${budget(workflow, 'attempts')}`;
   });
-  throw new Refusal([`${closer} refused (${outcome}). Unmet:`, ...unmet.map((u) => `- ${u}`), outcome === 'blocked' ? `${name} is blocked; Mason has been told.` : 'Meet them, then call it again.'].join('\n'));
+  throw new Refusal([`${closer} refused (${outcome}). Unmet:`, ...unmet.map((u) => `- ${u}`), outcome === 'blocked' ? `${name} is blocked; Mason has been told.` : onlyLost ? 'The connection to the host dropped; nothing is wrong with the work. Call it again in a minute.' : 'Meet them, then call it again.'].join('\n'));
 }
 
 /**
