@@ -8,7 +8,7 @@ import { run as runChecksCli } from '../../packet/checks/cli.mts';
 import { allRecords, buildRequest, cacheOrderProblems, parseDesignAnswer, collectBatches, dueRequests, opportunityEntries, promptParts, queueDue, readRecord, requestCost, requestDefs, screenshotPlan, seenFile, sendBatch, sendDue, sendingMark } from './batch.ts';
 import { getFinding, getItem, list, prop } from './items.ts';
 import { parseArgs } from './kernel.ts';
-import { recordFinding } from './tasks.ts';
+import { recordFinding, recordRequestFinding } from './tasks.ts';
 import type { Item } from './items.ts';
 import { workflowDir } from './paths.ts';
 import { creditWorld, writeItemNote } from './testing/world.ts';
@@ -70,6 +70,32 @@ function answer(id: string, text: string, texts: Record<string, string> = {}): v
 
 const [H1, H2, H3] = ['a', 'b', 'c'].map((c) => c.repeat(64));
 const OK = 'VERDICT: ok\nCHECKS:\n- the card fits\nFINDINGS:\n- none\n';
+
+describe("triage of a studio's request (P10.8)", () => {
+  it('is told where it came from, and its answer makes the work item under the name the kernel gives it', async () => {
+    const workflow = path.join(process.env.WST_WORKFLOW_DIR!, 'Workflow.md');
+    fs.writeFileSync(workflow, fs.readFileSync(workflow, 'utf8').replace('| Repo | `knottyyoga` |', '| Repo | `app` |'));
+    const request = withLock(() => recordRequestFinding('www.example.com', 12, 'Let members pause.'));
+    const body = path.join(w.root, 'friction.md');
+    fs.writeFileSync(body, 'No sign it worked.');
+    const explored = withLock(() => recordFinding(parseArgs(['--kind', 'friction', '--source', 'explore', '--page', '/', '--title', 'Add says nothing', '--body-file', body])));
+    queueDue('triage', '', { findings: [request, explored] });
+    expect((await sendDue(later(1))).join('\n')).toMatch(/sent msgbatch_fake_001: triage for findings, 2 request\(s\)/);
+    const sent = fs.readFileSync(path.join(fake, 'msgbatch_fake_001.requests.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l).params.messages[0].content[0].text as string);
+    expect(sent[0]).toContain("\nnone: this is a studio's request");
+    expect(sent[0]).not.toContain('\nnone: this is an explore finding');
+    expect(sent[1]).toContain('\nnone: this is an explore finding');
+
+    answer('msgbatch_fake_001', 'no answer', { t1: [
+      `FINDING: ${request}`, 'REPRODUCED: not applicable', 'DUPLICATE: no', 'PART OF THE ITEM: not applicable', 'PART WHY: a studio asked for it.',
+      'SIGNIFICANT: not applicable', 'SIGNIFICANT WHY: a studio asked for it.', 'OUTCOME: new work item', 'PRIORITY: 1 Urgent', 'TELL: no', 'CALLS:',
+      `wst recordDecision --finding "${request}" --decision "new work item" --reason "approved"`, `wst createTask --name "Do this first" --finding "${request}" --priority "1 Urgent"`,
+    ].join('\n') });
+    await collectBatches(later(5));
+    expect(getItem('Studio request 12').props).toMatchObject({ status: 'queued', repo: '[[app]]', priority: '3 Normal' });
+    expect(prop(getFinding(request), 'status')).toBe('queued');
+  });
+});
 
 describe('the tick', () => {
   it("moves the notes to their folders before it sends the batches, which can take ten minutes (12/22)", async () => {

@@ -42,7 +42,8 @@ function answer(req: http.IncomingMessage, res: http.ServerResponse): void {
     res.end(typeof body === 'string' ? body : JSON.stringify(body));
   };
   const bad = broken.get(route);
-  if (bad) return send(bad, 'no', bad === 302 ? { Location: '/elsewhere' } : {});
+  // 299: an answer that is JSON, but no list.
+  if (bad) return send(bad, bad === 299 ? { requests: 'none' } : 'no', bad === 302 ? { Location: '/elsewhere' } : {});
   if (req.headers.authorization !== `Bearer ${TOKEN}`) return send(401);
   if (route === LIST) {
     const approved = rows.filter((r) => r.status === 'approved');
@@ -178,6 +179,8 @@ describe('wst fetchPlatformRequests', () => {
     broken.set(LIST, 302);
     expect((await fetchPlatformRequests()).out[0]).toMatch(/didn't answer/);
     expect(calls).toEqual([LIST]);
+    broken.set(LIST, 299);
+    expect((await fetchPlatformRequests()).out).toEqual([`${origin()} answered without a list of requests.`]);
     expect(requests()).toHaveLength(0);
   });
 
@@ -188,6 +191,17 @@ describe('wst fetchPlatformRequests', () => {
     process.env.WST_STAGE = '';
     fs.rmSync(process.env.WST_PLATFORM_TOKEN_FILE!);
     await expect(fetchPlatformRequests()).rejects.toThrow(/no platform token yet/);
+    expect(calls).toEqual([]);
+  });
+
+  it("refuses a saved token it can't read, without a word of what's in the file", async () => {
+    const site = 'https://www.example.com';
+    for (const saved of ['ZEBRA not json', 'null', '[]', JSON.stringify({ token: 'ZEBRA-a-token-with-no-site' }), JSON.stringify({ site }), JSON.stringify({ site, token: 'ZEBRA' })]) {
+      fs.writeFileSync(process.env.WST_PLATFORM_TOKEN_FILE!, saved);
+      const e = await fetchPlatformRequests().then(() => null, (x: Error) => x);
+      expect(e?.message, saved).toMatch(/can't be read: run `wst savePlatformToken/);
+      expect(e?.message).not.toContain('ZEBRA');
+    }
     expect(calls).toEqual([]);
   });
 });
@@ -286,6 +300,14 @@ describe("a studio's words", () => {
     expect(JSON.stringify(built.params.messages)).toContain('> {surface} $&');
   });
 
+  it("cuts a studio's or a page's name to 200 characters, and says when there is none", () => {
+    const body = (more: Partial<Row>): string => requestBody('https://www.example.com', readRequest(row(12, more)) as PlatformRequest);
+    const long = body({ studio_name: 'é'.repeat(201), page: '\u{1F9D8}'.repeat(300) });
+    expect(long).toContain(`- **Studio:** \`${'é'.repeat(200)}\`\n`);
+    expect(long).toContain(`- **The page they were on:** \`${'\u{1F9D8}'.repeat(200)}\`\n`);
+    expect(body({ page: '' })).toContain('- **The page they were on:** not given\n');
+  });
+
   it('are fenced longer than any run of backticks in them', () => {
     expect(quoteWords('a')).toBe('> ```text\n> a\n> ```');
     expect(quoteWords('```\n\nb')).toBe('> ````text\n> ```\n>\n> b\n> ````');
@@ -336,6 +358,13 @@ describe('the commands, as processes', () => {
     expect(refused.code).toBe(1);
     expect(refused.text).not.toContain('two words');
     expect(JSON.parse(fs.readFileSync(file, 'utf8')).token).toBe(TOKEN);
+  });
+
+  it('savePlatformToken never takes the token on the command line', async () => {
+    const before = fs.readFileSync(process.env.WST_PLATFORM_TOKEN_FILE!, 'utf8');
+    await expect(savePlatformToken(parseArgs(['https://www.example.com', TOKEN]))).rejects.toThrow(/never put the token on the command line/);
+    await expect(savePlatformToken(parseArgs([]))).rejects.toThrow(/takes the platform site's address/);
+    expect(fs.readFileSync(process.env.WST_PLATFORM_TOKEN_FILE!, 'utf8')).toBe(before);
   });
 
   it('fetchPlatformRequests files the request', async () => {
