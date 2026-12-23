@@ -171,8 +171,10 @@ const localDay = (s: string): Date => new Date(/^\d{4}-\d{2}-\d{2}$/.test(s) ? `
  * An app item with two or more library halves still to merge can't be built until all but one have: it isn't waited
  * for, or he'd never see the halves and it would never start (12/22: five security fixes and one app item).
  */
-export function waitsForItsApp(item: Item, items: Item[] = listItems()): boolean {
+export function waitsForItsApp(item: Item, all?: Item[]): boolean {
   if (prop(item, 'status') !== 'for-you' || !list(item, 'skipped_checks').includes('walkthrough') || asBool(item.props.signed_off)) return false;
+  // Listed only for an item this can be true of: folderFor asks it of every note in the vault.
+  const items = all ?? listItems();
   const users = items.filter((i) => !FINISHED.has(prop(i, 'status')) && linkTarget(i.props.repo) !== linkTarget(item.props.repo) && list(i, 'depends_on').map(linkTarget).includes(item.name));
   const unmergedHalves = (i: Item): number => list(i, 'depends_on').map(linkTarget)
     .filter((d) => items.some((x) => x.name === d && !FINISHED.has(prop(x, 'status')) && linkTarget(x.props.repo) === linkTarget(item.props.repo))).length;
@@ -699,8 +701,8 @@ export function pruneRuns(at: Date = now(), dry = false): string[] {
  * after 30 minutes, which no tick takes. A stale lock is renamed aside first, so of two ticks that
  * both find it stale, only one takes it.
  */
-export function tickLock(): (() => void) | null {
-  const file = path.join(stateDir(), 'tick.lock');
+export function tickLock(name: 'tick' | 'batches' = 'tick'): (() => void) | null {
+  const file = path.join(stateDir(), `${name}.lock`);
   fs.mkdirSync(stateDir(), { recursive: true });
   const mine = JSON.stringify({ pid: process.pid, started: selfStarted() });
   const take = (): boolean => {
@@ -725,7 +727,8 @@ export function tickLock(): (() => void) | null {
     } catch {
       /* gone meanwhile */
     }
-    const stale = age > 30 * 60_000 || !ownerAlive(Number(holder.pid), holder.started);
+    // Batches being sent can take longer, and a second sender would pay for one twice: only a dead one gives way.
+    const stale = (name === 'tick' && age > 30 * 60_000) || !ownerAlive(Number(holder.pid), holder.started);
     if (!stale) return null;
     const aside = `${file}.${process.pid}.stale`;
     try {
@@ -774,6 +777,52 @@ export function dryRunReport(run: string): string[] {
   }
   const close = calls.filter((c) => c.command === 'endDispatch').pop();
   out.push(close ? (close.code === 0 ? '  closed.' : `  not closed: ${first(close)}`) : '  never closed.');
+  return out;
+}
+
+/** Whether a live process has a lock of tickLock's, so there's no point starting another. */
+function lockHeld(name: 'batches'): boolean {
+  try {
+    const holder = JSON.parse(readText(path.join(stateDir(), `${name}.lock`)));
+    return ownerAlive(Number(holder.pid), holder.started);
+  } catch {
+    return false;
+  }
+}
+
+/** When the batches were last collected, apart from tick.json: a tick writes that one while the batches run. */
+export const batchesFile = (): string => path.join(stateDir(), 'batches.json');
+
+/**
+ * `wst batches` (Workflow.md § The tick, 2a): sends what's due, and collects what's open every ten minutes. One at a
+ * time, by its own lock; the tick starts it and doesn't wait. A problem in one half is that half's alone.
+ */
+export async function batchesRun(at: Date = now()): Promise<string[]> {
+  const release = tickLock('batches');
+  if (!release) return ['The batches are being sent and collected already.'];
+  const out: string[] = [];
+  const part = async (what: string, run: () => Promise<string[]>): Promise<void> => {
+    try {
+      out.push(...(await run()));
+    } catch (e) {
+      out.push(`${what} stopped: ${(e as Error).message}`);
+    }
+  };
+  try {
+    await part('sending batches', () => sendDue(at));
+    let collected = '';
+    try {
+      collected = String(JSON.parse(readText(batchesFile())).collected ?? '');
+    } catch {
+      /* never collected */
+    }
+    if (!collected || at.getTime() - new Date(collected).getTime() >= 10 * 60_000) {
+      await part('collecting batches', () => collectBatches(at));
+      writeText(batchesFile(), JSON.stringify({ collected: localStamp(at) }));
+    }
+  } finally {
+    release();
+  }
   return out;
 }
 
@@ -901,11 +950,10 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
       // a note Mason had answered stood in For you all that time (12/22).
       out.push(...withLock(() => syncFolders(at)));
       await part('bringing back held findings', async () => withLock(() => releaseHeld(at)));
-      await part('sending batches', () => sendDue(at));
-      if (!state.collected || at.getTime() - new Date(state.collected).getTime() >= 10 * 60_000) {
-        await part('collecting batches', () => collectBatches(at));
-        state.collected = localStamp(at);
-      }
+      // In a process of their own: a screenshot batch is 50 to 80 MB and the API takes minutes to answer, and while the
+      // tick waited for it no item started anywhere (12/23: six slots free and five items ready, for ten minutes).
+      if (noStart()) out.push(...await batchesRun(at));
+      else if (!lockHeld('batches')) startDetached(['batches']);
       saveTick();
     }
     out.push(...withLock(() => maybeExplore(at, dry)));

@@ -29,10 +29,12 @@ function markdownFiles(dir: string): string[] {
   return out;
 }
 
-export function listItems(vault = workVault()): Item[] {
+/** The work items, or only the ones whose note is called `named`: the other notes aren't read. */
+export function listItems(vault = workVault(), named = ''): Item[] {
   const items: Item[] = [];
   for (const folder of ITEM_FOLDERS) {
     for (const file of markdownFiles(path.join(vault, folder))) {
+      if (named && path.basename(file, '.md') !== named) continue;
       const note = readNote(file);
       if (asString(note.props.fileClass) === 'Work item') items.push({ name: note.name, path: file, text: note.text, props: note.props });
     }
@@ -41,7 +43,8 @@ export function listItems(vault = workVault()): Item[] {
 }
 
 export function getItem(name: string, vault = workVault()): Item {
-  const found = listItems(vault).filter((i) => i.name === name);
+  // Every wst call of a session looks up its own item, under the lock the others wait for (12/23).
+  const found = name ? listItems(vault, name) : [];
   if (!found.length) throw new VaultError(`No work item called '${name}' in ${vault}.`);
   if (found.length > 1) throw new VaultError(`Two notes are called '${name}': ${found.map((f) => f.path).join(', ')}.`);
   return found[0];

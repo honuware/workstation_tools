@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getItem, listItems, prop, readStatus, writeStatus } from './items.ts';
 import { parseArgs } from './kernel.ts';
 import { addLibrary, creditWorld, makeWorld, writeItemNote } from './testing/world.ts';
@@ -14,7 +14,7 @@ import { stateDir } from './paths.ts';
 import { budget, loadWorkflow } from './definitions.ts';
 import { browserSession, buildPrompt, modelName } from './sessions.ts';
 import { dispatchAgent } from './state.ts';
-import { afterDispatch, folderFor, maybeExplore, mediaCleanup, nightChecksDue, openFindings, pruneRuns, settleMergedBases, stagesNow, syncFolders, tick, tickFingerprint, tickLock, waitsForItsApp, windowsNightDue } from './tick.ts';
+import { afterDispatch, batchesFile, batchesRun, folderFor, maybeExplore, mediaCleanup, nightChecksDue, openFindings, pruneRuns, settleMergedBases, stagesNow, syncFolders, tick, tickFingerprint, tickLock, waitsForItsApp, windowsNightDue } from './tick.ts';
 import { readNote, setProperties, withLock } from './vault.ts';
 
 const WST = path.join(import.meta.dirname, 'wst.ts');
@@ -60,6 +60,74 @@ function exploreOnCredit(): void {
   fs.writeFileSync(file, text.replace(row, '$1credit$2'));
   process.env.WST_WORKFLOW_DIR = dir;
 }
+
+describe('a tick over many notes', () => {
+  it("reads the other notes only for an item that may wait for its app half (12/23: every note read every note, 36 seconds a tick)", () => {
+    const w = makeWorld();
+    for (let i = 0; i < 6; i++) writeItemNote(w, `Item ${i}`, { status: 'active', stage: 'build' }, 'Active');
+    const items = listItems();
+    const real = fs.readFileSync;
+    let reads = 0;
+    const spy = vi.spyOn(fs, 'readFileSync').mockImplementation(((...a: unknown[]) => {
+      if (String(a[0]).endsWith('.md') && String(a[0]).includes('Item ')) reads++;
+      return (real as (...x: unknown[]) => unknown)(...a);
+    }) as typeof fs.readFileSync);
+    try {
+      for (const i of items) expect(folderFor(i)).toBe('Active');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(reads).toBe(0);
+  });
+
+  it('reads one note to look up one item, and still sees two notes of one name (12/23)', () => {
+    const w = makeWorld();
+    for (let i = 0; i < 4; i++) writeItemNote(w, `Item ${i}`, { status: 'active' }, 'Active');
+    fs.writeFileSync(path.join(path.dirname(getItem('Item 0').path), 'Broken.md'), '---\na: [\n---\n');
+    expect(getItem('Item 2').name).toBe('Item 2');
+    expect(() => getItem('Item 9')).toThrow(/No work item called 'Item 9'/);
+    expect(() => getItem('')).toThrow(/No work item/);
+    writeItemNote(w, 'Item 2', { status: 'queued' }, 'Queued');
+    expect(() => getItem('Item 2')).toThrow(/Two notes are called/);
+  });
+
+  it("gives each reader of a note properties of its own, and the new ones once its text changes", () => {
+    const w = makeWorld();
+    const file = writeItemNote(w, 'One', { status: 'active', depends_on: ['[[A]]'] }, 'Active');
+    const first = readNote(file);
+    (first.props.depends_on as string[]).push('[[B]]');
+    first.props.status = 'dropped';
+    expect(readNote(file).props).toMatchObject({ status: 'active', depends_on: ['[[A]]'] });
+    // Same length, same moment: only the text says it changed.
+    const text = fs.readFileSync(file, 'utf8');
+    const when = fs.statSync(file).mtime;
+    fs.writeFileSync(file, text.replace(/^status: "active"/m, 'status: "queued"'));
+    fs.utimesSync(file, when, when);
+    expect(readNote(file).props.status).toBe('queued');
+  });
+});
+
+describe('the batches, apart from the tick', () => {
+  it('run one at a time, collect every ten minutes, and give way only when their process is dead (12/23)', async () => {
+    makeWorld();
+    const at = new Date('2026-12-23T01:00:00');
+    const lock = path.join(stateDir(), 'batches.lock');
+    // Held by a live process, however long: a second sender would pay for a batch twice.
+    fs.writeFileSync(lock, JSON.stringify({ pid: process.ppid }));
+    fs.utimesSync(lock, new Date(Date.now() - 3600_000), new Date(Date.now() - 3600_000));
+    expect((await batchesRun(at)).join()).toMatch(/already/);
+    expect(fs.existsSync(batchesFile())).toBe(false);
+    fs.writeFileSync(lock, JSON.stringify({ pid: 999_999_999 }));
+    expect(await batchesRun(at)).toEqual([]);
+    expect(fs.existsSync(lock)).toBe(false);
+    const collected = (): string => JSON.parse(fs.readFileSync(batchesFile(), 'utf8')).collected;
+    const first = collected();
+    await batchesRun(new Date(at.getTime() + 5 * 60_000));
+    expect(collected()).toBe(first);
+    await batchesRun(new Date(at.getTime() + 10 * 60_000));
+    expect(collected()).not.toBe(first);
+  });
+});
 
 describe("the tick's own lock", () => {
   it('lets one tick in, and takes over from a holder that died or whose pid is now another process', () => {

@@ -25,7 +25,7 @@ import {
 } from './state.ts';
 import { createTask, recordFinding, withdrawFinding } from './tasks.ts';
 import { batchAnswer, sendBatchCommand } from './batch.ts';
-import { tick } from './tick.ts';
+import { batchesRun, tick } from './tick.ts';
 import { withLock } from './vault.ts';
 import { startLong, waitCommand } from './wait.ts';
 
@@ -85,6 +85,8 @@ const COMMANDS: Record<string, (args: Args, argv: string[]) => Outcome> = {
 /** The commands that wait on the network or a child (the tick, batches). */
 const ASYNC_COMMANDS: Record<string, (args: Args) => Promise<Outcome>> = {
   tick: (a) => tick(a),
+  // Sends and collects the batches; the tick starts it on its own, so an upload holds up nothing else.
+  batches: async () => ok(await batchesRun()),
   saveClaudeToken: async (a) => ok(await saveClaudeToken(a._[0])),
   sendBatch: (a) => sendBatchCommand(a),
   batchAnswer: async (a) => batchAnswer(a),

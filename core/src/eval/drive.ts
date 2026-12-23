@@ -125,15 +125,7 @@ export async function drive(o: DriveOptions): Promise<DriveResult> {
 
 /** The tick collects batches every ten minutes; a scenario can't wait that long. */
 function forceBatchCollection(): void {
-  const file = path.join(stateDir(), 'tick.json');
-  if (!fs.existsSync(file)) return;
-  try {
-    const j = JSON.parse(readText(file));
-    delete j.collected;
-    fs.writeFileSync(file, JSON.stringify(j, null, 2));
-  } catch {
-    /* being written */
-  }
+  fs.rmSync(path.join(stateDir(), 'batches.json'), { force: true });
 }
 
 // ---------------------------------------------------------------- batch requests, answered on the plan

@@ -130,9 +130,22 @@ export function readTemplate(name: string): string {
   return readText(path.join(workflowDir(), 'templates', name)).replace(/\r\n/g, '\n');
 }
 
+/**
+ * Each note's properties as last parsed, by the text they came from. The file is read every time, so nothing can be
+ * out of date; only parsing it again is saved. One tick lists the items dozens of times, and parsing 500 notes each
+ * time was most of the 87 seconds a tick with nothing to do took (12/23).
+ */
+const parsedNotes = new Map<string, { text: string; props: Properties }>();
+
 export function readNote(file: string): Note {
   const text = readText(file);
-  return { path: file, name: path.basename(file, '.md'), text, props: parseProperties(text, path.basename(file)) };
+  let known = parsedNotes.get(file);
+  if (known?.text !== text) {
+    known = { text, props: parseProperties(text, path.basename(file)) };
+    parsedNotes.set(file, known);
+  }
+  // A copy of its own for each caller: one that changes a property, or a list in one, changes nobody else's.
+  return { path: file, name: path.basename(file, '.md'), text, props: structuredClone(known.props) };
 }
 
 export function sleep(ms: number): void {
