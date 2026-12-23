@@ -609,7 +609,7 @@ export function dispatchAgent(args: Args): string[] {
       if (depRepo !== linkTarget(item.props.repo) && prop(dep, 'status') !== 'completed') {
         if (depRepo !== CO_DEV_REPO) throw new Refusal(`${item.name} waits for ${d} to merge: it's in ${depRepo}, and ${item.name} builds on its merged version.`);
         if (prop(dep, 'status') !== 'for-you' || !prop(dep, 'branch')) throw new Refusal(`${item.name} waits for ${d}, in ${depRepo}, to be built and reviewed.`);
-        if (library) throw new Refusal(`${item.name} depends on two unmerged items in ${depRepo}; make one depend on the other.`);
+        if (library) throw new Refusal(`${item.name} waits for all but one of the ${depRepo} items it builds on to merge: they come to Mason on their own, and it builds on one library branch.`);
         library = prop(dep, 'branch');
       }
       // Stacked on an unmerged item of its own repo that builds on a library branch, it builds on that branch

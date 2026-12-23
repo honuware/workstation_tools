@@ -14,7 +14,7 @@ import { stateDir } from './paths.ts';
 import { budget, loadWorkflow } from './definitions.ts';
 import { browserSession, buildPrompt, modelName } from './sessions.ts';
 import { dispatchAgent } from './state.ts';
-import { afterDispatch, folderFor, maybeExplore, mediaCleanup, nightChecksDue, openFindings, pruneRuns, settleMergedBases, stagesNow, syncFolders, tick, tickFingerprint, tickLock, windowsNightDue } from './tick.ts';
+import { afterDispatch, folderFor, maybeExplore, mediaCleanup, nightChecksDue, openFindings, pruneRuns, settleMergedBases, stagesNow, syncFolders, tick, tickFingerprint, tickLock, waitsForItsApp, windowsNightDue } from './tick.ts';
 import { readNote, setProperties, withLock } from './vault.ts';
 
 const WST = path.join(import.meta.dirname, 'wst.ts');
@@ -255,6 +255,24 @@ describe('the idle check', () => {
     withLock(() => writeStatus({ usage_limit_until: '2026-12-11T16:00:00', last_summary: '12/11/2026' }));
     writeItemNote(w, 'Beta 1', {});
     expect((await tick(parseArgs([]))).out.join('\n')).toMatch(/changed; the usage limit is in force until/);
+  });
+});
+
+describe('a reviewed library half', () => {
+  it("waits for its app half, but comes to Mason on its own when that builds on two still to merge, as it can't start before (12/22)", () => {
+    const w = makeWorld();
+    addLibrary(w);
+    const half = { repo: '[[server_components]]', project: '[[Honuware]]', status: 'for-you', stage: 'review', stage_state: 'done', branch: 'claude/hw/x', skipped_checks: ['walkthrough'] };
+    writeItemNote(w, 'One hw', half, 'Active');
+    writeItemNote(w, 'App', { depends_on: ['[[One hw]]'] });
+    expect(waitsForItsApp(getItem('One hw'))).toBe(true);
+    writeItemNote(w, 'Two hw', { ...half, branch: 'claude/hw/y', status: 'active', stage: 'build', stage_state: 'running' }, 'Active');
+    writeItemNote(w, 'App', { depends_on: ['[[One hw]]', '[[Two hw]]'] });
+    expect(waitsForItsApp(getItem('One hw'))).toBe(false);
+    expect(folderFor(getItem('One hw'))).toMatch(/For you/);
+    // The other has merged: the app half can be built on this one, and brings it.
+    writeItemNote(w, 'Two hw', { ...half, branch: 'claude/hw/y', status: 'completed', stage: 'ci' }, 'Active');
+    expect(waitsForItsApp(getItem('One hw'))).toBe(true);
   });
 });
 
