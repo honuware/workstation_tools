@@ -26,7 +26,8 @@ import { deliver, isQuiet, queueNotice } from './notify.ts';
 import type { Notice } from './notify.ts';
 import { displayTime, DRY_RUN_MARK, localDate, localStamp, now, runsDir, stateDir, toolsDir, workflowDir, workVault } from './paths.ts';
 import { repoNoteProblems } from './reponotes.ts';
-import { loadHosts, reachable, runHost, toRemote, underCap } from './hosts.ts';
+import { checkAccount } from './cloud.ts';
+import { loadHosts, reachable, runHost, startHost, toRemote, underCap } from './hosts.ts';
 import { remoteGet } from './remote.ts';
 import { claudeVersion, readSessionRecord, sessionState, startSession } from './sessions.ts';
 import { safetyHold } from './safetygate.ts';
@@ -378,8 +379,13 @@ export function cloudTick(interrupted: Item[], state: TickState, at: Date, dry: 
   for (const item of lost) {
     const host = runHost(prop(item, 'run'), hosts);
     if (!host || !reachable(host)) {
-      out.push(`${item.name}: ${host?.name ?? 'its host'} still doesn't answer; tried again in 10 minutes`);
-      continue;
+      // Nothing else starts it: AWS brings back a machine it took itself, but not one that powered itself off, and on
+      // 12/22 cloud-4 did that with a build in its slot. Once it has begun to start, a later try finds it answering.
+      const up = host && cap.ok ? startHost(host, { checkAccount, waitMs: 20_000 }) : { ok: false, why: '' };
+      if (!host || !up.ok) {
+        out.push(`${item.name}: ${host?.name ?? 'its host'} still doesn't answer${up.why ? ` (${up.why.replace(/\.$/, '')})` : ''}; tried again in 10 minutes`);
+        continue;
+      }
     }
     try {
       // Answering without the slot's clone, it's a new machine (the instance was terminated, not stopped): the

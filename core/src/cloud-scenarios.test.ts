@@ -231,11 +231,16 @@ describe('the cloud design 7.2 scenarios', () => {
 
     const state: Record<string, string> = {};
     const at = new Date();
-    expect(cloudTick([getItem(ITEM)], state, at, false, () => undefined).join('\n')).toMatch(/still doesn't answer/);
-    expect(() => dispatchAgent(parseArgs([ITEM, '--resume']))).toThrow(/doesn't answer/);
+    // AWS has no room for it yet, so it stays gone.
+    process.env.WST_FAKE_AWS_FAIL = 'no spot capacity';
+    try {
+      expect(cloudTick([getItem(ITEM)], state, at, false, () => undefined).join('\n')).toMatch(/still doesn't answer/);
+      expect(() => dispatchAgent(parseArgs([ITEM, '--resume']))).toThrow(/doesn't answer/);
+    } finally {
+      delete process.env.WST_FAKE_AWS_FAIL;
+    }
 
-    cloud.up();
-    // The tick's resume, then the session as its runner runs it.
+    // The tick's start and resume, then the session as its runner runs it.
     process.env.WST_NO_START = '1';
     const resumed = cloudTick([getItem(ITEM)], state, new Date(at.getTime() + 11 * 60_000), false, () => undefined).join('\n');
     expect(resumed).toMatch(/resumed Cloud 1's build/);

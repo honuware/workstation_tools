@@ -95,7 +95,8 @@ describe('choosing a cloud slot (design 4.3.1)', () => {
       // Neither host can start: the refusal says so for both, and AWS isn't asked about cloud-1 again.
       second.down();
       expect(() => dispatch('Moves on')).toThrow(/No free slot for Moves on: .*f \(cloud-1\) can't: AWS wouldn't start cloud-1: .*g \(cloud-2\) can't: AWS wouldn't start cloud-2/);
-      const starts = fs.readFileSync(cloud.awsLog, 'utf8').split('\n').filter((l) => l.includes(cloud.host().instance));
+      // Both hosts' stand-ins write to the log of the one made last.
+      const starts = fs.readFileSync(second.awsLog, 'utf8').split('\n').filter((l) => l.includes('start-instances') && l.includes(cloud.host().instance));
       expect(starts).toHaveLength(2);
       delete process.env.WST_FAKE_AWS_FAIL;
       const file = path.join(w.state, 'cloud', 'not-started.json');
@@ -347,16 +348,20 @@ describe("the tick and the cloud slots (design 4.8, 4.9)", () => {
     expect(prop(getItem('Unstarted'), 'slot')).toBe('f');
   });
 
-  it('resumes a stage whose host was lost once the host answers, trying at most every 10 minutes', () => {
+  it('starts a lost host again and resumes its stage, trying at most every 10 minutes', () => {
     const { run } = cloudItem('Lost');
     fs.writeFileSync(path.join(run, 'end.json'), JSON.stringify({ exit: 255, interrupted: true, host_lost: true }));
     const item = getItem('Lost');
     const state: Record<string, string> = {};
     cloud.down();
     const at = new Date();
-    expect(cloudTick([item], state, at, false, () => undefined).join('\n')).toMatch(/cloud-1 still doesn't answer/);
+    process.env.WST_FAKE_AWS_FAIL = 'no spot capacity';
+    try {
+      expect(cloudTick([item], state, at, false, () => undefined).join('\n')).toMatch(/cloud-1 still doesn't answer \(AWS wouldn't start cloud-1: .*no spot capacity\); tried again in 10 minutes/);
+    } finally {
+      delete process.env.WST_FAKE_AWS_FAIL;
+    }
     expect(() => dispatch('Lost', '--resume')).toThrow(/ran on cloud-1, which doesn't answer/);
-    cloud.up();
     // Within 10 minutes of the last try: not tried again.
     expect(cloudTick([item], state, new Date(at.getTime() + 5 * 60_000), false, () => undefined)).toEqual([]);
     const later = cloudTick([item], state, new Date(at.getTime() + 11 * 60_000), false, () => undefined).join('\n');

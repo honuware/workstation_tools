@@ -1,14 +1,14 @@
 // A stand-in for the AWS CLI (WST_AWS). It records each call (WST_FAKE_AWS_LOG, one JSON line of
 // arguments), and `ec2 start-instances --instance-ids <id>` "starts" the host whose note has that
 // instance: its `<root>.down` file goes, so the ssh stand-in answers again. WST_FAKE_AWS_FAIL makes
-// every call fail with that message, as AWS does when, say, spot has no capacity.
+// the start fail with that message, as AWS does when, say, spot has no capacity.
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadHosts } from '../hosts.ts';
 
 function main(argv: string[]): void {
   if (process.env.WST_FAKE_AWS_LOG) fs.appendFileSync(process.env.WST_FAKE_AWS_LOG, JSON.stringify(argv) + '\n');
-  if (process.env.WST_FAKE_AWS_FAIL) {
+  if (process.env.WST_FAKE_AWS_FAIL && argv[1] === 'start-instances') {
     process.stderr.write(`An error occurred (InsufficientInstanceCapacity) when calling the StartInstances operation: ${process.env.WST_FAKE_AWS_FAIL}\n`);
     process.exit(254);
   }
