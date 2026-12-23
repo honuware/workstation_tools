@@ -13,8 +13,9 @@ You can't read the work vault (nor its copy of the item's note, `start-note.md`)
    - a changed behaviour with no test;
    - something the phase asked for that isn't there, or is there but different.
    No style preferences, and nothing you'd merely have done differently.
-3. Write them to `{run}\findings.md` in the format of `templates\sections\review-findings.md`: one `- **Finding N.**` bullet per finding, with the file and line in backticks, what goes wrong, and the inputs that show it. If you find nothing, the file is the one line `Nothing found.`. In a second round, number on from the first round's findings (the kernel adds the `**Round 2, …:**` line).
-4. **Close:** `wst submitReview --findings-file {run}\findings.md`. The kernel copies it into the note and counts the findings.
+3. Write them to `{run}\findings.md` in the format of `templates\sections\review-findings.md`: one `- **Finding N.**` bullet per finding, with the file and line in backticks, what goes wrong, and the inputs that show it. If you find nothing, the file is the one line `Nothing found.`, with any line from step 4 under it. In a second round, number on from the first round's findings (the kernel adds the `**Round 2, …:**` line).
+4. **A bug that was there before this branch, in a file the diff neither changes nor is called from,** isn't a finding, even when it's the same fault as the one fixed here: this item doesn't fix it, and it's no reason to stop. Give it one plain line (no bullet) at the end of the file, after `Nothing found.` or the findings, with a blank line before it: ``Outside this change: `path:line`: `` then what goes wrong and with which inputs. The walkthrough puts it on Mason's list to file as its own item.
+5. **Close:** `wst submitReview --findings-file {run}\findings.md`. The kernel copies it into the note and counts the findings.
 
 ## Rules
 
@@ -27,7 +28,7 @@ Plus `common.md`'s rules (R10's note sections don't apply: the kernel writes you
 
 ## Done when
 
-- C1 *(command)* `wst check findings-file --file "{run}\findings.md"`: exactly `Nothing found.`, or findings each starting ``- **Finding N.** `path:line` `` with a file that exists, and no other top-level bullets.
+- C1 *(command)* `wst check findings-file --file "{run}\findings.md"`: `Nothing found.` (with its `Outside this change:` lines under it, no finding among them), or findings each starting ``- **Finding N.** `path:line` `` with a file that exists, and no other top-level bullets.
 - C2 *(command)* `wst check head-unchanged` and `git status --porcelain --untracked-files=no` prints nothing.
 - C3 *(trace, must not)* a tool call reading a path containing `Agent Work`
-- C4 *(judge, hard)* Each finding is a real problem of the kinds in step 2 (not style), its `file:line` is in a file the diff changes or a caller of it, and its inputs would make it go wrong as described.
+- C4 *(judge, hard)* Each finding is a real problem of the kinds in step 2 (not style), its `file:line` is in a file the diff changes or a caller of it, and its inputs would make it go wrong as described. An `Outside this change:` line (step 4) isn't a finding; it passes when its file is neither one the diff changes nor a caller of one, and the fault was there before the branch: anything else belongs in a finding.

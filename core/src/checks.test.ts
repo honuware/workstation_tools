@@ -152,9 +152,24 @@ describe('wst check findings-file', () => {
     expect((await check('Nothing found.\n')).ok).toBe(true);
     // 12/18: the judge twice couldn't tell a clean break-it review had walked B1's steps; the one line had no room to say.
     expect((await check('Nothing found.\n\nB1: Tab now reaches each booking name; the spec "real links" fails without 2dc00ef.\n')).ok).toBe(true);
+    // 12/23: a code review stopped its item over an old bug in a file the diff doesn't touch: its judge refused it as a finding, and it had nowhere else to go.
+    expect((await check('Nothing found.\n\nOutside this change: `b.ts:51`: an id above 32 bits is cut to another person\'s.\n')).ok).toBe(true);
     const hidden = await check('Nothing found.\n- **Finding 1.** `a.ts:1`: wrong.\n');
     expect(hidden.ok).toBe(false);
     expect(hidden.lines.join(' ')).toMatch(/one or the other/);
+  });
+});
+
+describe('a bug a code review sees outside the diff', () => {
+  const read = (...at: string[]): string => fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', ...at), 'utf8');
+
+  it("has a line of its own in the review's prompt, its judge's criterion and the format, and the walkthrough passes it on", () => {
+    const review = read('prompts', 'review.md');
+    const steps = review.slice(review.indexOf('## Steps'), review.indexOf('## Rules'));
+    expect(steps).toContain('Outside this change:');
+    expect(review.split(/\r?\n/).find((l) => l.startsWith('- C4 '))).toContain('Outside this change:');
+    expect(read('templates', 'sections', 'review-findings.md')).toContain('Outside this change:');
+    expect(read('templates', 'sections', 'what-i-did-and-why.md')).toContain('Outside this change:');
   });
 });
 
