@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { workflowDir } from './paths.ts';
-import { codeWords, readTable, VaultError } from './vault.ts';
+import { codeWords, readTable, VaultError, readText } from './vault.ts';
 import type { TableRow } from './vault.ts';
 
 export interface StageDef {
@@ -137,6 +137,15 @@ export function budget(workflow: Workflow, property: string): number {
 }
 
 // ---------------------------------------------------------------- state.md
+
+/** A value in a settings table of Workflow.md (`## <section>`, the row `| <name> | <value> |`), or ''. */
+export function workflowSetting(section: string, name: string): string {
+  const text = readText(path.join(workflowDir(), 'Workflow.md'));
+  const start = text.indexOf(`## ${section}`);
+  const body = start < 0 ? '' : text.slice(start, text.indexOf('\n## ', start + 3) < 0 ? undefined : text.indexOf('\n## ', start + 3));
+  const row = body.split(/\r?\n/).find((l) => l.startsWith(`| ${name} |`));
+  return row?.split('|')[2]?.trim() ?? '';
+}
 
 export type Owner = 'Mason' | 'kernel' | 'createTask' | 'recordFinding' | 'stage';
 

@@ -18,6 +18,7 @@ import { getItem, prop } from './items.ts';
 import { appendJsonl, parseArgs, Refusal } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { localStamp } from './paths.ts';
+import { fetchPlatformRequests, savePlatformToken } from './platform.ts';
 import { gateCommand, holdQueue, normalizeGateArgs, replayAgain, replayCommand } from './queue.ts';
 import { creditKey, runSession, saveClaudeToken } from './sessions.ts';
 import {
@@ -88,6 +89,9 @@ const ASYNC_COMMANDS: Record<string, (args: Args) => Promise<Outcome>> = {
   // Sends and collects the batches; the tick starts it on its own, so an upload holds up nothing else.
   batches: async () => ok(await batchesRun()),
   saveClaudeToken: async (a) => ok(await saveClaudeToken(a._[0])),
+  // Studios' requests that Mason approved on the platform site, each filed as a Finding (platform.ts). Both his.
+  savePlatformToken: async (a) => ok(await savePlatformToken(a)),
+  fetchPlatformRequests: () => fetchPlatformRequests(),
   sendBatch: (a) => sendBatchCommand(a),
   batchAnswer: async (a) => batchAnswer(a),
   // The listener a cloud session's `wst` calls come back to (forward.ts), started by the session's runner.

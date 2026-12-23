@@ -100,19 +100,20 @@ One note per finding, made by `wst recordFinding` (D18 §3), named `{yyyy-MM-dd}
 |---|---|---|
 | `fileClass` | recordFinding | `Finding` |
 | `fingerprint` | recordFinding | `{kind}\|{page}\|{element}`, lower case (`Workflow.md` § Findings) |
-| `kind` | recordFinding | `security`, `bug`, `friction`, `dead end`, `design` |
-| `source` | recordFinding | `breakit`, `explore`, `design` |
+| `kind` | recordFinding | `security`, `bug`, `friction`, `dead end`, `design`, `feature request` |
+| `source` | recordFinding | `breakit`, `explore`, `design`, `platform` |
 | `persona` | recordFinding | `1` to `8`, or empty (the design stage) |
 | `page` | recordFinding | the route as the person sees it |
 | `replay_script` | recordFinding | a path under `media\`, or empty when the finding has none |
-| `reproduced` | kernel (from `wst replay`) | `reproduced`, `not reproduced`, or empty before the replay; empty is allowed only for friction, a dead end and a design finding |
-| `related_item` | recordFinding | a link to the item note being broken (break it), or empty (explore) |
-| `found_commit` | recordFinding | the commit of the code it was found on |
+| `reproduced` | kernel (from `wst replay`) | `reproduced`, `not reproduced`, or empty before the replay; empty is allowed only for friction, a dead end, a design finding and a feature request |
+| `related_item` | recordFinding | a link to the item note being broken (break it), or empty (explore, platform) |
+| `found_commit` | recordFinding | the commit of the code it was found on, or empty (platform) |
 | `decision` | kernel (from `recordDecision`) | `dropped: did not reproduce`, `duplicate of {finding}`, `fixed in the item`, `new work item`, `waiting for the night cap`, or empty before triage |
 | `work_item` | kernel (from `createTask`) | a link to the work item it became, or empty |
 | `status` | kernel | `open`, `dropped`, `fixed`, `queued`, `waiting-night-cap`, `done` |
 | `replays` | kernel | a whole number (limit in `Workflow.md` § Budgets) |
 | `found_date`, `triaged_date` | kernel | dates |
+| `request_status` | kernel (from `fetchPlatformRequests`) | `filed`, `shipped`, or empty: what the platform site was last told of a studio's request |
 
 Mason may set `status: dropped` (he disagrees; the same fingerprint isn't made again while it is dropped) and write `Mason-` lines in the body. `done` is set when its work item completes or its fix is merged.
 

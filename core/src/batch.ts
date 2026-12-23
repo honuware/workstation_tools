@@ -535,7 +535,7 @@ function triagePlan(names: string[]): Planned[] {
     const values = {
       finding: f.name, finding_text: f.text,
       open_findings: open.length ? open.map((o) => `- ${o.name} (${prop(o, 'fingerprint')})`).join('\n') : '- none',
-      surface: item ? surfaceOf(item) : 'none: this is an explore finding',
+      surface: item ? surfaceOf(item) : prop(f, 'source') === 'platform' ? "none: this is a studio's request" : 'none: this is an explore finding',
       touches: touches || '(none)', findings_items_tonight: String(madeTonight()),
     };
     const id = `t${i + 1}`;
@@ -1020,7 +1020,7 @@ const TRIAGE_FIELDS: [string, RegExp][] = [
   ['PART OF THE ITEM', /^(yes|no|not applicable)$/], ['PART WHY', /.+/], ['SIGNIFICANT', /^(yes|no|not applicable)$/], ['SIGNIFICANT WHY', /.+/],
   ['OUTCOME', /^(dropped|duplicate|fix in the item|new work item|waiting for the night cap)$/], ['PRIORITY', /^(1 Urgent|2 High|3 Normal|4 Low|none)$/], ['TELL', /^(at once|no)$/],
 ];
-const KIND_PRIORITY: Record<string, string> = { security: '1 Urgent', bug: '1 Urgent', friction: '4 Low', 'dead end': '4 Low', design: '4 Low' };
+const KIND_PRIORITY: Record<string, string> = { security: '1 Urgent', bug: '1 Urgent', friction: '4 Low', 'dead end': '4 Low', design: '4 Low', 'feature request': '3 Normal' };
 
 /** triage-answer: the fields in order, each a value its list allows, and calls that match the outcome; then R1 to R7 recomputed (C2). */
 export function parseTriageAnswer(text: string, finding?: { kind: string; source: string; reproduced: string }, nightCount = 0, nightCap = 10): TriageAnswer {
@@ -1054,7 +1054,7 @@ export function expectedTriage(f: Record<string, string>, finding: { kind: strin
   let outcome: string;
   if ((finding.kind === 'bug' || finding.kind === 'security') && finding.reproduced === 'not reproduced') outcome = 'dropped';
   else if (f.DUPLICATE?.startsWith('yes')) outcome = 'duplicate';
-  else if (finding.source === 'explore') outcome = 'new work item';
+  else if (finding.source === 'explore' || finding.source === 'platform') outcome = 'new work item';
   else if (f['PART OF THE ITEM'] === 'yes' && f.SIGNIFICANT === 'no') outcome = 'fix in the item';
   else outcome = 'new work item';
   if (outcome === 'new work item' && nightCount >= nightCap && finding.kind !== 'security') outcome = 'waiting for the night cap';
@@ -1078,12 +1078,16 @@ export function applyTriageCalls(finding: string, parsed: TriageAnswer): void {
   const ordered = [...parsed.calls].sort((x, y) => Number(/^wst recordDecision /.test(x)) - Number(/^wst recordDecision /.test(y)));
   // Two findings from one batch each named as the other's duplicate would both be dropped and nothing kept
   // (run 0517's scenario 14): a duplicate of a finding that is itself dropped is refused, and stays open.
+  // A studio's words are in the request triage read, so nothing it wrote in words of its own goes on: the work item's
+  // name and plan line are the kernel's, and a duplicate must be of a finding there is.
+  const outside = prop(getFinding(finding), 'source') === 'platform';
   if (parsed.fields.OUTCOME === 'duplicate') {
     const target = (parsed.fields.DUPLICATE ?? '').replace(/^yes:\s*/, '').replace(/^\[\[|\]\]$/g, '').trim();
     let dropped = false;
     try {
       dropped = prop(getFinding(target), 'status') === 'dropped';
     } catch {
+      if (outside) throw new Refusal(`${finding} is named a duplicate of something that isn't a finding.`);
       /* not a finding: the recordDecision below names it as given */
     }
     if (dropped) throw new Refusal(`${finding} is named a duplicate of ${target}, which is itself dropped; nothing would be kept.`);
@@ -1101,7 +1105,7 @@ export function applyTriageCalls(finding: string, parsed: TriageAnswer): void {
       const words: Record<string, string> = { dropped: 'dropped: did not reproduce', duplicate: `duplicate of ${(f.DUPLICATE ?? '').replace(/^yes: /, '')}`, 'fix in the item': 'fixed in the item' };
       recordDecision({ ...args, finding, decision: words[decision] ?? decision, because });
     } else if (argv[0] === 'createTask') {
-      createTask({ ...args, finding, priority: f.PRIORITY, because });
+      createTask(outside ? { _: [], finding, priority: f.PRIORITY } : { ...args, finding, priority: f.PRIORITY, because });
     }
   }
 }

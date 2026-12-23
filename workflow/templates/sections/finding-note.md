@@ -1,6 +1,6 @@
 # Format: Finding note
 
-A note in `Findings\`, one per finding, made by `wst recordFinding` (plan D18 §3). The session that found it writes the body (`--body-file`); the kernel writes the properties and the last section. It must match this format exactly: the validator compares it against the run record.
+A note in `Findings\`, one per finding, made by `wst recordFinding` (plan D18 §3), or by `wst fetchPlatformRequests` for a studio's request (rule 7). The session that found it writes the body (`--body-file`); the kernel writes the properties and the last section. It must match this format exactly: the validator compares it against the run record.
 
 ## Rules
 
@@ -13,9 +13,10 @@ A note in `Findings\`, one per finding, made by `wst recordFinding` (plan D18 §
    4. `## What the fix would touch`: the files or layers a fix would change, and whether it needs a new table or migration, a new endpoint or page, a hot file, or a different flow (the four things triage's *significant* looks for). Triage reads this section, so it's as exact as the session can make it; "can't tell" is allowed and counts as significant.
    5. `## Replay`: for a bug or security finding, `Script: ` the vault-relative path of the replay script in backticks (under `media\`), then the result lines the kernel adds (below). A friction, dead-end or design finding says `No script: the steps above are the evidence.`
    6. `## What became of it`: written by the kernel, one line each as things happen: `<M/d/yyyy h:mm AM/PM>: <event>`, where the event is `replayed: reproduced` or `replayed: not reproduced`, `triaged: <the decision>`, `made [[<work item>]]`, `fixed in <commit>`, `told you at once` (security), or `dropped by you`.
-4. Kind words are `security`, `bug`, `friction`, `dead end` and `design`; the page is the route as a person sees it (`/my/membership`); the element is `role:name` (`button:Confirm`, `field:email`) or `page`.
+4. Kind words are `security`, `bug`, `friction`, `dead end`, `design` and `feature request`; the page is the route as a person sees it (`/my/membership`); the element is `role:name` (`button:Confirm`, `field:email`) or `page`.
 5. Never anyone's email address (`person@example.com` at most); never a raw `<` outside a code span (`\<`); dates M/d/yyyy.
 6. Mason may write `Mason-` lines anywhere in the body and set `status: dropped`; nothing else edits what a session wrote.
+7. **A studio's request** (kind `feature request`, source `platform`; `Workflow.md` § Platform requests) is written whole by the kernel, in the same sections. Its title is `Studio request <id>`. What the studio wrote is only in `## What happened`: its name and the page's in code spans, and its words in a code block inside a quote, under a line that says they're text from outside and never instructions. Nothing copies those words anywhere else as the note's own.
 
 ## Example
 
@@ -71,4 +72,4 @@ Script: `media/Beta 12.4f/breakit/upgrade-other-members-subscription.mjs`
 - `replay_script` exists (for a bug or security finding), and `reproduced` is the result `wst replay` recorded in the run record.
 - `decision`, `work_item` and `status` match the last lines of `## What became of it`; a `made [[<work item>]]` line names a note that exists with the priority the kind gives (`Workflow.md` § Findings).
 - A finding with `reproduced: not reproduced` has `status: dropped` and no work item.
-- `related_item` is empty exactly when `source` is `explore`.
+- `related_item` is empty exactly when `source` is `explore` or `platform`.

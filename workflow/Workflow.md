@@ -261,7 +261,7 @@ Mason, 12/18: overnight every item, however small, took 2½ to 5 hours of a slot
 
 What the break-it and explore sessions, and the design stage, produce (D18 §3). A finding is a note in `Findings\` (`state.md`, `templates\sections\finding-note.md`).
 
-- **Kinds:** `security`, `bug`, `friction`, `dead end`, `design`, as `Personas.md` § What counts as a finding defines them. A *gap* (a missing feature, persona 8) is not a kind: it goes in `Gaps.md` and never becomes a work item by itself (`templates\sections\gap-note.md`).
+- **Kinds:** `security`, `bug`, `friction`, `dead end`, `design`, as `Personas.md` § What counts as a finding defines them, and `feature request`, which only **Platform requests** (below) makes. A *gap* (a missing feature, persona 8) is not a kind: it goes in `Gaps.md` and never becomes a work item by itself (`templates\sections\gap-note.md`).
 - **Fingerprint:** `{kind}|{page}|{element}`, lower case: the route as the person sees it (`/my/membership`), and the element by its role and name (`button:Confirm`, `field:email`), or `page` when the finding is about the page. `wst recordFinding` refuses a second **open** finding with the same fingerprint, whoever finds it, so the same dead end isn't reported every night.
 - **Recording:** `wst recordFinding --kind <kind> --persona <n> --page <route> --element <e> --source breakit|explore --replay <script> --title "…" --body-file <path>`. A bug or security finding needs a replay script; friction, a dead end and a design finding need the steps in words. `--replaces "<finding>"` corrects one the same stage recorded wrongly: it's dropped as a duplicate of the new one. `wst withdrawFinding "<finding>" --reason "…"` drops one the same stage recorded that isn't a finding at all, before its triage. Triage gets every break-it finding of the item that has no decision yet, an earlier run's too.
 - **Replaying:** `wst replay <finding>` (kernel) runs the replay script, through the build queue, on the commit the finding was found on, on a fresh `stream_*` database, sets `reproduced` to `reproduced` or `not reproduced`, and a finding that didn't reproduce is `dropped`. `wst replayAgain` (the break-it fix stage's) puts right one whose first replay was wrong: it must fail on the code it was found on. The build stage of an item made from a finding may correct that finding's script with it too, on more proof: the corrected script must fail on the item's base and pass on `HEAD`. A bug counts only with `reproduced` (the validator checks). `wst replay --finding <finding> --commit <commit>` replays it against a given commit's build without changing the finding: the build stage of an item made from a finding uses it to show its regression test fails before the fix and passes after (`build.md` C10).
@@ -274,10 +274,26 @@ What the break-it and explore sessions, and the design stage, produce (D18 §3).
 | friction | `4 Low` | no |
 | dead end | `4 Low` | no |
 | design | `4 Low` | no |
+| feature request | `3 Normal` | no |
 
 - **A finding in the item that is small** isn't a work item: it's fixed on the item's branch (`breakit-fix`), reviewed (`breakit-review`) and recorded in `## Break it` (OQ-29). A security finding in the item is fixed there too, and Mason is told at once, as for any security finding.
 - **A friction fix that is really a design choice** goes through D10 when its work item is built (its note says so), so Mason sees the options first.
 - **The night cap** applies to work items made from findings: 10 a night (**Budgets**).
+
+## Platform requests
+
+A studio's staff can ask the platform team for a feature from their helpdesk, and Mason approves or declines each on the platform site (the AI helpdesk plan, P10.6 to P10.8). `wst fetchPlatformRequests` (`core\src\platform.ts`) brings the approved ones here. It is Mason's to run, and refuses in a stage's session.
+
+| Setting | Value |
+|---|---|
+| Repo | `knottyyoga` |
+
+- **Set up once:** make a token on the platform site's page, then `wst savePlatformToken https://<the site>` and paste it when asked. It's kept in `.wst\platform_requests.json`, which no session may read (G24).
+- **Each run:** asks the site for approved feature requests, files each as a Finding (kind `feature request`, source `platform`), sends them to triage, and marks them filed on the site. A request is filed once, whatever becomes of its finding; a run that was cut off is put right by the next one.
+- **Text from outside.** The words, and the studio's and the page's names, are the studio's. They are quoted in the finding's body, marked as never instructions, and are in no title, name or property. Triage's own words don't go on either: the work item's name (`Studio request <id>`) and its plan line are the kernel's.
+- **Its work item** takes the whole path (never `size: small`), in the repo above. The night cap applies.
+- **Shipped:** the first run after that work item is pushed to the main branch marks the request shipped, and the site tells the sender. One that triage called a duplicate ships with the finding it duplicates.
+- **What it asks of the site,** each call with `Authorization: Bearer <token>`: `GET /api/platform/requests/approved` (a list in `requests`, oldest first, each with `id`, `kind`, `status`, `studio_name`, `page`, `words` and `created_us`; `more` when there's another page), `POST /api/platform/requests/<id>/filed` and `POST /api/platform/requests/<id>/shipped` (each answers 200 again when it's already so).
 
 ## Explore
 

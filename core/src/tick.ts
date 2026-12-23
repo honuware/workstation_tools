@@ -14,7 +14,7 @@ import { addMasterListLine } from '../../nightly/work-item.mts';
 import { collectBatches, releaseHeld, sendDue } from './batch.ts';
 import { checkupsTurn, maybeCheckup } from './checkup.ts';
 import { creditSettings, mayStart, writeCreditStatus } from './credit.ts';
-import { budget, loadWorkflow } from './definitions.ts';
+import { budget, loadWorkflow, workflowSetting } from './definitions.ts';
 import { loadGates } from './gatedefs.ts';
 import { isAncestor, revParse } from './git.ts';
 import { comparisonFor, FINISHED, getItem, getProject, getRepo, list, listItems, num, openTweaks, prop, readStatus, slotPlace, waitsTooLong, writeStatus } from './items.ts';
@@ -285,14 +285,6 @@ export function syncMasterList(dry = false): string[] {
 }
 
 // ---------------------------------------------------------------- 2a. the night's explore item
-
-function workflowSetting(section: string, name: string): string {
-  const text = readText(path.join(workflowDir(), 'Workflow.md'));
-  const start = text.indexOf(`## ${section}`);
-  const body = start < 0 ? '' : text.slice(start, text.indexOf('\n## ', start + 3) < 0 ? undefined : text.indexOf('\n## ', start + 3));
-  const row = body.split(/\r?\n/).find((l) => l.startsWith(`| ${name} |`));
-  return row?.split('|')[2]?.trim() ?? '';
-}
 
 /** Personas.md: each persona's number and where it starts from (blank, lived-in or both). */
 export function personas(): { n: number; startsFrom: string }[] {

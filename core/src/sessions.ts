@@ -296,7 +296,7 @@ export async function saveClaudeToken(from?: string): Promise<string> {
 }
 
 /** A line typed or pasted at the terminal without echoing it. A line break inside a paste (a wrapped copy) doesn't end it; one at the end does. */
-function readHidden(question: string): Promise<string> {
+export function readHidden(question: string): Promise<string> {
   const input = process.stdin;
   if (!input.isTTY) return new Promise((resolve) => { let s = ''; input.setEncoding('utf8'); input.on('data', (d) => { s += d; }); input.on('end', () => resolve(s)); });
   process.stderr.write(question);
