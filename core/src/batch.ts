@@ -25,7 +25,9 @@ import type { Args } from './kernel.ts';
 import { overHours, overHoursLine } from './hours.ts';
 import { runsDir, displayTime, localStamp, now, stateDir, toolsDir, workflowDir, workVault } from './paths.ts';
 import { replaysDir } from './replays.ts';
-import { mergeSlot, recordDecision } from './state.ts';
+import { cloudSlotRefusal, mergeSlot, recordDecision } from './state.ts';
+import { loadHosts } from './hosts.ts';
+import { replayingInSlot } from './replays.ts';
 import { createTask } from './tasks.ts';
 import { linkTarget, ownerAlive, readTable, readText, setSection, VaultError, withLock } from './vault.ts';
 import type { PropertyValue } from './vault.ts';
@@ -672,14 +674,17 @@ export function replaySlot(item: Item): string {
 }
 
 /**
- * A slot no item holds, for replays whose own was taken since. '' when the repo has no slots made yet (the
+ * A slot no item holds and no replay has, for replays whose own was taken since: a cloud slot first, so the build
+ * isn't this machine's. '' when the repo has no slots made yet (the
  * repo note's default then); null when every slot is held: a replay there would break what's running in it.
  */
 export function spareSlot(repoName: string): string | null {
   const repo = getRepo(repoName);
-  const made = 'abcdefghij'.slice(0, Math.max(repo.slots, 1)).split('').filter((l) => fs.existsSync(slotPlace(repo, l).folder));
+  const hosts = loadHosts();
+  const cloud = hosts.filter((h) => !cloudSlotRefusal(h, false, 'breakit', hosts)).flatMap((h) => h.slots.get(repoName) ?? []);
+  const made = [...cloud, ...'abcdefghij'.slice(0, Math.max(repo.slots, 1))].filter((l) => fs.existsSync(slotPlace(repo, l).folder));
   if (!made.length) return '';
-  const free = made.find((l) => !listItems().some((i) => linkTarget(i.props.repo) === repoName && list(i, 'holds').includes(`slot:${l}`)));
+  const free = made.find((l) => !replayingInSlot(l) && !listItems().some((i) => list(i, 'holds').includes(`slot:${l}`)));
   if (free) return slotPlace(repo, free).folder;
   // The merges' slot, idle while a push's CI runs: three long stages held every other one for an hour (12/17). A merge
   // doesn't start in it while a replay runs there (state.ts chooseSlot).

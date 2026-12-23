@@ -10,7 +10,7 @@ import { parseArgs, Refusal, today, writeItem, writeNoteBody } from './kernel.ts
 import { stopHook } from './hooks.ts';
 import { loadWorkflow } from './definitions.ts';
 import { buildPrompt } from './sessions.ts';
-import { checkTurn, clearPutBack, claim, dispatchAgent, escalateToHuman, getGateResults, machineStatus, makeSlot, nextTime, planStage, recordDecision, settleLineEndings, sessionEnded } from './state.ts';
+import { checkTurn, clearPutBack, claim, dispatchAgent, escalateToHuman, freeSlotsFor, getGateResults, machineStatus, makeSlot, nextTime, planStage, recordDecision, settleLineEndings, sessionEnded } from './state.ts';
 import { blockNotice, folderFor, tickFingerprint } from './tick.ts';
 import { ownershipProblems, phasesBuiltMeanwhile, stageContext, stageMarkdown, validate } from './validator.ts';
 import { createTask, nightOf, recordFinding, routeOf, withdrawFinding } from './tasks.ts';
@@ -1343,6 +1343,23 @@ describe('findings (C6)', () => {
     dispatchAgent(args(signed));
     expect(prop(item(signed), 'slot')).toBe('c');
     expect(spareSlot('app')).toBeNull();
+  });
+
+  it('starts no item in a slot a replay is in, and no second replay there (12/22, slot f)', () => {
+    const name = task('Beta 1');
+    const a = w.slot('a');
+    const marks = path.join(w.state, 'batches', 'replays');
+    fs.mkdirSync(marks, { recursive: true });
+    const mark = path.join(marks, 'x.json');
+    fs.writeFileSync(mark, JSON.stringify({ pid: process.ppid, slot: a }));
+    expect(freeSlotsFor(item(name), [item(name)])).not.toContain('a');
+    expect(spareSlot('app')).not.toBe(a);
+    expect(() => dispatchAgent(args(name, '--slot', 'a', '--no-start'))).toThrow(/taken by a finding's replay/);
+    fs.rmSync(mark);
+    expect(freeSlotsFor(item(name), [item(name)])).toContain('a');
+    expect(spareSlot('app')).toBe(a);
+    dispatchAgent(args(name, '--slot', 'a', '--no-start'));
+    expect(prop(item(name), 'slot')).toBe('a');
   });
 
   it('leaves the finding open, and goes on, when the kernel refuses a triage answer\'s call', () => {

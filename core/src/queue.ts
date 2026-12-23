@@ -675,7 +675,9 @@ function ownSlot(repoName: string): string {
 
 /**
  * wst replay <finding> [<finding>...] [--commit <c>] [--slot <folder>]: records the result on each finding, unless
- * --commit names a build to try. Several run on one build.
+ * --commit names a build to try. Each runs on the commit it was found on, not on what the slot has now: another item
+ * may have the slot since (12/22: eight findings waited to be replayed on another item's branch, where "not
+ * reproduced" would have dropped them). Those found on one commit share a build.
  */
 export function replayCommand(args: Args): { code: number; out: string[] } {
   const names = flag(args, 'finding') ? [flag(args, 'finding')] : args._.map(String);
@@ -692,11 +694,16 @@ export function replayCommand(args: Args): { code: number; out: string[] } {
     const repoName = related ? linkTarget(getItem(related).props.repo) : flag(args, 'repo');
     if (!repoName) throw new Refusal(`${finding.name} came from an explore run: say which repo with --repo.`);
     if (!commit && num(finding, 'replays') >= limit) throw new Refusal(`${finding.name} has been replayed already (${prop(finding, 'reproduced')}); there's no second try.`);
-    return { name, script, repoName };
+    return { name, script, repoName, commit: commit || prop(finding, 'found_commit') };
   });
   const repos = [...new Set(todo.map((t) => t.repoName))];
   if (repos.length > 1) throw new Refusal(`wst replay takes one repo's findings at a time, not ${repos.join(' and ')}'s.`);
-  const results = runReplays(repos[0], todo.map((t) => t.script), { commit, slot: flag(args, 'slot') || ownSlot(repos[0]) });
+  const slot = flag(args, 'slot') || ownSlot(repos[0]);
+  const results: ReturnType<typeof runReplays> = [];
+  for (const on of new Set(todo.map((t) => t.commit))) {
+    const some = todo.map((_, i) => i).filter((i) => todo[i].commit === on);
+    runReplays(repos[0], some.map((i) => todo[i].script), { commit: on, slot }).forEach((r, n) => { results[some[n]] = r; });
+  }
   const out: string[] = [];
   todo.forEach((t, i) => {
     const r = results[i];

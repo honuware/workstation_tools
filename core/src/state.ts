@@ -23,7 +23,7 @@ import { batchItemsText, leadOf, leadsBatch, pickBatch, releaseCompanion } from 
 import { decideFinding } from './tasks.ts';
 import { LIBRARY, strayBranches } from './carry.ts';
 import { displayTime, dryRunOnCopy, localStamp, now, stateDir, workVault } from './paths.ts';
-import { replayingIn } from './replays.ts';
+import { replayingIn, replayingInSlot } from './replays.ts';
 import { sessionState, startSession, writeStreamJson } from './sessions.ts';
 import { checkAccount } from './cloud.ts';
 import { HostUnreachable, hostForSlot, hostProblems, loadHosts, notStartedLately, reachable, recordNotStarted, runHost, startHost, underCap } from './hosts.ts';
@@ -218,6 +218,12 @@ function chooseSlot(item: Item, repo: Repo, requested: string, items: Item[], st
       if (requested) throw new Refusal(`Slot ${slot} is taken by ${taken[0].name}.`);
       continue;
     }
+    // A replay checks its commit out there and gives it a blank database, under whoever works in it (12/22, slot f).
+    if (slot !== own && replayingInSlot(slot)) {
+      if (requested) throw new Refusal(`Slot ${slot} is taken by a finding's replay.`);
+      passed.push(`${slot} has a finding's replay`);
+      continue;
+    }
     const on = cloud.find((c) => c.letter === slot);
     if (on) {
       const why = cloudSlotRefusal(on.host, coDev, stage, hosts) || (requested ? '' : notStartedLately(on.host));
@@ -229,7 +235,7 @@ function chooseSlot(item: Item, repo: Repo, requested: string, items: Item[], st
     }
     return slot;
   }
-  const busy = letters.map((l) => `${l} is ${holdersOf(`slot:${l}`, item.name, items)[0]?.name}'s`);
+  const busy = letters.filter((l) => holdersOf(`slot:${l}`, item.name, items).length).map((l) => `${l} is ${holdersOf(`slot:${l}`, item.name, items)[0]?.name}'s`);
   const clouds = later.concat(first).filter((l) => holdersOf(`slot:${l}`, item.name, items).length).map((l) => `${l} is ${holdersOf(`slot:${l}`, item.name, items)[0]?.name}'s`);
   throw new Refusal(`No free slot for ${item.name}: ${[...busy, ...clouds, ...passed].join(', ')}.`);
 }
@@ -265,7 +271,7 @@ export function freeSlotsFor(item: Item, items: Item[], hosts = loadHosts()): st
   const local = 'abcdefghij'.slice(0, Math.max(repo.slots, 1)).split('');
   const codev = !!prop(item, 'honuware_branch');
   const cloud = hosts.filter((h) => !cloudSlotRefusal(h, codev, prop(item, 'stage'), hosts) && !notStartedLately(h)).flatMap((h) => h.slots.get(repo.name) ?? []);
-  return [...local, ...cloud].filter((l) => !holdersOf(`slot:${l}`, item.name, items).length);
+  return [...local, ...cloud].filter((l) => !holdersOf(`slot:${l}`, item.name, items).length && (holds(item).includes(`slot:${l}`) || !replayingInSlot(l)));
 }
 
 /** Whether the item could take that slot if it were free: a letter of its repo's, on this machine or a cloud host. */

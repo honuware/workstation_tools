@@ -9,12 +9,17 @@ export const replaysDir = (): string => path.join(stateDir(), 'batches', 'replay
 const same = (a: string, b: string): boolean => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
 
 /** Whether a replay the tick started is running in this slot's folder (batch.ts startReplays marks each). */
-export function replayingIn(folder: string): boolean {
+export const replayingIn = (folder: string): boolean => replaying((slot) => same(slot, folder));
+
+/** The same for a slot's letter, whichever repo's folder the replay has: a letter is one machine's slot. */
+export const replayingInSlot = (letter: string): boolean => replaying((slot) => path.basename(slot).toLowerCase() === letter);
+
+function replaying(there: (slot: string) => boolean): boolean {
   if (!fs.existsSync(replaysDir())) return false;
   return fs.readdirSync(replaysDir()).filter((f) => f.endsWith('.json')).some((f) => {
     try {
       const { pid, started, slot } = JSON.parse(readText(path.join(replaysDir(), f)));
-      return !!slot && same(String(slot), folder) && Number(pid) > 0 && ownerAlive(Number(pid), Number(started) || undefined);
+      return !!slot && there(String(slot)) && Number(pid) > 0 && ownerAlive(Number(pid), Number(started) || undefined);
     } catch {
       return false;
     }

@@ -478,6 +478,33 @@ describe('wst replay', () => {
     expect(prop(getFinding('2026-12-11 bug The card overflows'), 'replays')).toBe('1');
   }, 60_000);
 
+  it('replays each finding on the commit it was found on, not on what the slot has now (12/22)', async () => {
+    const w = makeWorld();
+    addGates(w);
+    // The replay gate here says which commit it was given, and reproduces only on the first.
+    const note = path.join(w.vault, 'Repos', 'app.md');
+    const gate = path.join(w.root, 'replay-gate.mjs');
+    fs.writeFileSync(gate, `console.log('AT ' + process.argv[2]);\nconsole.log(process.argv[2] === 'aaaaaaa' ? 'REPLAY reproduced' : 'REPLAY not reproduced');\n`);
+    const text = fs.readFileSync(note, 'utf8');
+    const at = text.indexOf('#### ky-replay');
+    const start = text.indexOf('```', at);
+    const end = text.indexOf('```', start + 3) + 3;
+    fs.writeFileSync(note, `${text.slice(0, start)}\`\`\`${WIN ? 'bat' : 'sh'}\nnode "${gate}" "{replay_commit}" "{replay_script}"\n\`\`\`${text.slice(end)}`);
+    const names = ['2026-12-11 bug One', '2026-12-11 bug Two', '2026-12-11 bug Three'];
+    ['aaaaaaa', 'bbbbbbb', 'aaaaaaa'].forEach((commit, i) => {
+      finding(w, names[i], `s${i}.mjs`, 0);
+      const f = getFinding(names[i]);
+      withLock(() => fs.writeFileSync(f.path, setProperties(f.text, { found_commit: commit })));
+    });
+    const r = await wst(['replay', ...names, '--repo', 'app'], w.root);
+    expect(r.code, r.out).toBe(0);
+    expect(names.map((n) => prop(getFinding(n), 'reproduced')), r.out).toEqual(['reproduced', 'not reproduced', 'reproduced']);
+    // A build asked for by name is still the one tried.
+    const named = await wst(['replay', names[0], '--repo', 'app', '--commit', 'ccccccc'], w.root);
+    expect(named.out).toMatch(/^not reproduced$/m);
+    expect(prop(getFinding(names[0]), 'reproduced')).toBe('reproduced');
+  }, 60_000);
+
   it('replayAgain takes back a wrong drop and a broken script, only on proof, only for the break-it fix stage', async () => {
     const w = makeWorld();
     addGates(w);
