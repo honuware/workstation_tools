@@ -13,7 +13,7 @@ import { HostUnreachable, toRemote } from './hosts.ts';
 import { getItem, getRepo, listItems, num, prop } from './items.ts';
 import { parseArgs, releaseSlot } from './kernel.ts';
 import { outboxPath, toolsDir } from './paths.ts';
-import { runGates } from './queue.ts';
+import { runGates, runReplays } from './queue.ts';
 import { buildPrompt, writeStreamJson } from './sessions.ts';
 import { couldUseSlot, dispatchAgent, freeSlotsFor } from './state.ts';
 import { pushDown } from './sync.ts';
@@ -141,12 +141,14 @@ describe('choosing a cloud slot (design 4.3.1)', () => {
 function addGates(): void {
   fs.appendFileSync(path.join(w.vault, 'Repos', 'app.md'), [
     '', '### The gates', '', '| Gate | Result label | Notes |', '|---|---|---|',
-    '| `app-linux` | `app Linux` | |', '| `app-win` | `app Windows` | |', '| `app-docs` | `app docs` | |', '| `app-slow` | `app slow` | |', '| `app-cpus` | `app cpus` | |', '',
+    '| `app-linux` | `app Linux` | |', '| `app-win` | `app Windows` | |', '| `app-docs` | `app docs` | |', '| `app-slow` | `app slow` | |', '| `app-cpus` | `app cpus` | |', '| `ky-replay` | `app replay` | |', '',
     '#### app-linux', '', '```bat', '@echo off', 'echo [  PASSED  ] 3 tests.', '```', '',
     '```sh', "echo 'built in {repo_folder} with {tools_folder}/queue/linux'", "echo '[  PASSED  ] 3 tests.'", "echo '[==========] 3 tests from 1 test suite ran. (1 ms total)'", '```', '',
     '#### app-win', '', '```bat', '@echo off', 'echo windows', '```', '',
     '#### app-docs', '', '```bat', '@echo off', 'echo docs', '```', '',
     '#### app-slow', '', '```sh', 'sleep 6', "echo '[  PASSED  ] 3 tests.'", '```', '',
+    '#### ky-replay', '', '```bat', '@echo off', 'echo REPLAY reproduced here', '```', '',
+    '```sh', 'echo "in {night_slot} at {replay_commit} from {tools_folder}"', 'cd "{night_slot}" && git cat-file -t "{replay_commit}"', 'if node "{replay_script}"; then echo "REPLAY not reproduced"; else echo "REPLAY reproduced"; fi', '```', '',
     '#### app-cpus', '', '```sh', 'echo "cpus {cpus} cpuset {cpuset}"', '```', '',
   ].join('\n'));
 }
@@ -191,6 +193,35 @@ describe("a cloud slot's gates (design 3.5.2, 4.7)", () => {
     const many = spawnSync('bash', ['-c', filled.replace(/\$\(nproc\)/g, '16')], { encoding: 'utf8' }).stdout;
     expect(many.trim()).toBe('cpus 12 cpuset 0-11');
     expect(fillScript(c, gate, s)).toContain('cpus 12 cpuset 0-11');
+  });
+
+  it("replays run on the host too, on the commit asked for, with the script's helpers and the host's paths (12/22)", () => {
+    addGates();
+    useGitBash();
+    const { shadow, clone } = cloudItem();
+    // A commit the host has never seen, and a script that imports a helper and names this machine's slot.
+    const commit = w.commit(w.repo, 'later.txt', 'later\n', 'only here');
+    const dir = path.join(w.vault, 'media', 'Gated', 'breakit');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'lib.mjs'), `import fs from 'node:fs';\nexport const there = () => fs.existsSync(${JSON.stringify(path.join(shadow, 'stream.json'))});\nexport const slot = ${JSON.stringify(shadow)};\n`);
+    const script = (name: string, code: string): string => {
+      const f = path.join(dir, name);
+      fs.writeFileSync(f, `import { slot, there } from './lib.mjs';\nconsole.log('slot', slot);\nprocess.exit(there() ? ${code} : 9);\n`);
+      return f;
+    };
+    const fixed = script('fixed.mjs', '0');
+    const before = fs.readFileSync(fixed, 'utf8');
+    const [ok, bug] = runReplays('app', [fixed, script('bug.mjs', '1')], { commit, slot: shadow });
+    const log = fs.readFileSync(ok.log, 'utf8');
+    expect(ok.line, log).toBe('not reproduced');
+    expect(bug.line).toBe('reproduced');
+    expect(log).toContain(`in ${clone} at ${commit} from ${cloud.root}/workstation_tools`);
+    expect(log).toMatch(/^commit\r?$/m);
+    expect(log).toContain(`slot ${clone}`);
+    // The originals, and the host's media folder, stay as they were.
+    expect(fs.readFileSync(fixed, 'utf8')).toBe(before);
+    expect(fs.existsSync(`${cloud.root}/Obsidian/vault/media/Gated/breakit/fixed.mjs`)).toBe(false);
+    expect(() => runReplays('app', [fixed], { commit: 'f'.repeat(40), slot: shadow })).toThrow(/didn't reach cloud-1/);
   });
 
   it('run on the host from the shadow, with the results line here; a host lost during one is given back, with no result', () => {

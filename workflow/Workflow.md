@@ -432,7 +432,7 @@ An item keeps its slot for its next stage. The merge always runs here, in the me
 
 **What runs where.**
 - Here: the kernel, the closers, the validator, the judges, the merge, the push. The slot's folder here is its *shadow*: the same branch, fetched from the host.
-- There: `claude -p` in the slot's clone (`remote.ts session`), its gates' `sh` blocks through the host's own queue, the walkthrough's server and browser.
+- There: `claude -p` in the slot's clone (`remote.ts session`), its gates' and replays' `sh` blocks through the host's own queue (a replay falls back to this machine only when the host doesn't answer), the walkthrough's server and browser.
 - Every `wst` call there comes back here through the ssh connection's reverse forward (`forward.ts`). Before each, the kernel brings back the commits (compare-and-swap on the branch), the run folder, the media and the item's note and plan doc (a three-way merge). In co-dev the host's `wt/hw/<letter>` is put on the item's honuware branch at dispatch, its gates build with it, and any honuware branch the session makes or moves comes back the same way. A clash, or a branch that moved here, writes nothing and blocks the item, keeping the host's copy as `note-from-cloud.md` or `doc-from-cloud.md` in the run's `sync` folder.
 - The Claude token goes in the session's stdin, never to the host's disk. The host never holds Git credentials: this machine pushes and fetches over ssh.
 

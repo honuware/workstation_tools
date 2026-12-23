@@ -10,6 +10,7 @@
 // moved here meanwhile: the item is blocked); the shadow reset to it; then the note and plan doc merged three ways
 // with the copy last synced (`<run>\sync\`). A clash writes nothing, keeps the host's copy beside the base and
 // blocks the item. syncTexts runs the same merge after a call, for what the kernel wrote meanwhile.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -541,6 +542,35 @@ function takeCommits(t: SyncTarget, head: string, branch: string): boolean {
   state.head = head;
   writeState(t.run, state);
   return moved;
+}
+
+/** A commit a replay checks out in the slot's clone on the host: sent there when the clone hasn't got it. */
+export function sendCommit(host: Host, shadow: string, commit: string): void {
+  const clone = toRemote(host, shadow);
+  if (gitThere(host, clone, ['cat-file', '-e', `${commit}^{commit}`]).code === 0) return;
+  const sha = revParse(shadow, commit);
+  const r = sha ? gitHere(shadow, ['push', '--quiet', url(host, clone), `+${sha}:refs/wst/replay`]) : { code: 1, out: 'this machine has no such commit' };
+  if (r.code !== 0) throw new SyncRefusal(`${commit} didn't reach ${host.name}, so nothing can be replayed on it there: ${r.out}`);
+}
+
+/**
+ * Replay scripts to the host, each with the code beside it (they import helpers from their own folder), in a folder
+ * of the host's state: never where the media syncs, which would bring them back over the originals. Paths of this
+ * machine in them become the host's. Their paths there, in the same order.
+ */
+export function sendReplays(host: Host, scripts: string[]): string[] {
+  const files = new Map<string, SentFile>();
+  const out = scripts.map((script) => {
+    const dir = path.dirname(script);
+    const there = `${toRemote(host, stateDir())}/replays/${createHash('sha256').update(path.resolve(dir)).digest('hex').slice(0, 12)}`;
+    for (const name of fs.readdirSync(dir).filter((n) => /\.(m?js|mts|ts|json|sql|csv|txt)$/i.test(n))) {
+      const text = fs.readFileSync(path.join(dir, name), 'utf8');
+      files.set(`${there}/${name}`, { path: `${there}/${name}`, data: Buffer.from(mapText(host, text, 'toRemote')).toString('base64') });
+    }
+    return `${there}/${path.basename(script)}`;
+  });
+  remotePut(host, [...files.values()]);
+  return out;
 }
 
 /** The gate logs written during a call, to their places on the host (the session reads the `log:` line it was given). */

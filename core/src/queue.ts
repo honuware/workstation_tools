@@ -15,7 +15,7 @@ import type { Catalog, GateDef, StreamSettings } from './gatedefs.ts';
 import { formatGateResult, readGateLog } from './gatelog.ts';
 import { latestPerGate, readGateRows, sameCode } from './gates.ts';
 import { git, gitOut } from './git.ts';
-import { streamHost, toRemote } from './hosts.ts';
+import { reachable, streamHost, toRemote } from './hosts.ts';
 import type { Host } from './hosts.ts';
 import { remoteStatus, runRemoteGate } from './remote.ts';
 import { getFinding, getItem, getRepo, list, listItems, num, prop, slotPlace } from './items.ts';
@@ -24,6 +24,7 @@ import type { Args } from './kernel.ts';
 import { busyReasons, dockerContainers, dockerHeadroomGB, freeMemoryGB, heavyWork, processes, quietRules, runningFrom } from './machine.ts';
 import { displayTime, localStamp, now, resultsLog, stateDir, toolsDir, workVault } from './paths.ts';
 import { blockItem } from './state.ts';
+import { sendCommit, sendReplays } from './sync.ts';
 import { writeFinding } from './tasks.ts';
 import { linkTarget, ownerAlive, readText, selfStarted, sleep, withLock } from './vault.ts';
 
@@ -522,19 +523,29 @@ export interface ReplayResult { reproduced: boolean; line: string; log: string }
  * and the slot's server, then the script; `REPLAY reproduced` (the script failed: the bug is there) or
  * `REPLAY not reproduced` is its last word. A note whose script takes `{replay_scripts}` runs them all in one
  * job, on one build; one with `{replay_script}` gets a job each. One that gave no result has no line.
+ * A cloud slot's run on its host, in the slot's clone there, like its gates (12/22: each built the whole server here,
+ * behind this machine's own work). A host that doesn't answer (powered off since) leaves them to this machine.
  */
 export function runReplays(repoName: string, scripts: string[], o: { commit?: string; slot?: string; priority?: number } = {}): (ReplayResult & { exitCode: number })[] {
   const catalog = loadGates();
   const def = [...catalog.gates.values()].find((g) => g.repo === repoName && g.name === `${catalogPrefix(catalog, repoName)}replay`);
   if (!def) throw new Refusal(`${repoName}.md § Gates has no replay gate (a row for \`${catalogPrefix(catalog, repoName)}replay\` and its "#### ${catalogPrefix(catalog, repoName)}replay" script): nothing says how to replay a finding there.`);
-  const settings = streamSettings(o.slot ? findStreamFile(o.slot) : null);
+  const file = o.slot ? findStreamFile(o.slot) : null;
+  const settings = streamSettings(file);
+  const own = streamHost(file);
+  const host = own && (def.lang === 'sh' || def.sh !== undefined) && reachable(own) ? own : undefined;
+  const gate = host ? gateForCloud(def, host.name) : def;
+  const used = host ? settingsOnHost(settings, (p) => toRemote(host, p)) : settings;
+  if (host && o.commit) sendCommit(host, path.dirname(file!), o.commit);
+  const paths = host ? sendReplays(host, scripts) : scripts;
   // Windows ends a command line at 8,191 characters: twenty paths fit with room to spare.
   const together = def.script.includes('{replay_scripts}') ? 20 : 1;
   const out: (ReplayResult & { exitCode: number })[] = [];
   for (let i = 0; i < scripts.length; i += together) {
-    const some = scripts.slice(i, i + together);
-    const filled = fillScript(catalog, { ...def, script: def.script.replaceAll('{replay_scripts}', some.join('|')).replaceAll('{replay_script}', some[0]).replaceAll('{replay_commit}', o.commit ?? '') }, settings);
-    const run = runQueuedJob(def.name, filled, def.lang, { stream: settings.name, priority: o.priority ?? settings.priority });
+    const some = paths.slice(i, i + together);
+    const filled = fillScript(catalog, { ...gate, script: gate.script.replaceAll('{replay_scripts}', some.join('|')).replaceAll('{replay_script}', some[0]).replaceAll('{replay_commit}', o.commit ?? '') }, used, host ? { tools: toRemote(host, toolsDir()), onHost: true } : {});
+    const at = { stream: settings.name, priority: o.priority ?? settings.priority };
+    const run = host ? runCloudJob(host, def.name, filled, at) : runQueuedJob(def.name, filled, def.lang, at);
     const text = readText(run.log);
     const parts = some.length > 1 ? text.split(/^REPLAY SCRIPT /m).slice(1) : [`${some[0]}\n${text}`];
     for (const script of some) {
