@@ -261,6 +261,9 @@ describe('starting a host', () => {
     for (let i = 0; i < args.length - 1; i += 2) expect(args[i]).toBe('-o');
     expect(args).toContain('RemoteForward=127.0.0.1:40123 127.0.0.1:40123');
     expect(args).toContain('ServerAliveInterval=15');
+    // A session's own connection rides out 2 minutes of silence; a short call that's safe to repeat, 45 s.
+    expect(args).toContain('ServerAliveCountMax=8');
+    expect(sshArgs(cloud.host(), { quick: true })).toEqual(expect.arrayContaining(['ServerAliveCountMax=3', 'ConnectTimeout=30']));
   });
 });
 

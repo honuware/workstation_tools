@@ -449,15 +449,15 @@ export async function remoteMain(argv: string[]): Promise<number> {
 const REMOTE_TS = 'core/src/remote.ts';
 
 /** remote.ts on the host, over ssh. */
-export function callRemote(host: Host, command: string, args: string[] = [], o: { input?: string; timeoutMs?: number } = {}): { code: number; stdout: string; stderr: string } {
+export function callRemote(host: Host, command: string, args: string[] = [], o: { input?: string; timeoutMs?: number; quick?: boolean } = {}): { code: number; stdout: string; stderr: string } {
   return ssh(host, remoteNode(host, REMOTE_TS, [command, ...args]), o);
 }
 
 function remoteJson<T>(host: Host, command: string, args: string[], o: { input?: string; timeoutMs?: number } = {}): T {
   // Each command sent this way is safe to run twice (it reads, or writes the same files again), so a dropped
-  // connection gets one more try before it counts as the host not answering.
-  let r = callRemote(host, command, args, o);
-  if (lostConnection(r.code)) r = callRemote(host, command, args, o);
+  // connection gets one more try before it counts as the host not answering, and a dead one is given up early.
+  let r = callRemote(host, command, args, { ...o, quick: true });
+  if (lostConnection(r.code)) r = callRemote(host, command, args, { ...o, quick: true });
   if (lostConnection(r.code)) throw new HostUnreachable(`remote.ts ${command} on ${host.name} exited ${r.code} twice: ${(r.stderr || r.stdout).trim().split(/\r?\n/).slice(-1)[0] ?? ''}`);
   if (r.code !== 0) throw new Error(`remote.ts ${command} on ${host.name} exited ${r.code}: ${(r.stderr || r.stdout).trim().split(/\r?\n/).slice(-1)[0] ?? ''}`);
   return JSON.parse(r.stdout.trim().split(/\r?\n/).slice(-1)[0]) as T;

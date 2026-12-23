@@ -330,14 +330,18 @@ export const sshProgram = (): { program: string; prefix: string[] } => programFo
  * up at once if it can't listen there. Every option is an `-o` pair, then the alias, then the command as one
  * word: the shape both ssh stand-ins (testing/fake-host-ssh.ts, and cloud.ts's fake-ssh.ts) read.
  */
-export function sshArgs(host: Host, o: { forwardPort?: number } = {}): string[] {
+export function sshArgs(host: Host, o: { forwardPort?: number; quick?: boolean } = {}): string[] {
   return sshAliasArgs(host.ssh, o);
 }
 
-/** sshArgs for an alias alone (cloud.ts sets a host up before its note is complete). */
-export function sshAliasArgs(alias: string, o: { forwardPort?: number } = {}): string[] {
+/**
+ * sshArgs for an alias alone (cloud.ts sets a host up before its note is complete). `quick`: a short call that's safe
+ * to run again gives a dead connection up after 45 s (15 s x 3). A dispatch copies its files with wst's lock held, and
+ * on 12/23 one dead connection to cloud-8, tried twice at 2 minutes each, kept every other command waiting 5 minutes.
+ */
+export function sshAliasArgs(alias: string, o: { forwardPort?: number; quick?: boolean } = {}): string[] {
   return [
-    '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=8', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=60',
+    '-o', 'ServerAliveInterval=15', '-o', `ServerAliveCountMax=${o.quick ? 3 : 8}`, '-o', 'BatchMode=yes', '-o', `ConnectTimeout=${o.quick ? 30 : 60}`,
     ...(o.forwardPort ? ['-o', 'ExitOnForwardFailure=yes', '-o', `RemoteForward=127.0.0.1:${o.forwardPort} 127.0.0.1:${o.forwardPort}`] : []),
     alias,
   ];
@@ -388,9 +392,9 @@ export class HostUnreachable extends Error {}
 export const lostConnection = (code: number): boolean => code === 255 || code === 124;
 
 /** Runs a command on the host and waits. Exit 255 is ssh's own: the host didn't answer, or the connection dropped. */
-export function ssh(host: Host, args: string[], opts: { input?: string; timeoutMs?: number; forwardPort?: number } = {}): SshResult {
+export function ssh(host: Host, args: string[], opts: { input?: string; timeoutMs?: number; forwardPort?: number; quick?: boolean } = {}): SshResult {
   const s = sshProgram();
-  const r = spawnSync(s.program, [...s.prefix, ...sshArgs(host, { forwardPort: opts.forwardPort }), remoteCommand(args)], {
+  const r = spawnSync(s.program, [...s.prefix, ...sshArgs(host, { forwardPort: opts.forwardPort, quick: opts.quick }), remoteCommand(args)], {
     input: opts.input ?? '', encoding: 'utf8', windowsHide: true, timeout: opts.timeoutMs ?? 300_000, maxBuffer: 256 * 1024 * 1024, env: withSessionManagerPlugin(),
   });
   if (r.error && (r.error as NodeJS.ErrnoException).code === 'ETIMEDOUT') return { code: 124, stdout: r.stdout ?? '', stderr: `${r.stderr ?? ''}ssh to ${host.name} gave up after ${Math.round((opts.timeoutMs ?? 300_000) / 1000)} s.` };

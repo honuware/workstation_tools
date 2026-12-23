@@ -441,6 +441,22 @@ describe("a cloud run's prompt and checks see the host's paths (design 3.3.5, 3.
     }
   });
 
+  it('gives a dead connection up early when it copies files, on both tries (12/23: 5 minutes with the lock held)', () => {
+    const { clone } = cloudItem('Early');
+    const calls = `${cloud.root}.calls`;
+    fs.writeFileSync(calls, '');
+    fs.writeFileSync(`${cloud.root}.drop-once`, 'remote.ts get');
+    try {
+      remoteGet(cloud.host(), [`${clone}/.git/HEAD`]);
+      const gets = fs.readFileSync(calls, 'utf8').split('\n').filter((l) => l.includes('remote.ts get'));
+      expect(gets).toHaveLength(2);
+      for (const g of gets) expect(g).toContain('ServerAliveCountMax=3');
+    } finally {
+      fs.rmSync(calls, { force: true });
+      fs.rmSync(`${cloud.root}.drop-once`, { force: true });
+    }
+  });
+
   it("a host that stops answering while a stage's files go down counts no attempt, and gives the slot back", () => {
     busy('Busy A', 'a');
     busy('Busy B', 'b');
