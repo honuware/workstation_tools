@@ -256,12 +256,19 @@ function checkMayStart(item: Item, repo: Repo): void {
   if (project.state === 'paused') throw new Refusal(`${project.name} is paused.`);
 }
 
+/**
+ * An item made from a finding, not yet built, waits until what it depends on in its repo has merged: the finding is
+ * usually in that item's own new code, which one stacked on it may not change (build.R4), and it can't merge sooner
+ * anyway (12/22: the 404 for person ids stopped at a decision for Mason on Helpdesk U's branch).
+ */
+const waitsForMerge = (i: Item, dep: Item): boolean => !!prop(i, 'finding') && ['', 'build'].includes(prop(i, 'stage')) && prop(dep, 'status') !== 'completed';
+
 /** Whether something the item depends on isn't built yet, so it can't start whatever slot is free. */
 export const waitsToBeBuiltOn = (i: Item, items: Item[]): boolean => list(i, 'depends_on').map(linkTarget).some((d) => {
   const dep = items.find((x) => x.name === d);
   if (!dep || prop(dep, 'status') === 'completed') return false;
   const depRepo = linkTarget(dep.props.repo);
-  if (depRepo === linkTarget(i.props.repo)) return !isBuilt(dep);
+  if (depRepo === linkTarget(i.props.repo)) return !isBuilt(dep) || waitsForMerge(i, dep);
   return depRepo !== CO_DEV_REPO || prop(dep, 'status') !== 'for-you' || !prop(dep, 'branch');
 });
 
@@ -300,7 +307,9 @@ export function checkTurn(item: Item, repo: Repo, items: Item[], cloud: string[]
   if (!urgent(item) && !holds(item).some((c) => c.startsWith('slot:'))) {
     const between = items.filter((i) => i.name !== item.name && urgent(i) && linkTarget(i.props.repo) === repo.name && !prop(i, 'slot') && !leadOf(i)
       && ((prop(i, 'status') === 'active' && prop(i, 'stage') !== 'ci') || prop(i, 'status') === 'waiting-batch') && !waitsTooLong(i, now()) && !waitsOnDependency(i));
-    const free = 'abcdefghij'.slice(0, Math.max(repo.slots, 1)).split('').filter((l) => !holdersOf(`slot:${l}`, item.name, items).length);
+    // Taking a cloud slot, the free cloud slots count: with this machine's four taken, three free ones on the hosts stayed
+    // empty all evening for one urgent item (12/22).
+    const free = cloud.length ? freeSlotsFor(item, items) : 'abcdefghij'.slice(0, Math.max(repo.slots, 1)).split('').filter((l) => !holdersOf(`slot:${l}`, item.name, items).length);
     if (between.length && free.length <= between.length) throw new Refusal(`${item.name} waits its turn: the free slot is kept for ${between.map((i) => i.name).join(' and ')}, which is urgent.`);
   }
   if (prop(item, 'status') !== 'queued') return;
@@ -619,6 +628,7 @@ export function dispatchAgent(args: Args): string[] {
         if (library && library !== inherited) throw new Refusal(`${item.name} would build on two library branches, ${library} and ${inherited}; make one depend on the other.`);
         library = inherited;
       }
+      if (depRepo === linkTarget(item.props.repo) && waitsForMerge(item, dep)) throw new Refusal(`${item.name} waits for ${d} to merge: it fixes a finding, most likely in ${d}'s own code.`);
       if (!optionOfIt && !isBuilt(dep)) throw new Refusal(`${item.name} is built on ${d}, which hasn't been built yet.`);
     }
     // The library branch must hold what the app's main branch is pinned to: built from an older library master, the

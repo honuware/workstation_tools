@@ -1616,6 +1616,17 @@ describe('the next stage at once (Mason, 12/18)', () => {
     expect(fillSlots()).toEqual([]);
   });
 
+  it("starts an item made from a finding only once what it depends on has merged, as it may not change that one's code (12/22)", async () => {
+    const { fillable } = await import('./tick.ts');
+    writeItemNote(w, 'Base', { status: 'active', stage: 'walkthrough', stage_state: 'running', slot: 'a', holds: ['slot:a'], branch: 'claude/app/base', base: 'master' }, 'Active');
+    writeItemNote(w, 'Stacked', { depends_on: ['[[Base]]'] });
+    writeItemNote(w, 'From a finding', { depends_on: ['[[Base]]'], finding: '[[2026-12-22 bug X]]' });
+    expect(fillable(listItems()).map((i) => i.name)).toEqual(['Stacked']);
+    expect(() => dispatchAgent(args('From a finding'))).toThrow(/waits for Base to merge: it fixes a finding/);
+    writeItemNote(w, 'Base', { status: 'completed', stage: 'ci', stage_state: 'done' }, 'Active');
+    expect(fillable(listItems()).map((i) => i.name).sort()).toEqual(['From a finding', 'Stacked']);
+  });
+
   it('leaves the free slots to the dispatcher for anything but the plain case, and a clash waits', async () => {
     const { fillable, fillSlots } = await import('./tick.ts');
     const names = (): string[] => fillable(listItems()).map((i) => i.name);

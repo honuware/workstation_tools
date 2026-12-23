@@ -61,6 +61,15 @@ describe('choosing a cloud slot (design 4.3.1)', () => {
     for (const letter of SLOT_LETTERS) writeItem(getItem('Second there'), { slot: letter });
   });
 
+  it('keeps one free slot for an urgent item between stages, and gives another item the next free one on a host (12/22)', () => {
+    for (const l of ['a', 'b']) busy(`Busy ${l.toUpperCase()}`, l);
+    writeItemNote(w, 'Urgent', { priority: '1 Urgent', status: 'active', stage: 'breakit-fix', stage_state: 'pending', base: 'master' });
+    writeItemNote(w, 'Other', { status: 'active', stage: 'breakit-fix', stage_state: 'pending', base: 'master' });
+    expect(() => dispatch('Other')).toThrow(/the free slot is kept for Urgent/);
+    hostProps({ slots: 'app=f g' });
+    expect(dispatch('Other').join('\n')).toMatch(/in slot f /);
+  });
+
   it('an item keeps its cloud slot for its next stage, even with a local slot free', () => {
     writeItemNote(w, 'Kept', { holds: ['slot:f'] });
     expect(dispatch('Kept').join('\n')).toMatch(/in slot f /);
