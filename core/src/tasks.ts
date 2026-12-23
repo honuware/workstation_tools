@@ -65,6 +65,12 @@ export function nightOf(d: Date = now()): string {
   return localDate(new Date(d.getTime() - 12 * 3600_000));
 }
 
+/** The work items made from findings tonight: Status.md's count is only the night it was made in's. */
+export function madeTonight(at: Date = now()): number {
+  const status = readStatus();
+  return String(status.findings_night ?? '') === nightOf(at) ? Number(status.findings_items_tonight ?? 0) : 0;
+}
+
 function fillTemplate(values: Record<string, string>): string {
   const template = readTemplate('Work item.md');
   return template.replace(/\{\{([a-z_]+)\}\}/g, (_, k: string) => values[k] ?? '');
@@ -143,9 +149,7 @@ export function createTask(args: Args): string {
 
   // The night cap on work items from findings (Workflow.md § Budgets); a security finding is never held.
   if (finding && prop(finding, 'kind') !== 'security') {
-    const status = readStatus();
-    const night = nightOf();
-    const made = String(status.findings_night ?? '') === night ? Number(status.findings_items_tonight ?? 0) : 0;
+    const made = madeTonight();
     const cap = workflow.budgets.get('findings_items_tonight') ?? 10;
     if (made >= cap) {
       writeFinding(finding, { status: 'waiting-night-cap', decision: 'waiting for the night cap' }, `triaged: waiting for the night cap (${cap} made tonight)`);
@@ -197,10 +201,7 @@ export function createTask(args: Args): string {
   if (finding) {
     writeFinding(finding, { work_item: `[[${name}]]`, status: 'queued', decision: 'new work item', triaged_date: displayTime().split(' ')[0] }, `made [[${name}]]`, flag(args, 'because'));
     if (prop(finding, 'kind') !== 'security') {
-      const status = readStatus();
-      const night = nightOf();
-      const made = String(status.findings_night ?? '') === night ? Number(status.findings_items_tonight ?? 0) : 0;
-      writeStatus({ findings_night: night, findings_items_tonight: made + 1 });
+      writeStatus({ findings_night: nightOf(), findings_items_tonight: madeTonight() + 1 });
     }
   }
   return name;

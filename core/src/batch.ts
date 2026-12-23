@@ -28,7 +28,7 @@ import { replaysDir } from './replays.ts';
 import { cloudSlotRefusal, mergeSlot, recordDecision } from './state.ts';
 import { loadHosts } from './hosts.ts';
 import { replayingInSlot } from './replays.ts';
-import { createTask } from './tasks.ts';
+import { createTask, madeTonight, nightOf, writeFinding } from './tasks.ts';
 import { linkTarget, ownerAlive, readTable, readText, setSection, VaultError, withLock } from './vault.ts';
 import type { PropertyValue } from './vault.ts';
 
@@ -526,7 +526,6 @@ export function surfaceOf(item: Item): string {
 
 function triagePlan(names: string[]): Planned[] {
   const def = requestDefs().get('triage')!;
-  const status = readStatus();
   return names.map((name, i) => {
     const f = getFinding(name);
     const related = linkTarget(f.props.related_item);
@@ -537,7 +536,7 @@ function triagePlan(names: string[]): Planned[] {
       finding: f.name, finding_text: f.text,
       open_findings: open.length ? open.map((o) => `- ${o.name} (${prop(o, 'fingerprint')})`).join('\n') : '- none',
       surface: item ? surfaceOf(item) : 'none: this is an explore finding',
-      touches: touches || '(none)', findings_items_tonight: String(status.findings_items_tonight ?? 0),
+      touches: touches || '(none)', findings_items_tonight: String(madeTonight()),
     };
     const id = `t${i + 1}`;
     return { request: buildRequest(def, id, values), meta: { custom_id: id, request: def.name, model: def.model, finding: f.name } };
@@ -582,6 +581,34 @@ function cantSend(file: string, due: Due, why: string, at: Date): void {
   fs.writeFileSync(file + '.tmp', JSON.stringify(kept));
   fs.renameSync(file + '.tmp', file);
   if (due.item && due.problem !== why) withLock(() => writeItem(getItem(due.item), { waiting: `the ${due.purpose} request can't be sent: ${why}` }));
+}
+
+/**
+ * The findings the night cap held come back the next night, once a night and as many as it has room for: bugs first,
+ * then the oldest. They're triaged again, replayed first if they never were, since what they saw may be fixed or filed
+ * by now. One whose item is still being worked on waits for it to end: open, it would count as that item's own.
+ */
+export function releaseHeld(at: Date = now()): string[] {
+  const mark = path.join(batchesDir(), 'held-released');
+  if (fs.existsSync(mark) && readText(mark).trim() === nightOf(at)) return [];
+  const room = budget(loadWorkflow(), 'findings_items_tonight') - madeTonight(at);
+  const ended = (f: Item): boolean => {
+    const related = linkTarget(f.props.related_item);
+    try {
+      return !related || ['completed', 'dropped', 'rejected'].includes(prop(getItem(related), 'status'));
+    } catch {
+      return true;
+    }
+  };
+  const bugsFirst = (f: Item): number => (prop(f, 'kind') === 'bug' ? 0 : 1);
+  const held = listFindings().filter((f) => prop(f, 'status') === 'waiting-night-cap' && ended(f))
+    .sort((a, b) => bugsFirst(a) - bugsFirst(b) || a.name.localeCompare(b.name)).slice(0, Math.max(room, 0));
+  if (!held.length) return [];
+  for (const f of held) writeFinding(f, { status: 'open', decision: '' }, 'back from the night cap: triaged again', '', false);
+  queueDue('triage', '', { findings: held.map((f) => f.name) });
+  fs.mkdirSync(path.dirname(mark), { recursive: true });
+  fs.writeFileSync(mark, nightOf(at));
+  return [`${held.length} finding(s) the night cap held go to triage again`];
 }
 
 /** Sends what the closers left due. A due request the credit can't pay for marks the check skipped (P6); one that can't be sent holds up no other. */
@@ -1096,7 +1123,7 @@ export function writeTriageAnswers(r: BatchRecord, byId: Map<string, Answer>): v
       continue;
     }
     const facts = { kind: prop(f, 'kind'), source: prop(f, 'source'), reproduced: prop(f, 'reproduced') };
-    const parsed = a?.ok ? parseTriageAnswer(a.text, facts, Number(readStatus().findings_items_tonight ?? 0), cap) : { fields: {}, calls: [], problems: [`no answer (${a?.error || 'missing'})`] };
+    const parsed = a?.ok ? parseTriageAnswer(a.text, facts, madeTonight(), cap) : { fields: {}, calls: [], problems: [`no answer (${a?.error || 'missing'})`] };
     const refuse = (why: string): void => {
       const retry = !askedBefore.has(f.name);
       appendJsonl(path.join(batchesDir(), r.id, 'triage.jsonl'), { finding: f.name, ok: false, why, again: retry });

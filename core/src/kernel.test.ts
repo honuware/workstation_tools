@@ -13,13 +13,13 @@ import { buildPrompt } from './sessions.ts';
 import { checkTurn, clearPutBack, claim, dispatchAgent, escalateToHuman, freeSlotsFor, getGateResults, machineStatus, makeSlot, nextTime, planStage, recordDecision, settleLineEndings, sessionEnded } from './state.ts';
 import { blockNotice, folderFor, tickFingerprint } from './tick.ts';
 import { onlyReads, ownershipProblems, phasesBuiltMeanwhile, stageContext, stageMarkdown, validate } from './validator.ts';
-import { createTask, nightOf, recordFinding, routeOf, withdrawFinding } from './tasks.ts';
+import { createTask, madeTonight, nightOf, recordFinding, routeOf, withdrawFinding } from './tasks.ts';
 import { recordDocEdit } from './doc-edits.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 import { getSection, linkTarget, readNote, setProperties, setSection, withLock, writeText } from './vault.ts';
 import { localStamp, workflowDir } from './paths.ts';
-import { advanceWaiting, applyTriageCalls, batchesDir, dueRequests, replaySlot, spareSlot, surfaceOf, writeTriageAnswers } from './batch.ts';
+import { advanceWaiting, applyTriageCalls, batchesDir, dueRequests, releaseHeld, replaySlot, spareSlot, surfaceOf, writeTriageAnswers } from './batch.ts';
 import type { Answer, BatchRecord } from './batch.ts';
 
 let w: World;
@@ -1471,6 +1471,47 @@ describe('findings (C6)', () => {
     reproduced(security);
     expect(() => withLock(() => createTask(args('--finding', security, '--repo', 'app')))).not.toThrow();
     expect(fs.readFileSync(path.join(w.state, 'outbox.jsonl'), 'utf8')).toMatch(/Security finding on \/my\/account/);
+  });
+
+  it("counts tonight's work items only: a full night long ago holds nothing (12/22: 12/15's ten held 65 findings for a week)", () => {
+    const status = path.join(w.vault, 'Status.md');
+    writeText(status, setProperties(fs.readFileSync(status, 'utf8'), { findings_night: '2026-12-01', findings_items_tonight: 10 }));
+    expect(madeTonight()).toBe(0);
+    const name = finding('Pay twice');
+    reproduced(name);
+    const text = [`FINDING: ${name}`, 'REPRODUCED: reproduced', 'DUPLICATE: no', 'PART OF THE ITEM: not applicable', 'PART WHY: an explore finding', 'SIGNIFICANT: not applicable', 'SIGNIFICANT WHY: an explore finding', 'OUTCOME: new work item', 'PRIORITY: 1 Urgent', 'TELL: no', 'CALLS:', 'wst createTask --repo app', `wst recordDecision --finding "${name}" --decision "new work item"`].join('\n');
+    const file = getFinding(name).path;
+    fs.writeFileSync(file, setProperties(fs.readFileSync(file, 'utf8'), { source: 'explore' }));
+    const record = { id: 'batch-new-night', requests: [{ custom_id: 'f1', finding: name }] } as unknown as BatchRecord;
+    withLock(() => writeTriageAnswers(record, new Map([['f1', { custom_id: 'f1', ok: true, text } as Answer]])));
+    expect(getFinding(name).props).toMatchObject({ status: 'queued', decision: 'new work item' });
+  });
+
+  it('brings held findings back once a night: bugs first, within the room left, and none whose item is unfinished', () => {
+    const hold = (name: string, props: Record<string, string> = {}): string => {
+      const file = getFinding(name).path;
+      fs.writeFileSync(file, setProperties(fs.readFileSync(file, 'utf8'), { status: 'waiting-night-cap', decision: 'waiting for the night cap', related_item: '', ...props }));
+      return name;
+    };
+    writeItemNote(w, 'Beta 8', { status: 'completed', stage: 'ci', stage_state: 'done' }, 'Active');
+    writeItemNote(w, 'Beta 9', { status: 'active', stage: 'breakit-fix', stage_state: 'running' }, 'Active');
+    const friction = hold(finding('A friction', 'friction', '/a'));
+    const other = hold(finding('B friction', 'friction', '/b'));
+    const bug = hold(finding('Z bug', 'bug', '/z'), { related_item: '[[Beta 8]]' });
+    const busy = hold(finding('A busy bug', 'bug', '/busy'), { related_item: '[[Beta 9]]' });
+    const status = path.join(w.vault, 'Status.md');
+    writeText(status, setProperties(fs.readFileSync(status, 'utf8'), { findings_night: nightOf(), findings_items_tonight: 8 }));
+
+    expect(withLock(() => releaseHeld())).toEqual(['2 finding(s) the night cap held go to triage again']);
+    expect(dueRequests().map((d) => d.due)).toMatchObject([{ purpose: 'triage', item: '', findings: [bug, friction] }]);
+    expect([prop(getFinding(bug), 'status'), prop(getFinding(bug), 'decision')]).toEqual(['open', '']);
+    for (const n of [other, busy]) expect(prop(getFinding(n), 'status')).toBe('waiting-night-cap');
+    // Once a night, however often the tick runs; the next night the rest come back, but never the busy item's.
+    expect(withLock(() => releaseHeld())).toEqual([]);
+    const tomorrow = new Date(Date.now() + 24 * 3_600_000);
+    expect(withLock(() => releaseHeld(tomorrow))).toEqual(['1 finding(s) the night cap held go to triage again']);
+    expect(prop(getFinding(other), 'status')).toBe('open');
+    expect(prop(getFinding(busy), 'status')).toBe('waiting-night-cap');
   });
 });
 

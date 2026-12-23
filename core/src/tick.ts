@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { addMasterListLine } from '../../nightly/work-item.mts';
-import { collectBatches, sendDue } from './batch.ts';
+import { collectBatches, releaseHeld, sendDue } from './batch.ts';
 import { checkupsTurn, maybeCheckup } from './checkup.ts';
 import { creditSettings, mayStart, writeCreditStatus } from './credit.ts';
 import { loadWorkflow } from './definitions.ts';
@@ -808,6 +808,7 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
           out.push(`${what} stopped: ${(e as Error).message}`);
         }
       };
+      await part('bringing back held findings', async () => withLock(() => releaseHeld(at)));
       await part('sending batches', () => sendDue(at));
       if (!state.collected || at.getTime() - new Date(state.collected).getTime() >= 10 * 60_000) {
         await part('collecting batches', () => collectBatches(at));

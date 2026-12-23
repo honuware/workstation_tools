@@ -24,7 +24,8 @@ import { placeholderValues, stageMarkdown } from './validator.ts';
 import { asBool, getSection, linkTarget, phaseSection, readText, safeMarkdown, splitNote } from './vault.ts';
 import { checkWorkflowRules } from './rules.ts';
 import { cacheOrderProblems, designRuleIds, parseDesignAnswer, parseReviewAnswer, parseTriageAnswer } from './batch.ts';
-import { getFinding, readStatus } from './items.ts';
+import { getFinding } from './items.ts';
+import { madeTonight } from './tasks.ts';
 import { checkSummaryLine } from './notify.ts';
 import { replaysGive } from './queue.ts';
 
@@ -954,7 +955,7 @@ Object.assign(CHECKS, {
       } catch {
         facts = undefined;
       }
-      const p = parseTriageAnswer(text, facts, Number(readStatus().findings_items_tonight ?? 0)).problems;
+      const p = parseTriageAnswer(text, facts, madeTonight()).problems;
       if (!facts) p.push(`FINDING "${name}" isn't a finding note.`);
       return p.length ? unmet(...p) : met('The answer keeps to its form and the rules give the same outcome.');
     },

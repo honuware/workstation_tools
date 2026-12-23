@@ -16,6 +16,7 @@ import type { StageDef } from './definitions.ts';
 import { DEFAULT_VOLUMES } from './gatedefs.ts';
 import { git, revParse } from './git.ts';
 import { getItem, getProject, getRepo, listItems, num, prop, readStatus, slotPlace } from './items.ts';
+import { madeTonight } from './tasks.ts';
 import type { Item, Repo } from './items.ts';
 import { appendJsonl, Refusal } from './kernel.ts';
 import { localStamp, now, toolsDir, workflowDir, workVault } from './paths.ts';
@@ -96,7 +97,7 @@ export function promptValues(item: Item | null, run: string, extra: Record<strin
     if (options.length) v.options = options.map((o) => `- ${prop(o, 'option')}: [[${o.name}]], run ${prop(o, 'run')}`).join('\n');
   }
   if (run && fs.existsSync(path.join(run, 'surface.md'))) v.surface = readText(path.join(run, 'surface.md'));
-  v.findings_items_tonight = String(readStatus().findings_items_tonight ?? 0);
+  v.findings_items_tonight = String(madeTonight());
   // workstation_tools' folder: the walkthrough's slot tools, the kit and the recorder (a cloud slot's: the host's copy).
   v.tools = toolsDir();
   return { ...v, ...extra };
