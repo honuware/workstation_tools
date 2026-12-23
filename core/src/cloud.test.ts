@@ -353,7 +353,7 @@ describe('wst cloudSetup', () => {
   it('stops before the push when the install fails, and can be run again', () => {
     const { clone } = oneHost();
     process.env.FAKE_SETUP_CODE = '1';
-    expect(() => cloudSetup(args('--host', 'cloud-1'))).toThrow(/setup\.sh install failed \(exit 1\)/);
+    expect(() => cloudSetup(args('--host', 'cloud-1'))).toThrow(/setup\.sh install failed \(exit 1\)[^\n]*\n== progress of setup\.sh install$/);
     expect(sshCalls().some((c) => c.command.startsWith('git-receive-pack'))).toBe(false);
     expect(fs.readdirSync(clone)).toEqual(['.git']);
     expect(readNote(hostNotePath('cloud-1')).props.set_up).toBeNull();
@@ -409,6 +409,40 @@ describe('wst cloudSetup', () => {
     fs.rmSync(sshLog);
     cloudSetup(args('--host', 'cloud-1'));
     expect(setupCommands().at(-1)).toBe("bash ~/wst-setup/setup.sh warm --slot 'wt/cf/f'");
+  });
+
+  /** Slot wt/ky/f with master in it and wt/cf/f empty, on a host whose note has no set_up: a first set-up stopped between the two. */
+  function halfDone(): { cf: string; cfRepo: string } {
+    const { clone } = oneHost();
+    const both = withCommunityFinder(true);
+    w.git(w.repo, 'push', '-q', clone, 'master:master');
+    return both;
+  }
+
+  it('finishes a first set-up that stopped part-way for every slot, the ones already there too', () => {
+    const { cf, cfRepo } = halfDone();
+    expect(readNote(hostNotePath('cloud-1')).props.set_up).toBeNull();
+    const out = cloudSetup(args('--host', 'cloud-1')).join('\n');
+    expect(setupCommands().slice(1)).toEqual([
+      "git-receive-pack '/home/ubuntu/wt/ky/f'", "git-receive-pack '/home/ubuntu/wt/cf/f'", "git-receive-pack '/home/ubuntu/repos/server_components'",
+      "bash ~/wst-setup/setup.sh warm --slot 'wt/ky/f' --slot 'wt/cf/f'",
+    ]);
+    expect(out).not.toContain('already set up; adding');
+    expect(w.git(cf, 'rev-parse', 'HEAD')).toBe(w.git(cfRepo, 'rev-parse', 'master'));
+  });
+
+  it("in a console, shows the install's progress as it goes and still reads which slots it added", () => {
+    halfDone();
+    setNoteProperties(hostNotePath('cloud-1'), { set_up: '2026-12-22T15:15:54' });
+    const env = { ...process.env, ...w.env };
+    delete env.WST_CLOUD_QUIET;
+    const r = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', path.join(import.meta.dirname, 'wst.ts'), 'cloudSetup', '--host', 'cloud-1'], { encoding: 'utf8', env, windowsHide: true });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toContain('== progress of setup.sh install');
+    expect(r.stdout).toContain('already set up; adding wt/cf/f, and leaving wt/ky/f alone.');
+    // The install's own stdout is read, not shown; the warm-up's is shown.
+    expect(r.stdout).not.toContain('the stand-in ran: bash ~/wst-setup/setup.sh install');
+    expect(r.stdout).toContain("the stand-in ran: bash ~/wst-setup/setup.sh warm --slot 'wt/cf/f'");
   });
 
   it('run again with nothing missing, sends every command it sent the first time, and no other', () => {

@@ -42,6 +42,7 @@ function main(): void {
   }
   if (/^bash ~\/wst-setup\/setup\.sh /.test(command)) {
     fs.writeSync(1, `(the stand-in ran: ${command})\n`);
+    fs.writeSync(2, `== progress of setup.sh ${command.split(' ')[2]}\n`);
     const slots = command.includes('setup.sh install ') ? [...command.matchAll(/--slot '([^']+)'/g)].map((m) => m[1]) : [];
     const missing = slots.filter((slot) => {
       const git = path.join(root, slot, '.git');
