@@ -160,6 +160,26 @@ describe('wst check findings-file', () => {
   });
 });
 
+describe('wst check breakit-file', () => {
+  it('asks a small item for one persona, and a full one for all three (the failed tier save, 12/23)', async () => {
+    const w = makeWorld();
+    const file = path.join(w.root, 'breakit.md');
+    const block = (n: number): string => `### Persona ${n}: Someone\n\n**Plan**\n1. Press it.\n\n**Result**\n1. held: it saved.\n`;
+    const check = (text: string) => {
+      fs.writeFileSync(file, text);
+      return runCheck('breakit-file', parseArgs(['--item', 'Beta 1', '--file', file]));
+    };
+    fs.writeFileSync(path.join(w.root, 'surface.md'), 'page /');
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'breakit', size: 'small' });
+    expect((await check(block(2))).ok).toBe(true);
+    expect((await check('Nothing much.')).ok).toBe(false);
+    expect((await check(`${block(2)}\n### Persona 3: Someone\n\n**Plan**\n1. Press it.\n`)).ok).toBe(false);
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'breakit', size: 'full' });
+    expect((await check(block(2))).ok).toBe(false);
+    expect((await check([2, 3, 6].map(block).join('\n'))).ok).toBe(true);
+  });
+});
+
 describe('a bug a code review sees outside the diff', () => {
   const read = (...at: string[]): string => fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', ...at), 'utf8');
 

@@ -445,7 +445,7 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
     },
   },
   'breakit-file': {
-    what: 'the break-it file has its three personas\' plans and results, or says nothing a user can reach changed',
+    what: 'the break-it file has its personas\' plans and results (all three; one for a small item), or says nothing a user can reach changed',
     run(args) {
       const file = flag(args, 'file');
       if (!file || !fs.existsSync(file)) return unmet(`${file || '--file'} doesn't exist.`);
@@ -453,9 +453,15 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
       if (text === 'Nothing a user can reach changed.') return met(text);
       if (!fs.existsSync(path.join(path.dirname(file), 'surface.md'))) return unmet('surface.md isn\'t beside it.');
       const problems: string[] = [];
-      const personas = (flag(args, 'personas') || '2,3,6').split(',');
+      const all = (flag(args, 'personas') || '2,3,6').split(',');
+      const blockOf = (n: string): string | undefined => text.split(/^### /m).find((b) => new RegExp(`^Persona ${n}\\b`).test(b));
+      // A small item plays one of them (Workflow.md § Small items): asked for all three, 17 break-its were refused
+      // over it, and played the other two only for this check (12/21 to 12/23).
+      const small = !flag(args, 'personas') && prop(context(args).item, 'size') === 'small';
+      const personas = small ? all.filter(blockOf) : all;
+      if (!personas.length) problems.push(`No persona's heading: a small item plays one of ${all.join(', ')}, under "### Persona <n>".`);
       for (const n of personas) {
-        const block = text.split(/^### /m).find((b) => b.startsWith(`Persona ${n}`));
+        const block = blockOf(n);
         if (!block) problems.push(`No "### Persona ${n}" heading.`);
         else if (!/^\*\*Plan\*\*/m.test(block) || !/^\*\*Result\*\*/m.test(block)) problems.push(`Persona ${n} has no **Plan** or no **Result** list.`);
       }
