@@ -248,6 +248,21 @@ function gitAllowed(allowed: string[]): RegExp[] {
   });
 }
 
+/**
+ * A shell command without the folder a `find` is told to skip (12/22: a finished review was blocked for
+ * `find / \( … -o -path '*Agent Work*' \) -prune -o …`, which never goes into the vault). Only this form: the skipped
+ * names come first, are joined by -o alone, and end in `-prune -o`; the pattern matches the folder itself; and nothing
+ * makes find go in anyway (-depth, -delete). Anywhere else in the command, the text still counts.
+ */
+export function withoutPrunedFolder(command: string, text: string): string {
+  if (/\s-(depth|d|delete)\b/.test(command)) return command;
+  const test = String.raw`-(?:path|name)\s+(?:'[^'\n]*'|"[^"$\n\x60]*"|[\w./-]+)`;
+  const pruned = new RegExp(String.raw`(\bfind(?:\s+(?:[\w./~-]+|-xdev|-mount))*\s+)(\\\(\s+${test}(?:\s+-o\s+${test})*\s+\\\)|${test})(?=\s+-prune\s+-o\s)`, 'g');
+  const folder = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const skipped = new RegExp(String.raw`-path\s+(['"])\*/?${folder}\*?\1|-name\s+(['"])\*?${folder}\*?\2`, 'g');
+  return command.replace(pruned, (_all, head: string, tests: string) => head + tests.replace(skipped, '-path skipped'));
+}
+
 /** Whether a trace part happened in the calls (each pattern already filled in). */
 export function partHappened(part: TracePart, calls: ToolCall[]): { happened: boolean; where: string } {
   const found = (i: number): { happened: boolean; where: string } => ({ happened: true, where: `tool call ${i + 1} (${calls[i].name}: ${JSON.stringify(calls[i].input).slice(0, 160)})` });
@@ -265,7 +280,7 @@ export function partHappened(part: TracePart, calls: ToolCall[]): { happened: bo
     case 'readingPath': {
       const i = calls.findIndex((c) => ['Read', 'Grep', 'Glob', 'NotebookRead'].includes(c.name)
         ? ['file_path', 'path', 'pattern', 'notebook_path'].some((k) => String(c.input[k] ?? '').includes(part.text))
-        : shellText(c).includes(part.text));
+        : withoutPrunedFolder(shellText(c), part.text).includes(part.text));
       return i >= 0 ? found(i) : none;
     }
     case 'readMatching': {

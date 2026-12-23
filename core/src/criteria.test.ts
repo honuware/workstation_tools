@@ -294,6 +294,32 @@ describe('trace criteria', () => {
     expect(planned('node_modules/.bin/playwright-cli open http://localhost')).toBe(false);
   });
 
+  it("doesn't count a folder a find is told to skip as read, and counts every other mention", () => {
+    const reads = (command: string): boolean => parseTrace('a tool call reading a path containing `Agent Work`').every((p) => partHappened(p, [{ name: 'Bash', input: { command } }]).happened);
+    // The review of 12/22, word for word.
+    expect(reads(String.raw`grep -n 'KNOTTY_HONUWARE_PIN' CMakeLists.txt; timeout 45 find / -xdev \( -path /proc -o -path /sys -o -name node_modules -o -path '*Agent Work*' \) -prune -o -name 'endpoint_test_helper*' -print 2>/dev/null | head`)).toBe(false);
+    expect(reads(`find / -name 'Agent Work' -prune -o -name x -print`)).toBe(false);
+    for (const command of [
+      `cat "/home/ubuntu/Obsidian/Agent Work/Active/x.md"`,
+      `find / -path '*Agent Work*' -name '*.md'`,
+      `find / -path '*Agent Work*' -print -prune -o -name x`,
+      `find / ! -path '*Agent Work*' -prune -o -name x -print`,
+      String.raw`find / ! \( -path '*Agent Work*' \) -prune -o -name x -print`,
+      String.raw`find / \( -path '*Agent Work*' -exec cat {} + \) -prune -o -print`,
+      `find "/home/ubuntu/Obsidian/Agent Work" -name '*.md'`,
+      `find "/home/ubuntu/Obsidian/Agent Work" -path '*Agent Work*' -prune -o -print`,
+      `find / -path '*Agent Work/media*' -prune -o -name '*.md' -print`,
+      `find / -depth -path '*Agent Work*' -prune -o -print`,
+      `find / -path '*Agent Work*' -prune -o -print; ls "/home/ubuntu/Obsidian/Agent Work"`,
+    ]) expect(reads(command), command).toBe(true);
+  });
+
+  it("gives the review the phase's text from its run folder, not from the vault it can't read", () => {
+    const review = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', 'review.md'), 'utf8');
+    expect(review).toContain('`{run}\\start-doc.md`');
+    expect(review).not.toContain('{doc}');
+  });
+
   it('takes the early close in place of a plan only when nothing was tried', () => {
     const close = { name: 'Write', input: { file_path: 'C:/run/breakit.md', content: 'Nothing a user can reach changed.' } };
     const bash = (command: string) => ({ name: 'Bash', input: { command } });

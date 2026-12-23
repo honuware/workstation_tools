@@ -1,8 +1,8 @@
 # Code review of {item}
 
-Review the changes on `{branch}` against what they were built from, `{base_commit}` (on `{base}`): `git diff {base_commit}...HEAD`, and the files around them. Check them against what the plan asks for: the phase **{phase}** of `{doc}`. Read that phase's text only, from its heading to the next heading at its level.
+Review the changes on `{branch}` against what they were built from, `{base_commit}` (on `{base}`): `git diff {base_commit}...HEAD`, and the files around them. Check them against what the plan asks for: the phase **{phase}** of the plan, in `{run}\start-doc.md` (the kernel's copy; the plan itself may be in the work vault). Read that phase's text only, from its heading to the next heading at its level, and leave out its *as built* notes (`grep -vi 'as built'`): the build wrote those.
 
-You can't read the work vault, and you mustn't look for the build's account of itself anywhere (D13): a reviewer told "I did X because Y" tends to agree with Y. Judge what the code does against what the phase asked for.
+You can't read the work vault (nor its copy of the item's note, `start-note.md`), and you mustn't look for the build's account of itself anywhere, its commit messages included (D13): a reviewer told "I did X because Y" tends to agree with Y. Judge what the code does against what the phase asked for.
 
 ## Steps
 
