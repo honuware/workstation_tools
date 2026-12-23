@@ -524,6 +524,17 @@ function lastAttemptText(item: Item, last: LastAttempt, head: string): string {
   ].join('\n');
 }
 
+/** Put back at another stage than it stopped in (a review out of rounds goes on at the fix): the reason alone, as that stage starts afresh. */
+function putBackText(run: string): string {
+  let note = '';
+  try {
+    note = String((JSON.parse(readText(path.join(run, 'put-back.json'))) as { note?: string }).note ?? '');
+  } catch {
+    /* not put back */
+  }
+  return note && `## Why this item was put back\n\n${note.replace(/\s+/g, ' ').slice(0, 1500)}\n`;
+}
+
 /** --restart: an ended or too-old stage counts one attempt and starts again from its prompt. */
 function restartStage(item: Item): Item {
   if (prop(item, 'stage_state') !== 'running') return item;
@@ -814,7 +825,8 @@ export function dispatchAgent(args: Args): string[] {
     // Carrying the last attempt's start made explored-head refuse once master had moved (12/21, Explore persona 1).
     if (last && plan.stage === 'explore') last.head = '';
     snapshot(run, written, plan.stage, last?.head || head, revParse(repo.folder, `refs/heads/${repo.main}`));
-    if (last) fs.writeFileSync(path.join(run, 'last-attempt.md'), lastAttemptText(item, last, head));
+    const told = last ? lastAttemptText(item, last, head) : again ? putBackText(prop(item, 'run')) : '';
+    if (told) fs.writeFileSync(path.join(run, 'last-attempt.md'), told);
     if (plan.stage === 'breakit-review') {
       placeholders.finding_file = path.join(run, 'finding.md');
       fs.writeFileSync(placeholders.finding_file, reviewFindings);

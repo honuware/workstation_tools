@@ -1109,6 +1109,16 @@ describe('findings (C6)', () => {
     const review = prop(item(name), 'run');
     expect(JSON.parse(fs.readFileSync(path.join(review, 'start.json'), 'utf8')).head).toBe(work);
     expect(fs.existsSync(path.join(review, 'last-attempt.md'))).toBe(false);
+    // A review out of rounds goes on at the fix, which starts afresh but is told why it was put back (Video W4, 12/23).
+    set({ status: 'blocked', stage_state: 'pending', blocked_reason: 'the review found problems 4 times; the findings are open in its note' });
+    putBack(parseArgs([name, '--reason', 'jump only in a file with an index']));
+    dispatchAgent(args(name));
+    expect(prop(item(name), 'stage')).toBe('fix');
+    const fix = prop(item(name), 'run');
+    expect(JSON.parse(fs.readFileSync(path.join(fix, 'start.json'), 'utf8')).head).toBe(work);
+    const why = fs.readFileSync(path.join(fix, 'last-attempt.md'), 'utf8');
+    expect(why).toContain('jump only in a file with an index');
+    expect(why).not.toContain('An earlier attempt at this stage');
   });
 
   it("replaces a finding filed as the wrong kind, and sends an earlier run's undecided ones to triage too (the pilot's 12.4a, 12/15)", () => {
