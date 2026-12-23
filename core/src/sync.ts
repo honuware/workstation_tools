@@ -6,7 +6,7 @@
 // the host's paths.
 //
 // pullUp, before each forwarded call and when the session ends: one bundle (new run-folder and media files, and
-// the clone's HEAD and status); a fetch when HEAD moved; the branch moved here by compare-and-swap (never when it
+// the clone's HEAD and status, and in co-dev the library clone's branches); a fetch when HEAD moved; the branch moved here by compare-and-swap (never when it
 // moved here meanwhile: the item is blocked); the shadow reset to it; then the note and plan doc merged three ways
 // with the copy last synced (`<run>\sync\`). A clash writes nothing, keeps the host's copy beside the base and
 // blocks the item. syncTexts runs the same merge after a call, for what the kernel wrote meanwhile.
@@ -17,7 +17,8 @@ import { spawnSync } from 'node:child_process';
 import { git, revParse } from './git.ts';
 import { HostUnreachable, gitSshCommand, lostConnection, mapText, ssh, toLocal, toRemote, withSessionManagerPlugin } from './hosts.ts';
 import type { Host } from './hosts.ts';
-import { getFinding, getItem, getRepo, prop } from './items.ts';
+import { getFinding, getItem, getProject, getRepo, itemSlug, prop, slotPlace } from './items.ts';
+import { LIBRARY } from './carry.ts';
 import type { Item } from './items.ts';
 import { stateDir, toolsDir, workVault } from './paths.ts';
 import { remoteBundle, remoteGet, remoteGetWithCpus, remotePut } from './remote.ts';
@@ -57,7 +58,8 @@ const KERNEL_OWNED = ['^(wst|hooks|verdicts|kernel-writes)\\.jsonl$', '^(session
 
 export interface SyncTarget { run: string; host: Host; shadow: string; item: string; stage: string }
 
-interface SyncState { tips: Record<string, string>; head: string }
+/** `library`: co-dev only, the library clone's branches as they were when the stage went down. */
+interface SyncState { tips: Record<string, string>; head: string; library?: Record<string, string> }
 
 const syncDir = (run: string): string => path.join(run, 'sync');
 function readState(run: string): SyncState {
@@ -208,7 +210,7 @@ export function pushTools(host: Host): string {
  * (or on the HEAD, detached, before the build makes the branch). A ref the host has at a commit this machine has
  * never seen is the host's own work: nothing is overwritten, and the dispatch is refused.
  */
-export function pushGit(t: SyncTarget, branch: string, main: string, base?: { branch: string; commit: string }): SyncState {
+export function pushGit(t: SyncTarget, branch: string, main: string, base?: { branch: string; commit: string }, also: string[] = []): SyncState {
   const clone = cloneOf(t);
   const state = readState(t.run);
   const head = revParse(t.shadow, 'HEAD');
@@ -228,6 +230,7 @@ export function pushGit(t: SyncTarget, branch: string, main: string, base?: { br
     if (baseTip) want.push([`refs/heads/${base.branch}`, baseTip]);
   }
   if (base?.commit && git(t.shadow, 'cat-file', '-e', `${base.commit}^{commit}`).code === 0) want.push(['refs/wst/base', base.commit]);
+  for (const b of also) want.push([`refs/heads/${b}`, revParse(t.shadow, `refs/heads/${b}`)]);
   const unseen = want.filter(([ref]) => refs.get(ref) && refs.get(ref) !== want.find((w) => w[0] === ref)![1] && git(t.shadow, 'cat-file', '-e', `${refs.get(ref)}^{commit}`).code !== 0 && !ref.startsWith('refs/wst/'));
   if (unseen.length) throw new SyncRefusal(`${t.host.name}'s clone has ${unseen.map(([r]) => r.replace('refs/heads/', '')).join(' and ')} at a commit this machine hasn't got: work there that never came back. Nothing was pushed.`);
   const moves = want.filter(([ref, sha]) => sha && refs.get(ref) !== sha).map(([ref, sha]) => `+${sha}:${ref}`);
@@ -246,6 +249,61 @@ export function pushGit(t: SyncTarget, branch: string, main: string, base?: { br
   state.head = head;
   writeState(t.run, state);
   return state;
+}
+
+/** The library's slot of the same letter: its shadow here (state.ts placeLibrary put it on the item's honuware branch). */
+const libraryTarget = (t: SyncTarget, slot: string): SyncTarget => ({ ...t, shadow: slotPlace(getRepo(LIBRARY), slot).folder });
+
+/**
+ * Co-dev: the library's clone on the host where its shadow is, detached on the item's honuware branch, with the
+ * item's own honuware branches (carry.ts: a break-it fix's, say), so a later stage can go on with one. The host's
+ * other branches are noted as they are: takeLibrary brings back only what the session makes or moves.
+ */
+export function pushLibrary(t: SyncTarget, item: Item): void {
+  const library = getRepo(LIBRARY);
+  const lt = libraryTarget(t, path.basename(t.shadow));
+  const clone = cloneOf(lt);
+  const status = gitThere(t.host, clone, ['status', '--porcelain', '--untracked-files=no']);
+  if (status.code === 0 && status.out) throw new SyncRefusal(`${t.host.name}'s ${clone} has uncommitted changes, so it can't be put on ${prop(item, 'honuware_branch')}.`);
+  const own = `claude/${getProject(library.project).shortName}/${itemSlug(item.name)}`;
+  const mine = git(lt.shadow, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').stdout.split(/\r?\n/).filter((b) => b === own || b.startsWith(`${own}-`));
+  pushGit(lt, '', library.main, undefined, mine);
+  const known: Record<string, string> = {};
+  for (const [ref, sha] of remoteRefs(lt, clone)) {
+    // One at a commit this machine hasn't got never came back: left out, it comes back with this stage's.
+    if (ref.startsWith('refs/heads/') && git(lt.shadow, 'cat-file', '-e', `${sha}^{commit}`).code === 0) known[ref.slice('refs/heads/'.length)] = sha;
+  }
+  writeState(t.run, { ...readState(t.run), library: known });
+}
+
+/** The library branches the session made or moved on the host, here, each by compare-and-swap. The names of those that moved. */
+function takeLibrary(t: SyncTarget, tips: Record<string, string>): string[] {
+  const state = readState(t.run);
+  const known = state.library;
+  if (!known) return [];
+  const changed = Object.entries(tips).filter(([b, sha]) => known[b] !== sha);
+  if (!changed.length) return [];
+  const lt = libraryTarget(t, path.basename(t.shadow));
+  const r = gitHere(lt.shadow, ['fetch', '--quiet', '--no-tags', url(t.host, cloneOf(lt)), ...changed.map(([b]) => `+refs/heads/${b}:refs/wst-cloud/${t.host.name}/${b}`)]);
+  if (r.code !== 0) throw new Error(`The honuware commits on ${t.host.name} didn't come back: ${r.out}`);
+  const moved: string[] = [];
+  for (const [branch, sha] of changed) {
+    const ref = `refs/heads/${branch}`;
+    const here = revParse(lt.shadow, ref);
+    const old = known[branch] ?? '';
+    if (here !== sha) {
+      const took = here === old && git(lt.shadow, 'update-ref', '-m', `wst: from ${t.host.name}`, ref, sha, old || ZERO).code === 0;
+      if (!took) {
+        const reason = `its honuware branch ${branch} moved here (to ${here.slice(0, 7) || 'nothing'}) while the session on ${t.host.name} worked on it (from ${old.slice(0, 7) || 'nothing'}): the host's ${sha.slice(0, 7)} wasn't taken, and nothing was overwritten`;
+        blockFromSync(t.item, reason);
+        throw new SyncRefusal(`${t.item} is blocked: ${reason}.`);
+      }
+      moved.push(branch);
+    }
+    known[branch] = sha;
+  }
+  writeState(t.run, state);
+  return moved;
 }
 
 /** The slot's stream.json as the host sees it, in the host's clone; the shadow's names the host. */
@@ -273,6 +331,8 @@ export function pushDown(t: SyncTarget): { tools: string; files: number } {
   const item = getItem(t.item);
   const repo = getRepo(linkTarget(item.props.repo));
   const tools = pushTools(t.host);
+  // The library first: each push notes the shadow's HEAD in the run's state, and the item's own is the one to keep.
+  if (prop(item, 'honuware_branch')) pushLibrary(t, item);
   pushGit(t, prop(item, 'branch'), repo.main, { branch: prop(item, 'base'), commit: prop(item, 'base_commit') });
   const locals = filesDown(t, item);
   const files = sendFiles(t.host, locals);
@@ -376,7 +436,7 @@ function blockFromSync(item: string, reason: string): void {
   withLock(() => blockItem(getItem(item), reason));
 }
 
-export interface PullResult { files: number; head: string; branch: string; moved: boolean; dirty: string[]; texts: TextSync[] }
+export interface PullResult { files: number; head: string; branch: string; moved: boolean; dirty: string[]; texts: TextSync[]; library: string[] }
 
 /** What this machine has under a folder, by the host's paths: the bundle sends only what's newer or bigger. */
 function manifest(host: Host, folder: string): Record<string, { size: number; mtimeMs: number }> {
@@ -424,13 +484,14 @@ export function pullUp(t: SyncTarget, o: { final?: boolean } = {}): PullResult {
   const roots = [runRemote, toRemote(t.host, mediaDir(t.item))];
   const have = { ...manifest(t.host, t.run), ...manifest(t.host, mediaDir(t.item)) };
   const clone = cloneOf(t);
-  const b = remoteBundle(t.host, { roots, have, skip: o.final ? [] : HEAVY, slot: clone });
+  const b = remoteBundle(t.host, { roots, have, skip: o.final ? [] : HEAVY, slot: clone, ...(readState(t.run).library ? { library: cloneOf(libraryTarget(t, path.basename(t.shadow))) } : {}) });
   const files = unpack(t.host, b.root, b.files, b.tar, runRemote);
   const slot = b.slot ?? { head: '', branch: '', dirty: [] };
   let moved = false;
   if (slot.head) moved = takeCommits(t, slot.head, slot.branch);
+  const library = takeLibrary(t, b.library ?? {});
   const textSync = syncTexts(t);
-  return { files, head: slot.head, branch: slot.branch, moved, dirty: slot.dirty, texts: textSync };
+  return { files, head: slot.head, branch: slot.branch, moved, dirty: slot.dirty, texts: textSync, library };
 }
 
 /** The host's HEAD (and its branch) here: fetched, the branch moved by compare-and-swap, the shadow reset to it. */

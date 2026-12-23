@@ -10,19 +10,19 @@ import type { Criterion } from './criteria.ts';
 import { loadWorkflow } from './definitions.ts';
 import { fillScript, gateForCloud, loadGates, settingsOnHost, streamSettings } from './gatedefs.ts';
 import { HostUnreachable, toRemote } from './hosts.ts';
-import { getItem, getRepo, num, prop } from './items.ts';
+import { getItem, getRepo, listItems, num, prop } from './items.ts';
 import { parseArgs, releaseSlot } from './kernel.ts';
 import { outboxPath, toolsDir } from './paths.ts';
 import { runGates } from './queue.ts';
 import { buildPrompt, writeStreamJson } from './sessions.ts';
-import { dispatchAgent } from './state.ts';
+import { couldUseSlot, dispatchAgent, freeSlotsFor } from './state.ts';
 import { pushDown } from './sync.ts';
 import { remoteGet } from './remote.ts';
 import { cloudTick, neverStarted } from './tick.ts';
 import { checkCommand, checkTrace, stageContext } from './validator.ts';
 import { makeCloud, useGitBash } from './testing/cloud-host.ts';
 import type { Cloud } from './testing/cloud-host.ts';
-import { makeWorld, writeItemNote } from './testing/world.ts';
+import { addLibrary, makeWorld, writeItemNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 
 let w: World;
@@ -54,11 +54,26 @@ describe('choosing a cloud slot (design 4.3.1)', () => {
     expect(dispatch('Kept').join('\n')).toMatch(/in slot f /);
   });
 
-  it("refuses the cloud slot for a co-dev item, at the cap, when the host is off, or when it doesn't answer and may not be started", () => {
+  it("takes a co-dev item, and the library's own, only on a host whose slots name the library", () => {
+    addLibrary(w);
+    for (const l of ['a', 'b']) busy(`Busy ${l.toUpperCase()}`, l);
+    writeItemNote(w, 'Codev', { honuware_branch: 'claude/hw/lib' });
+    writeItemNote(w, 'Library item', { repo: '[[server_components]]', project: '[[Honuware]]' });
+    expect(freeSlotsFor(getItem('Codev'), listItems())).toEqual([]);
+    expect(couldUseSlot(getItem('Codev'), 'f')).toBe(false);
+    hostProps({ slots: 'app=f, server_components=f' });
+    expect(couldUseSlot(getItem('Codev'), 'f')).toBe(true);
+    expect(freeSlotsFor(getItem('Codev'), listItems())).toEqual(['f']);
+    expect(dispatch('Codev').join('\n')).toMatch(/in slot f /);
+    // One machine, one letter: the library's item can't share it.
+    expect(() => dispatch('Library item')).toThrow(/f is Codev's/);
+  });
+
+  it("refuses the cloud slot for a co-dev item on a host without the library, at the cap, when the host is off, or when it doesn't answer and may not be started", () => {
     busy('Busy A', 'a');
     busy('Busy B', 'b');
     writeItemNote(w, 'Codev', { honuware_branch: 'claude/hw/lib' });
-    expect(() => dispatch('Codev')).toThrow(/f \(cloud-1\) can't: it builds on a library branch, and co-dev items stay on this machine/);
+    expect(() => dispatch('Codev')).toThrow(/f \(cloud-1\) can't: it builds on a library branch, and cloud-1's slots name none for server_components/);
     writeItemNote(w, 'Waits', {});
     hostProps({ spent_usd: 200 });
     expect(() => dispatch('Waits')).toThrow(/f \(cloud-1\) can't: The cloud slots have spent about 200\.00 USD of their 200 USD cap/);

@@ -180,15 +180,15 @@ export const mergeSlot = (repo: Repo): string => 'abcdefghij'[Math.min(Math.max(
 
 /**
  * Why a cloud slot can't take this item now, or '' (the cloud design 4.3.1): its host is off or has a problem in its
- * note, the hosts together are at their cap, the item builds on a library branch (co-dev stays here), or the host
- * doesn't answer and may not be started. The merge never runs there.
+ * note, the hosts together are at their cap, the item builds on a library branch and the host has no slot for the
+ * library, or the host doesn't answer and may not be started. The merge never runs there.
  */
 export function cloudSlotRefusal(host: Host, coDev: boolean, stage: string, hosts: Host[]): string {
   if (stage === 'merge') return 'the merge runs on this machine';
   if (host.use === 'off') return `${host.name} is off (use: off in its note)`;
   const problems = hostProblems(hosts).filter((p) => p.startsWith(`${host.name}:`));
   if (problems.length) return problems.join(' ');
-  if (coDev) return 'it builds on a library branch, and co-dev items stay on this machine';
+  if (coDev && !host.slots.get(CO_DEV_REPO)?.length) return `it builds on a library branch, and ${host.name}'s slots name none for ${CO_DEV_REPO}`;
   const cap = underCap(now(), hosts);
   if (!cap.ok) return cap.why ?? 'the cloud slots are at their cap';
   if (!host.autoStart && !reachable(host)) return `${host.name} doesn't answer, and auto_start is off in its note`;
@@ -259,7 +259,7 @@ export const waitsToBeBuiltOn = (i: Item, items: Item[]): boolean => list(i, 'de
   return depRepo !== CO_DEV_REPO || prop(dep, 'status') !== 'for-you' || !prop(dep, 'branch');
 });
 
-/** The slots an item could start in now: its repo's on this machine, then (never for a co-dev item) its cloud slots, less any another item holds. */
+/** The slots an item could start in now: its repo's on this machine, then its cloud slots (a co-dev item's, on hosts with one for the library too), less any another item holds. */
 export function freeSlotsFor(item: Item, items: Item[], hosts = loadHosts()): string[] {
   const repo = getRepo(linkTarget(item.props.repo));
   const local = 'abcdefghij'.slice(0, Math.max(repo.slots, 1)).split('');
@@ -271,7 +271,7 @@ export function freeSlotsFor(item: Item, items: Item[], hosts = loadHosts()): st
 /** Whether the item could take that slot if it were free: a letter of its repo's, on this machine or a cloud host. */
 export function couldUseSlot(item: Item, slot: string, hosts = loadHosts()): boolean {
   const repo = getRepo(linkTarget(item.props.repo));
-  if (cloudLetters(repo, hosts).includes(slot)) return !prop(item, 'honuware_branch');
+  if (cloudLetters(repo, hosts).includes(slot)) return !prop(item, 'honuware_branch') || !!hostForSlot(repo.name, slot, hosts)?.slots.get(CO_DEV_REPO)?.length;
   return 'abcdefghij'.slice(0, Math.max(repo.slots, 1)).includes(slot);
 }
 

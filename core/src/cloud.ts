@@ -492,7 +492,7 @@ export function hostNoteText(n: number, h: { instance: string; market: string; p
     `instance: ${h.instance}`,
     `region: ${REGION}`,
     `root: ${ROOT}`,
-    `slots: knottyyoga=${CLOUD_LETTERS[n - 1]}`,
+    `slots: knottyyoga=${CLOUD_LETTERS[n - 1]}, server_components=${CLOUD_LETTERS[n - 1]}`,
     `market: ${h.market}`,
     `price_per_hour: ${h.price}`,
     `disk_per_month: ${diskPerMonth()}`,
@@ -519,7 +519,7 @@ function writeHostNote(n: number, h: { instance: string; market: string; price: 
   withLock(() => {
     if (!fs.existsSync(file)) {
       writeText(file, hostNoteText(n, h));
-      out.push(`Hosts\\${hostName(n)}.md: written (slot knottyyoga=${CLOUD_LETTERS[n - 1]}).`);
+      out.push(`Hosts\\${hostName(n)}.md: written (slot ${CLOUD_LETTERS[n - 1]}, for knottyyoga and server_components).`);
       return;
     }
     const note = readNote(file);

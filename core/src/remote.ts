@@ -259,6 +259,8 @@ export interface BundleRequest {
   skip?: string[];
   /** The slot, for its HEAD and `git status`. */
   slot?: string;
+  /** Co-dev: the library's clone, for its branches. */
+  library?: string;
 }
 
 export interface BundleFile { path: string; size: number; mtimeMs: number }
@@ -287,6 +289,13 @@ export function bundleFiles(req: BundleRequest): BundleFile[] {
 
 export interface SlotStatus { head: string; branch: string; dirty: string[] }
 
+/** A clone's local branches and their commits (co-dev: the library's, beside the slot's own HEAD). */
+export function branchTips(folder: string): Record<string, string> {
+  const r = spawnSync('git', ['-C', folder, 'for-each-ref', '--format=%(objectname) %(refname:short)', 'refs/heads'], { encoding: 'utf8', windowsHide: true });
+  if (r.status !== 0) return {};
+  return Object.fromEntries((r.stdout ?? '').split(/\r?\n/).filter(Boolean).map((l) => [l.slice(l.indexOf(' ') + 1), l.slice(0, l.indexOf(' '))]));
+}
+
 export function slotStatus(folder: string): SlotStatus {
   const g = (...args: string[]): string => {
     const r = spawnSync('git', ['-C', folder, ...args], { encoding: 'utf8', windowsHide: true });
@@ -303,7 +312,7 @@ function bundle(): number {
   const root = remoteRoot();
   const files = bundleFiles(req).filter((f) => f.path.startsWith(root + '/'));
   const slot = req.slot ? slotStatus(req.slot) : null;
-  fs.writeSync(1, JSON.stringify({ root, files, ...(slot ? { slot } : {}) }) + '\n');
+  fs.writeSync(1, JSON.stringify({ root, files, ...(slot ? { slot } : {}), ...(req.library ? { library: branchTips(req.library) } : {}) }) + '\n');
   if (!files.length) return 0;
   const listFile = `${state()}/bundle-${process.pid}.txt`;
   fs.mkdirSync(path.dirname(listFile), { recursive: true });
@@ -469,7 +478,7 @@ export function refreshSpent(host: Host): number {
 }
 
 /** A bundle from the host: its JSON line, and the tar of the files it lists (empty when none). sync.ts unpacks it. */
-export function remoteBundle(host: Host, req: BundleRequest, timeoutMs = 30 * 60_000): { root: string; files: BundleFile[]; slot?: SlotStatus; tar: Buffer } {
+export function remoteBundle(host: Host, req: BundleRequest, timeoutMs = 30 * 60_000): { root: string; files: BundleFile[]; slot?: SlotStatus; library?: Record<string, string>; tar: Buffer } {
   const s = sshProgram();
   const r = spawnSync(s.program, [...s.prefix, ...sshArgs(host), remoteCommand(remoteNode(host, REMOTE_TS, ['bundle']))], { input: JSON.stringify(req), windowsHide: true, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 * 1024, env: withSessionManagerPlugin() });
   if (r.status !== 0) throw new Error(`remote.ts bundle on ${host.name} exited ${r.status ?? 'without a code'}: ${(r.stderr ?? Buffer.alloc(0)).toString('utf8').trim().split(/\r?\n/).slice(-1)[0] ?? ''}`);

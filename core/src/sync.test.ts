@@ -6,14 +6,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { loadWorkflow } from './definitions.ts';
-import { getItem, getRepo, prop } from './items.ts';
+import { getItem, getRepo, prop, slotPlace } from './items.ts';
 import { writeStreamJson } from './sessions.ts';
 import { workflowDir } from './paths.ts';
+import { placeLibrary } from './state.ts';
 import { mergeThree, pullUp, pushDown, stageFiles, SyncRefusal } from './sync.ts';
 import type { SyncTarget } from './sync.ts';
 import { makeCloud } from './testing/cloud-host.ts';
 import type { Cloud } from './testing/cloud-host.ts';
-import { makeWorld, writeItemNote } from './testing/world.ts';
+import { addLibrary, makeWorld, writeItemNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 
 let w: World;
@@ -178,6 +179,105 @@ describe('down to the host and back', () => {
     expect(fs.readFileSync(path.join(run, 'wst.jsonl'), 'utf8')).toBe('{"here":1}\n');
     expect(fs.readFileSync(path.join(run, 'breakit.md'), 'utf8')).toBe('# Break it\n');
     expect(pullUp(target()).files).toBe(0);
+  });
+});
+
+describe('co-dev: the library beside the app on the host', () => {
+  const HALF = 'claude/hw/cloud-1-hw';
+  const OWN = 'claude/hw/cloud-1-breakit-fix';
+  let library: string;
+  let libClone: string;
+  let half: string;
+
+  beforeEach(() => {
+    library = addLibrary(w).folder;
+    libClone = `${cloud.root}/wt/hw/f`;
+    w.git(library, 'checkout', '-q', '-b', HALF);
+    half = w.commit(library, 'csv.txt', 'csv\n', 'the library half');
+    w.git(library, 'checkout', '-q', 'master');
+    note = writeItemNote(w, 'Cloud 1', { status: 'active', stage: 'build', stage_state: 'running', slot: 'f', holds: ['slot:f'], branch: BRANCH, honuware_branch: HALF, run }, 'Active');
+    placeLibrary(getRepo('server_components'), 'f', HALF);
+  });
+
+  it("puts the host's library clone on the honuware branch, and its stream.json builds with that clone", () => {
+    writeStreamJson(getItem('Cloud 1'), getRepo('app'), 'f');
+    pushDown(target());
+    expect(w.git(libClone, 'rev-parse', 'HEAD')).toBe(half);
+    expect(fs.existsSync(`${libClone}/csv.txt`)).toBe(true);
+    expect(w.git(clone, 'rev-parse', 'HEAD')).toBe(w.git(shadow, 'rev-parse', 'HEAD'));
+    const stream = JSON.parse(fs.readFileSync(`${clone}/stream.json`, 'utf8'));
+    expect(stream).toMatchObject({ honuwareCoDev: true, repos: { app: clone, server_components: libClone } });
+    // The app's own work still comes back, and an untouched library brings nothing.
+    const head = sessionBuilds();
+    expect(pullUp(target())).toMatchObject({ moved: true, library: [] });
+    expect(w.git(w.repo, 'rev-parse', `refs/heads/${BRANCH}`)).toBe(head);
+    // The half moves here (a restack): the next stage has it there.
+    w.git(library, 'checkout', '-q', HALF);
+    const moved = w.commit(library, 'csv.txt', 'csv, restacked\n', 'restacked');
+    w.git(library, 'checkout', '-q', 'master');
+    placeLibrary(getRepo('server_components'), 'f', HALF);
+    pushDown(target('fix'));
+    expect(w.git(libClone, 'rev-parse', 'HEAD')).toBe(moved);
+  });
+
+  it("brings back a honuware branch the session made, and a later stage on another host starts with it", () => {
+    pushDown(target('breakit-fix'));
+    w.git(libClone, 'checkout', '-q', '-b', OWN);
+    const first = w.commit(libClone, 'fix.txt', 'one\n', 'a honuware fix');
+    expect(pullUp(target('breakit-fix')).library).toEqual([OWN]);
+    expect(w.git(library, 'rev-parse', `refs/heads/${OWN}`)).toBe(first);
+    const second = w.commit(libClone, 'fix.txt', 'two\n', 'and another');
+    expect(pullUp(target('breakit-fix')).library).toEqual([OWN]);
+    expect(pullUp(target('breakit-fix')).library).toEqual([]);
+    expect(w.git(library, 'rev-parse', `refs/heads/${OWN}`)).toBe(second);
+    // The half itself never moved.
+    expect(w.git(library, 'rev-parse', `refs/heads/${HALF}`)).toBe(half);
+    fs.rmSync(libClone, { recursive: true, force: true });
+    pushDown(target('design-fix'));
+    expect(w.git(libClone, 'rev-parse', `refs/heads/${OWN}`)).toBe(second);
+    expect(w.git(libClone, 'rev-parse', 'HEAD')).toBe(half);
+  });
+
+  it('brings back with the next stage a honuware branch whose own session was lost before it came back', () => {
+    pushDown(target('breakit-fix'));
+    w.git(libClone, 'checkout', '-q', '-b', OWN);
+    const lost = w.commit(libClone, 'fix.txt', 'one\n', 'a honuware fix');
+    pushDown(target('breakit-fix'));
+    expect(pullUp(target('breakit-fix')).library).toEqual([OWN]);
+    expect(w.git(library, 'rev-parse', `refs/heads/${OWN}`)).toBe(lost);
+  });
+
+  it('blocks the item, and overwrites nothing, when its honuware branch moved here meanwhile', () => {
+    w.git(library, 'branch', OWN, HALF);
+    pushDown(target('breakit-fix'));
+    w.git(libClone, 'checkout', '-q', OWN);
+    w.commit(libClone, 'fix.txt', 'there\n', 'on the host');
+    w.git(library, 'checkout', '-q', OWN);
+    const mine = w.commit(library, 'fix.txt', 'here\n', 'here');
+    expect(() => pullUp(target('breakit-fix'))).toThrow(/honuware branch claude\/hw\/cloud-1-breakit-fix moved here/);
+    expect(w.git(library, 'rev-parse', `refs/heads/${OWN}`)).toBe(mine);
+    expect(prop(getItem('Cloud 1'), 'status')).toBe('blocked');
+  });
+
+  it("refuses to go down over uncommitted changes in the host's library clone", () => {
+    pushDown(target());
+    fs.writeFileSync(`${libClone}/csv.txt`, 'half an edit\n');
+    expect(() => pushDown(target('fix'))).toThrow(/wt\/hw\/f has uncommitted changes/);
+  });
+
+  it("runs the library's own item in the host's slot of the same letter", () => {
+    const lib = getRepo('server_components');
+    const libShadow = slotPlace(lib, 'f').folder;
+    writeItemNote(w, 'Cloud 1', { repo: '[[server_components]]', project: '[[Honuware]]', status: 'active', stage: 'build', stage_state: 'running', slot: 'f', holds: ['slot:f'], branch: 'claude/hw/cloud-1', run }, 'Active');
+    w.git(libShadow, 'checkout', '-q', '--detach', 'master');
+    writeStreamJson(getItem('Cloud 1'), lib, 'f');
+    const t = { ...target(), shadow: libShadow };
+    pushDown(t);
+    w.git(libClone, 'checkout', '-q', '-b', 'claude/hw/cloud-1');
+    const head = w.commit(libClone, 'new.txt', 'new\n', 'built there');
+    expect(pullUp(t).moved).toBe(true);
+    expect(w.git(library, 'rev-parse', 'refs/heads/claude/hw/cloud-1')).toBe(head);
+    expect(JSON.parse(fs.readFileSync(`${libClone}/stream.json`, 'utf8')).repos.server_components).toBe(libClone);
   });
 });
 

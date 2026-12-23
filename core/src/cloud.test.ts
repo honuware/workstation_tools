@@ -153,7 +153,7 @@ describe('wst cloudProvision', () => {
     for (let n = 1; n <= 8; n++) {
       const note = readNote(hostNotePath(`cloud-${n}`));
       expect(note.props).toMatchObject({
-        fileClass: 'Host', ssh: `wst-cloud-${n}`, instance: a.instances[n - 1].id, region: 'us-west-2', root: '/home/ubuntu', slots: `knottyyoga=${CLOUD_LETTERS[n - 1]}`,
+        fileClass: 'Host', ssh: `wst-cloud-${n}`, instance: a.instances[n - 1].id, region: 'us-west-2', root: '/home/ubuntu', slots: `knottyyoga=${CLOUD_LETTERS[n - 1]}, server_components=${CLOUD_LETTERS[n - 1]}`,
         market: 'spot', price_per_hour: 0.31, disk_per_month: 12, cap_usd: 200, cap_until: '2027-01-03', use: 'when-local-full', auto_start: true, idle_stop_minutes: 30,
       });
     }

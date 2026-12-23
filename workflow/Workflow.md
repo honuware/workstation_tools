@@ -417,12 +417,12 @@ An app item that depends on a library item (`server_components`) starts once tha
 
 Since 12/21/2026 (OQ-44): an item's stages may run on a cloud machine when every slot here is full. The kernel stays here; only the session and its gates run there.
 
-**The host note**, `Hosts\cloud-<n>.md` (`wst cloudProvision` writes it): `ssh` (the alias in `~/.ssh/config`, through Session Manager with the `wst-cloud` AWS profile, never `knottyyoga-deploy`), `instance`, `region`, `root` (its home folder), `slots` (`knottyyoga=f`), `market`, `price_per_hour`, `disk_per_month`, `cap_usd`, `cap_until`, `spent_usd` (the kernel's, from the boot history), `use` (`when-local-full`, `first` or `off`), `auto_start`, `idle_stop_minutes`, `set_up`.
+**The host note**, `Hosts\cloud-<n>.md` (`wst cloudProvision` writes it): `ssh` (the alias in `~/.ssh/config`, through Session Manager with the `wst-cloud` AWS profile, never `knottyyoga-deploy`), `instance`, `region`, `root` (its home folder), `slots` (`knottyyoga=f, server_components=f`: one machine, one letter, one item at a time), `market`, `price_per_hour`, `disk_per_month`, `cap_usd`, `cap_until`, `spent_usd` (the kernel's, from the boot history), `use` (`when-local-full`, `first` or `off`), `auto_start`, `idle_stop_minutes`, `set_up`.
 
 **Which slot.** `chooseSlot` tries this machine's letters first, then a host's, which it takes only when:
 - the host note has no problem and `use` isn't `off`;
 - the hosts' spend is under `cap_usd` until `cap_until` (200 USD to 1/3/2027); at the cap, no cloud slot is chosen and Mason is told once;
-- the item isn't co-dev (`honuware_branch`): those stay here;
+- the item isn't co-dev (`honuware_branch`), or the host's `slots` names `server_components` too;
 - the host answers, or `auto_start` lets the kernel start it. When it can't be started (AWS has no spot capacity, say), the item goes to the next free slot, and that host is passed over for 10 minutes.
 
 An item keeps its slot for its next stage. The merge always runs here, in the merges' slot.
@@ -432,7 +432,7 @@ An item keeps its slot for its next stage. The merge always runs here, in the me
 **What runs where.**
 - Here: the kernel, the closers, the validator, the judges, the merge, the push. The slot's folder here is its *shadow*: the same branch, fetched from the host.
 - There: `claude -p` in the slot's clone (`remote.ts session`), its gates' `sh` blocks through the host's own queue, the walkthrough's server and browser.
-- Every `wst` call there comes back here through the ssh connection's reverse forward (`forward.ts`). Before each, the kernel brings back the commits (compare-and-swap on the branch), the run folder, the media and the item's note and plan doc (a three-way merge). A clash, or a branch that moved here, writes nothing and blocks the item, keeping the host's copy as `note-from-cloud.md` or `doc-from-cloud.md` in the run's `sync` folder.
+- Every `wst` call there comes back here through the ssh connection's reverse forward (`forward.ts`). Before each, the kernel brings back the commits (compare-and-swap on the branch), the run folder, the media and the item's note and plan doc (a three-way merge). In co-dev the host's `wt/hw/<letter>` is put on the item's honuware branch at dispatch, its gates build with it, and any honuware branch the session makes or moves comes back the same way. A clash, or a branch that moved here, writes nothing and blocks the item, keeping the host's copy as `note-from-cloud.md` or `doc-from-cloud.md` in the run's `sync` folder.
 - The Claude token goes in the session's stdin, never to the host's disk. The host never holds Git credentials: this machine pushes and fetches over ssh.
 
 **Budgets.** A gate run lost with the host isn't counted. A host that stops answering mid-session leaves the stage running (`end.json`'s `host_lost`); the tick tries it every 10 minutes, starting the host when it's stopped (under the cap, with `auto_start`), and resumes it once the host answers. Back without the slot's clone (the instance was replaced), the stage starts again as a new attempt, from the commit fetched at its last `wst` call. A gate with only a `bat` block is refused on a cloud slot; its `#### name` needs a second, `sh` block. Walkthrough screenshots there are compared with `Baselines-linux\`.
