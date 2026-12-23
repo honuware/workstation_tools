@@ -37,7 +37,22 @@ describe('the compile cache', () => {
     expect(bash(USE).out).toBe(`COMPILE CACHE on\nlauncher=${root}/build/.compile_launcher\n`);
     bash(USE);
     expect(fs.readFileSync(`${root}/build/CMakeCache.txt`, 'utf8')).toBe(
-      `CMAKE_BUILD_TYPE:STRING=Release\nCMAKE_C_COMPILER_LAUNCHER:STRING=${root}/build/.compile_launcher\nCMAKE_CXX_COMPILER_LAUNCHER:STRING=${root}/build/.compile_launcher\n`);
+      `CMAKE_BUILD_TYPE:STRING=Release\nCMAKE_CXX_COMPILER_LAUNCHER:STRING=${root}/build/.compile_launcher\nCMAKE_C_COMPILER_LAUNCHER:STRING=${root}/build/.compile_launcher\n`);
+  });
+
+  it('keeps each entry under the comment CMake wrote over it, and takes out a comment left with none, which CMake refuses (12/22)', () => {
+    standIn();
+    fs.mkdirSync(`${root}/build`);
+    const file = `${root}/build/CMakeCache.txt`;
+    const tree = (c: string): string => `# This is the CMakeCache file.\n\n//Build type\nCMAKE_BUILD_TYPE:STRING=Release\n\n//No help, variable specified on the command line.\n${c}//Two lines\n// of help\nLAST:BOOL=ON\n`;
+    const written = `CMAKE_C_COMPILER_LAUNCHER:STRING=${root}/build/.compile_launcher\nCMAKE_CXX_COMPILER_LAUNCHER:STRING=${root}/build/.compile_launcher\n\n`;
+    fs.writeFileSync(file, tree(written));
+    bash(USE);
+    expect(fs.readFileSync(file, 'utf8')).toBe(tree(written));
+    fs.writeFileSync(file, tree('\n'));
+    bash(USE);
+    expect(fs.readFileSync(file, 'utf8')).not.toMatch(/^\/\/.*\n\n/m);
+    expect(fs.readFileSync(file, 'utf8')).toContain('//Two lines\n// of help\nLAST:BOOL=ON\n');
   });
 
   it('leaves a tree that still builds in a container without the cache', () => {

@@ -26,7 +26,7 @@ fetch_ccache() {
 }
 
 use_compile_cache() {
-  local program="$CCACHE_ROOT/bin/ccache-$CCACHE_VERSION" build="${BUILD_DIR:-/build}" launcher file
+  local program="$CCACHE_ROOT/bin/ccache-$CCACHE_VERSION" build="${BUILD_DIR:-/build}" launcher file name
   if [ "${GATE_COMPILE_CACHE:-1}" = 0 ] || [ ! -d "$CCACHE_ROOT" ]; then echo "COMPILE CACHE off"; return 0; fi
   if [ ! -x "$program" ] && ! fetch_ccache "$program"; then echo "COMPILE CACHE off: ccache couldn't be fetched"; return 0; fi
   if ! "$program" --version > /dev/null 2>&1; then echo "COMPILE CACHE off: ccache doesn't run here"; return 0; fi
@@ -40,8 +40,13 @@ use_compile_cache() {
   export CMAKE_C_COMPILER_LAUNCHER="$launcher" CMAKE_CXX_COMPILER_LAUNCHER="$launcher"
   file="$build/CMakeCache.txt"
   if [ -f "$file" ]; then
-    sed -i '/^CMAKE_C\(XX\)\?_COMPILER_LAUNCHER:/d' "$file"
-    printf 'CMAKE_C_COMPILER_LAUNCHER:STRING=%s\nCMAKE_CXX_COMPILER_LAUNCHER:STRING=%s\n' "$launcher" "$launcher" >> "$file"
+    # Changed in place: CMake writes a comment over each entry, and one left without its entry is a parse error that
+    # fails the configure (12/22, the third gate of a tree). The first line takes out the ones left that way.
+    awk '/^\/\// { c = c $0 "\n"; next } !/^$/ { printf "%s", c } { c = ""; print }' "$file" > "$file.$$" && cat "$file.$$" > "$file"; rm -f "$file.$$"
+    for name in CMAKE_C_COMPILER_LAUNCHER CMAKE_CXX_COMPILER_LAUNCHER; do
+      if grep -q "^$name:" "$file"; then sed -i "s|^$name:.*|$name:STRING=$launcher|" "$file"
+      else printf '%s:STRING=%s\n' "$name" "$launcher" >> "$file"; fi
+    done
   fi
   COMPILE_CACHE_PROGRAM="$program"
   echo "COMPILE CACHE on"
