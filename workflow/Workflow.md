@@ -157,6 +157,7 @@ The kernel allows only these. Anything else is refused, with this table's line f
 | waiting-choice / choose | submitChoice | active / build (`stage_state: pending`) | "{item}: you chose option {letter}; it carries on." |
 | any / any | escalateToHuman, a decision | waiting-decision / same | "{item} needs a decision only you can make (its note's Decision needed)." |
 | any / any | escalateToHuman, anything else; a budget runs out | blocked / same | "{item} is blocked: {reason}." |
+| build / running | escalateToHuman `--already-done <commit>`: the main branch has the work already (the commit is on it, and the item's branch has none of its own) | completed / done | |
 | any / any | escalateToHuman `--retry-after <HH:mm>` | unchanged, pending again from that time | |
 | any / any | the guard refuses a command | unchanged | "{item}: the stream guard refused {n} command(s) ({reason})." (once per item and reason) |
 | waiting-decision or blocked / any | Mason sets `status` back to `active` (or `queued`) | that | |

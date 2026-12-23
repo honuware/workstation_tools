@@ -904,12 +904,12 @@ export function recordDecision(args: Args): string[] {
  * cleared when the next stage starts, and not every stage may write there itself (the walkthrough
  * can't), so the next session, and Mason reading the note, would never see it.
  */
-export function withStopped(text: string, stage: string, reason: string): string {
+export function withStopped(text: string, stage: string, reason: string, word = 'Stopped'): string {
   const kept = (getSection(text, 'Hand-over') ?? []).filter((l) => !/^\*Written by .*\*$/.test(l));
   const label = stage ? stage[0].toUpperCase() + stage.slice(1) : 'Stopped';
   // Never a raw `<` outside a code span (hand-over.md rule 8).
   const said = reason.replace(/\s+/g, ' ').trim().split(/(`[^`]*`)/).map((p) => (p.startsWith('`') ? p : p.replace(/(?<!\\)</g, '\\<'))).join('');
-  return setSection(text, 'Hand-over', [...kept, ...(kept.length ? [''] : []), `**${label}, ${displayTime().split(' ')[0]}:**`, `- **Stopped:** ${said}`]);
+  return setSection(text, 'Hand-over', [...kept, ...(kept.length ? [''] : []), `**${label}, ${displayTime().split(' ')[0]}:**`, `- **${word}:** ${said}`]);
 }
 
 /** The next time the clock reads HH:mm after `at`: today, or tomorrow when that's past. */
@@ -937,11 +937,38 @@ function retryLater(name: string, reason: string, time: string): string[] {
   });
 }
 
+/**
+ * escalateToHuman --already-done <commit>: a build that finds its work on the main branch already completes the item.
+ * On 12/22 two such fixes sat in For you as blocked, though Mason had nothing to do in either. The kernel checks what
+ * it can: the commit is on the main branch, and the item's branch has none of its own.
+ */
+function alreadyDone(name: string, reason: string, commit: string): string[] {
+  return withLock(() => {
+    const item = getItem(name);
+    if (prop(item, 'stage') !== 'build' || prop(item, 'stage_state') !== 'running') throw new Refusal(`--already-done is a running build's: ${name} is ${prop(item, 'status')}, at ${prop(item, 'stage') || 'no stage'} (${prop(item, 'stage_state') || 'not started'}).`);
+    const repo = getRepo(linkTarget(item.props.repo));
+    const main = `refs/heads/${repo.main}`;
+    const sha = revParse(repo.folder, commit);
+    if (!sha || !isAncestor(repo.folder, sha, main)) throw new Refusal(`--already-done takes the commit on ${repo.main} that did it: ${commit} isn't on ${repo.main}.`);
+    const branch = `refs/heads/${prop(item, 'branch')}`;
+    if (prop(item, 'branch') && revParse(repo.folder, branch) && !isAncestor(repo.folder, branch, main)) throw new Refusal(`${prop(item, 'branch')} has commits ${repo.main} doesn't: there is something to merge, so close the build (wst requestReview).`);
+    const released = releaseSlot(item);
+    if (released.problem) throw new Refusal(`${name} can't be completed: ${released.problem}.`);
+    writeItem(item, { ...released.values, status: 'completed', stage_state: 'done', completed_on: today(), blocked_reason: '', waiting: '', waiting_since: '' });
+    writeNoteBody(getItem(name), (text) => withStopped(text, 'build', `${reason} (${sha.slice(0, 8)} on ${repo.main})`, 'Already done'));
+    return [`${name} is complete: ${repo.main} had it already, in ${sha.slice(0, 8)}.`];
+  });
+}
+
 export function escalateToHuman(args: Args): string[] {
   const name = itemName(args);
   const reason = flag(args, 'reason');
   if (!reason) throw new Refusal('escalateToHuman needs --reason "…".');
   const decision = !!args.decision;
+  if (args['already-done'] !== undefined) {
+    if (decision || args['retry-after']) throw new Refusal('--already-done completes the item: it goes with neither --decision nor --retry-after.');
+    return alreadyDone(name, reason, flag(args, 'already-done'));
+  }
   if (args['retry-after']) {
     if (decision) throw new Refusal('--decision waits for Mason and --retry-after for a time: give one of them.');
     return retryLater(name, reason, flag(args, 'retry-after'));

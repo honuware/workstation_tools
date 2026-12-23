@@ -3,4 +3,9 @@
 // message went unanswered (`Timeout calling "onTaskUpdate"`), and a run whose tests had all passed failed.
 import { afterEach } from 'vitest';
 
-afterEach(() => new Promise<void>((resolve) => { setImmediate(resolve); }));
+// One turn of the event loop wasn't enough on 12/22, with two app gates beside it: the answer hadn't come yet when the
+// next test began, and all 815 passed in a failed run. The wait is long enough for it to come, the turn after reads it.
+afterEach(async () => {
+  await new Promise<void>((resolve) => { setTimeout(resolve, 25); });
+  await new Promise<void>((resolve) => { setImmediate(resolve); });
+});

@@ -349,7 +349,7 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
       if (!base) return unmet('The item has no base_commit.');
       const count = Number(git(c.folder, 'rev-list', '--count', `${base}..HEAD`).stdout.trim() || 0);
       if (count > 0) return met(`HEAD has ${count} commit(s) on top of ${base.slice(0, 7)}.`);
-      return unmet(`HEAD has no commits on top of its base ${base.slice(0, 7)}, so there is nothing to merge. If there was nothing to build, don't close: wst escalateToHuman --reason "nothing left to build: <the commit that did it>".`);
+      return unmet(`HEAD has no commits on top of its base ${base.slice(0, 7)}, so there is nothing to merge. If there was nothing to build, don't close: wst escalateToHuman --already-done <the commit on the main branch that did it> --reason "<how you checked it does>".`);
     },
   },
   'explored-head': {

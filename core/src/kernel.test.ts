@@ -846,6 +846,27 @@ describe('escalateToHuman', () => {
     expect(item('Beta 1').props).toMatchObject({ status: 'waiting-decision', slot: null });
   });
 
+  it('completes a build whose work the main branch has already, without troubling Mason (12/22)', () => {
+    task('Beta 1');
+    startBuild('Beta 1');
+    const did = w.commit(w.repo, 'fixed.txt', 'fixed\n', 'the fix, made in another item');
+    const other = w.git(w.repo, 'commit-tree', '-m', 'on no branch', `${did}^{tree}`);
+    const done = (commit: string, ...more: string[]): string[] => escalateToHuman(args('--already-done', commit, '--reason', 'the page has no focus box', ...more));
+    expect(() => done(other)).toThrow(/isn't on master/);
+    expect(() => done('nosuchcommit')).toThrow(/isn't on master/);
+    expect(() => done(did, '--decision')).toThrow(/neither --decision nor --retry-after/);
+    // Commits of its own: there is something to merge.
+    const slot = slotPlace(getRepo('app'), prop(item('Beta 1'), 'slot')).folder;
+    w.commit(slot, 'mine.txt', 'mine\n', 'work of its own');
+    expect(() => done(did)).toThrow(/there is something to merge/);
+    w.git(slot, 'reset', '--quiet', '--hard', 'HEAD~1');
+    expect(done(did).join(' ')).toMatch(/Beta 1 is complete: master had it already/);
+    expect(item('Beta 1').props).toMatchObject({ status: 'completed', stage_state: 'done', slot: null, blocked_reason: null });
+    expect(folderFor(item('Beta 1'))).toMatch(/^Completed/);
+    expect(getSection(item('Beta 1').text, 'Hand-over')!.join('\n')).toContain(`- **Already done:** the page has no focus box (${did.slice(0, 8)} on master)`);
+    expect(() => done(did, '--item', 'Beta 1')).toThrow(/a running build's: Beta 1 is completed/);
+  });
+
   it('writes why a stage stopped into the Hand-over, after what is there (scenario 10, 12/14: only blocked_reason had it)', () => {
     task('Beta 1');
     startBuild('Beta 1');
