@@ -10,16 +10,16 @@ Each stage of a work item is a new `claude -p` session (D13), started by `wst di
 
 | Stage | Model | Effort | Settings | Prompt | Closer | Max turns | Max spend (USD) | Needs a slot | Pays with |
 |---|---|---|---|---|---|---|---|---|---|
-| build | claude-opus-5-6 | high | build | build | requestReview | 300 | 15 | yes | plan |
+| build | claude-opus-5-6 | medium | build | build | requestReview | 300 | 15 | yes | plan |
 | option | claude-sonnet-5-6 | high | build | option | submitOption | 150 | 5 | yes | plan |
 | review | claude-opus-5-6 | high | review | review | submitReview | 80 | 5 | yes | plan |
-| fix | claude-opus-5-6 | high | build | fix | submitFixes | 150 | 5 | yes | plan |
+| fix | claude-opus-5-6 | medium | build | fix | submitFixes | 150 | 5 | yes | plan |
 | walkthrough | claude-sonnet-5-6 | medium | walkthrough | walkthrough | submitWalkthrough | 150 | 5 | yes | plan |
-| breakit | claude-sonnet-5-6 | high | hostile | breakit | submitBreakit | 150 | 5 | yes | plan |
-| breakit-fix | claude-opus-5-6 | high | walkthrough | breakit-fix | submitBreakitFixes | 150 | 5 | yes | plan |
+| breakit | claude-sonnet-5-6 | medium | hostile | breakit | submitBreakit | 150 | 5 | yes | plan |
+| breakit-fix | claude-opus-5-6 | medium | walkthrough | breakit-fix | submitBreakitFixes | 150 | 5 | yes | plan |
 | breakit-review | claude-opus-5-6 | high | review | breakit-review | submitBreakitReview | 60 | 3 | yes | plan |
 | design | claude-opus-5-6 | medium | (none: a batch request) | design | submitDesign | 1 | 1 | no | credit |
-| design-fix | claude-opus-5-6 | high | walkthrough | design-fix | submitDesignFixes | 150 | 5 | yes | plan |
+| design-fix | claude-opus-5-6 | low | walkthrough | design-fix | submitDesignFixes | 150 | 5 | yes | plan |
 | tweaks | claude-sonnet-5-6 | medium | walkthrough | tweaks | submitTweaks | 100 | 5 | yes | plan |
 | restack | claude-sonnet-5-6 | high | build | restack | submitRestack | 150 | 5 | yes | plan |
 | merge | claude-sonnet-5-6 | medium | merge | merge | submitMerge | 60 | 5 | yes | plan |
@@ -42,6 +42,8 @@ Sessions that aren't stages of an item:
 
 - **Pays with** (D18, *Paying for it*; OQ-31): `plan` sessions run with `ANTHROPIC_API_KEY` removed and use Mason's plan; `credit` sessions and batch requests use the key and are counted against the month's credit (**The credit**, below). No session's environment holds the key: every session runs with `ANTHROPIC_API_KEY` removed, and a `credit` session's claude gets the key from `wst creditKey` through Claude Code's `apiKeyHelper` setting (the run's `credit-settings.json`), so nothing the session starts inherits it. Building, reviewing, fixing, the walkthrough and **break it** (it needs tools, every turn depends on the last, so it can't be batched) pay with the plan; the checking that is one question, or a paced run of its own, pays with the credit.
 - **Until 1/3/2027: the plan's doubled usage** (Mason, 12/21/2026). While Anthropic doubles the plan's usage, `build`, `fix`, `breakit-fix` and `design-fix` run on `claude-opus-5-6` (they were `claude-sonnet-5-6`), the judges and `explore` pay with the plan (they were `credit`), and explore runs up to three a night at 80 turns and 3 USD (**Explore**). On 1/3/2027 put each back as it was: the four models to `claude-sonnet-5-6`, `judge`, `judge, hard` and `explore` to `credit`, explore to 1 run, 40 turns and 1.50 USD. The batch stages (design, triage, the screenshot reviews) stay on the credit throughout: a batch can't use the plan.
+- **Lower effort since 12/23/2026** (Mason): on the 5.6 models `build`, `fix`, `breakit-fix` and `breakit` run at medium and `design-fix` at low (all were high), to get more items out of the plan's usage. The reviews stay at high: they catch what a cheaper build misses. If reviews start finding more, or items take more rounds, put these back to high.
+- **One item on another model**: `model` in a work item's note is used for its `build`, `option`, `fix`, `tweaks` and `restack`, ahead of its project's. For trying a cheaper model on a few small items (12/23: `claude-sonnet-5-6` on small bug fixes, against like ones on Opus).
 - **The order of an item's stages** (D13): build, review, fix, then **break it**, then the walkthrough, then **design**, then `For you`. The walkthrough is recorded after break it's fixes, so it's recorded once and shows the finished work (until 12/15/2026 it came before break it, and every fix recorded it again). Break it closes at once on an item that changes nothing a user can reach (a refactor). Design happens only when a script marked a step changed (`changed_steps` above 0) and the credit is there; its fix (`design-fix`) happens once. Neither break it nor design reads `## Hand-over` (D13).
 - **A batch stage** (`design`, `triage`, and the screenshot reviews of **Batch requests** below) isn't a `claude -p` session: the kernel sends one request through the Message Batches API with the stage's prompt, the tick collects the answer, and the kernel's closer writes it where it goes. Its **Max turns** is 1 and its **Max spend** caps one request.
 - **Overrides.** A project note's `model` and `effort` replace these for its code stages (build, option, fix, tweaks, restack), as today (D16). A merge with conflicts (`merge_conflicts` above 0, set by the merge stage's first `wst` call) runs at effort `high` (D12).

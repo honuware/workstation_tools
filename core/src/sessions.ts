@@ -169,7 +169,7 @@ export function buildPrompt(def: StageDef, item: Item | null, run: string, extra
 
 const CODE_STAGES = new Set(['build', 'option', 'fix', 'tweaks', 'restack']);
 
-/** The stage's model and effort, with the project's overrides for code stages (D16) and high effort for a merge with conflicts (D12). */
+/** The stage's model and effort, with the project's, then the item's own, overrides for code stages (D16) and high effort for a merge with conflicts (D12). */
 export function modelAndEffort(def: StageDef, item: Item | null): { model: string; effort: string } {
   let { model, effort } = def;
   if (item && CODE_STAGES.has(def.name)) {
@@ -180,6 +180,8 @@ export function modelAndEffort(def: StageDef, item: Item | null): { model: strin
     } catch {
       /* no project note: the stage's own */
     }
+    // One item tried on another model (Workflow.md § Stages, 12/23).
+    if (item.props.model) model = String(item.props.model);
   }
   if (item && def.name === 'merge' && num(item, 'merge_conflicts') > 0) effort = 'high';
   // `wst eval --model <id>`: every session of a scenario on the model being tried (Phase 9).
