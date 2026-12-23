@@ -249,7 +249,8 @@ warm_slot() {
   rm -f "$dir/$NOT_WARM"
 }
 
-# What a stage or a gate has running here, or nothing.
+# What a stage or a gate has running here, or nothing: idle_check's signs of work without the login,
+# as the set-up runs in one.
 at_work() {
   local containers
   if pgrep -f '(^|/)claude( |$)|@anthropic-ai/claude-code' > /dev/null 2>&1; then
@@ -261,9 +262,14 @@ at_work() {
 }
 
 idle_check() {
-  local state="${WST_IDLE_STATE:-/run/wst-idle-last-busy}" busy
-  busy="$(at_work)"
-  if [ -z "$busy" ] && pgrep -f '^sshd(-session)?: [^ ]+@' > /dev/null 2>&1; then busy="an ssh login"; fi
+  local state="${WST_IDLE_STATE:-/run/wst-idle-last-busy}" busy=""
+  if pgrep -f '(^|/)claude( |$)|@anthropic-ai/claude-code' > /dev/null 2>&1; then
+    busy="a claude process"
+  elif pgrep -f '^sshd(-session)?: [^ ]+@' > /dev/null 2>&1; then
+    busy="an ssh login"
+  elif docker ps --format '{{.Names}}' 2> /dev/null | grep -Evq "$IDLE_IGNORE"; then
+    busy="a running container"
+  fi
   # /run is emptied at every boot, so the idle time counts from the boot, not from the last busy time before it.
   if [ -n "$busy" ] || [ ! -f "$state" ]; then
     touch "$state"
