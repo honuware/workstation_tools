@@ -65,11 +65,12 @@ const NO_ROOM = new Set(['InsufficientInstanceCapacity', 'InsufficientCapacity',
 interface Program { program: string; prefix: string[] }
 export interface Ran { code: number; stdout: string; stderr: string }
 
-function run(p: Program, args: string[], o: { input?: string; timeoutMs?: number; env?: NodeJS.ProcessEnv; show?: boolean } = {}): Ran {
+function run(p: Program, args: string[], o: { input?: string; timeoutMs?: number; env?: NodeJS.ProcessEnv; show?: boolean | 'stderr' } = {}): Ran {
   const r = spawnSync(p.program, [...p.prefix, ...args], {
     encoding: 'utf8', input: o.input ?? '', timeout: o.timeoutMs ?? 180_000, env: withSessionManagerPlugin(o.env ?? process.env), windowsHide: true, maxBuffer: 64 * 1024 * 1024,
     // A long set-up shows its progress as it goes; WST_CLOUD_QUIET (the tests) keeps it.
-    stdio: o.show && process.env.WST_CLOUD_QUIET !== '1' ? ['pipe', 'inherit', 'inherit'] : 'pipe',
+    // 'stderr': the progress is there, and stdout is read.
+    stdio: o.show && process.env.WST_CLOUD_QUIET !== '1' ? ['pipe', o.show === 'stderr' ? 'pipe' : 'inherit', 'inherit'] : 'pipe',
   });
   return { code: r.status ?? (r.error ? 127 : -1), stdout: r.stdout ?? '', stderr: `${r.stderr ?? ''}${r.error ? `\n${r.error.message}` : ''}` };
 }
@@ -656,7 +657,7 @@ export function cloudStop(args: Args): string[] {
 const shq = (s: string): string => `'${s.replaceAll("'", `'\\''`)}'`;
 
 /** One command on the host over ssh, with the kernel's ssh options (hosts.ts; WST_SSH stands in for ssh in the tests). */
-export function sshRun(alias: string, command: string, o: { input?: string; timeoutMs?: number; show?: boolean } = {}): Ran {
+export function sshRun(alias: string, command: string, o: { input?: string; timeoutMs?: number; show?: boolean | 'stderr' } = {}): Ran {
   return run(sshProgram(), [...sshAliasArgs(alias), command], { input: o.input, timeoutMs: o.timeoutMs ?? 120_000, show: o.show });
 }
 
@@ -705,14 +706,6 @@ export const libraryClone = (name: string): string => `repos/${name}`;
 /** The repos whose main branch every host gets besides its slots' own (honuware, for co-dev later and its database files). */
 const LIBRARIES = ['server_components'];
 
-/** The slots a host already set up hasn't got, or whose warm-up never finished (setup.sh missing). */
-function missingSlots<T extends { clone: string }>(alias: string, slots: T[]): T[] {
-  const r = sshRun(alias, ['bash ~/wst-setup/setup.sh missing', ...slots.flatMap((s) => ['--slot', shq(s.clone)])].join(' '));
-  if (r.code !== 0) throw new Refusal(`${alias}: couldn't read which slots it has (exit ${r.code}): ${r.stderr.trim().split(/\r?\n/).pop() ?? ''}. Nothing was changed.`);
-  const named = new Set([...r.stdout.matchAll(/^missing (\S+)\r?$/gm)].map((m) => m[1]));
-  return slots.filter((s) => named.has(s.clone));
-}
-
 /** These repos' own gates that only have a bat script, which no host can run: "cf-linux has only a bat script in communityfinder.md". */
 function gatesNotForCloud(repos: Set<string>): string[] {
   try {
@@ -744,6 +737,7 @@ export function cloudSetup(args: Args): string[] {
 
   const repos = listRepos();
   let slots: { folder: string; branch: string; clone: string }[] = [];
+  const slotArgs = (): string[] => slots.flatMap((s) => ['--slot', shq(s.clone)]);
   const slotRepos = new Set<string>();
   for (const [repoName, letters] of parseSlots(note.props.slots)) {
     const repo = repos.find((r) => r.name === repoName);
@@ -773,29 +767,20 @@ export function cloudSetup(args: Args): string[] {
   if (sent.code !== 0) throw new Refusal(`Copying setup.sh to ${alias}: ${sent.stderr.trim().split(/\r?\n/).pop() ?? `exit ${sent.code}`}`);
   out.push(`${alias}: setup.sh copied.`);
 
-  const argsOf = (of: typeof slots): string[] => of.flatMap((s) => ['--slot', shq(s.clone)]);
-  // A host already set up whose note names a slot it hasn't: only that slot is made, pushed to and warmed. The others
-  // may have items at work in them. With nothing missing, the whole set-up runs again, as it always has.
-  let adding = false;
-  if (asString(note.props.set_up)) {
-    const missing = missingSlots(alias, slots);
-    adding = missing.length > 0 && missing.length < slots.length;
-    if (adding) {
-      out.push(`${alias}: already set up; adding ${missing.map((s) => s.clone).join(', ')}, and leaving ${slots.filter((s) => !missing.includes(s)).map((s) => s.clone).join(', ')} alone.`);
-      slots = missing;
-    }
-  }
-  const slotArgs = argsOf(slots);
+  // The same command whether the host is new or not: setup.sh sees which slots are there. When it has some and lacks
+  // others, it makes only those and names them, and only those are pushed to and warmed: the rest may have items at
+  // work in them. With nothing missing, the whole set-up runs again, as it always has.
+  const install = sshRun(alias, ['bash ~/wst-setup/setup.sh install', ...slotArgs(), ...libraryArgs, '--git-name', shq(identity('user.name')), '--git-email', shq(identity('user.email')), '--idle-minutes', String(idle)].join(' '), { timeoutMs: 90 * 60_000, show: 'stderr' });
+  if (install.code !== 0) throw new Refusal(`${alias}: setup.sh install failed (exit ${install.code}). It can be run again: \`wst cloudSetup --host ${name}\`.${install.stderr ? `\n${install.stderr.trim().split(/\r?\n/).slice(-20).join('\n')}` : ''}`);
+  const added = new Set([...install.stdout.matchAll(/^adding (\S+)\r?$/gm)].map((m) => m[1]));
+  // A first set-up that stopped part-way is finished for every slot.
+  const adding = added.size > 0 && !!asString(note.props.set_up);
+  if (adding) {
+    out.push(`${alias}: already set up; adding ${[...added].join(', ')}, and leaving ${slots.filter((s) => !added.has(s.clone)).map((s) => s.clone).join(', ')} alone.`);
+    slots = slots.filter((s) => added.has(s.clone));
+  } else out.push(`${alias}: installed (Docker, Node 22, git, ffmpeg, Claude Code, knotty-net, Postgres 13.1, the clones, workstation_tools, the ${idle}-minute idle power-off).`);
+
   const pushes = [...slots, ...libraries];
-
-  const step = adding ? 'add' : 'install';
-  const command = adding
-    ? ['bash ~/wst-setup/setup.sh add', ...slotArgs, ...libraryArgs]
-    : ['bash ~/wst-setup/setup.sh install', ...slotArgs, ...libraryArgs, '--git-name', shq(identity('user.name')), '--git-email', shq(identity('user.email')), '--idle-minutes', String(idle)];
-  const install = sshRun(alias, command.join(' '), { timeoutMs: 90 * 60_000, show: true });
-  if (install.code !== 0) throw new Refusal(`${alias}: setup.sh ${step} failed (exit ${install.code}). It can be run again: \`wst cloudSetup --host ${name}\`.${install.stdout ? `\n${install.stdout.trim().split(/\r?\n/).slice(-20).join('\n')}` : ''}`);
-  out.push(adding ? `${alias}: made the new clones.` : `${alias}: installed (Docker, Node 22, git, ffmpeg, Claude Code, knotty-net, Postgres 13.1, the clones, workstation_tools, the ${idle}-minute idle power-off).`);
-
   for (const p of pushes) {
     const url = `ssh://${alias}${root}/${p.clone}`;
     const r = spawnSync('git', ['-C', p.folder, 'push', url, `refs/heads/${p.branch}:refs/heads/${p.branch}`], { encoding: 'utf8', env: gitSshEnv(), windowsHide: true, timeout: 30 * 60_000 });
@@ -803,7 +788,7 @@ export function cloudSetup(args: Args): string[] {
     out.push(`${alias}: pushed ${path.basename(p.folder)} ${p.branch} to ${root}/${p.clone}.`);
   }
 
-  const warm = sshRun(alias, ['bash ~/wst-setup/setup.sh warm', ...slotArgs].join(' '), { timeoutMs: 150 * 60_000, show: true });
+  const warm = sshRun(alias, ['bash ~/wst-setup/setup.sh warm', ...slotArgs()].join(' '), { timeoutMs: 150 * 60_000, show: true });
   if (warm.code !== 0) throw new Refusal(`${alias}: setup.sh warm failed (exit ${warm.code}). It can be run again: \`wst cloudSetup --host ${name}\`.${warm.stdout ? `\n${warm.stdout.trim().split(/\r?\n/).slice(-20).join('\n')}` : ''}`);
   out.push(`${alias}: warmed (the build image, a first Linux build, the UI's packages and Playwright's browsers).`);
 

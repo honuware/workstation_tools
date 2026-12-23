@@ -374,7 +374,7 @@ describe('wst cloudSetup', () => {
     }
     return { cf, cfRepo };
   }
-  const setupCommands = (): string[] => sshCalls().map((c) => c.command).filter((c) => /setup\.sh (install|add|missing|warm)|receive-pack/.test(c));
+  const setupCommands = (): string[] => sshCalls().map((c) => c.command).filter((c) => /setup\.sh (install|warm)|receive-pack/.test(c));
 
   it('sets up a host with a slot of each app: one install, a push to each, and one warm-up naming both', () => {
     oneHost();
@@ -392,12 +392,11 @@ describe('wst cloudSetup', () => {
     cloudSetup(args('--host', 'cloud-1'));
     const before = w.git(clone, 'rev-parse', 'HEAD');
     w.commit(w.repo, 'greeting.txt', 'later\n', 'after the set-up');
-    const { cf, cfRepo } = withCommunityFinder(true);   // `add` only logs here, so its clone is made for it: empty, as add leaves it
+    const { cf, cfRepo } = withCommunityFinder(true);   // the install only logs here, so its clone is made for it: empty, as install leaves it
     fs.rmSync(sshLog);
     const out = cloudSetup(args('--host', 'cloud-1')).join('\n');
     expect(setupCommands()).toEqual([
-      "bash ~/wst-setup/setup.sh missing --slot 'wt/ky/f' --slot 'wt/cf/f'",
-      "bash ~/wst-setup/setup.sh add --slot 'wt/cf/f' --repo 'repos/server_components'",
+      "bash ~/wst-setup/setup.sh install --slot 'wt/ky/f' --slot 'wt/cf/f' --repo 'repos/server_components' --git-name 'Kernel Test' --git-email 'kernel-test@example.com' --idle-minutes 30",
       "git-receive-pack '/home/ubuntu/wt/cf/f'", "git-receive-pack '/home/ubuntu/repos/server_components'",
       "bash ~/wst-setup/setup.sh warm --slot 'wt/cf/f'",
     ]);
@@ -412,15 +411,14 @@ describe('wst cloudSetup', () => {
     expect(setupCommands().at(-1)).toBe("bash ~/wst-setup/setup.sh warm --slot 'wt/cf/f'");
   });
 
-  it('run again with nothing missing, does the whole set-up as the first time', () => {
+  it('run again with nothing missing, sends every command it sent the first time, and no other', () => {
     oneHost();
     cloudSetup(args('--host', 'cloud-1'));
-    const first = setupCommands();
+    const all = (): string[] => sshCalls().map((c) => c.command);
+    const first = all();
     fs.rmSync(sshLog);
     cloudSetup(args('--host', 'cloud-1'));
-    const again = setupCommands();
-    expect(again[0]).toBe("bash ~/wst-setup/setup.sh missing --slot 'wt/ky/f'");
-    expect(again.slice(1)).toEqual(first);
+    expect(all()).toEqual(first);
   });
 
   it("says which of a slot's gates no host can run", () => {

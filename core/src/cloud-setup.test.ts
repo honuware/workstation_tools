@@ -85,11 +85,11 @@ beforeEach(() => {
   box.env.WST_TOOLS_REMOTE = repoWith(path.join(root, 'tools-origin'), { 'core/package-lock.json': '{"lockfileVersion":3}\n', 'queue/linux/app_gate.sh': 'exit 0\n' });
 });
 
-function setup(...args: string[]): { code: number; out: string; calls: string[] } {
+function setup(...args: string[]): { code: number; out: string; stdout: string; calls: string[] } {
   fs.rmSync(box.log, { force: true });
   const r = spawnSync('bash', [SETUP, ...args], { encoding: 'utf8', env: box.env });
   const calls = fs.existsSync(box.log) ? fs.readFileSync(box.log, 'utf8').trim().split('\n') : [];
-  return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, calls };
+  return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, stdout: r.stdout, calls };
 }
 
 const INSTALL = ['install', '--slot', 'wt/ky/f', '--repo', 'repos/server_components', '--git-name', 'Kernel Test', '--git-email', 'kernel-test@example.com', '--idle-minutes', '30'];
@@ -243,34 +243,43 @@ describe.skipIf(!onLinux)('setup.sh warm', () => {
   });
 
   it('adds a slot to a host already set up: the one missing until it is warm, and nothing done to the other', () => {
-    const both = ['--slot', 'wt/ky/f', '--slot', 'wt/cf/f'];
+    const both = [...INSTALL, '--slot', 'wt/cf/f'];
     pushed();
-    expect(setup('missing', ...both).out).toBe('missing wt/ky/f\nmissing wt/cf/f\n');
+    expect(setup(...both).stdout).toBe('');   // neither is warm yet: the whole set-up
     expect(setup('warm', '--slot', 'wt/ky/f').code).toBe(0);
-    expect(setup('missing', ...both).out).toBe('missing wt/cf/f\n');
+    fs.rmSync(path.join(box.home, 'wt', 'cf'), { recursive: true });
 
     const ky = path.join(box.home, 'wt', 'ky', 'f');
     git(ky, 'checkout', '-q', '-b', 'claude/ky/at-work');
     fs.writeFileSync(path.join(ky, 'half-done.txt'), 'an item is at work here\n');
     const before = [git(ky, 'rev-parse', 'HEAD'), git(ky, 'status', '--porcelain')];
-    const add = setup('add', '--slot', 'wt/cf/f', '--repo', 'repos/server_components');
+    const add = setup(...both);
     expect(add.code, add.out).toBe(0);
+    expect(add.stdout).toBe('adding wt/cf/f\n');
     // No packages (a newer Docker would restart the running containers), no timer, no npm ci.
     expect(add.calls.filter((c) => /^(apt-get|systemctl|npm|curl)/.test(c))).toEqual([]);
-    expect(setup('missing', ...both).out).toBe('missing wt/cf/f\n');
     push('wt/cf/f');
-    expect(setup('missing', ...both).out).toBe('missing wt/cf/f\n');   // pushed, not warm yet
+    expect(setup(...both).stdout).toBe('adding wt/cf/f\n');   // pushed, not warm yet
     const warm = setup('warm', '--slot', 'wt/cf/f');
     expect(warm.code, warm.out).toBe(0);
     expect(warm.calls.filter((c) => /knottyyoga|wt\/ky/.test(c))).toEqual([]);
-    expect(setup('missing', ...both).out).toBe('');
     expect([git(ky, 'rev-parse', 'HEAD'), git(ky, 'status', '--porcelain')]).toEqual(before);
+    // Both there: the whole set-up again, as for a host with one slot.
+    const again = setup(...both);
+    expect(again.stdout).toBe('');
+    expect(again.calls.some((c) => c.startsWith('apt-get install'))).toBe(true);
   });
 
   it('counts a clone from before the mark was kept as set up', () => {
     const clone = pushed();
     fs.rmSync(path.join(clone, '.git', 'wst-not-warm'));
-    expect(setup('missing', '--slot', 'wt/ky/f').out).toBe('');
+    expect(setup(...INSTALL, '--slot', 'wt/cf/f').stdout).toBe('adding wt/cf/f\n');
+  });
+
+  it("keeps Knotty Yoga's log names, and another app's of the same letter apart from them", () => {
+    const text = fs.readFileSync(SETUP, 'utf8');
+    expect(text).toContain('if [ "$short" = ky ]; then logs="$letter"; else logs="$short-$letter"; fi');
+    for (const name of ['/tmp/wst-warm-$logs.log', '/tmp/wst-warm-ui-$logs.log']) expect(text).toContain(name);
   });
 
   it('refuses a slot with no clone yet', () => {

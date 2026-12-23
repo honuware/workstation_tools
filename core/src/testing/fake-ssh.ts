@@ -2,7 +2,7 @@
 // FAKE_CLOUD\<alias> that plays /home/ubuntu. It runs what cloudSetup sends: `true`, the copy of
 // setup.sh, git's receive-pack (for real, into the host's folder) and setup.sh itself (only logged:
 // its own tests are in setup.test.ts). Every call is appended to FAKE_SSH_LOG. A file
-// `setup.sh missing` answers as the real one does, from the clones in the host's folder. A file
+// `setup.sh install` names the slots it adds as the real one does, from the clones in the host's folder. A file
 // FAKE_CLOUD\<alias>.down holding a number N makes the next N calls fail as a lost host does (255).
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -40,16 +40,14 @@ function main(): void {
     fs.writeFileSync(remote(copy[2]), stdin);
     process.exit(0);
   }
-  if (command.startsWith('bash ~/wst-setup/setup.sh missing ')) {
-    for (const [, slot] of command.matchAll(/--slot '([^']+)'/g)) {
-      const git = path.join(root, slot, '.git');
-      const has = fs.existsSync(git) && !fs.existsSync(path.join(git, 'wst-not-warm')) && spawnSync('git', ['-C', path.join(root, slot), 'rev-parse', '--verify', '--quiet', 'HEAD']).status === 0;
-      if (!has) fs.writeSync(1, `missing ${slot}\n`);
-    }
-    process.exit(0);
-  }
   if (/^bash ~\/wst-setup\/setup\.sh /.test(command)) {
     fs.writeSync(1, `(the stand-in ran: ${command})\n`);
+    const slots = command.includes('setup.sh install ') ? [...command.matchAll(/--slot '([^']+)'/g)].map((m) => m[1]) : [];
+    const missing = slots.filter((slot) => {
+      const git = path.join(root, slot, '.git');
+      return !fs.existsSync(git) || fs.existsSync(path.join(git, 'wst-not-warm')) || spawnSync('git', ['-C', path.join(root, slot), 'rev-parse', '--verify', '--quiet', 'HEAD']).status !== 0;
+    });
+    if (missing.length < slots.length) for (const slot of missing) fs.writeSync(1, `adding ${slot}\n`);
     process.exit(Number(process.env.FAKE_SETUP_CODE ?? 0));
   }
   fs.writeSync(2, `fake-ssh: no such command here: ${command}\n`);

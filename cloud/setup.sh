@@ -8,12 +8,10 @@
 #       Claude Code, the network knotty-net, Postgres 13.1 as knotty-postgres-docker, a clone for
 #       each slot and repo that this machine pushes into (receive.denyCurrentBranch updateInstead),
 #       workstation_tools from GitHub with npm ci in core, and the idle power-off timer.
-#   setup.sh missing --slot wt/ky/f --slot wt/cf/f [--slot ...]
-#       On a host already set up: prints `missing <slot>` for each slot it hasn't, or whose warm-up
-#       never finished. Changes nothing.
-#   setup.sh add --slot wt/cf/f [--slot ...] [--repo repos/server_components ...]
-#       On a host already set up: the clones of the slots it's missing. The packages, the tools, the
-#       idle timer and the other slots stay as they are (a newer Docker would restart their containers).
+#       On a host that has some of the slots already, it makes only the others' clones: the packages, the
+#       tools, the idle timer and the slots there stay as they are (a newer Docker would restart their
+#       containers). It then ends with a line `adding <slot>` for each, on stdout, which wst reads to push
+#       to and warm those alone. Its progress goes to stderr.
 #   setup.sh warm --slot wt/ky/f [--slot ...]
 #       After the push, for each slot: its app's build image from the slot's server/docker/Dockerfile,
 #       a first Linux build in the slot's own volume, the UI's packages and Playwright's browsers, so the
@@ -38,7 +36,7 @@ TOOLS="$HOME/workstation_tools"
 # The containers that stay up between stages; anything else running is work.
 IDLE_IGNORE='^(knotty-postgres-docker|mailpit-.*|wst-server-.*|wst-scheduler-.*)$'
 
-say() { echo "== $*"; }
+say() { echo "== $*" >&2; }
 
 command="${1:-}"
 [ $# -gt 0 ] && shift
@@ -73,8 +71,8 @@ clone_for_pushes() {
   git -C "$dir" config core.autocrlf false
 }
 
-# A slot's clone. One made here has a mark until its warm-up is done, so `missing` still names it after a
-# set-up that stopped part-way.
+# A slot's clone. One made here has a mark until its warm-up is done, so a set-up that
+# stopped part-way still counts it as missing.
 NOT_WARM=".git/wst-not-warm"
 clone_slot() {
   local made=""
@@ -83,12 +81,13 @@ clone_slot() {
   if [ -n "$made" ]; then touch "$HOME/$1/$NOT_WARM"; fi
 }
 
+# The slots with no clone, an empty one, or a warm-up that never finished, one a line.
 missing_slots() {
   local slot dir
   for slot in "${slots[@]}"; do
     dir="$HOME/$slot"
     if [ ! -d "$dir/.git" ] || [ -f "$dir/$NOT_WARM" ] || ! git -C "$dir" rev-parse --verify --quiet HEAD > /dev/null; then
-      echo "missing $slot"
+      echo "$slot"
     fi
   done
 }
@@ -209,13 +208,15 @@ EOF
 }
 
 warm_slot() {
-  local slot="$1" dir="$HOME/$1" letter="${1##*/}" short
+  local slot="$1" dir="$HOME/$1" letter="${1##*/}" short logs
   short="$(basename "$(dirname "$slot")")"
+  # The logs' names: Knotty Yoga's as they've always been; another app's say which, as it can have the same letter.
+  if [ "$short" = ky ]; then logs="$letter"; else logs="$short-$letter"; fi
   [ -d "$dir/.git" ] || { echo "setup.sh: no clone at $dir; run install first" >&2; exit 1; }
   if [ -f "$dir/server/docker/Dockerfile" ] && ! pick_app "$short"; then
     say "no warm-up build for $slot: setup.sh's pick_app has no '$short', so its first gate builds from nothing"
   elif [ -f "$dir/server/docker/Dockerfile" ]; then
-    local hash have volume="$app_name-linux-build-pinned-$letter" log="/tmp/wst-warm-$short-$letter.log"
+    local hash have volume="$app_name-linux-build-pinned-$letter" log="/tmp/wst-warm-$logs.log"
     hash="$(sha256sum "$dir/server/docker/Dockerfile" | cut -d' ' -f1)"
     have="$(docker_ image inspect "$app_image" --format '{{ index .Config.Labels "wst.dockerfile_sha256" }}' 2> /dev/null || true)"
     if [ "$have" != "$hash" ]; then
@@ -239,8 +240,8 @@ warm_slot() {
     say "the UI gate's npm cache"
     docker_ pull -q node:22-bookworm > /dev/null
     docker_ run --rm -v "$dir/ui:/src:ro" -v "$TOOLS/queue/linux:/tools:ro" -v workstation-tools-npm-cache:/root/.npm \
-      node:22-bookworm bash /tools/angular_gate.sh > "/tmp/wst-warm-ui-$short-$letter.log" 2>&1 \
-      || echo "   the UI warm-up ended with an error (its log: /tmp/wst-warm-ui-$short-$letter.log)"
+      node:22-bookworm bash /tools/angular_gate.sh > "/tmp/wst-warm-ui-$logs.log" 2>&1 \
+      || echo "   the UI warm-up ended with an error (its log: /tmp/wst-warm-ui-$logs.log)"
   fi
   rm -f "$dir/$NOT_WARM"
 }
@@ -269,22 +270,21 @@ idle_check() {
 case "$command" in
   install)
     [ ${#slots[@]} -gt 0 ] || { echo "setup.sh install needs at least one --slot" >&2; exit 2; }
-    install_packages
-    install_docker_pieces
-    install_clones
-    install_idle_timer
-    say "installed"
-    ;;
-  missing)
-    missing_slots
-    ;;
-  add)
-    [ ${#slots[@]} -gt 0 ] || { echo "setup.sh add needs at least one --slot" >&2; exit 2; }
-    install_docker_pieces
-    say "clones"
-    for slot in "${slots[@]}"; do clone_slot "$slot"; done
-    for repo in "${repos[@]}"; do clone_for_pushes "$repo"; done
-    say "added"
+    mapfile -t missing < <(missing_slots)
+    if [ ${#missing[@]} -gt 0 ] && [ ${#missing[@]} -lt ${#slots[@]} ]; then
+      install_docker_pieces
+      say "clones"
+      for slot in "${missing[@]}"; do clone_slot "$slot"; done
+      for repo in "${repos[@]}"; do clone_for_pushes "$repo"; done
+      say "added"
+      printf 'adding %s\n' "${missing[@]}"
+    else
+      install_packages
+      install_docker_pieces
+      install_clones
+      install_idle_timer
+      say "installed"
+    fi
     ;;
   warm)
     [ ${#slots[@]} -gt 0 ] || { echo "setup.sh warm needs at least one --slot" >&2; exit 2; }
@@ -295,7 +295,7 @@ case "$command" in
     idle_check
     ;;
   *)
-    echo "setup.sh takes install, missing, add, warm or idle-check" >&2
+    echo "setup.sh takes install, warm or idle-check" >&2
     exit 2
     ;;
 esac
