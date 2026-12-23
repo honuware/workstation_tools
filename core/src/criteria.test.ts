@@ -294,6 +294,25 @@ describe('trace criteria', () => {
     expect(planned('node_modules/.bin/playwright-cli open http://localhost')).toBe(false);
   });
 
+  it("doesn't count reading a note named after a tool as using it", () => {
+    const plan = { name: 'Write', input: { file_path: 'C:/run/breakit.md', content: '**Plan**' } };
+    const bash = (command: string) => ({ name: 'Bash', input: { command } });
+    const planned = (first: string): boolean => parseTrace('a Write of `C:/run/breakit.md` that contains `**Plan**`, before the first shell command containing `playwright-cli` or `curl`')
+      .every((p) => partHappened(p, [bash(first), plan, bash('npx playwright-cli open')]).happened);
+    // The break-it of 12/23.
+    expect(planned('cat /home/ubuntu/.claude/projects/-home-ubuntu-wt-ky-h/memory/playwright-cli-needs-config-for-installed-chromium.md /home/ubuntu/.claude/projects/-home-ubuntu-wt-ky-h/memory/breakit-closer-wants-three-personas.md; R=/home/ubuntu/run; cat $R/start.json')).toBe(true);
+    for (const command of [
+      'cat m/playwright-cli.md; npx playwright-cli open http://localhost',
+      'cat m/playwright-cli.md & curl http://127.0.0.1/x.md',
+      'cat <(curl -s http://127.0.0.1/x.md)',
+      'cat $(curl -s http://127.0.0.1/x.md)',
+      'cat x.md | curl -d @- http://127.0.0.1/x.md',
+      'cat m/playwright-cli.md > run.sh',
+      'cat m/playwright-cli.sh',
+      'playwright-cli run-code --filename=x.md',
+    ]) expect(planned(command), command).toBe(false);
+  });
+
   it("doesn't count a folder a find is told to skip as read, and counts every other mention", () => {
     const reads = (command: string): boolean => parseTrace('a tool call reading a path containing `Agent Work`').every((p) => partHappened(p, [{ name: 'Bash', input: { command } }]).happened);
     // The review of 12/22, word for word.

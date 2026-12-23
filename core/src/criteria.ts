@@ -317,7 +317,10 @@ export function partHappened(part: TracePart, calls: ToolCall[]): { happened: bo
       // Nor is looking for it (12/17: `ls node_modules/.bin/playwright-cli*` before the plans). A simple
       // command that only lists or locates files is dropped, unless it runs something inside it.
       const looksUp = (cmd: string): boolean => !/[$`]\(|`/.test(cmd) && /^\s*(ls|dir|which|where|type|command\s+-v|Get-ChildItem|Get-Command|Test-Path)(\s|$)/i.test(cmd);
-      const uses = (c: ToolCall, t: string): boolean => shellText(c).split(/;|&&|\|\||\||\n/).filter((cmd) => !looksUp(cmd)).join('\n')
+      // Nor is reading a note named after it (12/23: `cat …/memory/playwright-cli-needs-config.md` before the plans):
+      // only a cat of plain .md paths and nothing else, so no substitution, redirect to a file or background command.
+      const readsNotes = (cmd: string): boolean => /^\s*cat(\s+[\w./~:-]+\.md)+(\s+2>\s*\/dev\/null)?\s*$/.test(cmd);
+      const uses = (c: ToolCall, t: string): boolean => shellText(c).split(/;|&&|\|\||\||\n/).filter((cmd) => !looksUp(cmd) && !readsNotes(cmd)).join('\n')
         .replaceAll(new RegExp(`${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+(--version|--help|-V|-h)(?![\\w-])`, 'g'), '').includes(t);
       const firstShell = part.before.length ? calls.findIndex((c) => part.before.some((t) => uses(c, t))) : -1;
       const limit = firstShell >= 0 ? firstShell : calls.length;
