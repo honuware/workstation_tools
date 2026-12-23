@@ -517,7 +517,7 @@ export interface RemoteGateRun { exitCode: number; hostLost: boolean; remoteLog:
 /**
  * Runs a filled gate script on the host's own queue and follows its log into `log` here. A dropped connection
  * is followed again from the bytes already here; a host that stays unreachable for `lostAfterMs` (10 minutes)
- * is lost (`hostLost`), which the kernel doesn't count against the stage's gate runs.
+ * or one whose gate ended with no exit code (it was shut down), is lost (`hostLost`), which the kernel doesn't count against the stage's gate runs.
  */
 export function runRemoteGate(host: Host, o: { job: string; script: string; lang?: 'sh' | 'bat'; stream?: string; priority?: number; minutes?: number; minFreeGB?: number; log: string; lostAfterMs?: number; retryMs?: number; say?: (line: string) => void }): RemoteGateRun {
   fs.mkdirSync(path.dirname(o.log), { recursive: true });
@@ -562,7 +562,8 @@ export function runRemoteGate(host: Host, o: { job: string; script: string; lang
     if (exit) return { exitCode: Number(exit[1]), hostLost: false, remoteLog: started!.log };
     if (err.includes(LOST_MARK)) {
       fs.appendFileSync(o.log, `\nThe gate's runner on ${host.name} ended without an exit code (the host restarted?).\n`);
-      return { exitCode: 1, hostLost: false, remoteLog: started!.log };
+      // Lost, not failed: on 12/22 AWS took cloud-5 back mid-gate, and a gate with no result was recorded as failed.
+      return { exitCode: 1, hostLost: true, remoteLog: started!.log };
     }
     // Neither a result nor a dropped connection: ssh or the follower itself fails here. Said after a few tries, not
     // tried for ever: on 12/22 two gates that had passed on the host were followed for hours, and the item was blocked.

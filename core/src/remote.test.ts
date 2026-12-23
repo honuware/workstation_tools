@@ -209,6 +209,18 @@ describe('gates on the host', () => {
     waitFor(`${path.dirname(r.remoteLog)}/exit.json`);
   });
 
+  it('one shut down during a gate is lost, not failed, though it answers again (12/22, cloud-5)', () => {
+    const gates = JSON.stringify(`${cloud.root}/wst-state/remote-gates`);
+    const kill = `const fs = require('fs'); const t = setInterval(() => { for (const d of fs.existsSync(${gates}) ? fs.readdirSync(${gates}) : []) {
+      const f = ${gates} + '/' + d; if (!d.includes('-shut-') || !fs.existsSync(f + '/worker.json') || !fs.readFileSync(f + '/gate.log', 'utf8').includes('line 1')) continue;
+      process.kill(JSON.parse(fs.readFileSync(f + '/worker.json', 'utf8')).pid, 'SIGKILL'); clearInterval(t); } }, 50); setTimeout(() => process.exit(), 30000);`;
+    spawn(process.execPath, ['-e', kill], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    const log = path.join(w.state, 'queue', 'logs', 'shut.log');
+    const r = runRemoteGate(cloud.host(), { job: 'shut', script: script(8, 0), lang, minutes: 5, log, retryMs: 200, lostAfterMs: 60_000 });
+    expect(r.hostLost).toBe(true);
+    expect(fs.readFileSync(log, 'utf8')).toMatch(/ended without an exit code/);
+  });
+
   it("whose log can't be followed is given up and says so, not followed for ever", () => {
     fs.writeFileSync(`${cloud.root}.broken`, 'follow');
     const log = path.join(w.state, 'queue', 'logs', 'broken.log');
