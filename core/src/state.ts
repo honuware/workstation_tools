@@ -135,7 +135,7 @@ function checkMergeLine(item: Item, items: Item[], pending: boolean): void {
 }
 
 /** The hot-file claims an item takes, refused when another item holds one (state.md § Claims). */
-function hotClaims(item: Item, repo: Repo, items: Item[]): string[] {
+export function hotClaims(item: Item, repo: Repo, items: Item[]): string[] {
   const files = list(item, 'hot_files');
   const mine = new Set(list(item, 'append_only'));
   const myDeps = dependenciesOf(item.name, items);

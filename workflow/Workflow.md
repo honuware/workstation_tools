@@ -237,6 +237,7 @@ One merge session merges several signed-off items of a repo, one after another, 
 | An explore run | **Stages** | 3 USD, 80 turns (1.50 USD, 40 turns until 12/21/2026) | counts as the run's one attempt; the findings it recorded stand |
 | The turn rule's count *(OQ-43, Mason 12/21)*: 1 counts only started items that hold one of the repo's slots or whose next stage needs one and is pending; 0 counts every started item | `turn_counts_only_slot_users` | 1 | not a budget: the setting for **Finish before starting** (**Priority**) |
 | An item keeps its slot until For you *(Mason, 12/22: "why not just hold a machine until completion?")*: 1 keeps it from its build on, also while it waits for break it's triage or the design answer, whatever else waits; 0 gives it back at each batch, and to higher-priority work | `hold_slot_until_for_you` | 1 | not a budget: the setting for **Priority**'s *An item keeps its slot* |
+| The kernel puts waiting items in free slots itself, each tick *(12/22)*: 1 does (§ Free slots at once); 0 leaves it to the dispatcher | `kernel_fills_slots` | 1 | nothing: a setting |
 | This machine's slots run their Linux gates on the cloud hosts *(Mason, 12/22: "Why should my computer be the bottleneck?")*: 1 sends them there, 0 keeps them here | `local_gates_on_hosts` | 1 | not a budget: the setting for **Cloud slots**' *They lend their CPUs* |
 | The most items in one merge batch *(OQ-45, Mason 12/22; 8 from 12/22, "merge as many as possible together")*: one merge session merges up to this many signed-off items of a repo, runs the gates once, and pushes once; 1 merges every item alone | `merge_batch_size` | 8 | not a budget: the setting for **Merge batches** (**Pushing**) |
 
@@ -245,6 +246,10 @@ One merge session merges several signed-off items of a repo, one after another, 
 ## The next stage at once
 
 Mason, 12/18: a stage waited a median 5 minutes for the dispatcher to start the next one, one in ten 18 minutes: 12 slot-hours that day. Each tick, before the dispatcher, the kernel starts an item's next stage itself (`chainStages`) when the dispatcher would have nothing to decide: the stage is `pending` and one of review, fix, breakit, breakit-fix, breakit-review, walkthrough or design-fix; the item holds its slot; its `not_before` has passed; it is built on its repo's main branch, so it can't need a restack; nothing in its `depends_on` is rejected or dropped; and, with `hold_slot_until_for_you` at 0, no waiting item has a higher priority that its slot should go to: one that could start now (what it depends on is built), could use that slot, and has no free slot of its own to start in. Not while paused, under the usage limit, or held for a new Claude Code version. A refusal (a turn, a budget) is left to the dispatcher, which records it as usual.
+
+## Free slots at once
+
+12/22: with 40 items waiting, one dispatcher round took 40 to 60 minutes, and a slot that came free stood empty that long. Each tick, after the next stages, the kernel fills free slots itself (`fillSlots`, at most 5 items a tick, in dispatcher.R6's order) in the plain case: a build whose dependencies are all there and built, or the pending stage of an item that holds no slot, once its `not_before` has passed, on its repo's main branch or not begun. Every refusal of `dispatchAgent` holds as before (hot files, turns, budgets, dependencies). The dispatcher still does everything else (merges, restacks, tweaks, options, explore) and records why the rest waits. `kernel_fills_slots` 0 turns it off.
 
 ## Small items
 

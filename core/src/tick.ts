@@ -35,7 +35,7 @@ import type { SafetyHold } from './safetygate.ts';
 import { fileIssues } from './filed.ts';
 import { carryStrayBranches } from './carry.ts';
 import { replayingIn } from './replays.ts';
-import { clearPutBack, dispatchAgent, machineStatus, mergeSlot, sessionEnded, couldUseSlot, freeSlotsFor, waitsToBeBuiltOn } from './state.ts';
+import { clearPutBack, dispatchAgent, machineStatus, mergeSlot, sessionEnded, couldUseSlot, freeSlotsFor, hotClaims, listTasksJson, waitsToBeBuiltOn } from './state.ts';
 import { createTask } from './tasks.ts';
 import { asBool, asList, asString, getSection, linkTarget, ownerAlive, readNote, readText, selfStarted, withLock, writeText } from './vault.ts';
 
@@ -532,6 +532,80 @@ export function chainStages(dry = false): string[] {
   return out;
 }
 
+// ---------------------------------------------------------------- filling the free slots
+
+/** The most items one tick starts: each start sends files to a host and holds the kernel's lock a while. */
+const FILL_AT_ONCE = 5;
+
+/**
+ * Waiting items the kernel can put in a free slot itself, best first (dispatcher.R4 to R7), without the dispatcher:
+ * its round goes through every waiting item with a model, and took 40 to 60 minutes with 40 of them, so a slot that
+ * came free stood empty that long (12/22). Only the plain case: a build that can start, or the next stage of an item
+ * that holds no slot, due, on its repo's main branch or not begun, with everything it depends on there and built.
+ * Explore, options, merges, restacks and tweaks stay the dispatcher's.
+ */
+export function fillable(items: Item[], at: Date = now()): Item[] {
+  const inputs = new Map(listTasksJson().map((t) => [String(t.name), t.effective_inputs as Record<string, unknown>]));
+  const level = (v: unknown): number => Number(String(v ?? '').charAt(0)) || 0;
+  const own = (i: Item): number => level(inputs.get(i.name)?.priority) || level(inputs.get(i.name)?.project_priority) || 3;
+  // R6: raised to the highest of what depends on it, directly or through others.
+  const effective = new Map(items.map((i) => [i.name, own(i)]));
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const i of items) {
+      if (!inputs.has(i.name)) continue;
+      for (const d of list(i, 'depends_on').map(linkTarget)) {
+        if ((effective.get(d) ?? 0) > effective.get(i.name)!) {
+          effective.set(d, effective.get(i.name)!);
+          changed = true;
+        }
+      }
+    }
+  }
+  const order = (i: Item): (number | string)[] => {
+    const n = inputs.get(i.name) ?? {};
+    return [effective.get(i.name)!, prop(i, 'status') === 'active' ? 0 : 1, level(n.project_priority) || 3, Number(n.project_rank) || 0, Number(n.list_place ?? 1e9), String(n.queued ?? '')];
+  };
+  const compare = (a: Item, b: Item): number => {
+    const x = order(a), y = order(b);
+    const at = x.findIndex((v, k) => v !== y[k]);
+    return at < 0 ? 0 : x[at] < y[at] ? -1 : 1;
+  };
+  return items.filter((i) => {
+    const queued = prop(i, 'status') === 'queued' && !prop(i, 'stage');
+    const pending = prop(i, 'status') === 'active' && prop(i, 'stage_state') === 'pending' && !prop(i, 'slot') && (CHAIN.has(prop(i, 'stage')) || prop(i, 'stage') === 'build');
+    if ((!queued && !pending) || prop(i, 'kind') === 'explore' || prop(i, 'option_of') || leadOf(i)) return false;
+    const due = prop(i, 'not_before');
+    if (due && new Date(due) > at) return false;
+    if (prop(i, 'base') && prop(i, 'base') !== getRepo(linkTarget(i.props.repo)).main) return false;
+    const deps = list(i, 'depends_on').map(linkTarget).map((d) => items.find((x) => x.name === d));
+    return !deps.some((d) => !d || ['rejected', 'dropped'].includes(prop(d, 'status'))) && !waitsToBeBuiltOn(i, items);
+  }).sort(compare);
+}
+
+/** Puts waiting items in the free slots. A refusal is the kernel's own (a hot file, a turn): the dispatcher records it. */
+export function fillSlots(dry = false): string[] {
+  const out: string[] = [];
+  if (budget(loadWorkflow(), 'kernel_fills_slots') !== 1) return out;
+  for (const { name } of fillable(listItems())) {
+    if (out.length >= FILL_AT_ONCE) break;
+    const items = listItems();
+    const i = items.find((x) => x.name === name);
+    if (!i) continue;
+    const stage = prop(i, 'stage') || 'build';
+    try {
+      // Before dispatchAgent, which sends the item's files to its host first: most waiting items end here.
+      if (!freeSlotsFor(i, items).length) continue;
+      hotClaims(i, getRepo(linkTarget(i.props.repo)), items);
+      if (!dry) dispatchAgent(parseArgs([name, '--stage', stage]));
+      out.push(dry ? `would put ${name}'s ${stage} in a free slot` : `${name}'s ${stage} took a free slot`);
+    } catch (e) {
+      if (!(e instanceof Refusal)) throw e;
+    }
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- night checks
 
 /** The night gates due: nightly ones once a night, weekly ones once in seven, in the hours from 1 to 6 AM. */
@@ -761,7 +835,7 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
       if (settled.length) out.push(`merge batches settled: ${settled.join(', ')}`);
     }
     // The next stage of an item in its own slot, at once (Workflow.md § The next stage at once).
-    if (!limited && String(readStatus().paused ?? '') !== 'true' && !safetyHold(claudeVersion(), { dry: true }).hold) out.push(...chainStages(dry));
+    if (!limited && String(readStatus().paused ?? '') !== 'true' && !safetyHold(claudeVersion(), { dry: true }).hold) out.push(...chainStages(dry), ...fillSlots(dry));
 
     // 1 and 2: the dispatcher, when something changed.
     const fingerprint = tickFingerprint(at);

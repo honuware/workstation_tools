@@ -1586,6 +1586,44 @@ describe('the next stage at once (Mason, 12/18)', () => {
     expect(chainable(listItems())).toEqual([]);
   });
 
+  it('puts waiting items in the free slots itself, the best first, and stops when they are full (12/22)', async () => {
+    const { fillable, fillSlots } = await import('./tick.ts');
+    writeItemNote(w, 'Someday', { priority: '5 Someday' });
+    writeItemNote(w, 'Normal', { priority: '3 Normal' });
+    writeItemNote(w, 'Needed by urgent', { priority: '4 Low' });
+    writeItemNote(w, 'Urgent', { priority: '1 Urgent', depends_on: ['[[Needed by urgent]]'] });
+    const names = (): string[] => fillable(listItems()).map((i) => i.name);
+    // Urgent waits for what it's built on, which goes first for it.
+    expect(names()).toEqual(['Needed by urgent', 'Normal', 'Someday']);
+    await withSettingOff('kernel_fills_slots', () => expect(fillSlots()).toEqual([]));
+    expect(fillSlots(true)).toEqual(["would put Needed by urgent's build in a free slot", "would put Normal's build in a free slot", "would put Someday's build in a free slot"]);
+    expect(item('Needed by urgent').props.status).toBe('queued');
+    expect(fillSlots()).toEqual(["Needed by urgent's build took a free slot", "Normal's build took a free slot"]);
+    expect(item('Needed by urgent').props).toMatchObject({ status: 'active', stage: 'build', stage_state: 'running', slot: 'a', base: 'master' });
+    expect(prop(item('Normal'), 'slot')).toBe('b');
+    expect(fillSlots()).toEqual([]);
+  });
+
+  it('leaves the free slots to the dispatcher for anything but the plain case, and a clash waits', async () => {
+    const { fillable, fillSlots } = await import('./tick.ts');
+    const names = (): string[] => fillable(listItems()).map((i) => i.name);
+    writeItemNote(w, 'Holder', { status: 'active', stage: 'build', stage_state: 'running', slot: 'a', holds: ['slot:a', 'hot:app:main.cpp'], hot_files: ['main.cpp'] }, 'Active');
+    writeItemNote(w, 'Clash', { hot_files: ['main.cpp'] });
+    expect(names()).toEqual(['Clash']);
+    expect(fillSlots()).toEqual([]);
+    expect(item('Clash').props.status).toBe('queued');
+    const pending = { status: 'active', stage: 'breakit-fix', stage_state: 'pending', base: 'master' };
+    writeItemNote(w, 'Clash', { depends_on: ['[[Nobody]]'] });
+    writeItemNote(w, 'Stacked', { ...pending, base: 'claude/app/other' }, 'Active');
+    writeItemNote(w, 'Later', { ...pending, not_before: '2099-01-01T00:00:00' }, 'Active');
+    writeItemNote(w, 'Merging', { ...pending, stage: 'merge' }, 'Active');
+    writeItemNote(w, 'Exploring', { kind: 'explore' });
+    writeItemNote(w, 'Blocked', { status: 'blocked' });
+    expect(names()).toEqual([]);
+    writeItemNote(w, 'Next stage', pending, 'Active');
+    expect(names()).toEqual(['Next stage']);
+  });
+
   it('leaves to the dispatcher one built on another branch, one not yet due, and, with the slots not held, one whose slot higher-priority work waits for', async () => withSettingOff('hold_slot_until_for_you', async () => {
     const { chainable } = await import('./tick.ts');
     const pending = { status: 'active', stage: 'walkthrough', stage_state: 'pending', slot: 'a', holds: ['slot:a'], base: 'master' };

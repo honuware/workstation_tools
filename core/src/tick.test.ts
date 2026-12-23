@@ -230,7 +230,7 @@ describe('the idle check', () => {
     expect((await tick(parseArgs([]))).out.join('\n')).not.toMatch(/credit/);
   });
 
-  it('clears what a block left on an item Mason puts back, and starts the dispatcher for it (the pilot\'s 12.4a, 12/15)', async () => {
+  it('clears what a block left on an item Mason puts back, and starts its stage in a free slot (the pilot\'s 12.4a, 12/15)', async () => {
     const w = makeWorld();
     process.env.WST_NOW = '2026-12-11T14:00:00';
     const name = 'Beta 1';
@@ -243,8 +243,9 @@ describe('the idle check', () => {
     set({ status: 'active' });
     const out = (await tick(parseArgs([]))).out.join('\n');
     expect(out).toMatch(/put back: Beta 1/);
+    expect(out).toMatch(/Beta 1's breakit took a free slot/);
     expect(out).toMatch(/changed;/);
-    expect(getItem(name).props).toMatchObject({ status: 'active', stage: 'breakit', stage_state: 'pending', attempts: 0, judge_sendbacks: 0, blocked_reason: null, waiting: null });
+    expect(getItem(name).props).toMatchObject({ status: 'active', stage: 'breakit', stage_state: 'running', attempts: 0, judge_sendbacks: 0, blocked_reason: null, waiting: null });
     expect((await tick(parseArgs([]))).out.join('\n')).not.toMatch(/put back/);
   });
 
