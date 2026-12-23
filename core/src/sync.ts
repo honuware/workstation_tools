@@ -87,9 +87,23 @@ const cloneOf = (t: SyncTarget): string => toRemote(t.host, t.shadow);
 const url = (host: Host, folder: string): string => `${host.ssh}:${folder}`;
 const gitEnv = (): NodeJS.ProcessEnv => ({ ...withSessionManagerPlugin(), GIT_SSH_COMMAND: gitSshCommand(), GIT_TERMINAL_PROMPT: '0' });
 
-function gitHere(cwd: string, args: string[], timeoutMs = 30 * 60_000): { code: number; out: string } {
-  const r = runToFiles('git', args, { cwd, env: gitEnv(), timeout: timeoutMs });
-  return { code: r.status ?? 1, out: `${r.stdout.toString('utf8')}${r.stderr.toString('utf8')}`.trim() };
+/**
+ * How long git here may take with a host, try by try: a push or a fetch is seconds, but a new clone's first push takes
+ * minutes, so the second try has longer. On 12/23 a push of one commit hung after the host had closed its side, and
+ * with the one 30-minute limit there was, every tick waited behind it for 14 minutes until its ssh was ended by hand.
+ */
+const GIT_TRIES_MS = [3 * 60_000, 15 * 60_000];
+
+/** git here, across to a host. One that hangs is tried again: each names its commits and refs, so twice does no harm. */
+export function gitHere(cwd: string, args: string[], tries = GIT_TRIES_MS): { code: number; out: string } {
+  for (const [n, timeout] of tries.entries()) {
+    const r = runToFiles('git', args, { cwd, env: gitEnv(), timeout });
+    const hung = (r.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT';
+    if (hung && n < tries.length - 1) continue;
+    const said = `${r.stdout.toString('utf8')}${r.stderr.toString('utf8')}`.trim();
+    return { code: r.status ?? 1, out: hung ? `${said}${said ? '\n' : ''}git ${args[0]} gave up after ${Math.round(timeout / 1000)} s, ${tries.length} times.` : said };
+  }
+  throw new Error('gitHere needs a time for each try.');
 }
 
 /** git in a folder on the host, over ssh. */
@@ -101,7 +115,7 @@ function gitThere(host: Host, folder: string, args: string[]): { code: number; o
 
 /** The host's refs, by name (`git ls-remote` through the same ssh). */
 function remoteRefs(t: SyncTarget, folder: string): Map<string, string> {
-  const r = gitHere(t.shadow, ['ls-remote', url(t.host, folder)], 5 * 60_000);
+  const r = gitHere(t.shadow, ['ls-remote', url(t.host, folder)], [60_000, 5 * 60_000]);
   if (r.code !== 0) throw new Error(`git ls-remote on ${t.host.name}:${folder} failed: ${r.out}`);
   return new Map(r.out.split(/\r?\n/).map((l) => l.split(/\s+/)).filter((p) => p.length === 2).map(([sha, ref]) => [ref, sha]));
 }

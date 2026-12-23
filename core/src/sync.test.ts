@@ -11,7 +11,7 @@ import { getItem, getRepo, prop, slotPlace } from './items.ts';
 import { writeStreamJson } from './sessions.ts';
 import { lockPath, workflowDir } from './paths.ts';
 import { placeLibrary } from './state.ts';
-import { mergeThree, pullUp, pushDown, sendFiles, sendMediaAhead, stageFiles, SyncRefusal, syncTexts, takeLeftBehind } from './sync.ts';
+import { gitHere, mergeThree, pullUp, pushDown, sendFiles, sendMediaAhead, stageFiles, SyncRefusal, syncTexts, takeLeftBehind } from './sync.ts';
 import type { SyncTarget } from './sync.ts';
 import { makeCloud } from './testing/cloud-host.ts';
 import type { Cloud } from './testing/cloud-host.ts';
@@ -49,6 +49,29 @@ function sessionBuilds(text = 'built on the cloud\n'): string {
   w.git(clone, 'checkout', '-q', '-b', BRANCH);
   return w.commit(clone, 'greeting.txt', text, 'build on the host');
 }
+
+describe('git across to a host that hangs (12/23: one push held every tick for 14 minutes)', () => {
+  /** A git command that notes each try, and hangs the first `hangs` times. */
+  const slow = (hangs: number): string[] => ['-c', `alias.slow=!echo x >> tries.txt; if [ $(wc -l < tries.txt) -le ${hangs} ]; then exec sleep 20; fi; echo there`, 'slow'];
+  const tries = (): number => fs.readFileSync(path.join(shadow, 'tries.txt'), 'utf8').trim().split('\n').length;
+
+  it('is ended and tried again, and what the second try says counts', () => {
+    expect(gitHere(shadow, slow(1), [2000, 20_000])).toEqual({ code: 0, out: 'there' });
+    expect(tries()).toBe(2);
+  });
+
+  it('fails, saying so, when every try hangs', () => {
+    const r = gitHere(shadow, slow(9), [1000, 1000]);
+    expect(r.code).not.toBe(0);
+    expect(r.out).toContain('gave up after 1 s, 2 times');
+    expect(tries()).toBe(2);
+  });
+
+  it("doesn't repeat a command that failed by itself", () => {
+    expect(gitHere(shadow, ['-c', 'alias.no=!echo x >> tries.txt; exit 3', 'no'], [20_000, 20_000]).code).toBe(3);
+    expect(tries()).toBe(1);
+  });
+});
 
 describe('the screenshots go over the line once', () => {
   const picture = (run: string, name: string, fill: number): string => {
