@@ -7,6 +7,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { APPS, programs } from '../../dev/apps.mts';
+import { DEFAULT_VOLUMES } from './gatedefs.ts';
 
 const SETUP = path.join(import.meta.dirname, '..', '..', 'cloud', 'setup.sh');
 const onLinux = process.platform === 'linux';
@@ -22,18 +24,18 @@ const STUBS: Record<string, string> = {
   npm: '[ "$1" = ci ] && mkdir -p node_modules; exit 0',
   npx: 'exit 0',
   pgrep: 'case "$*" in *claude*) [ "${FAKE_CLAUDE:-}" = 1 ];; *sshd*) [ "${FAKE_SSHD:-}" = 1 ];; *) exit 1;; esac',
-  // Docker's state is files in FAKE_DOCKER: net-<name>, container-<name>, label (the build image's), ps (running names).
+  // Docker's state is files in FAKE_DOCKER: net-<name>, container-<name>, label-<image> (a build image's), ps (running names).
   docker: [
     'd="$FAKE_DOCKER"',
     'case "$1 $2" in',
     '  "network inspect") [ -f "$d/net-$3" ] ;;',
     '  "network create") touch "$d/net-${@: -1}" ;;',
     '  "container inspect") [ -f "$d/container-$3" ] ;;',
-    '  "image inspect") [ -f "$d/label" ] && cat "$d/label" || exit 1 ;;',
+    '  "image inspect") [ -f "$d/label-$3" ] && cat "$d/label-$3" || exit 1 ;;',
     '  "ps --format") cat "$d/ps" 2> /dev/null; exit 0 ;;',
     '  *)',
     '    if [ "$1" = run ] && [ "$2" = -d ]; then touch "$d/container-$4"; fi',
-    '    if [ "$1" = build ]; then for a in "$@"; do case "$a" in wst.dockerfile_sha256=*) echo "${a#*=}" > "$d/label";; esac; done; fi',
+    '    if [ "$1" = build ]; then for a in "$@"; do case "$a" in wst.dockerfile_sha256=*) echo "${a#*=}" > "$d/label-$4";; esac; done; fi',
     '    exit 0 ;;',
     'esac',
   ].join('\n'),
@@ -187,6 +189,88 @@ describe.skipIf(!onLinux)('setup.sh warm', () => {
     expect(again.code, again.out).toBe(0);
     expect(again.calls.filter((c) => c.startsWith('docker build') || c.startsWith('npm ci'))).toEqual([]);
     expect(again.calls.some((c) => c.startsWith('docker run --rm --name wst-warm-f'))).toBe(true);
+  });
+
+  /** What a clone gets from this machine's push: an app's Dockerfile and its UI's lock file. */
+  function push(slot: string, dockerfile = 'FROM ubuntu:24.04\n'): string {
+    const here = path.join(box.root, slot.replaceAll('/', '-'));
+    repoWith(here, { 'server/docker/Dockerfile': dockerfile, 'ui/package-lock.json': '{"lockfileVersion":3}\n' });
+    const clone = path.join(box.home, slot);
+    git(here, 'push', '-q', clone, 'master:master');
+    return clone;
+  }
+  const warmUps = (calls: string[]): string[] => calls.filter((c) => c.startsWith('docker run --rm --name wst-warm-'));
+
+  it.each([['ky', APPS.knottyyoga], ['cf', APPS.communityfinder]] as const)("warms a %s slot with its own app's image, volume and programs, named as dev/apps.mts names them", (short, app) => {
+    expect(app.short).toBe(short);
+    const slot = `wt/${short}/f`;
+    expect(setup('install', '--slot', slot).code).toBe(0);
+    const clone = push(slot);
+    const r = setup('warm', '--slot', slot);
+    expect(r.code, r.out).toBe(0);
+    expect(r.calls.find((c) => c.startsWith('docker build'))).toContain(`-t ${app.image} `);
+    const [build, ...more] = warmUps(r.calls);
+    expect(more).toEqual([]);
+    const [tests, ...rest] = programs(app);
+    expect(build).toMatch(new RegExp(`^docker run --rm --name wst-warm-f --network knotty-net -v ${clone}/server:/src -v honuware-conan2:/root/\\.conan2 -v ${DEFAULT_VOLUMES[`${app.name}-pinned`]}-f:/build -v wst-ccache:/ccache `
+      + `-v ${box.home}/workstation_tools/queue/linux:/tools:ro -e HONUWARE_DB_SSLMODE=disable -e GATE_BUILD_FUNCTION=${app.buildFunction} -e GATE_TESTS=${tests} -e GATE_PROGRAMS=${rest.join(' ')} `
+      + `-w /src ${app.image} bash /tools/app_gate\\.sh --gtest_filter=\\w+\\.\\*$`));
+    if (short === 'cf') expect(r.calls.filter((c) => /knottyyoga/.test(c))).toEqual([]);
+  });
+
+  it('warms a slot of each app on one host, one build each, with one Conan cache', () => {
+    const slots = ['--slot', 'wt/ky/f', '--slot', 'wt/cf/f'];
+    expect(setup('install', ...slots, '--repo', 'repos/server_components').code).toBe(0);
+    push('wt/ky/f');
+    push('wt/cf/f', 'FROM ubuntu:24.04\nRUN true\n');
+    const r = setup('warm', ...slots);
+    expect(r.code, r.out).toBe(0);
+    const builds = warmUps(r.calls);
+    expect(builds.map((c) => c.match(/ (\S+):\/build /)?.[1])).toEqual(['knottyyoga-linux-build-pinned-f', 'communityfinder-linux-build-pinned-f']);
+    expect(builds.every((c) => c.includes(' honuware-conan2:/root/.conan2 '))).toBe(true);
+    // Each image is its own app's, so a second run builds neither.
+    expect(r.calls.filter((c) => c.startsWith('docker build'))).toHaveLength(2);
+    expect(setup('warm', ...slots).calls.filter((c) => c.startsWith('docker build'))).toEqual([]);
+  });
+
+  it("builds nothing under another app's name for a repo it doesn't know, and says so", () => {
+    expect(setup('install', '--slot', 'wt/zz/f').code).toBe(0);
+    push('wt/zz/f');
+    const r = setup('warm', '--slot', 'wt/zz/f');
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("no warm-up build for wt/zz/f: setup.sh's pick_app has no 'zz'");
+    expect(r.calls.filter((c) => c.startsWith('docker build') || c.startsWith('docker run --rm --name'))).toEqual([]);
+  });
+
+  it('adds a slot to a host already set up: the one missing until it is warm, and nothing done to the other', () => {
+    const both = ['--slot', 'wt/ky/f', '--slot', 'wt/cf/f'];
+    pushed();
+    expect(setup('missing', ...both).out).toBe('missing wt/ky/f\nmissing wt/cf/f\n');
+    expect(setup('warm', '--slot', 'wt/ky/f').code).toBe(0);
+    expect(setup('missing', ...both).out).toBe('missing wt/cf/f\n');
+
+    const ky = path.join(box.home, 'wt', 'ky', 'f');
+    git(ky, 'checkout', '-q', '-b', 'claude/ky/at-work');
+    fs.writeFileSync(path.join(ky, 'half-done.txt'), 'an item is at work here\n');
+    const before = [git(ky, 'rev-parse', 'HEAD'), git(ky, 'status', '--porcelain')];
+    const add = setup('add', '--slot', 'wt/cf/f', '--repo', 'repos/server_components');
+    expect(add.code, add.out).toBe(0);
+    // No packages (a newer Docker would restart the running containers), no timer, no npm ci.
+    expect(add.calls.filter((c) => /^(apt-get|systemctl|npm|curl)/.test(c))).toEqual([]);
+    expect(setup('missing', ...both).out).toBe('missing wt/cf/f\n');
+    push('wt/cf/f');
+    expect(setup('missing', ...both).out).toBe('missing wt/cf/f\n');   // pushed, not warm yet
+    const warm = setup('warm', '--slot', 'wt/cf/f');
+    expect(warm.code, warm.out).toBe(0);
+    expect(warm.calls.filter((c) => /knottyyoga|wt\/ky/.test(c))).toEqual([]);
+    expect(setup('missing', ...both).out).toBe('');
+    expect([git(ky, 'rev-parse', 'HEAD'), git(ky, 'status', '--porcelain')]).toEqual(before);
+  });
+
+  it('counts a clone from before the mark was kept as set up', () => {
+    const clone = pushed();
+    fs.rmSync(path.join(clone, '.git', 'wst-not-warm'));
+    expect(setup('missing', '--slot', 'wt/ky/f').out).toBe('');
   });
 
   it('refuses a slot with no clone yet', () => {

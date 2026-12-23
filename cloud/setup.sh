@@ -8,10 +8,16 @@
 #       Claude Code, the network knotty-net, Postgres 13.1 as knotty-postgres-docker, a clone for
 #       each slot and repo that this machine pushes into (receive.denyCurrentBranch updateInstead),
 #       workstation_tools from GitHub with npm ci in core, and the idle power-off timer.
+#   setup.sh missing --slot wt/ky/f --slot wt/cf/f [--slot ...]
+#       On a host already set up: prints `missing <slot>` for each slot it hasn't, or whose warm-up
+#       never finished. Changes nothing.
+#   setup.sh add --slot wt/cf/f [--slot ...] [--repo repos/server_components ...]
+#       On a host already set up: the clones of the slots it's missing. The packages, the tools, the
+#       idle timer and the other slots stay as they are (a newer Docker would restart their containers).
 #   setup.sh warm --slot wt/ky/f [--slot ...]
-#       After the push: the build image from the slot's server/docker/Dockerfile, a first Linux
-#       build in the slot's own volume, the UI's packages and Playwright's browsers, so the first
-#       gate isn't cold (design section 8, item 6).
+#       After the push, for each slot: its app's build image from the slot's server/docker/Dockerfile,
+#       a first Linux build in the slot's own volume, the UI's packages and Playwright's browsers, so the
+#       first gate isn't cold (design section 8, item 6). The app comes from the slot's path (pick_app).
 #   setup.sh idle-check [MINUTES]
 #       What the timer runs every 5 minutes: powers the machine off after MINUTES with no claude
 #       process, no ssh login and no running container (Postgres, Mailpit and the slot's own
@@ -29,7 +35,6 @@ LIB="${WST_SETUP_LIB:-/usr/local/lib/wst-cloud}"
 SUDO="${WST_SETUP_SUDO-sudo}"
 TOOLS_REMOTE="${WST_TOOLS_REMOTE:-https://github.com/honuware/workstation_tools.git}"
 TOOLS="$HOME/workstation_tools"
-BUILD_IMAGE="knottyyoga_build:latest"
 # The containers that stay up between stages; anything else running is work.
 IDLE_IGNORE='^(knotty-postgres-docker|mailpit-.*|wst-server-.*|wst-scheduler-.*)$'
 
@@ -66,6 +71,43 @@ clone_for_pushes() {
   fi
   git -C "$dir" config receive.denyCurrentBranch updateInstead
   git -C "$dir" config core.autocrlf false
+}
+
+# A slot's clone. One made here has a mark until its warm-up is done, so `missing` still names it after a
+# set-up that stopped part-way.
+NOT_WARM=".git/wst-not-warm"
+clone_slot() {
+  local made=""
+  [ -d "$HOME/$1/.git" ] || made=1
+  clone_for_pushes "$1"
+  if [ -n "$made" ]; then touch "$HOME/$1/$NOT_WARM"; fi
+}
+
+missing_slots() {
+  local slot dir
+  for slot in "${slots[@]}"; do
+    dir="$HOME/$slot"
+    if [ ! -d "$dir/.git" ] || [ -f "$dir/$NOT_WARM" ] || ! git -C "$dir" rev-parse --verify --quiet HEAD > /dev/null; then
+      echo "missing $slot"
+    fi
+  done
+}
+
+# What builds an app, by its repo note's short_name, the folder its slots are in (wt/cf/f is cf's): the names
+# dev/apps.mts and the repo notes' Linux gates use (cloud-setup.test.ts compares them). `app_filter` is a few
+# quick tests of the app's own. Fails for a repo with no entry.
+pick_app() {
+  case "$1" in
+    ky)
+      app_name=knottyyoga app_image=knottyyoga_build:latest app_build=knotty_yoga_build app_tests=knottyyoga_tests
+      app_programs="knottyyoga_database_helper knottyyoga_helper knottyyoga_test_helper knottyyoga_the_server"
+      app_filter='ClockEdgeTest.*' ;;
+    cf)
+      app_name=communityfinder app_image=communityfinder_build:latest app_build=cf_build app_tests=communityfinder_tests
+      app_programs="communityfinder_database_helper communityfinder_helper communityfinder_test_helper communityfinder_server"
+      app_filter='AppSecretValuesTest.*' ;;
+    *) return 1 ;;
+  esac
 }
 
 install_packages() {
@@ -114,7 +156,7 @@ install_clones() {
   [ -n "$git_name" ] && git config --global user.name "$git_name"
   [ -n "$git_email" ] && git config --global user.email "$git_email"
   git config --global init.defaultBranch master
-  for slot in "${slots[@]}"; do clone_for_pushes "$slot"; done
+  for slot in "${slots[@]}"; do clone_slot "$slot"; done
   for repo in "${repos[@]}"; do clone_for_pushes "$repo"; done
   if [ ! -d "$TOOLS/.git" ]; then
     say "workstation_tools"
@@ -167,25 +209,28 @@ EOF
 }
 
 warm_slot() {
-  local slot="$1" dir="$HOME/$1" letter="${1##*/}"
+  local slot="$1" dir="$HOME/$1" letter="${1##*/}" short
+  short="$(basename "$(dirname "$slot")")"
   [ -d "$dir/.git" ] || { echo "setup.sh: no clone at $dir; run install first" >&2; exit 1; }
-  if [ -f "$dir/server/docker/Dockerfile" ]; then
-    local hash have
+  if [ -f "$dir/server/docker/Dockerfile" ] && ! pick_app "$short"; then
+    say "no warm-up build for $slot: setup.sh's pick_app has no '$short', so its first gate builds from nothing"
+  elif [ -f "$dir/server/docker/Dockerfile" ]; then
+    local hash have volume="$app_name-linux-build-pinned-$letter" log="/tmp/wst-warm-$short-$letter.log"
     hash="$(sha256sum "$dir/server/docker/Dockerfile" | cut -d' ' -f1)"
-    have="$(docker_ image inspect "$BUILD_IMAGE" --format '{{ index .Config.Labels "wst.dockerfile_sha256" }}' 2> /dev/null || true)"
+    have="$(docker_ image inspect "$app_image" --format '{{ index .Config.Labels "wst.dockerfile_sha256" }}' 2> /dev/null || true)"
     if [ "$have" != "$hash" ]; then
       say "the build image, from $slot/server/docker/Dockerfile"
-      docker_ build -q -t "$BUILD_IMAGE" --label "wst.dockerfile_sha256=$hash" -f "$dir/server/docker/Dockerfile" "$dir/server/docker" > /dev/null
+      docker_ build -q -t "$app_image" --label "wst.dockerfile_sha256=$hash" -f "$dir/server/docker/Dockerfile" "$dir/server/docker" > /dev/null
     fi
-    say "a first Linux build in knottyyoga-linux-build-pinned-$letter"
-    # The ky-linux gate's own line (Repos\knottyyoga.md), on a few tests: it fills Conan's cache,
+    say "a first Linux build in $volume"
+    # The app's Linux gate's own line (ky-linux, cf-linux: its repo note), on a few tests: it fills Conan's cache,
     # honuware's fetch and the slot's build volume. A failing test here doesn't stop the set-up.
     docker_ run --rm --name "wst-warm-$letter" --network knotty-net \
-      -v "$dir/server:/src" -v honuware-conan2:/root/.conan2 -v "knottyyoga-linux-build-pinned-$letter:/build" -v wst-ccache:/ccache \
-      -v "$TOOLS/queue/linux:/tools:ro" -e HONUWARE_DB_SSLMODE=disable -e GATE_BUILD_FUNCTION=knotty_yoga_build \
-      -e GATE_TESTS=knottyyoga_tests -e "GATE_PROGRAMS=knottyyoga_database_helper knottyyoga_helper knottyyoga_test_helper knottyyoga_the_server" \
-      -w /src "$BUILD_IMAGE" bash /tools/app_gate.sh '--gtest_filter=ClockEdgeTest.*' > "/tmp/wst-warm-$letter.log" 2>&1 \
-      || echo "   the warm-up build ended with an error (its log: /tmp/wst-warm-$letter.log); the caches it filled are kept"
+      -v "$dir/server:/src" -v honuware-conan2:/root/.conan2 -v "$volume:/build" -v wst-ccache:/ccache \
+      -v "$TOOLS/queue/linux:/tools:ro" -e HONUWARE_DB_SSLMODE=disable -e "GATE_BUILD_FUNCTION=$app_build" \
+      -e "GATE_TESTS=$app_tests" -e "GATE_PROGRAMS=$app_programs" \
+      -w /src "$app_image" bash /tools/app_gate.sh "--gtest_filter=$app_filter" > "$log" 2>&1 \
+      || echo "   the warm-up build ended with an error (its log: $log); the caches it filled are kept"
   fi
   if [ -f "$dir/ui/package-lock.json" ]; then
     npm_ci_if_changed "$dir/ui"
@@ -194,9 +239,10 @@ warm_slot() {
     say "the UI gate's npm cache"
     docker_ pull -q node:22-bookworm > /dev/null
     docker_ run --rm -v "$dir/ui:/src:ro" -v "$TOOLS/queue/linux:/tools:ro" -v workstation-tools-npm-cache:/root/.npm \
-      node:22-bookworm bash /tools/angular_gate.sh > "/tmp/wst-warm-ui-$letter.log" 2>&1 \
-      || echo "   the UI warm-up ended with an error (its log: /tmp/wst-warm-ui-$letter.log)"
+      node:22-bookworm bash /tools/angular_gate.sh > "/tmp/wst-warm-ui-$short-$letter.log" 2>&1 \
+      || echo "   the UI warm-up ended with an error (its log: /tmp/wst-warm-ui-$short-$letter.log)"
   fi
+  rm -f "$dir/$NOT_WARM"
 }
 
 idle_check() {
@@ -229,6 +275,17 @@ case "$command" in
     install_idle_timer
     say "installed"
     ;;
+  missing)
+    missing_slots
+    ;;
+  add)
+    [ ${#slots[@]} -gt 0 ] || { echo "setup.sh add needs at least one --slot" >&2; exit 2; }
+    install_docker_pieces
+    say "clones"
+    for slot in "${slots[@]}"; do clone_slot "$slot"; done
+    for repo in "${repos[@]}"; do clone_for_pushes "$repo"; done
+    say "added"
+    ;;
   warm)
     [ ${#slots[@]} -gt 0 ] || { echo "setup.sh warm needs at least one --slot" >&2; exit 2; }
     for slot in "${slots[@]}"; do warm_slot "$slot"; done
@@ -238,7 +295,7 @@ case "$command" in
     idle_check
     ;;
   *)
-    echo "setup.sh takes install, warm or idle-check" >&2
+    echo "setup.sh takes install, missing, add, warm or idle-check" >&2
     exit 2
     ;;
 esac
