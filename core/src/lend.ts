@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { budget, loadWorkflow } from './definitions.ts';
+import { runsInCloud } from './gatedefs.ts';
 import type { GateDef, StreamSettings } from './gatedefs.ts';
 import { gitOut } from './git.ts';
 import { hostProblems, loadHosts, notStartedLately, reachable, underCap } from './hosts.ts';
@@ -69,9 +70,12 @@ export function commitOfTree(folder: string): string {
   }
 }
 
-/** Puts the gate's repos on the first host that answers, and says which; undefined when none can take it. */
+/**
+ * Puts the gate's repos on the first host that answers, and says which; undefined when none can take it, or the gate
+ * has only a bat script: it runs here, as before a host note named its repo.
+ */
 export function borrowHost(gate: GateDef, s: StreamSettings, say: (line: string) => void = () => undefined): Host | undefined {
-  if (!mayBorrow(gate, s)) return undefined;
+  if (!mayBorrow(gate, s) || !runsInCloud(gate)) return undefined;
   const repos = reposOf(gate, s);
   for (const host of lenders(s.name, repos)) {
     try {

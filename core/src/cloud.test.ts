@@ -18,7 +18,7 @@ import { readNote, readText, setNoteProperties } from './vault.ts';
 
 const TESTING = path.join(import.meta.dirname, 'testing');
 const CLOUD_ACCOUNT = '222222222222';
-const ENV = ['WST_AWS', 'FAKE_AWS_STATE', 'FAKE_AWS_LOG', 'WST_SSH', 'FAKE_SSH_LOG', 'FAKE_CLOUD', 'WST_SSH_KEYGEN', 'WST_SSH_DIR', 'WST_CLOUD_POLL_MS', 'WST_CLOUD_QUIET', 'FAKE_SETUP_CODE', 'AWS_ACCESS_KEY_ID', 'AWS_PROFILE'];
+const ENV = ['WST_AWS', 'FAKE_AWS_STATE', 'FAKE_AWS_LOG', 'WST_SSH', 'FAKE_SSH_LOG', 'FAKE_CLOUD', 'WST_SSH_KEYGEN', 'WST_SSH_DIR', 'WST_CLOUD_POLL_MS', 'WST_CLOUD_QUIET', 'FAKE_SETUP_CODE', 'FAKE_AT_WORK','AWS_ACCESS_KEY_ID', 'AWS_PROFILE'];
 let w: World;
 let stateFile: string;
 let awsLog: string;
@@ -185,6 +185,20 @@ describe('wst cloudProvision', () => {
     expect(readNote(hostNotePath('cloud-1')).props).toMatchObject({ cap_usd: 150, spent_usd: 3.5, use: 'first' });
   });
 
+  it('never takes away a slot added to the note by hand, even when the host is a new machine', () => {
+    cloudProvision(args('--hosts', '1'));
+    const slots = 'knottyyoga=f, communityfinder=f, server_components=f';
+    setNoteProperties(hostNotePath('cloud-1'), { slots });
+    cloudProvision(args('--hosts', '1'));
+    expect(readNote(hostNotePath('cloud-1')).props.slots).toBe(slots);
+    changeState((s) => { s.accounts[CLOUD_ACCOUNT].instances = []; s.accounts[CLOUD_ACCOUNT].spotRequests = []; });   // Mason terminated it
+    setNoteProperties(hostNotePath('cloud-1'), { instance: 'i-gone' });
+    cloudProvision(args('--hosts', '1'));
+    const note = readNote(hostNotePath('cloud-1')).props;
+    expect(note.instance).toBe(account().instances[0].id);
+    expect(note.slots).toBe(slots);
+  });
+
   it('with more hosts asked for, starts only the missing ones', () => {
     cloudProvision(args('--hosts', '3'));
     fs.rmSync(awsLog);
@@ -339,10 +353,145 @@ describe('wst cloudSetup', () => {
   it('stops before the push when the install fails, and can be run again', () => {
     const { clone } = oneHost();
     process.env.FAKE_SETUP_CODE = '1';
-    expect(() => cloudSetup(args('--host', 'cloud-1'))).toThrow(/setup\.sh install failed \(exit 1\)/);
+    expect(() => cloudSetup(args('--host', 'cloud-1'))).toThrow(/setup\.sh install failed \(exit 1\)[^\n]*\n== progress of setup\.sh install$/);
     expect(sshCalls().some((c) => c.command.startsWith('git-receive-pack'))).toBe(false);
     expect(fs.readdirSync(clone)).toEqual(['.git']);
     expect(readNote(hostNotePath('cloud-1')).props.set_up).toBeNull();
+  });
+
+  /** The same host with a CommunityFinder repo (short name cf) in its note too, and its clone there when `made`. */
+  function withCommunityFinder(made: boolean): { cf: string; cfRepo: string } {
+    const cfRepo = path.join(w.root, 'communityfinder');
+    w.git(w.root, 'init', '--initial-branch=master', cfRepo);
+    w.commit(cfRepo, 'README.md', 'CommunityFinder\n', 'start');
+    fs.writeFileSync(path.join(w.vault, 'Repos', 'communityfinder.md'), `---\nfileClass: Repo\nproject: "[[Knotty]]"\nshort_name: cf\nfolder: ${JSON.stringify(cfRepo)}\nmain_branch: master\nslots: 2\n---\n# communityfinder\n`);
+    setNoteProperties(hostNotePath('cloud-1'), { slots: 'app=f, communityfinder=f' });
+    const cf = path.join(cloud, 'wst-cloud-1', 'wt', 'cf', 'f');
+    if (made) {
+      fs.mkdirSync(cf, { recursive: true });
+      w.git(cf, 'init', '-q', '--initial-branch=master');
+      w.git(cf, 'config', 'receive.denyCurrentBranch', 'updateInstead');
+    }
+    return { cf, cfRepo };
+  }
+  const setupCommands = (): string[] => sshCalls().map((c) => c.command).filter((c) => /setup\.sh (install|warm)|receive-pack/.test(c));
+
+  it('sets up a host with a slot of each app: one install, a push to each, and one warm-up naming both', () => {
+    oneHost();
+    const { cf, cfRepo } = withCommunityFinder(true);
+    cloudSetup(args('--host', 'cloud-1'));
+    const commands = setupCommands();
+    expect(commands[0]).toMatch(/setup\.sh install --slot 'wt\/ky\/f' --slot 'wt\/cf\/f' --repo 'repos\/server_components' /);
+    expect(commands.slice(1, 4)).toEqual(["git-receive-pack '/home/ubuntu/wt/ky/f'", "git-receive-pack '/home/ubuntu/wt/cf/f'", "git-receive-pack '/home/ubuntu/repos/server_components'"]);
+    expect(commands[4]).toBe("bash ~/wst-setup/setup.sh warm --slot 'wt/ky/f' --slot 'wt/cf/f'");
+    expect(w.git(cf, 'rev-parse', 'HEAD')).toBe(w.git(cfRepo, 'rev-parse', 'master'));
+  });
+
+  it('on a host already set up, adds only the slot it has not got, and leaves the one it has alone', () => {
+    const { clone } = oneHost();
+    cloudSetup(args('--host', 'cloud-1'));
+    const before = w.git(clone, 'rev-parse', 'HEAD');
+    w.commit(w.repo, 'greeting.txt', 'later\n', 'after the set-up');
+    const { cf, cfRepo } = withCommunityFinder(true);   // the install only logs here, so its clone is made for it: empty, as install leaves it
+    fs.rmSync(sshLog);
+    const out = cloudSetup(args('--host', 'cloud-1')).join('\n');
+    expect(setupCommands()).toEqual([
+      "bash ~/wst-setup/setup.sh install --slot 'wt/ky/f' --slot 'wt/cf/f' --repo 'repos/server_components' --git-name 'Kernel Test' --git-email 'kernel-test@example.com' --idle-minutes 30",
+      "git-receive-pack '/home/ubuntu/wt/cf/f'", "git-receive-pack '/home/ubuntu/repos/server_components'",
+      "bash ~/wst-setup/setup.sh warm --slot 'wt/cf/f'",
+    ]);
+    expect(out).toContain('already set up; adding wt/cf/f, and leaving wt/ky/f alone.');
+    expect(w.git(clone, 'rev-parse', 'HEAD')).toBe(before);
+    expect(w.git(cf, 'rev-parse', 'HEAD')).toBe(w.git(cfRepo, 'rev-parse', 'master'));
+
+    // Its warm-up didn't finish (the real setup.sh leaves this mark): the next run carries on with it alone.
+    fs.writeFileSync(path.join(cf, '.git', 'wst-not-warm'), '');
+    fs.rmSync(sshLog);
+    cloudSetup(args('--host', 'cloud-1'));
+    expect(setupCommands().at(-1)).toBe("bash ~/wst-setup/setup.sh warm --slot 'wt/cf/f'");
+  });
+
+  /** Slot wt/ky/f with master in it and wt/cf/f empty, on a host whose note has no set_up: a first set-up stopped between the two. */
+  function halfDone(): { cf: string; cfRepo: string } {
+    const { clone } = oneHost();
+    const both = withCommunityFinder(true);
+    w.git(w.repo, 'push', '-q', clone, 'master:master');
+    return both;
+  }
+
+  it('finishes a first set-up that stopped part-way for every slot, the ones already there too', () => {
+    const { cf, cfRepo } = halfDone();
+    expect(readNote(hostNotePath('cloud-1')).props.set_up).toBeNull();
+    const out = cloudSetup(args('--host', 'cloud-1')).join('\n');
+    expect(setupCommands().slice(1)).toEqual([
+      "git-receive-pack '/home/ubuntu/wt/ky/f'", "git-receive-pack '/home/ubuntu/wt/cf/f'", "git-receive-pack '/home/ubuntu/repos/server_components'",
+      "bash ~/wst-setup/setup.sh warm --slot 'wt/ky/f' --slot 'wt/cf/f'",
+    ]);
+    expect(out).not.toContain('already set up; adding');
+    expect(w.git(cf, 'rev-parse', 'HEAD')).toBe(w.git(cfRepo, 'rev-parse', 'master'));
+  });
+
+  it("in a console, shows the install's progress as it goes and still reads which slots it added", () => {
+    halfDone();
+    setNoteProperties(hostNotePath('cloud-1'), { set_up: '2026-12-22T15:15:54' });
+    const env = { ...process.env, ...w.env };
+    delete env.WST_CLOUD_QUIET;
+    const r = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', path.join(import.meta.dirname, 'wst.ts'), 'cloudSetup', '--host', 'cloud-1'], { encoding: 'utf8', env, windowsHide: true });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toContain('== progress of setup.sh install');
+    expect(r.stdout).toContain('already set up; adding wt/cf/f, and leaving wt/ky/f alone.');
+    // The install's own stdout is read, not shown; the warm-up's is shown.
+    expect(r.stdout).not.toContain('the stand-in ran: bash ~/wst-setup/setup.sh install');
+    expect(r.stdout).toContain("the stand-in ran: bash ~/wst-setup/setup.sh warm --slot 'wt/cf/f'");
+  });
+
+  it('run again with nothing missing, sends every command it sent the first time, and no other', () => {
+    oneHost();
+    cloudSetup(args('--host', 'cloud-1'));
+    const all = (): string[] => sshCalls().map((c) => c.command);
+    const first = all();
+    fs.rmSync(sshLog);
+    cloudSetup(args('--host', 'cloud-1'));
+    expect(all()).toEqual(first);
+  });
+
+  it('pushes and warms nothing for a slot put back while a stage is at work in the other', () => {
+    const { clone } = oneHost();
+    const { cf } = withCommunityFinder(true);
+    cloudSetup(args('--host', 'cloud-1'));
+    const note = hostNotePath('cloud-1');
+    setNoteProperties(note, { slots: 'app=f' });
+    setNoteProperties(note, { slots: 'app=f, communityfinder=f', set_up: '2026-12-22T15:15:54' });
+    const heads = (): string[] => [clone, cf].map((c) => w.git(c, 'rev-parse', 'master'));
+    const before = heads();
+    w.commit(w.repo, 'greeting.txt', 'later\n', 'after the set-up');
+    fs.rmSync(sshLog);
+    process.env.FAKE_AT_WORK = 'a claude process';
+    const out = cloudSetup(args('--host', 'cloud-1')).join('\n');
+    expect(setupCommands()).toHaveLength(1);
+    expect(setupCommands()[0]).toContain('setup.sh install ');
+    expect(out).toContain('already set up, with wt/ky/f, wt/cf/f there and warm: nothing to add. There is a claude process at work there, so nothing was changed.');
+    expect(out).not.toContain('installed (');
+    expect(heads()).toEqual(before);
+    expect(readNote(note).props.set_up).toBe('2026-12-22T15:15:54');
+
+    // A first set-up that never finished isn't called done.
+    setNoteProperties(note, { set_up: null });
+    expect(() => cloudSetup(args('--host', 'cloud-1'))).toThrow(/first set-up never finished, and a claude process is running there/);
+    expect(readNote(note).props.set_up).toBeNull();
+  });
+
+  it("says which of a slot's gates no host can run", () => {
+    oneHost();
+    withCommunityFinder(true);
+    const template = path.join(import.meta.dirname, '..', '..', 'vault', 'template', 'Repos', 'communityfinder.md');
+    const note = path.join(w.vault, 'Repos', 'communityfinder.md');
+    const text = readText(template).replace(/\r\n/g, '\n').replace(/^folder: .*$/m, `folder: ${JSON.stringify(path.join(w.root, 'communityfinder'))}`);
+    fs.writeFileSync(note, text);
+    expect(cloudSetup(args('--host', 'cloud-1')).filter((l) => /^Careful: cf/.test(l))).toEqual([]);
+    fs.writeFileSync(note, text.replace(/```sh\n[\s\S]*?```\n/g, ''));
+    expect(cloudSetup(args('--host', 'cloud-1')).filter((l) => /^Careful: cf/.test(l)).map((l) => l.split(',')[0]))
+      .toEqual(['Careful: cf-linux has only a bat script in communityfinder.md', 'Careful: cf-ui-linux has only a bat script in communityfinder.md']);
   });
 
   it('refuses a host without a note, and a name that is not a host', () => {
