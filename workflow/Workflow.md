@@ -236,13 +236,14 @@ One merge session merges several signed-off items of a repo, one after another, 
 | Batch resends | `batch_resends` | 1 | the stage goes on without that answer, and says so in its note |
 | An explore run | **Stages** | 3 USD, 80 turns (1.50 USD, 40 turns until 12/21/2026) | counts as the run's one attempt; the findings it recorded stand |
 | The turn rule's count *(OQ-43, Mason 12/21)*: 1 counts only started items that hold one of the repo's slots or whose next stage needs one and is pending; 0 counts every started item | `turn_counts_only_slot_users` | 1 | not a budget: the setting for **Finish before starting** (**Priority**) |
+| An item keeps its slot until For you *(Mason, 12/22: "why not just hold a machine until completion?")*: 1 keeps it from its build on, also while it waits for break it's triage or the design answer, whatever else waits; 0 gives it back at each batch, and to higher-priority work | `hold_slot_until_for_you` | 1 | not a budget: the setting for **Priority**'s *An item keeps its slot* |
 | The most items in one merge batch *(OQ-45, Mason 12/22; 8 from 12/22, "merge as many as possible together")*: one merge session merges up to this many signed-off items of a repo, runs the gates once, and pushes once; 1 merges every item alone | `merge_batch_size` | 8 | not a budget: the setting for **Merge batches** (**Pushing**) |
 
 `attempts`, `gate_runs`, `resumes` and `judge_sendbacks` start again at 0 with each new stage.
 
 ## The next stage at once
 
-Mason, 12/18: a stage waited a median 5 minutes for the dispatcher to start the next one, one in ten 18 minutes: 12 slot-hours that day. Each tick, before the dispatcher, the kernel starts an item's next stage itself (`chainStages`) when the dispatcher would have nothing to decide: the stage is `pending` and one of review, fix, breakit, breakit-fix, breakit-review, walkthrough or design-fix; the item holds its slot; its `not_before` has passed; it is built on its repo's main branch, so it can't need a restack; nothing in its `depends_on` is rejected or dropped; and no waiting item has a higher priority that its slot should go to (dispatcher.R7): one that could start now (what it depends on is built), could use that slot, and has no free slot of its own to start in. Not while paused, under the usage limit, or held for a new Claude Code version. A refusal (a turn, a budget) is left to the dispatcher, which records it as usual.
+Mason, 12/18: a stage waited a median 5 minutes for the dispatcher to start the next one, one in ten 18 minutes: 12 slot-hours that day. Each tick, before the dispatcher, the kernel starts an item's next stage itself (`chainStages`) when the dispatcher would have nothing to decide: the stage is `pending` and one of review, fix, breakit, breakit-fix, breakit-review, walkthrough or design-fix; the item holds its slot; its `not_before` has passed; it is built on its repo's main branch, so it can't need a restack; nothing in its `depends_on` is rejected or dropped; and, with `hold_slot_until_for_you` at 0, no waiting item has a higher priority that its slot should go to: one that could start now (what it depends on is built), could use that slot, and has no free slot of its own to start in. Not while paused, under the usage limit, or held for a new Claude Code version. A refusal (a turn, a budget) is left to the dispatcher, which records it as usual.
 
 ## Small items
 
@@ -357,6 +358,8 @@ The order the dispatcher picks in (D14):
 
 **Finish before starting:** a `queued` item isn't started while the items already started (`active` or `waiting-batch`) need every slot, whatever the order above says. A started item counts only while it holds one of the repo's slots or its next stage needs one and is pending, so one out for a batch or at a stage with no slot doesn't hold a new item back (OQ-43, 12/21; the **Budgets** row `turn_counts_only_slot_users`, 0 to count every started item); only a `1 Urgent` one may go first, and it waits for the urgent ones already started. An item that has waited on a batch for over an hour no longer counts: new ones start, so a batch that isn't coming never leaves the slots empty. A `1 Urgent` item between two stages (a batch out, or put back) has a slot kept for it: one that isn't urgent doesn't take the last free one, even to go on with its next stage. `dispatchAgent` refuses it ("waits its turn"): record that as its waiting reason.
 
+**An item keeps its slot until `For you`** (Mason, 12/22; the **Budgets** row `hold_slot_until_for_you`): from its build on, through its reviews and fixes, and while break it's triage or its design answer is out. Its next stage starts there at the next tick, on a build that's still warm. Given back at each batch, a new item took it within minutes, and the item then waited about an hour for another (12/21 and 12/22). It gives the slot back when its design fixes are in (nothing after them needs one), when it goes to Mason (`For you`, a decision, blocked), or with `wst release`. Other work, whatever its priority, takes the next slot that comes free; among items of one level, one already started goes before one that's queued.
+
 The build queue uses the same levels for gate jobs (**Build queue**, below).
 
 ## Build queue
@@ -427,7 +430,7 @@ Since 12/21/2026 (OQ-44): an item's stages may run on a cloud machine when every
 - no finding's replay is in its slot (nor in one of this machine's: a replay swaps the code and the database there);
 - the host answers, or `auto_start` lets the kernel start it. When it can't be started (AWS has no spot capacity, say), the item goes to the next free slot, and that host is passed over for 10 minutes.
 
-An item keeps its slot for its next stage. The merge always runs here, in the merges' slot.
+An item keeps its slot until `For you` (**Priority**). The merge always runs here, in the merges' slot.
 
 **The map.** Each folder here has its place on the host: the vault's parent is `<root>/Obsidian`, the state folder `<root>/wst-state`, `wt` is `<root>/wt`, and `workstation_tools` is `<root>/workstation_tools`. Prompts, arguments, `stream.json` and gate scripts are filled with the host's paths (`{tools}` among them); what comes back is mapped again.
 

@@ -129,6 +129,22 @@ describe('Markdown Obsidian can show (common.R19)', () => {
   });
 });
 
+/** Runs `use` with one of Workflow.md's 1-or-0 settings at 0, in a copy of the workflow folder. */
+async function withSettingOff(name: string, use: () => void | Promise<void>): Promise<void> {
+  const dir = path.join(w.root, 'workflow');
+  fs.cpSync(workflowDir(), dir, { recursive: true });
+  const file = path.join(dir, 'Workflow.md');
+  const text = fs.readFileSync(file, 'utf8');
+  expect(text).toContain(`| \`${name}\` | 1 |`);
+  fs.writeFileSync(file, text.replace(`| \`${name}\` | 1 |`, `| \`${name}\` | 0 |`));
+  process.env.WST_WORKFLOW_DIR = dir;
+  try {
+    await use();
+  } finally {
+    delete process.env.WST_WORKFLOW_DIR;
+  }
+}
+
 describe('dispatchAgent and claims', () => {
   it('claims a slot and the hot files, names the branch, and records the stage start', () => {
     task('Beta 1', '--hot-files', 'main.cpp');
@@ -198,19 +214,8 @@ describe('dispatchAgent and claims', () => {
     expect(() => dispatchAgent(args('A3'))).toThrow(/A3 waits its turn: A1 and A2 started first/);
   });
 
-  it("with the turn rule's count set to 0, keeps a slot for a started item that waits for a batch (the pilot, 12/15)", () => {
-    const dir = path.join(w.root, 'workflow');
-    fs.cpSync(workflowDir(), dir, { recursive: true });
-    const file = path.join(dir, 'Workflow.md');
-    const text = fs.readFileSync(file, 'utf8');
-    expect(text).toMatch(/\| `turn_counts_only_slot_users` \| 1 \|/);
-    fs.writeFileSync(file, text.replace('| `turn_counts_only_slot_users` | 1 |', '| `turn_counts_only_slot_users` | 0 |'));
-    process.env.WST_WORKFLOW_DIR = dir;
-    try {
-      keepsTheSlotForABatch();
-    } finally {
-      delete process.env.WST_WORKFLOW_DIR;
-    }
+  it("with the turn rule's count set to 0, keeps a slot for a started item that waits for a batch (the pilot, 12/15)", async () => {
+    await withSettingOff('turn_counts_only_slot_users', () => keepsTheSlotForABatch());
   });
 
   function keepsTheSlotForABatch(): void {
@@ -1544,6 +1549,25 @@ describe('the Stop hook', () => {
 });
 
 describe('the next stage at once (Mason, 12/18)', () => {
+  it('goes on in its slot whatever waits: a started item keeps it until For you (Mason, 12/22)', async () => {
+    const { chainable } = await import('./tick.ts');
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'design-fix', stage_state: 'pending', slot: 'a', holds: ['slot:a'], base: 'master', priority: '5 Someday' }, 'Active');
+    writeItemNote(w, 'Beta 3', { status: 'active', stage: 'build', stage_state: 'running', slot: 'b', holds: ['slot:b'], base: 'master' }, 'Active');
+    writeItemNote(w, 'Beta 2', { status: 'queued', priority: '1 Urgent' });
+    expect(chainable(listItems()).map((i) => i.name)).toEqual(['Beta 1']);
+  });
+
+  it('keeps the slot while a batch is out, and gives it back for good once the design fixes are in', async () => {
+    const { keepsItsSlot } = await import('./closers.ts');
+    expect(keepsItsSlot({ status: 'waiting-batch', stage: 'breakit', stage_state: 'done' })).toBe(true);
+    expect(keepsItsSlot({ status: 'waiting-batch', stage: 'design', stage_state: 'done' })).toBe(true);
+    expect(keepsItsSlot({ status: 'waiting-batch', stage: 'design', stage_state: 'done', design_fix_rounds: 1 })).toBe(false);
+    expect(keepsItsSlot({ status: 'active', stage: 'review', stage_state: 'pending' })).toBe(true);
+    expect(keepsItsSlot({ status: 'active', stage: 'ci', stage_state: 'pending' })).toBe(false);
+    for (const status of ['for-you', 'blocked', 'waiting-decision', 'option-ready']) expect(keepsItsSlot({ status, stage: 'build', stage_state: 'pending' })).toBe(false);
+    await withSettingOff('hold_slot_until_for_you', () => expect(keepsItsSlot({ status: 'waiting-batch', stage: 'breakit', stage_state: 'done' })).toBe(false));
+  });
+
   it("starts the pending stage of an item in its own slot, with what's already known in its run", async () => {
     const { chainable, chainStages } = await import('./tick.ts');
     task('Beta 1');
@@ -1562,7 +1586,7 @@ describe('the next stage at once (Mason, 12/18)', () => {
     expect(chainable(listItems())).toEqual([]);
   });
 
-  it('leaves to the dispatcher one built on another branch, one not yet due, and one whose slot higher-priority work waits for', async () => {
+  it('leaves to the dispatcher one built on another branch, one not yet due, and, with the slots not held, one whose slot higher-priority work waits for', async () => withSettingOff('hold_slot_until_for_you', async () => {
     const { chainable } = await import('./tick.ts');
     const pending = { status: 'active', stage: 'walkthrough', stage_state: 'pending', slot: 'a', holds: ['slot:a'], base: 'master' };
     writeItemNote(w, 'Beta 1', pending, 'Active');
@@ -1580,9 +1604,9 @@ describe('the next stage at once (Mason, 12/18)', () => {
     expect(chainable(listItems())).toEqual([]);
     writeItemNote(w, 'Beta 2', { status: 'queued', priority: '4 Low' });
     expect(chainable(listItems()).map((i) => i.name)).toEqual(['Beta 1']);
-  });
+  }));
 
-  it("isn't held back by higher-priority work that can't start yet, or that has a free slot of its own (12/22)", async () => {
+  it("with the slots not held, isn't held back by higher-priority work that can't start yet, or that has a free slot of its own (12/22)", async () => withSettingOff('hold_slot_until_for_you', async () => {
     const { chainable } = await import('./tick.ts');
     const names = (): string[] => chainable(listItems()).map((i) => i.name);
     writeItemNote(w, 'Beta 1', { status: 'active', stage: 'walkthrough', stage_state: 'pending', slot: 'a', holds: ['slot:a'], base: 'master', priority: '3 Normal' }, 'Active');
@@ -1599,5 +1623,5 @@ describe('the next stage at once (Mason, 12/18)', () => {
     expect(names()).toEqual(['Beta 1']);
     writeItemNote(w, 'Beta 4', { status: 'queued', priority: '1 Urgent' });
     expect(names()).toEqual([]);
-  });
+  }));
 });

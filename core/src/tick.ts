@@ -14,7 +14,7 @@ import { addMasterListLine } from '../../nightly/work-item.mts';
 import { collectBatches, releaseHeld, sendDue } from './batch.ts';
 import { checkupsTurn, maybeCheckup } from './checkup.ts';
 import { creditSettings, mayStart, writeCreditStatus } from './credit.ts';
-import { loadWorkflow } from './definitions.ts';
+import { budget, loadWorkflow } from './definitions.ts';
 import { loadGates } from './gatedefs.ts';
 import { isAncestor, revParse } from './git.ts';
 import { comparisonFor, FINISHED, getItem, getProject, getRepo, list, listItems, num, openTweaks, prop, readStatus, slotPlace, waitsTooLong, writeStatus } from './items.ts';
@@ -495,6 +495,7 @@ export function chainable(items: Item[], at: Date = now()): Item[] {
   const waiting = items.filter((i) => prop(i, 'status') === 'queued' || (prop(i, 'status') === 'active' && prop(i, 'stage_state') === 'pending' && !prop(i, 'slot')));
   const hosts = loadHosts();
   const startable = waiting.filter((o) => !waitsToBeBuiltOn(o, items));
+  const holdsUntilForYou = budget(loadWorkflow(), 'hold_slot_until_for_you') === 1;
   const slotGoesToAnother = (i: Item): boolean => {
     const higher = startable.filter((o) => o.name !== i.name && rank(o) < rank(i) && couldUseSlot(o, prop(i, 'slot'), hosts));
     return higher.some((o) => freeSlotsFor(o, items, hosts).length < higher.length);
@@ -506,7 +507,8 @@ export function chainable(items: Item[], at: Date = now()): Item[] {
     if (prop(i, 'base') && prop(i, 'base') !== getRepo(linkTarget(i.props.repo)).main) return false;
     const deps = list(i, 'depends_on').map(linkTarget).map((d) => items.find((x) => x.name === d));
     if (deps.some((d) => d && ['rejected', 'dropped'].includes(prop(d, 'status')))) return false;
-    return !slotGoesToAnother(i);
+    // A started item keeps its slot until For you, whatever waits (Mason, 12/22); the setting's 0 lets a higher one have it.
+    return holdsUntilForYou || !slotGoesToAnother(i);
   });
 }
 

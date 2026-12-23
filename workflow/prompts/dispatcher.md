@@ -54,18 +54,18 @@ Pass the base with `--base <branch>`; the kernel records the commit. *(check: ke
 
 **dispatcher.R6 Priority** (`Workflow.md` § Priority). Order the candidates by:
 1. **effective priority:** the item's own level, or its project's when it has none; then raised to the highest effective priority of any unfinished item that depends on it, directly or through others, repeated until nothing changes (a honuware item needed by a High Knotty Yoga item is High);
-2. its project's priority; 3. its project's rank; 4. an item already holding a slot first; 5. its place in `Work items.md`; 6. `queued`, oldest first.
+2. an item already started (`active`) before one that's `queued`; 3. its project's priority; 4. its project's rank; 5. an item already holding a slot first; 6. its place in `Work items.md`; 7. `queued`, oldest first.
 *(check: judge C4; scenario 12)*
 
 **dispatcher.R7 Filling the slots** (D14):
 - stages that need no slot (`ci`, `compare`, `choose`) start whenever they're due;
 - the free slots are those no running stage holds; go down the ordered candidates with `wst dispatchAgent <item> --stage <stage> [--slot <s>]`. An item already holding a slot continues in it;
 - **try every candidate R4 makes ready, in R6's order,** also one you expect to be refused (a hot-file clash, no slot left): the kernel's refusal, not your guess, **is that item's reason.** Then go on to the next candidate;
-- **at a stage boundary, a lower-priority item gives its slot to higher-priority work** that's ready and couldn't otherwise start: `wst release <item>` (its next stage waits, `pending`), then start the higher one. Nothing is stopped mid-stage;
+- **a started item keeps its slot until `For you`** (Mason, 12/22), also while it waits for a batch: never `wst release` one to make room, whatever the priority of what waits. Higher-priority work takes the next slot that comes free;
 - an item waiting for Mason holds no slot.
 *(check: command C2; judge C4)*
 
-**dispatcher.R8 Every item you don't start gets a reason:** `wst recordDecision --item <item> --waiting "<reason>"`, in the words used above ("waits for a slot", "clashes with Beta 12.4a: both change create_database.cpp", "waits for Beta 12.4a to build", "gave its slot to higher-priority work; review next"). The `Queue` view lists them. *(check: command C1)*
+**dispatcher.R8 Every item you don't start gets a reason:** `wst recordDecision --item <item> --waiting "<reason>"`, in the words used above ("waits for a slot", "clashes with Beta 12.4a: both change create_database.cpp", "waits for Beta 12.4a to build"). The `Queue` view lists them. *(check: command C1)*
 
 **dispatcher.R9 Change nothing yourself:** no notes, no code, no git writes except R1's rename. *(check: settings `observer`; trace, must not: C5)*
 

@@ -393,6 +393,16 @@ function refuse(name: string, closer: string, v: Validation): string[] {
   throw new Refusal([`${closer} refused (${outcome}). Unmet:`, ...unmet.map((u) => `- ${u}`), outcome === 'blocked' ? `${name} is blocked; Mason has been told.` : 'Meet them, then call it again.'].join('\n'));
 }
 
+/**
+ * Whether an item keeps its slot after a move. Out for break it's triage or the design answer, it does (Mason, 12/22):
+ * given back, a new item took it within minutes and the item then waited about an hour for another, and built there
+ * from cold. Once its design fixes are in, nothing before For you needs one.
+ */
+export function keepsItsSlot(values: Record<string, PropertyValue>, workflow = loadWorkflow()): boolean {
+  if (values.status === 'waiting-batch') return budget(workflow, 'hold_slot_until_for_you') === 1 && !Number(values.design_fix_rounds ?? 0);
+  return values.status === 'active' && !!workflow.stages.get(String(values.stage))?.needsSlot && values.stage_state === 'pending';
+}
+
 /** Writes a move: the section it carries, the values, the slot, the stage budgets, and what Mason is told. */
 function apply(item: Item, move: Move): string[] {
   let current = item;
@@ -408,8 +418,7 @@ function apply(item: Item, move: Move): string[] {
   const values: Record<string, PropertyValue> = { ...move.values };
   const status = String(values.status ?? prop(current, 'status'));
   const nextStage = String(values.stage ?? prop(current, 'stage'));
-  const stageDef = loadWorkflow().stages.get(nextStage);
-  const keepsSlot = status === 'active' && !!stageDef?.needsSlot && values.stage_state === 'pending';
+  const keepsSlot = keepsItsSlot({ ...values, status, stage: nextStage });
   let problem = '';
   if (!keepsSlot && prop(current, 'slot')) {
     const released = releaseSlot(current);

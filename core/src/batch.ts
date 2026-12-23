@@ -19,13 +19,13 @@ import { addSpend, creditSettings, creditView, mayStart } from './credit.ts';
 import { budget, loadWorkflow } from './definitions.ts';
 import { itemSlug, getFinding, getItem, getRepo, list, listFindings, listItems, num, prop, readStatus, SLOT_LETTERS, slotPlace, writeStatus } from './items.ts';
 import type { Item } from './items.ts';
-import { appendJsonl, parseArgs, Refusal, STAGE_BUDGETS, tell, writeItem, writeNoteBody } from './kernel.ts';
+import { appendJsonl, parseArgs, Refusal, releaseSlot, STAGE_BUDGETS, tell, writeItem, writeNoteBody } from './kernel.ts';
 import type { TransitionKey } from './transitions.ts';
 import type { Args } from './kernel.ts';
 import { overHours, overHoursLine } from './hours.ts';
 import { runsDir, displayTime, localStamp, now, stateDir, toolsDir, workflowDir, workVault } from './paths.ts';
 import { replaysDir } from './replays.ts';
-import { cloudSlotRefusal, mergeSlot, recordDecision } from './state.ts';
+import { blockItem, cloudSlotRefusal, mergeSlot, recordDecision } from './state.ts';
 import { loadHosts } from './hosts.ts';
 import { replayingInSlot } from './replays.ts';
 import { createTask, madeTonight, nightOf, writeFinding } from './tasks.ts';
@@ -1213,7 +1213,19 @@ function moveOn(item: Item, values: Record<string, PropertyValue>, key: Transiti
   const next: Record<string, PropertyValue> = { batches: keep, ...values };
   if (values.status !== 'waiting-batch') Object.assign(next, { waiting: '', waiting_since: '' });
   if (values.stage !== undefined && values.stage !== prop(item, 'stage')) Object.assign(next, STAGE_BUDGETS);
+  // It kept its slot while it waited (closers.ts apply); with Mason, it needs none.
+  let problem = '';
+  if (values.status === 'for-you' && prop(item, 'slot')) {
+    const released = releaseSlot(item);
+    problem = released.problem;
+    Object.assign(next, released.values);
+  }
   let written = writeItem(item, next);
+  if (problem) {
+    blockItem(written, problem);
+    lines.push(`${item.name} is blocked: ${problem}`);
+    return;
+  }
   const variant = key === 'nextCheckForYou' && list(written, 'skipped_checks').includes('design') && String(readStatus().credit_state) === 'spent' ? 1 : 0;
   const notice = tell(written, key, {}, `${key}:${prop(written, 'run')}`, variant);
   if (notice) written = writeItem(written, { notified: [...list(written, 'notified'), notice] });

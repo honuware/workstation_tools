@@ -314,6 +314,22 @@ describe('a design stage waiting on batches', () => {
     expect(getItem(ITEM).props).toMatchObject({ status: 'active', stage: 'design-fix', stage_state: 'pending' });
   });
 
+  it('keeps the slot it waited in for its design fixes, and gives it back at For you (Mason, 12/22)', async () => {
+    const answered = async (text: string, from: number): Promise<Item> => {
+      waitingForDesign({ slot: 'a', holds: ['slot:a'] });
+      await collectBatches(later(from));
+      await sendDue(later(from + 1));
+      const design = allRecords().filter((r) => r.purpose === 'design' && r.state === 'open').at(-1)!;
+      answer(design.id, text);
+      await collectBatches(later(from + 15));
+      return getItem(ITEM);
+    };
+    expect((await answered('DEFECT: DR1 | A1 | 390 | The card runs off the right edge.\n', 1)).props).toMatchObject({ stage: 'design-fix', slot: 'a', holds: ['slot:a'] });
+    const done = await answered('CLEAN: Nothing in the changed step breaks a rule.\n', 60);
+    expect(done.props.status).toBe('for-you');
+    expect([prop(done, 'slot'), list(done, 'holds')]).toEqual(['', []]);
+  });
+
   it('resends a batch not back in 24 hours once, then goes on without it and says so', async () => {
     const item = waitingForDesign();
     const first = (await sendBatch('screenshots', ITEM, screenshotPlan(item, 0), AT)).record!;
