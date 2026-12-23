@@ -898,6 +898,10 @@ export function recordDecision(args: Args): string[] {
       // "waits for Mason (review)" (12/21). Try the merge; the kernel's refusal is the reason.
       if (prop(item, 'status') === 'for-you' && asBool(item.props.signed_off) && !openTweaks(item).length && /^waits for mason\b/i.test(flag(args, 'waiting')))
         throw new Refusal(`${name} is signed off with no open tweaks: it waits for its merge, not for Mason. Dispatch it with --stage merge, and record the kernel's refusal if it gives one (dispatcher.R4).`);
+      // Put back while a dispatcher worked from an older list: Helpdesk U, put back at 7:34 PM, was recorded as "blocked: waits
+      // for Mason" five minutes later (12/22), which the next dispatcher can take for its state (clearPutBack).
+      if (prop(item, 'status') === 'active' && prop(item, 'stage_state') === 'pending' && /^(blocked|waits for mason)\b/i.test(flag(args, 'waiting')))
+        throw new Refusal(`${name} isn't blocked any more: it's active, and its ${prop(item, 'stage')} is pending. Dispatch it, and record the kernel's refusal if it gives one.`);
       // The same wait keeps its start, and so does a wait on a batch however it's worded: the hour it may hold others up runs from there.
       const same = prop(item, 'waiting_since') && (prop(item, 'waiting') === flag(args, 'waiting') || prop(item, 'status') === 'waiting-batch');
       writeItem(item, { waiting: flag(args, 'waiting'), waiting_since: same ? prop(item, 'waiting_since') : localStamp() });

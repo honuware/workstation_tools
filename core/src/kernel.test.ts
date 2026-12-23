@@ -710,6 +710,18 @@ describe('two items in one plan doc (12.4a and 12.4f)', () => {
     expect(doc()).toEqual([]);
   });
 
+  it("doesn't record an item that was put back as still blocked (Helpdesk U, 12/22)", () => {
+    task('Beta 1');
+    const set = (values: Record<string, string>): void => fs.writeFileSync(item('Beta 1').path, setProperties(item('Beta 1').text, values));
+    const say = (reason: string): string[] => recordDecision(args('--item', 'Beta 1', '--waiting', reason));
+    set({ status: 'blocked', stage: 'build', stage_state: 'pending' });
+    expect(say('blocked: waits for Mason')[0]).toMatch(/waits for Mason/);
+    set({ status: 'active', waiting: '' });
+    for (const reason of ['blocked: waits for Mason', 'waits for Mason']) expect(() => say(reason)).toThrow(/isn't blocked any more/);
+    expect(item('Beta 1').props.waiting || '').toBe('');
+    expect(say('waits for a slot')[0]).toMatch(/waits for a slot/);
+  });
+
   it('tells a shell command that only prints from one that could write', () => {
     for (const c of ['cat "a b.md"', "awk '/^## U/{p=1;print;next} p' x.md | head -40", 'D="a b.md"; stat -c \'%y %n\' "$D"; sed -n 5,9p "$D" | cut -c1-600', 'cd /x && grep -n "a > b" x.md 2>/dev/null', 'diff a.md b.md 2>&1; date']) expect(onlyReads(c), c).toBe(true);
     for (const c of ['cat a.md > x.md', 'cat a.md >> x.md', 'cat a 2>x.md', 'cat a >/dev/nullx', "cat > x.py <<'E'\nx.md\nE", 'sed -i 5d x.md', 'sed -n -i 5p x.md', 'sed -n 5p x.md -i', "sed -n 'w x.md' a", 'cat a | tee x.md', 'cat a\npython3 fix.py x.md', 'cat a & rm x.md', 'echo $(rm x.md)', 'echo "$(rm x.md)"', 'echo `rm x.md`', "awk '{print > \"x.md\"}' a", "awk 'BEGIN{system(\"rm x.md\")}'", "awk -i inplace '{print}' x.md", 'awk -f x.awk x.md', "# it's\nrm x.md # '", "echo $'\\'' ; rm x.md #'", 'X=1 rm x.md', "echo 'x.md", 'sort -o x.md a', 'cp a x.md']) expect(onlyReads(c), c).toBe(false);
