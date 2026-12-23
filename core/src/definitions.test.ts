@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { CLOUD_LETTERS } from './cloud.ts';
 import { budget, checkWrite, loadGuardRules, loadState, loadWorkflow } from './definitions.ts';
 import { checkWorkflowRules } from './rules.ts';
 import { CHECKS, DEFERRED_CHECKS } from './checks.ts';
@@ -117,5 +118,16 @@ describe('the rule test', () => {
     expect(problems).toMatch(/`wst check sparkle`, which doesn't exist/);
     expect(problems).toMatch(/C3 isn't in the grammar/);
     expect(problems).toMatch(/C4 runs `rm`; a criterion runs git or wst only/);
+  });
+});
+
+describe('state.md', () => {
+  it("allows every slot letter: this machine's, the merges' and each cloud host's", () => {
+    const { item } = loadState();
+    // 12/22/2026: the list stopped at j, so cloud-6 to cloud-8 were refused every item.
+    for (const slot of ['a', 'b', 'c', 'd', 'e', ...CLOUD_LETTERS]) {
+      expect(() => checkWrite(item, { slot }, 'kernel', new Set())).not.toThrow();
+    }
+    expect(() => checkWrite(item, { slot: 'z' }, 'kernel', new Set())).toThrow(/isn't allowed/);
   });
 });
