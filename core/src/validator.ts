@@ -492,8 +492,9 @@ function noteProblems(item: Item, run: string, stage: string, doc: string, phase
  * True when the session's own record shows it never named the plan doc outside a read: what changed in the doc
  * meanwhile is someone else's, and D5 holds the stage to its own changes. VAMP 12's break-it fix never opened
  * Feature parity with VAMP, Mason's own session added a set-up step to section 6b.6 while it ran, and its closer
- * was refused for that (12/21). Any other call that names the doc (an edit, a shell command, a script written
- * out), or no record at all, keeps the check.
+ * was refused for that (12/21). A shell command that only prints is a read too (onlyReads: Helpdesk U's build read
+ * its phase with `cat` and `awk`, and was refused for two boxes Mason ticked, 12/22). Any other call that names the
+ * doc (an edit, any other shell command, a script written out), or no record at all, keeps the check.
  */
 export function leftDocAlone(run: string, doc: string): boolean {
   const record = path.join(run, 'session.jsonl');
@@ -501,7 +502,59 @@ export function leftDocAlone(run: string, doc: string): boolean {
   const name = path.basename(doc).replace(/\.md$/i, '').toLowerCase();
   if (!name) return false;
   const READS = new Set(['Read', 'Grep', 'Glob']);
-  return !toolCalls(readText(record)).some((c) => !c.refused && !READS.has(c.name) && JSON.stringify(c.input).toLowerCase().includes(name));
+  return !toolCalls(readText(record)).some((c) => !c.refused && !READS.has(c.name) && !(c.name === 'Bash' && onlyReads(String(c.input.command ?? ''))) && JSON.stringify(c.input).toLowerCase().includes(name));
+}
+
+/** Programs that can't write a file without a redirect, whatever their options (so not sort, find, tee or git). */
+const PRINTS = new Set(['cat', 'head', 'tail', 'grep', 'wc', 'stat', 'ls', 'diff', 'cut', 'cd', 'echo', 'date']);
+
+/**
+ * True when every part of a Bash command only prints: a program in PRINTS, `sed -n` printing lines by number, awk
+ * with one quoted program that writes and runs nothing, or a plain `NAME=value`. Anything it can't tell (a redirect
+ * to a file, a substitution, a subshell, a comment, another program) is false.
+ */
+export function onlyReads(command: string): boolean {
+  const parts: string[][] = [[]];
+  let word: string | null = null;
+  const endWord = (): void => {
+    if (word !== null) parts[parts.length - 1].push(word);
+    word = null;
+  };
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i];
+    if (c === "'") {
+      const end = command.indexOf("'", i + 1);
+      if (end < 0) return false;
+      word = (word ?? '') + command.slice(i + 1, end);
+      i = end;
+    } else if (c === '"') {
+      const m = command.slice(i).match(/^"((?:[^"\\`$]|\\[^]|\$(?!\())*)"/);
+      if (!m) return false;
+      word = (word ?? '') + m[1];
+      i += m[0].length - 1;
+    } else if (c === '\\') {
+      word = (word ?? '') + (command[++i] ?? '');
+    } else if (c === '>' && (word === null || /^[12]$/.test(word)) && /^>(?:\s?\/dev\/null|&[12])(?=[\s;|&]|$)/.test(command.slice(i))) {
+      word = null;
+      i += command.slice(i).match(/^>(?:\s?\/dev\/null|&[12])/)![0].length - 1;
+    } else if (/[<>`(){}#]/.test(c) || (c === '$' && /['"(]/.test(command[i + 1] ?? ''))) {
+      return false;
+    } else if (/[;|&\n]/.test(c)) {
+      endWord();
+      parts.push([]);
+    } else if (/\s/.test(c)) {
+      endWord();
+    } else {
+      word = (word ?? '') + c;
+    }
+  }
+  endWord();
+  return parts.filter((p) => p.length).every(([program, ...rest]) => {
+    if (PRINTS.has(program)) return true;
+    if (program === 'sed') return rest[0] === '-n' && /^\d+(,(\d+|\$))?p$/.test(rest[1] ?? '') && !rest.slice(2).some((a) => a.startsWith('-'));
+    if (program === 'awk') return !/^-|[>|@]|system|getline/.test(rest[0] ?? '-') && !rest.slice(1).some((a) => a.startsWith('-'));
+    return !rest.length && /^[A-Za-z_]\w*=/.test(program);
+  });
 }
 
 /**

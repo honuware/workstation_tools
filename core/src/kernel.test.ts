@@ -12,7 +12,7 @@ import { loadWorkflow } from './definitions.ts';
 import { buildPrompt } from './sessions.ts';
 import { checkTurn, clearPutBack, claim, dispatchAgent, escalateToHuman, freeSlotsFor, getGateResults, machineStatus, makeSlot, nextTime, planStage, recordDecision, settleLineEndings, sessionEnded } from './state.ts';
 import { blockNotice, folderFor, tickFingerprint } from './tick.ts';
-import { ownershipProblems, phasesBuiltMeanwhile, stageContext, stageMarkdown, validate } from './validator.ts';
+import { onlyReads, ownershipProblems, phasesBuiltMeanwhile, stageContext, stageMarkdown, validate } from './validator.ts';
 import { createTask, nightOf, recordFinding, routeOf, withdrawFinding } from './tasks.ts';
 import { recordDocEdit } from './doc-edits.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
@@ -699,6 +699,14 @@ describe('two items in one plan doc (12.4a and 12.4f)', () => {
     expect(doc()[0]).toMatch(/outside phase 7\.9/);
     record(call('Bash', { command: `sed -i s/a/b/ "${name.toUpperCase()}"` }));
     expect(doc()[0]).toMatch(/outside phase 7\.9/);
+    // A shell command that only prints it is a read (Helpdesk U, 12/22).
+    record(call('Bash', { command: `cat "a note.md"; awk '/^#+ .*7.9/{p=1;print;next} p&&/^#+ /{exit} p' "${w.doc}"` }));
+    expect(doc()).toEqual([]);
+  });
+
+  it('tells a shell command that only prints from one that could write', () => {
+    for (const c of ['cat "a b.md"', "awk '/^## U/{p=1;print;next} p' x.md | head -40", 'D="a b.md"; stat -c \'%y %n\' "$D"; sed -n 5,9p "$D" | cut -c1-600', 'cd /x && grep -n "a > b" x.md 2>/dev/null', 'diff a.md b.md 2>&1; date']) expect(onlyReads(c), c).toBe(true);
+    for (const c of ['cat a.md > x.md', 'cat a.md >> x.md', 'cat a 2>x.md', 'cat a >/dev/nullx', "cat > x.py <<'E'\nx.md\nE", 'sed -i 5d x.md', 'sed -n -i 5p x.md', 'sed -n 5p x.md -i', "sed -n 'w x.md' a", 'cat a | tee x.md', 'cat a\npython3 fix.py x.md', 'cat a & rm x.md', 'echo $(rm x.md)', 'echo "$(rm x.md)"', 'echo `rm x.md`', "awk '{print > \"x.md\"}' a", "awk 'BEGIN{system(\"rm x.md\")}'", "awk -i inplace '{print}' x.md", 'awk -f x.awk x.md', "# it's\nrm x.md # '", "echo $'\\'' ; rm x.md #'", 'X=1 rm x.md', "echo 'x.md", 'sort -o x.md a', 'cp a x.md']) expect(onlyReads(c), c).toBe(false);
   });
 
   it("takes Mason's recorded edit outside the phase as not the stage's, and still holds the stage to its phase (VAMP 13, 12/21)", () => {
