@@ -35,7 +35,7 @@ import type { SafetyHold } from './safetygate.ts';
 import { fileIssues } from './filed.ts';
 import { carryStrayBranches } from './carry.ts';
 import { replayingIn } from './replays.ts';
-import { clearPutBack, CO_DEV_REPO, dispatchAgent, machineStatus, mergeSlot, sessionEnded, couldUseSlot, freeSlotsFor, hotClaims, listTasksJson, waitsToBeBuiltOn } from './state.ts';
+import { cantUseSlotSoon, clearPutBack, CO_DEV_REPO, dispatchAgent, machineStatus, mergeSlot, sessionEnded, couldUseSlot, freeSlotsFor, hotClaims, listTasksJson, waitsToBeBuiltOn } from './state.ts';
 import { createTask } from './tasks.ts';
 import { asBool, asList, asString, getSection, linkTarget, ownerAlive, readNote, readText, selfStarted, withLock, writeText } from './vault.ts';
 
@@ -84,8 +84,8 @@ export function tickFingerprint(at: Date = now()): string {
       return '';
     }
   }).filter(Boolean).sort();
-  // Once an item has waited on a batch too long, the new ones it held back may start (checkTurn).
-  const letBy = items.filter((i) => waitsTooLong(i, at)).map((i) => i.name).sort();
+  // Once an item has waited on a batch too long, or can't use a slot soon, the new ones it held back may start (checkTurn).
+  const letBy = items.filter((i) => waitsTooLong(i, at) || cantUseSlotSoon(i, items, at)).map((i) => i.name).sort();
   // A merge refused while a replay ran in the merges' slot is tried again once it's done.
   const replaying = items.some((i) => prop(i, 'status') === 'for-you' && asBool(i.props.signed_off) && mergeSlotReplaying(i));
   const kernel = hash({ wanting, ended, notBefore, bases, ...(replaying ? { replaying } : {}), ...(letBy.length ? { letBy } : {}), paused: machine.paused, limit: !!machine.usage_limit });

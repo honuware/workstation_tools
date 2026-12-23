@@ -10,7 +10,7 @@ import { git, gitOut, isAncestor, revParse } from './git.ts';
 import { itemHistory } from './history.ts';
 import {
   comparisonFor, FINISHED, getItem, getProject, getRepo, itemSlug, list, listItems, listProjects, listRepos, num, openTweaks, prop, readStatus, signedOff, slotPlace, writeStatus,
-  waitsTooLong,
+  BATCH_TURN_MS, waitsTooLong,
 } from './items.ts';
 import { readHeld } from './notify.ts';
 import type { Item, Repo } from './items.ts';
@@ -272,6 +272,25 @@ export const waitsToBeBuiltOn = (i: Item, items: Item[]): boolean => list(i, 'de
   return depRepo !== CO_DEV_REPO || prop(dep, 'status') !== 'for-you' || !prop(dep, 'branch');
 });
 
+/**
+ * A started item between two stages that isn't about to want a slot: its next stage isn't due for over an hour, or it
+ * has waited over an hour for a hot file another item still holds. On 12/23 VAMP 20, not due until the next day, and
+ * VAMP 17, nine hours behind a hot file, kept every new item out of the repos with two slots while one was free.
+ */
+export function cantUseSlotSoon(i: Item, items: Item[], at: Date): boolean {
+  if (prop(i, 'status') !== 'active' || prop(i, 'stage_state') !== 'pending' || holds(i).some((c) => c.startsWith('slot:'))) return false;
+  const due = prop(i, 'not_before');
+  if (due && new Date(due).getTime() - at.getTime() >= BATCH_TURN_MS) return true;
+  if (!(at.getTime() - new Date(prop(i, 'waiting_since')).getTime() >= BATCH_TURN_MS)) return false;
+  try {
+    hotClaims(i, getRepo(linkTarget(i.props.repo)), items);
+    return false;
+  } catch (e) {
+    if (e instanceof Refusal) return true;
+    throw e;
+  }
+}
+
 /** The slots an item could start in now: its repo's on this machine, then its cloud slots (a co-dev item's, on hosts with one for the library too), less any another item holds. */
 export function freeSlotsFor(item: Item, items: Item[], hosts = loadHosts()): string[] {
   const repo = getRepo(linkTarget(item.props.repo));
@@ -326,7 +345,7 @@ export function checkTurn(item: Item, repo: Repo, items: Item[], cloud: string[]
   const wantsSlot = (i: Item): boolean => holds(i).some((c) => c.startsWith('slot:') && letters.includes(c.slice(5)))
     || (prop(i, 'status') === 'active' && prop(i, 'stage_state') === 'pending' && !!workflow.stages.get(prop(i, 'stage'))?.needsSlot);
   // A merge batch's other items are in the merge slot with their lead: they want none of these.
-  const started = items.filter((i) => i.name !== item.name && ['active', 'waiting-batch'].includes(prop(i, 'status')) && prop(i, 'stage') !== 'ci' && !leadOf(i) &&!waitsTooLong(i, now()) && !waitsOnDependency(i) && (!urgent(item) || urgent(i)) && !elsewhere(i) && (!onlySlotUsers || wantsSlot(i)));
+  const started = items.filter((i) => i.name !== item.name && ['active', 'waiting-batch'].includes(prop(i, 'status')) && prop(i, 'stage') !== 'ci' && !leadOf(i) && !waitsTooLong(i, now()) && !cantUseSlotSoon(i, items, now()) && !waitsOnDependency(i) && (!urgent(item) || urgent(i)) && !elsewhere(i) && (!onlySlotUsers || wantsSlot(i)));
   if (started.length >= Math.max(repo.slots, 1) + cloud.length) throw new Refusal(`${item.name} waits its turn: ${started.map((i) => i.name).join(' and ')} started first and finish first.`);
 }
 

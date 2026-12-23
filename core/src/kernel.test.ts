@@ -214,6 +214,32 @@ describe('dispatchAgent and claims', () => {
     expect(() => dispatchAgent(args('A3'))).toThrow(/A3 waits its turn: A1 and A2 started first/);
   });
 
+  it("doesn't count a started item that can't use a slot soon: not due for hours, or long behind a hot file (12/23, VAMP 20 and 17)", () => {
+    for (const n of ['A1', 'A2', 'A3']) task(n);
+    task('Hot 1', '--hot-files', 'main.cpp');
+    dispatchAgent(args('A1'));
+    const set = (name: string, values: Parameters<typeof setProperties>[1]): void => withLock(() => writeText(item(name).path, setProperties(fs.readFileSync(item(name).path, 'utf8'), values)));
+    const inMinutes = (minutes: number): string => localStamp(new Date(Date.now() + minutes * 60_000));
+    const turn = () => (): void => checkTurn(item('A3'), getRepo('app'), listItems());
+    const refused = /A3 waits its turn: A2 and A1 started first/;
+    set('A2', { status: 'active', stage: 'walkthrough', stage_state: 'pending', branch: 'claude/ky/a2', base: 'master', waiting_since: inMinutes(-5) });
+    // Due in a few minutes, it's about to want its slot; due tomorrow, it isn't, and that's news to the tick.
+    set('A2', { not_before: inMinutes(10) });
+    expect(turn()).toThrow(refused);
+    const before = tickFingerprint();
+    set('A2', { not_before: inMinutes(17 * 60) });
+    expect(turn()).not.toThrow();
+    expect(tickFingerprint()).not.toBe(before);
+    // Behind a hot file: counted for the first hour, then not, until the file is free.
+    set('A2', { not_before: '', hot_files: ['main.cpp'] });
+    set('Hot 1', { status: 'for-you', stage: 'design', stage_state: 'done', holds: ['hot:app:main.cpp'] });
+    expect(turn()).toThrow(refused);
+    set('A2', { waiting_since: inMinutes(-65) });
+    expect(turn()).not.toThrow();
+    set('Hot 1', { holds: [] });
+    expect(turn()).toThrow(refused);
+  });
+
   it("with the turn rule's count set to 0, keeps a slot for a started item that waits for a batch (the pilot, 12/15)", async () => {
     await withSettingOff('turn_counts_only_slot_users', () => keepsTheSlotForABatch());
   });
