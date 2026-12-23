@@ -14,7 +14,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { HostUnreachable, lostConnection, openAtEnd, programFor, reachable, recordHours, remoteNode, ssh, sshArgs, remoteCommand, sshProgram, withSessionManagerPlugin } from './hosts.ts';
+import { HostUnreachable, lostConnection, openAtEnd, programFor, reachable, recordHours, remoteNode, runToFiles, ssh, sshArgs, remoteCommand, sshProgram, withSessionManagerPlugin } from './hosts.ts';
 import type { Host } from './hosts.ts';
 import { parseArgs } from './kernel.ts';
 import type { Args } from './kernel.ts';
@@ -504,9 +504,9 @@ export function refreshSpent(host: Host): number {
 /** A bundle from the host: its JSON line, and the tar of the files it lists (empty when none). sync.ts unpacks it. */
 export function remoteBundle(host: Host, req: BundleRequest, timeoutMs = 30 * 60_000): { root: string; files: BundleFile[]; slot?: SlotStatus; library?: Record<string, string>; tar: Buffer } {
   const s = sshProgram();
-  const r = spawnSync(s.program, [...s.prefix, ...sshArgs(host), remoteCommand(remoteNode(host, REMOTE_TS, ['bundle']))], { input: JSON.stringify(req), windowsHide: true, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 * 1024, env: withSessionManagerPlugin() });
-  if (r.status !== 0) throw new Error(`remote.ts bundle on ${host.name} exited ${r.status ?? 'without a code'}: ${(r.stderr ?? Buffer.alloc(0)).toString('utf8').trim().split(/\r?\n/).slice(-1)[0] ?? ''}`);
-  const out = r.stdout as Buffer;
+  const r = runToFiles(s.program, [...s.prefix, ...sshArgs(host), remoteCommand(remoteNode(host, REMOTE_TS, ['bundle']))], { input: JSON.stringify(req), timeout: timeoutMs, env: withSessionManagerPlugin() });
+  if (r.status !== 0) throw new Error(`remote.ts bundle on ${host.name} exited ${r.status ?? 'without a code'}: ${r.stderr.toString('utf8').trim().split(/\r?\n/).slice(-1)[0] ?? ''}`);
+  const out = r.stdout;
   const nl = out.indexOf(10);
   const head = JSON.parse(out.subarray(0, nl).toString('utf8'));
   return { ...head, tar: out.subarray(nl + 1) };
@@ -549,15 +549,15 @@ export function runRemoteGate(host: Host, o: { job: string; script: string; lang
     }
     const before = fs.statSync(o.log).size;
     const out = openAtEnd(o.log);
-    let r: ReturnType<typeof spawnSync>;
+    let r: ReturnType<typeof runToFiles>;
     try {
       const s = sshProgram();
       const args = remoteNode(host, REMOTE_TS, ['follow', started!.id, '--from', String(before)]);
-      r = spawnSync(s.program, [...s.prefix, ...sshArgs(host), remoteCommand(args)], { stdio: ['ignore', out, 'pipe'], windowsHide: true, timeout: (minutes + 30) * 60_000, encoding: 'utf8', env: withSessionManagerPlugin() });
+      r = runToFiles(s.program, [...s.prefix, ...sshArgs(host), remoteCommand(args)], { stdout: out, timeout: (minutes + 30) * 60_000, env: withSessionManagerPlugin() });
     } finally {
       fs.closeSync(out);
     }
-    const err = String(r.stderr ?? '');
+    const err = r.stderr.toString('utf8');
     const exit = new RegExp(`${EXIT_MARK} (-?\\d+)`).exec(err);
     if (exit) return { exitCode: Number(exit[1]), hostLost: false, remoteLog: started!.log };
     if (err.includes(LOST_MARK)) {

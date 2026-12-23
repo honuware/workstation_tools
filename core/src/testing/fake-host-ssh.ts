@@ -9,6 +9,7 @@
 //   - `<root>.down` (beside the host's folder) makes the host unreachable: ssh exits 255 at once, and a command
 //     already running is stopped and ssh exits 255, as when a spot host is taken back mid-session.
 //   - `<root>.broken` holds a text: each command containing it exits 1 with nothing written, the host still answering.
+//   - `<root>.linger` drops them too, and leaves a helper behind that holds ssh's output open for 12 s.
 //   - `<root>.calls`, when it's there, gets a line for each call: its options and its command.
 //   - `<root>.drop` and `<root>.drop-once` drop the connection of the commands containing their text (below).
 // git probes GIT_SSH_COMMAND with -G; this answers "not OpenSSH", so git uses the plain `host command` form.
@@ -86,6 +87,11 @@ function main(argv: string[]): void {
     if (!fs.existsSync(file) || !command.includes(fs.readFileSync(file, 'utf8').trim())) continue;
     if (once) fs.rmSync(file, { force: true });
     process.stderr.write(`Connection to ${alias} closed by remote host.\n`);
+    process.exit(255);
+  }
+  const linger = `${root}.linger`;
+  if (fs.existsSync(linger) && command.includes(fs.readFileSync(linger, 'utf8').trim())) {
+    spawn(process.execPath, ['-e', 'setTimeout(() => {}, 12000)'], { stdio: ['ignore', 'inherit', 'inherit'], detached: true, windowsHide: true }).unref();
     process.exit(255);
   }
   const broken = `${root}.broken`;

@@ -16,7 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { git, isAncestor, revParse } from './git.ts';
-import { HostUnreachable, gitSshCommand, lostConnection, mapText, runHost, ssh, toLocal, toRemote, withSessionManagerPlugin } from './hosts.ts';
+import { HostUnreachable, gitSshCommand, lostConnection, mapText, runHost, runToFiles, ssh, toLocal, toRemote, withSessionManagerPlugin } from './hosts.ts';
 import type { Host } from './hosts.ts';
 import { getFinding, getItem, getProject, getRepo, itemSlug, listItems, prop, slotPlace } from './items.ts';
 import { LIBRARY } from './carry.ts';
@@ -88,8 +88,8 @@ const url = (host: Host, folder: string): string => `${host.ssh}:${folder}`;
 const gitEnv = (): NodeJS.ProcessEnv => ({ ...withSessionManagerPlugin(), GIT_SSH_COMMAND: gitSshCommand(), GIT_TERMINAL_PROMPT: '0' });
 
 function gitHere(cwd: string, args: string[], timeoutMs = 30 * 60_000): { code: number; out: string } {
-  const r = spawnSync('git', args, { cwd, env: gitEnv(), encoding: 'utf8', windowsHide: true, timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 });
-  return { code: r.status ?? 1, out: `${r.stdout ?? ''}${r.stderr ?? ''}`.trim() };
+  const r = runToFiles('git', args, { cwd, env: gitEnv(), timeout: timeoutMs });
+  return { code: r.status ?? 1, out: `${r.stdout.toString('utf8')}${r.stderr.toString('utf8')}`.trim() };
 }
 
 /** git in a folder on the host, over ssh. */

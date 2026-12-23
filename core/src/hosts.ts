@@ -4,6 +4,7 @@
 // `root`), runs ssh to a host, starts a stopped one through the AWS CLI, and sums what the hosts have
 // cost against the cap. What runs on a host is remote.ts; the `wst` forwarder is forward.ts.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { listRepos, SLOT_LETTERS } from './items.ts';
@@ -391,15 +392,42 @@ export interface SshResult { code: number; stdout: string; stderr: string }
 export class HostUnreachable extends Error {}
 export const lostConnection = (code: number): boolean => code === 255 || code === 124;
 
+/**
+ * Runs ssh, or git over ssh, and waits for that program alone: what it says goes to files, not pipes. A pipe stays
+ * open as long as anything holds it, and when a connection dies ssh can end while its Session Manager helper lives on:
+ * on 12/23 the tick waited 20 minutes for such a helper, starting nothing. `stdout`: a file the caller has open.
+ */
+export function runToFiles(program: string, args: string[], o: { input?: string; timeout: number; env: NodeJS.ProcessEnv; cwd?: string; stdout?: number }): { status: number | null; error?: Error; stdout: Buffer; stderr: Buffer } {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-ssh-'));
+  const files = [path.join(dir, 'out'), path.join(dir, 'err')];
+  const fds = files.map((f) => fs.openSync(f, 'w'));
+  try {
+    const r = spawnSync(program, args, {
+      cwd: o.cwd, env: o.env, timeout: o.timeout, windowsHide: true,
+      ...(o.input === undefined ? {} : { input: o.input }), stdio: [o.input === undefined ? 'ignore' : 'pipe', o.stdout ?? fds[0], fds[1]],
+    });
+    return { status: r.status, error: r.error, stdout: fs.readFileSync(files[0]), stderr: fs.readFileSync(files[1]) };
+  } finally {
+    for (const fd of fds) fs.closeSync(fd);
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+    } catch {
+      /* a helper that outlived its ssh still has them open on Windows: they're a few bytes in the temp folder */
+    }
+  }
+}
+
 /** Runs a command on the host and waits. Exit 255 is ssh's own: the host didn't answer, or the connection dropped. */
 export function ssh(host: Host, args: string[], opts: { input?: string; timeoutMs?: number; forwardPort?: number; quick?: boolean } = {}): SshResult {
   const s = sshProgram();
-  const r = spawnSync(s.program, [...s.prefix, ...sshArgs(host, { forwardPort: opts.forwardPort, quick: opts.quick }), remoteCommand(args)], {
-    input: opts.input ?? '', encoding: 'utf8', windowsHide: true, timeout: opts.timeoutMs ?? 300_000, maxBuffer: 256 * 1024 * 1024, env: withSessionManagerPlugin(),
+  const r = runToFiles(s.program, [...s.prefix, ...sshArgs(host, { forwardPort: opts.forwardPort, quick: opts.quick }), remoteCommand(args)], {
+    input: opts.input ?? '', timeout: opts.timeoutMs ?? 300_000, env: withSessionManagerPlugin(),
   });
-  if (r.error && (r.error as NodeJS.ErrnoException).code === 'ETIMEDOUT') return { code: 124, stdout: r.stdout ?? '', stderr: `${r.stderr ?? ''}ssh to ${host.name} gave up after ${Math.round((opts.timeoutMs ?? 300_000) / 1000)} s.` };
+  const stdout = r.stdout.toString('utf8');
+  const stderr = r.stderr.toString('utf8');
+  if (r.error && (r.error as NodeJS.ErrnoException).code === 'ETIMEDOUT') return { code: 124, stdout, stderr: `${stderr}ssh to ${host.name} gave up after ${Math.round((opts.timeoutMs ?? 300_000) / 1000)} s.` };
   if (r.error) return { code: 255, stdout: '', stderr: r.error.message };
-  return { code: r.status ?? 255, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
+  return { code: r.status ?? 255, stdout, stderr };
 }
 
 /**

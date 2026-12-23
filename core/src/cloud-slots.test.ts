@@ -18,7 +18,7 @@ import { runGates, runReplays } from './queue.ts';
 import { buildPrompt, writeStreamJson } from './sessions.ts';
 import { couldUseSlot, dispatchAgent, freeSlotsFor } from './state.ts';
 import { pullUp, pushDown } from './sync.ts';
-import { remoteGet } from './remote.ts';
+import { remoteBundle, remoteGet } from './remote.ts';
 import { cloudTick, neverStarted, syncFolders } from './tick.ts';
 import { checkCommand, checkTrace, stageContext } from './validator.ts';
 import { makeCloud, useGitBash } from './testing/cloud-host.ts';
@@ -455,6 +455,20 @@ describe("a cloud run's prompt and checks see the host's paths (design 3.3.5, 3.
       fs.rmSync(calls, { force: true });
       fs.rmSync(`${cloud.root}.drop-once`, { force: true });
     }
+  });
+
+  it('waits for ssh alone, not for a helper it leaves behind (12/23: the tick stood still for 20 minutes)', () => {
+    const { clone } = cloudItem('Lingering');
+    const linger = `${cloud.root}.linger`;
+    const from = Date.now();
+    try {
+      fs.writeFileSync(linger, 'remote.ts');
+      expect(() => remoteGet(cloud.host(), [`${clone}/.git/HEAD`])).toThrow(HostUnreachable);
+      expect(() => remoteBundle(cloud.host(), { roots: [], have: {}, skip: [] } as unknown as Parameters<typeof remoteBundle>[1])).toThrow(/bundle on cloud-1 exited 255/);
+    } finally {
+      fs.rmSync(linger, { force: true });
+    }
+    expect(Date.now() - from).toBeLessThan(10_000);
   });
 
   it("a host that stops answering while a stage's files go down counts no attempt, and gives the slot back", () => {
