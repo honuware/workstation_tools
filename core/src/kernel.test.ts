@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { putBack } from './checkup.ts';
 import { close, EFFECTS } from './closers.ts';
-import { getFinding, getItem, getRepo, list, listItems, num, prop, readStatus, slotPlace } from './items.ts';
+import { getFinding, getItem, getRepo, list, listItems, num, openTweaks, prop, readStatus, slotPlace } from './items.ts';
 import { parseArgs, Refusal, today, writeItem, writeNoteBody } from './kernel.ts';
 import { stopHook } from './hooks.ts';
 import { loadWorkflow } from './definitions.ts';
@@ -1750,6 +1750,45 @@ describe('the next stage at once (Mason, 12/18)', () => {
     expect(item('Needed by urgent').props).toMatchObject({ status: 'active', stage: 'build', stage_state: 'running', slot: 'a', base: 'master' });
     expect(prop(item('Normal'), 'slot')).toBe('b');
     expect(fillSlots()).toEqual([]);
+  });
+
+  /** A signed-off item with a commit of its own on its branch. */
+  function signed(name: string, props: Record<string, unknown> = {}): void {
+    const branch = `claude/ky/${name.toLowerCase().replaceAll(' ', '-')}`;
+    const base_commit = w.git(w.repo, 'rev-parse', 'master');
+    w.git(w.repo, 'checkout', '--quiet', '-b', branch, 'master');
+    w.commit(w.repo, `${name}.txt`, `${name}\n`, name);
+    w.git(w.repo, 'checkout', '--quiet', 'master');
+    writeItemNote(w, name, { status: 'for-you', stage: 'design', stage_state: 'done', signed_off: true, base: 'master', base_commit, branch, ...props }, 'For you');
+  }
+
+  it("starts a repo's next merge itself, past one that is refused, one at a time (12/23: nine waited for the dispatcher)", async () => {
+    const { startMerges } = await import('./tick.ts');
+    w = makeWorld({ gates: 'app-item' });
+    writeItemNote(w, 'Building', { status: 'active', stage: 'build', stage_state: 'running', branch: 'claude/ky/building' }, 'Active');
+    signed('Waits', { priority: '1 Urgent', depends_on: ['[[Building]]'] });
+    signed('Not signed', { priority: '1 Urgent', signed_off: false });
+    signed('Not due', { priority: '1 Urgent', not_before: '2099-01-01T00:00:00' });
+    signed('Beta 2', { priority: '4 Low' });
+    signed('Beta 1', { priority: '2 High' });
+    await withSettingOff('kernel_fills_slots', () => expect(startMerges()).toEqual([]));
+    expect(startMerges(true)).toEqual(["would start Beta 1's merge"]);
+    expect(item('Beta 1').props).toMatchObject({ status: 'for-you' });
+    expect(startMerges()).toEqual(["Beta 1's merge started"]);
+    expect(item('Beta 1').props).toMatchObject({ status: 'active', stage: 'merge', stage_state: 'running', merge_batch: ['Beta 1', 'Beta 2'] });
+    for (const name of ['Waits', 'Not signed', 'Not due']) expect(item(name).props, name).toMatchObject({ status: 'for-you' });
+    expect(startMerges()).toEqual([]);
+  });
+
+  it('leaves the merge of an item built on another branch, or with open tweaks, to the dispatcher', async () => {
+    const { startMerges } = await import('./tick.ts');
+    w = makeWorld({ gates: 'app-item' });
+    signed('Stacked', { base: 'claude/ky/other' });
+    signed('Tweaked');
+    const file = item('Tweaked').path;
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/(## Anything you'd like different\?\r?\n)- \[ \] ?/, '$1- [ ] Make it blue'));
+    expect(openTweaks(item('Tweaked'))).toHaveLength(1);
+    expect(startMerges()).toEqual([]);
   });
 
   it("starts an item made from a finding only once what it depends on has merged, as it may not change that one's code (12/22)", async () => {

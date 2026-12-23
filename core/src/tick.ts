@@ -21,7 +21,7 @@ import { comparisonFor, FINISHED, getItem, getProject, getRepo, list, listItems,
 import type { Item } from './items.ts';
 import { appendJsonl, newRunFolder, parseArgs, Refusal, releaseSlot, writeItem } from './kernel.ts';
 import type { Args } from './kernel.ts';
-import { leadOf, settleBatches } from './merge-batch.ts';
+import { leadOf, lineOrder, settleBatches } from './merge-batch.ts';
 import { deliver, isQuiet, queueNotice } from './notify.ts';
 import type { Notice } from './notify.ts';
 import { displayTime, DRY_RUN_MARK, localDate, localStamp, now, runsDir, stateDir, toolsDir, workflowDir, workVault } from './paths.ts';
@@ -547,7 +547,7 @@ const FILL_AT_ONCE = 5;
  * its round goes through every waiting item with a model, and took 40 to 60 minutes with 40 of them, so a slot that
  * came free stood empty that long (12/22). Only the plain case: a build that can start, or the next stage of an item
  * that holds no slot, due, on its repo's main branch or not begun, with everything it depends on there and built.
- * Explore, options, merges, restacks and tweaks stay the dispatcher's.
+ * Explore, options, restacks and tweaks stay the dispatcher's; merges are startMerges'.
  */
 export function fillable(items: Item[], at: Date = now()): Item[] {
   const inputs = new Map(listTasksJson().map((t) => [String(t.name), t.effective_inputs as Record<string, unknown>]));
@@ -604,6 +604,42 @@ export function fillSlots(dry = false): string[] {
       hotClaims(i, getRepo(linkTarget(i.props.repo)), items);
       if (!dry) dispatchAgent(parseArgs([name, '--stage', stage]));
       out.push(dry ? `would put ${name}'s ${stage} in a free slot` : `${name}'s ${stage} took a free slot`);
+    } catch (e) {
+      if (!(e instanceof Refusal)) throw e;
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- the merge line
+
+/**
+ * Starts each repo's next merge when none is running there: its signed-off items, and a merge pending again, in the
+ * line's order (dispatcher.R6), the first that dispatchAgent takes, with its batch. On 12/23 a batch was pushed at
+ * 10:58, and nine signed-off items stood behind it: the one dispatcher running, 40 minutes into its round, tried only
+ * a merge that a hot file held, and no other could start until it closed. An item with open tweaks, or built on
+ * another branch, is the dispatcher's, and so is recording a refusal.
+ */
+export function startMerges(dry = false, at: Date = now()): string[] {
+  const out: string[] = [];
+  if (budget(loadWorkflow(), 'kernel_fills_slots') !== 1) return out;
+  const items = listItems();
+  const taken = new Set(items.filter((i) => prop(i, 'status') === 'active' && prop(i, 'stage') === 'merge' && prop(i, 'stage_state') === 'running').map((i) => linkTarget(i.props.repo)));
+  const ready = items.filter((i) => {
+    const again = prop(i, 'status') === 'active' && prop(i, 'stage') === 'merge' && prop(i, 'stage_state') === 'pending' && !leadOf(i);
+    const signed = prop(i, 'status') === 'for-you' && asBool(i.props.signed_off) && !openTweaks(i).length;
+    if (!again && !signed) return false;
+    const due = prop(i, 'not_before');
+    if (due && new Date(due) > at) return false;
+    return !prop(i, 'base') || prop(i, 'base') === getRepo(linkTarget(i.props.repo)).main;
+  }).sort(lineOrder(items));
+  for (const i of ready) {
+    const repo = linkTarget(i.props.repo);
+    if (taken.has(repo)) continue;
+    try {
+      dispatchAgent(parseArgs([i.name, '--stage', 'merge', ...(dry ? ['--dry-run'] : [])]));
+      taken.add(repo);
+      out.push(dry ? `would start ${i.name}'s merge` : `${i.name}'s merge started`);
     } catch (e) {
       if (!(e instanceof Refusal)) throw e;
     }
@@ -887,7 +923,7 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
       if (settled.length) out.push(`merge batches settled: ${settled.join(', ')}`);
     }
     // The next stage of an item in its own slot, at once (Workflow.md § The next stage at once).
-    if (!limited && String(readStatus().paused ?? '') !== 'true' && !safetyHold(claudeVersion(), { dry: true }).hold) out.push(...chainStages(dry), ...fillSlots(dry));
+    if (!limited && String(readStatus().paused ?? '') !== 'true' && !safetyHold(claudeVersion(), { dry: true }).hold) out.push(...chainStages(dry), ...startMerges(dry), ...fillSlots(dry));
 
     // 1 and 2: the dispatcher, when something changed.
     const fingerprint = tickFingerprint(at);

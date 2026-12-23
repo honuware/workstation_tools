@@ -253,7 +253,9 @@ Mason, 12/18: a stage waited a median 5 minutes for the dispatcher to start the 
 
 ## Free slots at once
 
-12/22: with 40 items waiting, one dispatcher round took 40 to 60 minutes, and a slot that came free stood empty that long. Each tick, after the next stages, the kernel fills free slots itself (`fillSlots`, at most 5 items a tick, in dispatcher.R6's order) in the plain case: a build whose dependencies are all there and built, or the pending stage of an item that holds no slot, once its `not_before` has passed, on its repo's main branch or not begun. Every refusal of `dispatchAgent` holds as before (hot files, turns, budgets, dependencies). The dispatcher still does everything else (merges, restacks, tweaks, options, explore) and records why the rest waits. `kernel_fills_slots` 0 turns it off.
+12/22: with 40 items waiting, one dispatcher round took 40 to 60 minutes, and a slot that came free stood empty that long. Each tick, after the next stages, the kernel fills free slots itself (`fillSlots`, at most 5 items a tick, in dispatcher.R6's order) in the plain case: a build whose dependencies are all there and built, or the pending stage of an item that holds no slot, once its `not_before` has passed, on its repo's main branch or not begun. Every refusal of `dispatchAgent` holds as before (hot files, turns, budgets, dependencies). The dispatcher still does everything else (restacks, tweaks, options, explore) and records why the rest waits. `kernel_fills_slots` 0 turns it off.
+
+**Merges too** *(12/23: nine signed-off items stood still behind a dispatcher 40 minutes into its round, which had tried only a merge that a hot file held)*: each tick, in each repo with no merge running, the kernel starts the next one itself (`startMerges`), with its batch: the signed-off items built on the main branch with no open tweaks, and a merge `pending` again, in dispatcher.R6's order, the first `dispatchAgent` doesn't refuse. The same setting turns it off.
 
 ## Small items
 
