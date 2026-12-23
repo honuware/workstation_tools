@@ -391,7 +391,10 @@ export async function sendBatch(purpose: Purpose, item: string, planned: Planned
     writeOpenBatches();
     if (item) {
       const it = getItem(item);
-      if (!list(it, 'batches').includes(sent.id)) writeItem(it, { batches: [...list(it, 'batches'), sent.id] });
+      // A retry can come after the answers did, when the item no longer waits for them, or waits for a later batch: back on
+      // it, the old one passes for the next one's (12/23, a design recheck never asked for).
+      const over = sent.state !== 'open' && (prop(it, 'status') !== 'waiting-batch' || prop(it, 'waiting_since') > sent.sent);
+      if (!over && !list(it, 'batches').includes(sent.id)) writeItem(it, { batches: [...list(it, 'batches'), sent.id] });
     }
   });
   return { record: sent, why: '' };
@@ -1171,7 +1174,9 @@ export function advanceWaiting(at: Date, lines: string[]): void {
   for (const item of listItems().filter((i) => prop(i, 'status') === 'waiting-batch')) {
     const ids = list(item, 'batches');
     const stage = prop(item, 'stage');
-    if (stage === 'design' && !prop(item, 'design_answered') && !ids.some((id) => records.get(id)?.purpose === 'design')) {
+    // A design batch that's in, with no answer noted on the item, answered an earlier wait: this one's isn't sent yet.
+    const asked = (id: string): boolean => records.get(id)?.purpose === 'design' && records.get(id)?.state !== 'in';
+    if (stage === 'design' && !prop(item, 'design_answered') && !ids.some(asked)) {
       // The next check: the design request goes once no screenshot batch is open.
       const screenshotsOpen = ids.some((id) => records.get(id)?.state === 'open');
       const due = dueRequests().some((d) => d.due.item === item.name && d.due.purpose === 'design');

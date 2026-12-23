@@ -7,7 +7,7 @@ import { appendSeen, defaultBaselinesRoot } from '../../packet/checks/baselines.
 import { run as runChecksCli } from '../../packet/checks/cli.mts';
 import { allRecords, buildRequest, cacheOrderProblems, parseDesignAnswer, collectBatches, dueRequests, opportunityEntries, promptParts, queueDue, readRecord, requestCost, requestDefs, screenshotPlan, seenFile, sendBatch, sendDue, sendingMark } from './batch.ts';
 import { getFinding, getItem, list, prop } from './items.ts';
-import { parseArgs } from './kernel.ts';
+import { parseArgs, writeItem } from './kernel.ts';
 import { recordFinding } from './tasks.ts';
 import type { Item } from './items.ts';
 import { workflowDir } from './paths.ts';
@@ -66,6 +66,11 @@ function answer(id: string, text: string, texts: Record<string, string> = {}): v
     result: { type: 'succeeded', message: { model: r.model, content: [{ type: 'text', text: texts[r.custom_id] ?? text }], usage: { input_tokens: 2000, output_tokens: 100, cache_read_input_tokens: 1500 } } },
   }));
   fs.writeFileSync(path.join(fake, `${id}.results.jsonl`), lines.join('\n') + '\n');
+}
+
+/** A batch's record in another state. */
+function writeRecordAs(id: string, state: 'in' | 'lost'): void {
+  fs.writeFileSync(path.join(w.state, 'batches', `${id}.json`), JSON.stringify({ ...readRecord(id), state }));
 }
 
 const [H1, H2, H3] = ['a', 'b', 'c'].map((c) => c.repeat(64));
@@ -323,6 +328,28 @@ describe('a design stage waiting on batches', () => {
     // Each answer's cost went to the per-item share.
     const ledger = readText(path.join(w.state, 'credit.jsonl')).trim().split('\n').map((l) => JSON.parse(l));
     expect(ledger.map((x) => x.share)).toEqual(['items', 'items', 'items']);
+  });
+
+  it("doesn't take an answered design batch for the recheck: a retried send leaves it off the item, and one left on it doesn't stop the recheck (12/23)", async () => {
+    const plan = screenshotPlan(waitingForDesign({ waiting_since: '2026-12-10T11:59:00' }), 0);
+    const first = (await sendBatch('design', ITEM, plan, AT, 'due-design.json')).record!;
+    writeRecordAs(first.id, 'in');
+    // The item went on to its design fix, then a send whose bookkeeping had failed is tried again.
+    withLock(() => writeItem(getItem(ITEM), { status: 'active', stage: 'design-fix', batches: [], waiting: '', waiting_since: '' }));
+    await sendBatch('design', ITEM, plan, later(10), 'due-design.json');
+    expect(list(getItem(ITEM), 'batches')).toEqual([]);
+    // The same retry once the item waits again, for its recheck.
+    withLock(() => writeItem(getItem(ITEM), { status: 'waiting-batch', stage: 'design', stage_state: 'done', design_fix_rounds: 1, waiting: 'waits for the design recheck', waiting_since: '2026-12-10T12:20:00' }));
+    await sendBatch('design', ITEM, plan, later(21), 'due-design.json');
+    expect(list(getItem(ITEM), 'batches')).toEqual([]);
+    // An item that already has it still gets its recheck, and goes to Mason with the new answer.
+    withLock(() => writeItem(getItem(ITEM), { batches: [first.id] }));
+    expect(await collectBatches(later(30))).toContain(`design for ${ITEM} is due`);
+    await sendDue(later(31));
+    const recheck = allRecords().find((r) => r.purpose === 'design' && r.id !== first.id)!;
+    answer(recheck.id, 'CLEAN: Nothing in the changed step breaks a rule.\n');
+    await collectBatches(later(45));
+    expect(getItem(ITEM).props).toMatchObject({ status: 'for-you', stage: 'design', stage_state: 'done' });
   });
 
   it('sends a design with defects to its fix round', async () => {
