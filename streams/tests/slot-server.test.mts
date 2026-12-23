@@ -110,5 +110,7 @@ test("the creator app's demo site: its own image and volume names, its made-up a
   const commands = databaseCommands(slot, {});
   assert.deepEqual(commands.slice(2, 4).map((c) => c.slice(-2)), [['creator_database_helper', '--install_schema'], ['creator_database_helper', '--populate_sample_data']]);
   const build = buildCommand(slot.app, slot.folder, slot.volume).args;
+  // The image its server gate uses on a cloud host. A host has CommunityFinder's only with a slot of its (12/23: W6's replays found none).
+  assert.equal(build[build.indexOf('bash') - 1], 'knottyyoga_build:latest');
   assert.deepEqual(build.slice(-5), ['cs_build', 'creator_server_tests', 'creator_database_helper', 'creator_test_helper', 'creator_server']);
 });

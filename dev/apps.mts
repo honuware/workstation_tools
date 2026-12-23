@@ -60,8 +60,9 @@ export const APPS: Record<AppName, App> = {
     dbSteps: [['--recreate_database'], ['--populate_sample_data']],
   },
   // The demo server and site of the creator app's repo (the video plan's W6 builds them with these names).
+  // Its image is the one its server gate uses on a cloud host: a host without a CommunityFinder slot has no communityfinder_build (12/23, W6's replays).
   creator_studio: {
-    name: 'creator_studio', short: 'cs', serverFolder: 'creator_server', image: 'communityfinder_build:latest',
+    name: 'creator_studio', short: 'cs', serverFolder: 'creator_server', image: 'knottyyoga_build:latest',
     buildFunction: 'cs_build', tests: 'creator_server_tests', databaseHelper: 'creator_database_helper',
     testHelper: 'creator_test_helper', server: 'creator_server', scheduler: '',
     port: 18082, database: 'creator_studio', volumeKey: 'creator-server',
