@@ -2,6 +2,7 @@
 // image, its programs, its usual server port, and the Docker volume each kind of build uses.
 // Shared by `wst dev` (plan 6e.4), the slots' servers (6e.3, streams\slot-server.mts) and the
 // nightly Windows run (6e.2), so a name is written once.
+import { availableParallelism } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -15,7 +16,9 @@ export const DB_PORT = '5432';
 export const CONAN_VOLUME = 'honuware-conan2';
 /** What any slot on this machine has compiled (queue/linux/compile_cache.sh). */
 export const CACHE_VOLUME = 'wst-ccache';
-export const CPUS = 12;
+/** At most 12, and never more than the machine has: cloud-1 has 8, and docker refuses --cpuset-cpus=0-11 there (12/23, a replay's build). */
+export const cpusFor = (has: number): number => Math.max(1, Math.min(12, has));
+export const CPUS = cpusFor(availableParallelism());
 
 export type AppName = 'knottyyoga' | 'communityfinder';
 

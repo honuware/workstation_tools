@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { APPS, devVolume, programs } from '../apps.mts';
+import { APPS, cpusFor, devVolume, programs } from '../apps.mts';
 import { formatCommand, gtestFilter } from '../docker.mts';
 import { PRIORITY, USAGE, parseArgs, planSteps, refuseInStream, usageText } from '../dev.mts';
 import type { Step } from '../dev.mts';
@@ -243,3 +243,8 @@ test('a real container\'s output has the secret replaced by ***, and the docker 
     assert.match(run.stdout, /the password is \*\*\*/);
     assert.ok(!(run.stdout + run.stderr).includes(SECRET_SCHEDULER));
   });
+
+test("a build uses at most 12 CPUs, and never more than the machine has (cloud-1 has 8; 12/23)", () => {
+  assert.deepEqual([4, 8, 12, 16, 32].map(cpusFor), [4, 8, 12, 12, 12]);
+  assert.equal(cpusFor(0), 1);
+});
