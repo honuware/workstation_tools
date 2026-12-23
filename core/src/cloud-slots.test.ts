@@ -3,7 +3,7 @@
 // releasing the slot there, and the tick's resumes and cap notice. The host is the stand-in (testing/cloud-host.ts).
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { refuse } from './closers.ts';
 import { separatorAfter } from './criteria.ts';
@@ -37,6 +37,11 @@ beforeEach(() => {
 
 const busy = (name: string, slot: string): string => writeItemNote(w, name, { status: 'active', stage: 'build', stage_state: 'running', slot, holds: [`slot:${slot}`], branch: `claude/ky/${name.toLowerCase().replace(/\W+/g, '-')}`, base: 'master', base_commit: w.git(w.repo, 'rev-parse', 'master') }, 'Active');
 const dispatch = (name: string, ...more: string[]): string[] => dispatchAgent(parseArgs([name, ...more]));
+/** Takes the host down once the gate has started there: a timer went off while the code was still being sent (the nightly Windows run, 12/23). */
+const downOnceStarted = (lines: string[] = []) => (l: string): void => {
+  lines.push(l);
+  if (l.startsWith(`  on ${cloud.name}: `)) cloud.down();
+};
 const hostProps = (props: Record<string, string | number | boolean>): void => {
   cloud = makeCloud(w, { props });
 };
@@ -259,9 +264,7 @@ describe("a host lends its CPUs to this machine's slots (12/22)", () => {
     const lines: string[] = [];
     process.env.WST_HOST_LOST_AFTER_MS = '500';
     try {
-      const down = JSON.stringify(`${cloud.root}.down`);
-      spawn(process.execPath, ['-e', `setTimeout(() => require('fs').writeFileSync(${down}, 'down'), 4000)`], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-      const [r] = runGates(['slow-linux'], { stream: slot, again: true, print: (l) => lines.push(l) });
+      const [r] = runGates(['slow-linux'], { stream: slot, again: true, print: downOnceStarted(lines) });
       expect(r.exitCode, lines.join('\n')).toBe(0);
       expect(lines.join('\n')).toMatch(/cloud-1 stopped answering during the gate: it runs on this machine instead/);
       lines.length = 0;
@@ -308,6 +311,7 @@ describe("a cloud slot's gates (design 3.5.2, 4.7)", () => {
 
   it("ask docker for no more CPUs than the host has (12/22: a c7i.2xlarge has 8, and --cpuset-cpus=0-11 was refused)", () => {
     addGates();
+    useGitBash();
     const c = loadGates();
     const s = streamSettings(null);
     const gate = gateForCloud(c.gates.get('app-cpus')!, 'cloud-1');
@@ -377,9 +381,7 @@ describe("a cloud slot's gates (design 3.5.2, 4.7)", () => {
       const item = getItem('Gated');
       fs.writeFileSync(item.path, fs.readFileSync(item.path, 'utf8').replace(/^gate_runs:.*$/m, 'gate_runs: 3'));
       process.env.WST_HOST_LOST_AFTER_MS = '500';
-      const down = JSON.stringify(`${cloud.root}.down`);
-      spawn(process.execPath, ['-e', `setTimeout(() => require('fs').writeFileSync(${down}, 'down'), 1500)`], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-      const [lost] = runGates(['app-slow'], { stream: shadow, again: true, print: () => undefined });
+      const [lost] = runGates(['app-slow'], { stream: shadow, again: true, print: downOnceStarted() });
       expect(lost.line).toMatch(/app slow: FAILED: cloud-1 stopped answering during the gate; it wasn't counted/);
       expect(num(getItem('Gated'), 'gate_runs')).toBe(2);
       expect(fs.readFileSync(path.join(w.state, 'queue', 'results.log'), 'utf8')).toBe(before);
