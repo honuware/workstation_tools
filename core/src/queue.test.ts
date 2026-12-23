@@ -15,7 +15,7 @@ import { getFinding, getRepo, prop } from './items.ts';
 import { recordFinding } from './tasks.ts';
 import { parseArgs } from './kernel.ts';
 import { effectivePriority, enterQueue, exitQueue, jobMinutes, mayJoin, normalizeGateArgs, queueOrder, refuseOtherWindowsGates, replaysGive, runningJobs } from './queue.ts';
-import { busyReasons, ciJobs, heavyWork, quietRules, usedGB } from './machine.ts';
+import { busyReasons, ciJobs, heavyWork, parseProcesses, quietRules, usedGB } from './machine.ts';
 import { ownerAlive, selfStarted, setProperties, withLock } from './vault.ts';
 import type { Ticket } from './queue.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
@@ -390,6 +390,12 @@ describe('two jobs at once (Mason, 12/19)', () => {
     expect(busyReasons({ ...base, containers: [...ciA, 'wq-mine'], queueJobs: 0 })).toEqual(['container wq-mine']);
     // With no CI, nothing changes: Windows' free memory decides.
     expect(busyReasons({ ...base, containers: [], queueJobs: 0, freeGB: () => 4 })).toEqual(['only 4.0 GB free, needs 10']);
+  });
+
+  it("reads a process whose command line has a symbol PowerShell wrote as a control character (12/22)", () => {
+    const line = (c: string): string => `[{"ProcessId":7,"Name":"node.exe","ExecutablePath":null,"CommandLine":"node a ${c} b"}]\r\n`;
+    expect(() => JSON.parse(line('\u001a'))).toThrow(/control character/);
+    expect(parseProcesses(line('\u001a'))).toEqual([{ pid: 7, name: 'node.exe', path: '', commandLine: 'node a   b' }]);
   });
 
   it("adds up docker stats' memory", () => {

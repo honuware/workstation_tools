@@ -9,6 +9,16 @@ import { codeWords } from './vault.ts';
 
 export interface Proc { pid: number; name: string; path: string; commandLine: string }
 
+/**
+ * PowerShell's JSON list of processes. Its console writes some symbols of a command line as bare control characters
+ * (an arrow as 0x1A), which JSON refuses: on 12/22 that stopped the gates of four sessions before they began. They
+ * become spaces; nothing here reads those symbols.
+ */
+export function parseProcesses(json: string): Proc[] {
+  const list = JSON.parse(json.replace(/[\u0000-\u001f]/g, ' '));
+  return (Array.isArray(list) ? list : [list]).map((p) => ({ pid: p.ProcessId, name: p.Name ?? '', path: p.ExecutablePath ?? '', commandLine: p.CommandLine ?? '' }));
+}
+
 /** Every process, with its program file and command line (one PowerShell call on Windows, ps elsewhere). */
 export function processes(): Proc[] {
   if (process.platform === 'win32') {
@@ -16,8 +26,7 @@ export function processes(): Proc[] {
       'Get-CimInstance Win32_Process -Property ProcessId,Name,ExecutablePath,CommandLine | Select-Object ProcessId,Name,ExecutablePath,CommandLine | ConvertTo-Json -Compress'],
     { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
     if (r.status !== 0 || !r.stdout.trim()) return [];
-    const list = JSON.parse(r.stdout);
-    return (Array.isArray(list) ? list : [list]).map((p) => ({ pid: p.ProcessId, name: p.Name ?? '', path: p.ExecutablePath ?? '', commandLine: p.CommandLine ?? '' }));
+    return parseProcesses(r.stdout);
   }
   const r = spawnSync('ps', ['-eo', 'pid=,comm=,args='], { encoding: 'utf8' });
   return (r.stdout ?? '').split('\n').filter(Boolean).map((l) => {
