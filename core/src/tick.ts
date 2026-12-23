@@ -352,7 +352,7 @@ function isLastDays(status: Record<string, unknown>, at: Date): boolean {
 
 // ---------------------------------------------------------------- the tick's own state (outside the vault)
 
-interface TickState { day?: string; creditKey?: string; collected?: string; nightRuns?: Record<string, string>; summaryTries?: Record<string, number>; summaryRun?: string; repoNotesKey?: string; repoChecked?: string; hostsChecked?: string; capTold?: string }
+interface TickState { day?: string; creditKey?: string; collected?: string; nightRuns?: Record<string, string>; summaryTries?: Record<string, number>; summaryRun?: string; repoNotesKey?: string; repoChecked?: string; hostsTried?: Record<string, string>; capTold?: string }
 
 /** A run whose host stopped answering mid-session (sessions.ts writes host_lost in its end.json). */
 function hostLostRun(run: string): boolean {
@@ -365,8 +365,9 @@ function hostLostRun(run: string): boolean {
 
 /**
  * The cloud slots (the cloud design 4.8, 4.9). Each stage whose host stopped answering resumes there once the host
- * answers again, tried at most every 10 minutes and only while there is one (the 48-hour and 3-resume limits hold,
- * in resumeStage). At the cap Mason is told once, per cap and last day: no cloud slot is chosen meanwhile.
+ * answers again, each tried at most every 10 minutes (the 48-hour and 3-resume limits hold, in resumeStage). The 10
+ * minutes are each run's own: on 12/22 one timer for all of them kept a session whose connection had only dropped
+ * waiting 9 minutes, because another item's host had been tried just before. At the cap Mason is told once, per cap and last day: no cloud slot is chosen meanwhile.
  */
 export function cloudTick(interrupted: Item[], state: TickState, at: Date, dry: boolean, save: () => void): string[] {
   const out: string[] = [];
@@ -380,10 +381,13 @@ export function cloudTick(interrupted: Item[], state: TickState, at: Date, dry: 
     save();
     out.push('cloud slots: at the cap; Mason told');
   }
-  const lost = interrupted.filter((i) => hostLostRun(prop(i, 'run')));
-  if (!lost.length || dry) return out;
-  if (state.hostsChecked && at.getTime() - new Date(state.hostsChecked).getTime() < 10 * 60_000) return out;
-  state.hostsChecked = localStamp(at);
+  if (dry) return out;
+  // A try counts for its 10 minutes even when it resumed the session, so a failing line can't use up the resumes at once.
+  const tried = Object.fromEntries(Object.entries(state.hostsTried ?? {}).filter(([, t]) => at.getTime() - new Date(t).getTime() < 10 * 60_000));
+  const lost = interrupted.filter((i) => hostLostRun(prop(i, 'run')) && !tried[prop(i, 'run')]);
+  if (!lost.length) return out;
+  for (const i of lost) tried[prop(i, 'run')] = localStamp(at);
+  state.hostsTried = tried;
   save();
   for (const item of lost) {
     const host = runHost(prop(item, 'run'), hosts);

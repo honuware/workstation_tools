@@ -229,12 +229,21 @@ describe('the cloud design 7.2 scenarios', () => {
     // Still running, no attempt counted.
     expect(getItem(ITEM).props).toMatchObject({ stage: 'build', stage_state: 'running', attempts: 0 });
 
-    const state: Record<string, string> = {};
+    const state: Parameters<typeof cloudTick>[1] = {};
     const at = new Date();
     // AWS has no room for it yet, so it stays gone.
     process.env.WST_FAKE_AWS_FAIL = 'no spot capacity';
     try {
-      expect(cloudTick([getItem(ITEM)], state, at, false, () => undefined).join('\n')).toMatch(/still doesn't answer/);
+      // Another item's lost session, tried a minute before, doesn't make this one wait (12/22).
+      const otherRun = `${run}-other`;
+      fs.mkdirSync(otherRun);
+      for (const f of ['session.json', 'end.json']) fs.copyFileSync(path.join(run, f), path.join(otherRun, f));
+      const item = getItem(ITEM);
+      const other = { ...item, name: 'Other', props: { ...item.props, run: otherRun } };
+      expect(cloudTick([other], state, new Date(at.getTime() - 60_000), false, () => undefined).join('\n')).toMatch(/Other: .*still doesn't answer/);
+      expect(cloudTick([other, item], state, at, false, () => undefined).join('\n')).toMatch(/^Cloud 1: .*still doesn't answer/);
+      // Its own 10 minutes hold.
+      expect(cloudTick([item], state, new Date(at.getTime() + 5 * 60_000), false, () => undefined)).toEqual([]);
       expect(() => dispatchAgent(parseArgs([ITEM, '--resume']))).toThrow(/doesn't answer/);
     } finally {
       delete process.env.WST_FAKE_AWS_FAIL;
