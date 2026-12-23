@@ -1,6 +1,7 @@
 // sync.ts (the cloud design 4.3, 4.6, 7.1 item 2): a cloud slot's git and files between this machine and the
 // stand-in host (testing/cloud-host.ts), merges both ways, the compare-and-swap, a restack's rewritten branch, the
 // bundle, and the vault files each stage gets against what its prompt names.
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,9 +9,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { loadWorkflow } from './definitions.ts';
 import { getItem, getRepo, prop, slotPlace } from './items.ts';
 import { writeStreamJson } from './sessions.ts';
-import { workflowDir } from './paths.ts';
+import { lockPath, workflowDir } from './paths.ts';
 import { placeLibrary } from './state.ts';
-import { mergeThree, pullUp, pushDown, sendFiles, sendMediaAhead, stageFiles, SyncRefusal, takeLeftBehind } from './sync.ts';
+import { mergeThree, pullUp, pushDown, sendFiles, sendMediaAhead, stageFiles, SyncRefusal, syncTexts, takeLeftBehind } from './sync.ts';
 import type { SyncTarget } from './sync.ts';
 import { makeCloud } from './testing/cloud-host.ts';
 import type { Cloud } from './testing/cloud-host.ts';
@@ -145,6 +146,22 @@ describe('down to the host and back', () => {
     expect(fs.readFileSync(path.join(run, 'sync', 'note-base.md'), 'utf8')).toBe(fs.readFileSync(note, 'utf8'));
     // Nothing new on either side: nothing written.
     expect(pullUp(target()).texts.find((t) => t.kind === 'note')).toMatchObject({ wroteHere: false, wroteThere: false });
+  });
+
+  it("doesn't wait for the kernel's lock when nothing changed, and takes it as soon as something did (12/23)", () => {
+    pushDown(target());
+    // Held by a live process: withLock would wait two minutes for it, then throw.
+    fs.writeFileSync(lockPath(), JSON.stringify({ pid: process.ppid, at: new Date().toISOString() }));
+    const asked = Date.now();
+    expect(syncTexts(target()).find((x) => x.kind === 'note')).toEqual({ kind: 'note', wroteHere: false, wroteThere: false });
+    expect(Date.now() - asked).toBeLessThan(30_000);
+    // Freed only by the timer's process: a change waits for that, then is merged under the lock.
+    fs.writeFileSync(cloudNote(), fs.readFileSync(cloudNote(), 'utf8').replace('(none yet)', 'Built the thing.'));
+    const freed = path.join(w.root, 'freed.txt');
+    spawn(process.execPath, ['-e', `setTimeout(() => { require('fs').writeFileSync(${JSON.stringify(freed)}, 'x'); require('fs').rmSync(${JSON.stringify(lockPath())}); }, 1500)`], { stdio: 'ignore', windowsHide: true });
+    expect(syncTexts(target()).find((x) => x.kind === 'note')).toMatchObject({ wroteHere: true });
+    expect(fs.existsSync(freed)).toBe(true);
+    expect(fs.readFileSync(note, 'utf8')).toContain('Built the thing.');
   });
 
   it('a clash writes nothing on either side, keeps the host copy, and blocks the item', () => {

@@ -492,12 +492,34 @@ function syncText(t: SyncTarget, x: SyncedText, cloud: string | null | undefined
 }
 
 /**
+ * The answer of a sync with nothing to do, found without the kernel's lock; null when anything differs, or can't be
+ * read just now. Asking the host takes 2 to 4 seconds, twice for every command of every cloud session, and most change
+ * neither text: with 17 sessions the lock was never free, and starting an item waited minutes for it (12/23). The base
+ * is read after the host's copy: another session's sync in between moves the base, and this one takes the long way.
+ */
+function nothingToSync(t: SyncTarget): TextSync[] | null {
+  try {
+    const list = texts(t, getItem(t.item)).filter((x) => fs.existsSync(x.base));
+    const there = list.length ? remoteGet(t.host, list.map((x) => toRemote(t.host, x.local))) : new Map<string, string | null>();
+    const same = list.every((x) => {
+      const base = readBase(t, x);
+      return there.get(toRemote(t.host, x.local)) === base && readText(x.local) === base;
+    });
+    return same ? list.map((x) => ({ kind: x.kind, wroteHere: false, wroteThere: false })) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The note and the doc, both ways, under the kernel's lock: here, the host's copy and the copy last synced,
  * merged three ways. A clean merge is written to both sides and becomes the base. A clash writes nothing on
  * either side, keeps the host's copy as `<run>\sync\<kind>-from-cloud.md` and the base beside it, blocks the item
  * and throws.
  */
 export function syncTexts(t: SyncTarget): TextSync[] {
+  const same = nothingToSync(t);
+  if (same) return same;
   const out: TextSync[] = [];
   withLock(() => {
     const item = getItem(t.item);
