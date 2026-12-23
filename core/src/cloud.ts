@@ -769,9 +769,17 @@ export function cloudSetup(args: Args): string[] {
 
   // The same command whether the host is new or not: setup.sh sees which slots are there. When it has some and lacks
   // others, it makes only those and names them, and only those are pushed to and warmed: the rest may have items at
-  // work in them. With nothing missing, the whole set-up runs again, as it always has.
+  // work in them. With nothing missing, the whole set-up runs again, unless something is at work there: then
+  // setup.sh changes nothing and says what. A slot taken off the note and put back is such a case: the host still has it.
   const install = sshRun(alias, ['bash ~/wst-setup/setup.sh install', ...slotArgs(), ...libraryArgs, '--git-name', shq(identity('user.name')), '--git-email', shq(identity('user.email')), '--idle-minutes', String(idle)].join(' '), { timeoutMs: 90 * 60_000, show: 'stderr' });
   if (install.code !== 0) throw new Refusal(`${alias}: setup.sh install failed (exit ${install.code}). It can be run again: \`wst cloudSetup --host ${name}\`.${install.stderr ? `\n${install.stderr.trim().split(/\r?\n/).slice(-20).join('\n')}` : ''}`);
+  const careful = gatesNotForCloud(slotRepos).map((g) => `Careful: ${g}, so an item in a cloud slot can't run it. Give its "#### ${g.split(' ')[0]}" a second, \`\`\`sh block (cloud\\README.md, "Adding a CommunityFinder slot").`);
+  const atWork = install.stdout.match(/^at work: (.+?)\r?$/m)?.[1];
+  if (atWork) {
+    if (!asString(note.props.set_up)) throw new Refusal(`${alias}: its first set-up never finished, and ${atWork} is running there, so nothing was changed. Run \`wst cloudSetup --host ${name}\` again when it has ended.`);
+    out.push(`${alias}: already set up, with ${slots.map((s) => s.clone).join(', ')} there and warm: nothing to add. There is ${atWork} at work there, so nothing was changed. To do the whole set-up again, run this when it has ended.`);
+    return [...out, ...careful];
+  }
   const added = new Set([...install.stdout.matchAll(/^adding (\S+)\r?$/gm)].map((m) => m[1]));
   // A first set-up that stopped part-way is finished for every slot.
   const adding = added.size > 0 && !!asString(note.props.set_up);
@@ -794,6 +802,5 @@ export function cloudSetup(args: Args): string[] {
 
   withLock(() => setNoteProperties(file, { set_up: localStamp() }));
   out.push(`Hosts\\${name}.md: set_up ${localStamp()}.`);
-  out.push(...gatesNotForCloud(slotRepos).map((g) => `Careful: ${g}, so an item in a cloud slot can't run it. Give its "#### ${g.split(' ')[0]}" a second, \`\`\`sh block (cloud\\README.md, "Adding a CommunityFinder slot").`));
-  return out;
+  return [...out, ...careful];
 }

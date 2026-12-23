@@ -18,7 +18,7 @@ import { readNote, readText, setNoteProperties } from './vault.ts';
 
 const TESTING = path.join(import.meta.dirname, 'testing');
 const CLOUD_ACCOUNT = '222222222222';
-const ENV = ['WST_AWS', 'FAKE_AWS_STATE', 'FAKE_AWS_LOG', 'WST_SSH', 'FAKE_SSH_LOG', 'FAKE_CLOUD', 'WST_SSH_KEYGEN', 'WST_SSH_DIR', 'WST_CLOUD_POLL_MS', 'WST_CLOUD_QUIET', 'FAKE_SETUP_CODE', 'AWS_ACCESS_KEY_ID', 'AWS_PROFILE'];
+const ENV = ['WST_AWS', 'FAKE_AWS_STATE', 'FAKE_AWS_LOG', 'WST_SSH', 'FAKE_SSH_LOG', 'FAKE_CLOUD', 'WST_SSH_KEYGEN', 'WST_SSH_DIR', 'WST_CLOUD_POLL_MS', 'WST_CLOUD_QUIET', 'FAKE_SETUP_CODE', 'FAKE_AT_WORK','AWS_ACCESS_KEY_ID', 'AWS_PROFILE'];
 let w: World;
 let stateFile: string;
 let awsLog: string;
@@ -453,6 +453,32 @@ describe('wst cloudSetup', () => {
     fs.rmSync(sshLog);
     cloudSetup(args('--host', 'cloud-1'));
     expect(all()).toEqual(first);
+  });
+
+  it('pushes and warms nothing for a slot put back while a stage is at work in the other', () => {
+    const { clone } = oneHost();
+    const { cf } = withCommunityFinder(true);
+    cloudSetup(args('--host', 'cloud-1'));
+    const note = hostNotePath('cloud-1');
+    setNoteProperties(note, { slots: 'app=f' });
+    setNoteProperties(note, { slots: 'app=f, communityfinder=f', set_up: '2026-12-22T15:15:54' });
+    const heads = (): string[] => [clone, cf].map((c) => w.git(c, 'rev-parse', 'master'));
+    const before = heads();
+    w.commit(w.repo, 'greeting.txt', 'later\n', 'after the set-up');
+    fs.rmSync(sshLog);
+    process.env.FAKE_AT_WORK = 'a claude process';
+    const out = cloudSetup(args('--host', 'cloud-1')).join('\n');
+    expect(setupCommands()).toHaveLength(1);
+    expect(setupCommands()[0]).toContain('setup.sh install ');
+    expect(out).toContain('already set up, with wt/ky/f, wt/cf/f there and warm: nothing to add. There is a claude process at work there, so nothing was changed.');
+    expect(out).not.toContain('installed (');
+    expect(heads()).toEqual(before);
+    expect(readNote(note).props.set_up).toBe('2026-12-22T15:15:54');
+
+    // A first set-up that never finished isn't called done.
+    setNoteProperties(note, { set_up: null });
+    expect(() => cloudSetup(args('--host', 'cloud-1'))).toThrow(/first set-up never finished, and a claude process is running there/);
+    expect(readNote(note).props.set_up).toBeNull();
   });
 
   it("says which of a slot's gates no host can run", () => {

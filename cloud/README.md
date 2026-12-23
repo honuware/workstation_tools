@@ -43,8 +43,8 @@ the profile `wst-cloud` reaches its own account, not the one `knottyyoga-deploy`
    first gate isn't cold.
    - **On a host already set up, when its note names a slot the host hasn't,** it makes, pushes and warms only
      that slot, and leaves the others alone. A slot whose warm-up never finished counts as one it hasn't.
-   - **With nothing missing,** it does the whole set-up again for every slot, so run it then only when no item
-     is at work there.
+   - **With nothing missing,** it does the whole set-up again for every slot. If a stage or a gate is running
+     there, it changes nothing and says what is at work: the whole set-up could restart its containers.
 3. **`wst cloudStatus`**: the hosts AWS has, which are running, whether each is set up, and what they'd
    cost a day.
 4. **`wst cloudStop [--host cloud-K]`**: stops the running hosts (or one). Their disks are kept; nothing is
@@ -76,6 +76,10 @@ use cloud-1 and its letter `f`; for another host, use its own name and letter.
 4. In a normal console, from any folder: `wst cloudSetup --host cloud-1`. It starts the host if it's stopped.
    It should say `already set up; adding wt/cf/f`, and end with a `set_up` line. A line starting `Careful:` means
    step 1's `sh` blocks are missing.
+   - **If the host had this slot before** (you took it off `slots` and are putting it back), its files are still
+     there, so it doesn't say `adding`. With a stage running there, it says `nothing to add` and changes nothing:
+     the slot is ready, so go on to step 5. With nothing running, it does the whole set-up again and ends with the
+     `set_up` line.
 5. In `Hosts\cloud-1.md`, set `use` back to what it was.
 6. In the same console: `wst hosts`. cloud-1 should show the new slot, with no `Problem:` line.
 

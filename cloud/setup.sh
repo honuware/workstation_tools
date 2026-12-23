@@ -12,6 +12,9 @@
 #       tools, the idle timer and the slots there stay as they are (a newer Docker would restart their
 #       containers). It then ends with a line `adding <slot>` for each, on stdout, which wst reads to push
 #       to and warm those alone. Its progress goes to stderr.
+#       With no slot missing (one taken off the host's note and put back is still here), it does the whole
+#       set-up again, unless something is at work on the host: then it changes nothing and prints
+#       `at work: <what>` on stdout, which tells wst to push to and warm nothing.
 #   setup.sh warm --slot wt/ky/f [--slot ...]
 #       After the push, for each slot: its app's build image from the slot's server/docker/Dockerfile,
 #       a first Linux build in the slot's own volume, the UI's packages and Playwright's browsers, so the
@@ -246,15 +249,21 @@ warm_slot() {
   rm -f "$dir/$NOT_WARM"
 }
 
-idle_check() {
-  local state="${WST_IDLE_STATE:-/run/wst-idle-last-busy}" busy=""
+# What a stage or a gate has running here, or nothing.
+at_work() {
+  local containers
   if pgrep -f '(^|/)claude( |$)|@anthropic-ai/claude-code' > /dev/null 2>&1; then
-    busy="a claude process"
-  elif pgrep -f '^sshd(-session)?: [^ ]+@' > /dev/null 2>&1; then
-    busy="an ssh login"
-  elif docker ps --format '{{.Names}}' 2> /dev/null | grep -Evq "$IDLE_IGNORE"; then
-    busy="a running container"
+    echo "a claude process"
+    return 0
   fi
+  containers="$(docker_ ps --format '{{.Names}}' 2> /dev/null | grep -Ev "$IDLE_IGNORE" || true)"
+  if [ -n "$containers" ]; then echo "a running container (${containers//$'\n'/, })"; fi
+}
+
+idle_check() {
+  local state="${WST_IDLE_STATE:-/run/wst-idle-last-busy}" busy
+  busy="$(at_work)"
+  if [ -z "$busy" ] && pgrep -f '^sshd(-session)?: [^ ]+@' > /dev/null 2>&1; then busy="an ssh login"; fi
   # /run is emptied at every boot, so the idle time counts from the boot, not from the last busy time before it.
   if [ -n "$busy" ] || [ ! -f "$state" ]; then
     touch "$state"
@@ -271,6 +280,8 @@ case "$command" in
   install)
     [ ${#slots[@]} -gt 0 ] || { echo "setup.sh install needs at least one --slot" >&2; exit 2; }
     mapfile -t missing < <(missing_slots)
+    busy=""
+    if [ ${#missing[@]} -eq 0 ]; then busy="$(at_work)"; fi
     if [ ${#missing[@]} -gt 0 ] && [ ${#missing[@]} -lt ${#slots[@]} ]; then
       install_docker_pieces
       say "clones"
@@ -278,6 +289,9 @@ case "$command" in
       for repo in "${repos[@]}"; do clone_for_pushes "$repo"; done
       say "added"
       printf 'adding %s\n' "${missing[@]}"
+    elif [ -n "$busy" ]; then
+      say "every slot is here, and $busy is at work: nothing changed"
+      echo "at work: $busy"
     else
       install_packages
       install_docker_pieces

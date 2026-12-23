@@ -270,6 +270,37 @@ describe.skipIf(!onLinux)('setup.sh warm', () => {
     expect(again.calls.some((c) => c.startsWith('apt-get install'))).toBe(true);
   });
 
+  it('changes nothing for a slot put back while something is at work, and does the whole set-up when nothing is', () => {
+    const both = [...INSTALL, '--slot', 'wt/cf/f'];
+    pushed();
+    expect(setup(...both).code).toBe(0);
+    push('wt/cf/f');
+    expect(setup('warm', '--slot', 'wt/ky/f', '--slot', 'wt/cf/f').code).toBe(0);
+    // communityfinder=f went from the note and came back: the host has had both slots, warm, all along.
+    const ps = path.join(box.docker, 'ps');
+    const idle = 'knotty-postgres-docker\nmailpit-f\nwst-server-f\n';
+    for (const [claude, running, what] of [['1', idle, 'a claude process'], ['', `${idle}wst-gate-ky-linux-f\n`, 'a running container (wst-gate-ky-linux-f)']]) {
+      box.env.FAKE_CLAUDE = claude;
+      fs.writeFileSync(ps, running);
+      const r = setup(...both);
+      expect(r.code, r.out).toBe(0);
+      expect(r.stdout).toBe(`at work: ${what}\n`);
+      expect(r.calls.filter((c) => !/^(pgrep|docker ps) /.test(c))).toEqual([]);
+    }
+    fs.writeFileSync(ps, idle);
+    box.env.FAKE_SSHD = '1';   // wst's own login isn't work
+    const quiet = setup(...both);
+    expect(quiet.stdout).toBe('');
+    expect(quiet.calls.some((c) => c.startsWith('apt-get install'))).toBe(true);
+  });
+
+  it('still adds a missing slot while the other is at work', () => {
+    pushed();
+    expect(setup('warm', '--slot', 'wt/ky/f').code).toBe(0);
+    box.env.FAKE_CLAUDE = '1';
+    expect(setup(...INSTALL, '--slot', 'wt/cf/f').stdout).toBe('adding wt/cf/f\n');
+  });
+
   it('counts a clone from before the mark was kept as set up', () => {
     const clone = pushed();
     fs.rmSync(path.join(clone, '.git', 'wst-not-warm'));
