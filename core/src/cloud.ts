@@ -13,6 +13,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { loadGates, resolveGates, runsInCloud } from './gatedefs.ts';
 import { parseSlots, programFor, sshAliasArgs, sshProgram, withSessionManagerPlugin } from './hosts.ts';
 import { listRepos } from './items.ts';
 import { flag, Refusal } from './kernel.ts';
@@ -704,6 +705,26 @@ export const libraryClone = (name: string): string => `repos/${name}`;
 /** The repos whose main branch every host gets besides its slots' own (honuware, for co-dev later and its database files). */
 const LIBRARIES = ['server_components'];
 
+/** The slots a host already set up hasn't got, or whose warm-up never finished (setup.sh missing). */
+function missingSlots<T extends { clone: string }>(alias: string, slots: T[]): T[] {
+  const r = sshRun(alias, ['bash ~/wst-setup/setup.sh missing', ...slots.flatMap((s) => ['--slot', shq(s.clone)])].join(' '));
+  if (r.code !== 0) throw new Refusal(`${alias}: couldn't read which slots it has (exit ${r.code}): ${r.stderr.trim().split(/\r?\n/).pop() ?? ''}. Nothing was changed.`);
+  const named = new Set([...r.stdout.matchAll(/^missing (\S+)\r?$/gm)].map((m) => m[1]));
+  return slots.filter((s) => named.has(s.clone));
+}
+
+/** These repos' own gates that only have a bat script, which no host can run: "cf-linux has only a bat script in communityfinder.md". */
+function gatesNotForCloud(repos: Set<string>): string[] {
+  try {
+    const catalog = loadGates();
+    return listRepos().filter((r) => repos.has(r.name) && r.gates)
+      .flatMap((r) => resolveGates(catalog, r.gates.split(',').map((g) => g.trim()).filter(Boolean)))
+      .map((g) => catalog.gates.get(g)!).filter((g) => !runsInCloud(g)).map((g) => `${g.name} has only a bat script in ${g.repo}.md`);
+  } catch {
+    return [];   // `wst check repos` says what's wrong with a note
+  }
+}
+
 /** wst cloudSetup --host cloud-K: sets the machine up (cloud/setup.sh), pushes it the code, warms it. */
 export function cloudSetup(args: Args): string[] {
   profileFrom(args);
@@ -722,26 +743,27 @@ export function cloudSetup(args: Args): string[] {
   ensureAnswering(alias, instance, out);
 
   const repos = listRepos();
-  const pushes: { folder: string; branch: string; clone: string }[] = [];
-  const slotArgs: string[] = [];
+  let slots: { folder: string; branch: string; clone: string }[] = [];
+  const slotRepos = new Set<string>();
   for (const [repoName, letters] of parseSlots(note.props.slots)) {
     const repo = repos.find((r) => r.name === repoName);
     if (!repo) throw new Refusal(`${file}: slots names ${repoName}, which has no repo note.`);
     for (const letter of letters) {
-      slotArgs.push('--slot', shq(slotClone(repo.shortName, letter)));
-      pushes.push({ folder: repo.folder, branch: repo.main, clone: slotClone(repo.shortName, letter) });
+      slots.push({ folder: repo.folder, branch: repo.main, clone: slotClone(repo.shortName, letter) });
+      slotRepos.add(repo.name);
     }
   }
-  if (!pushes.length) throw new Refusal(`${file}: slots names no slot (it should read like \`knottyyoga=f\`).`);
+  if (!slots.length) throw new Refusal(`${file}: slots names no slot (it should read like \`knottyyoga=f\`).`);
+  const libraries: typeof slots = [];
   const libraryArgs: string[] = [];
   for (const lib of LIBRARIES) {
     const repo = repos.find((r) => r.name === lib);
     if (!repo) continue;
     libraryArgs.push('--repo', shq(libraryClone(lib)));
-    pushes.push({ folder: repo.folder, branch: repo.main, clone: libraryClone(lib) });
+    libraries.push({ folder: repo.folder, branch: repo.main, clone: libraryClone(lib) });
   }
   const identity = (key: string): string => {
-    const r = spawnSync('git', ['-C', pushes[0].folder, 'config', key], { encoding: 'utf8', windowsHide: true });
+    const r = spawnSync('git', ['-C', slots[0].folder, 'config', key], { encoding: 'utf8', windowsHide: true });
     return (r.stdout ?? '').trim();
   };
   const idle = asNumber(note.props.idle_stop_minutes, IDLE_MINUTES);
@@ -751,9 +773,28 @@ export function cloudSetup(args: Args): string[] {
   if (sent.code !== 0) throw new Refusal(`Copying setup.sh to ${alias}: ${sent.stderr.trim().split(/\r?\n/).pop() ?? `exit ${sent.code}`}`);
   out.push(`${alias}: setup.sh copied.`);
 
-  const install = sshRun(alias, ['bash ~/wst-setup/setup.sh install', ...slotArgs, ...libraryArgs, '--git-name', shq(identity('user.name')), '--git-email', shq(identity('user.email')), '--idle-minutes', String(idle)].join(' '), { timeoutMs: 90 * 60_000, show: true });
-  if (install.code !== 0) throw new Refusal(`${alias}: setup.sh install failed (exit ${install.code}). It can be run again: \`wst cloudSetup --host ${name}\`.${install.stdout ? `\n${install.stdout.trim().split(/\r?\n/).slice(-20).join('\n')}` : ''}`);
-  out.push(`${alias}: installed (Docker, Node 22, git, ffmpeg, Claude Code, knotty-net, Postgres 13.1, the clones, workstation_tools, the ${idle}-minute idle power-off).`);
+  const argsOf = (of: typeof slots): string[] => of.flatMap((s) => ['--slot', shq(s.clone)]);
+  // A host already set up whose note names a slot it hasn't: only that slot is made, pushed to and warmed. The others
+  // may have items at work in them. With nothing missing, the whole set-up runs again, as it always has.
+  let adding = false;
+  if (asString(note.props.set_up)) {
+    const missing = missingSlots(alias, slots);
+    adding = missing.length > 0 && missing.length < slots.length;
+    if (adding) {
+      out.push(`${alias}: already set up; adding ${missing.map((s) => s.clone).join(', ')}, and leaving ${slots.filter((s) => !missing.includes(s)).map((s) => s.clone).join(', ')} alone.`);
+      slots = missing;
+    }
+  }
+  const slotArgs = argsOf(slots);
+  const pushes = [...slots, ...libraries];
+
+  const step = adding ? 'add' : 'install';
+  const command = adding
+    ? ['bash ~/wst-setup/setup.sh add', ...slotArgs, ...libraryArgs]
+    : ['bash ~/wst-setup/setup.sh install', ...slotArgs, ...libraryArgs, '--git-name', shq(identity('user.name')), '--git-email', shq(identity('user.email')), '--idle-minutes', String(idle)];
+  const install = sshRun(alias, command.join(' '), { timeoutMs: 90 * 60_000, show: true });
+  if (install.code !== 0) throw new Refusal(`${alias}: setup.sh ${step} failed (exit ${install.code}). It can be run again: \`wst cloudSetup --host ${name}\`.${install.stdout ? `\n${install.stdout.trim().split(/\r?\n/).slice(-20).join('\n')}` : ''}`);
+  out.push(adding ? `${alias}: made the new clones.` : `${alias}: installed (Docker, Node 22, git, ffmpeg, Claude Code, knotty-net, Postgres 13.1, the clones, workstation_tools, the ${idle}-minute idle power-off).`);
 
   for (const p of pushes) {
     const url = `ssh://${alias}${root}/${p.clone}`;
@@ -768,5 +809,6 @@ export function cloudSetup(args: Args): string[] {
 
   withLock(() => setNoteProperties(file, { set_up: localStamp() }));
   out.push(`Hosts\\${name}.md: set_up ${localStamp()}.`);
+  out.push(...gatesNotForCloud(slotRepos).map((g) => `Careful: ${g}, so an item in a cloud slot can't run it. Give its "#### ${g.split(' ')[0]}" a second, \`\`\`sh block (cloud\\README.md, "Adding a CommunityFinder slot").`));
   return out;
 }

@@ -250,6 +250,9 @@ export interface FillOptions {
   onHost?: boolean;
 }
 
+/** Whether a cloud host can run the gate: it's written in `sh`, or has an `sh` block beside its `bat` one. */
+export const runsInCloud = (gate: Pick<GateDef, 'lang' | 'sh'>): boolean => gate.lang === 'sh' || gate.sh !== undefined;
+
 /**
  * The gate as a cloud slot runs it: its `sh` block (a gate written in `sh` only is that already). A gate with
  * only a `bat` block is refused there, as an item's Windows gates are (refuseOtherWindowsGates): the host is Linux.

@@ -185,6 +185,20 @@ describe('wst cloudProvision', () => {
     expect(readNote(hostNotePath('cloud-1')).props).toMatchObject({ cap_usd: 150, spent_usd: 3.5, use: 'first' });
   });
 
+  it('never takes away a slot added to the note by hand, even when the host is a new machine', () => {
+    cloudProvision(args('--hosts', '1'));
+    const slots = 'knottyyoga=f, communityfinder=f, server_components=f';
+    setNoteProperties(hostNotePath('cloud-1'), { slots });
+    cloudProvision(args('--hosts', '1'));
+    expect(readNote(hostNotePath('cloud-1')).props.slots).toBe(slots);
+    changeState((s) => { s.accounts[CLOUD_ACCOUNT].instances = []; s.accounts[CLOUD_ACCOUNT].spotRequests = []; });   // Mason terminated it
+    setNoteProperties(hostNotePath('cloud-1'), { instance: 'i-gone' });
+    cloudProvision(args('--hosts', '1'));
+    const note = readNote(hostNotePath('cloud-1')).props;
+    expect(note.instance).toBe(account().instances[0].id);
+    expect(note.slots).toBe(slots);
+  });
+
   it('with more hosts asked for, starts only the missing ones', () => {
     cloudProvision(args('--hosts', '3'));
     fs.rmSync(awsLog);
@@ -343,6 +357,83 @@ describe('wst cloudSetup', () => {
     expect(sshCalls().some((c) => c.command.startsWith('git-receive-pack'))).toBe(false);
     expect(fs.readdirSync(clone)).toEqual(['.git']);
     expect(readNote(hostNotePath('cloud-1')).props.set_up).toBeNull();
+  });
+
+  /** The same host with a CommunityFinder repo (short name cf) in its note too, and its clone there when `made`. */
+  function withCommunityFinder(made: boolean): { cf: string; cfRepo: string } {
+    const cfRepo = path.join(w.root, 'communityfinder');
+    w.git(w.root, 'init', '--initial-branch=master', cfRepo);
+    w.commit(cfRepo, 'README.md', 'CommunityFinder\n', 'start');
+    fs.writeFileSync(path.join(w.vault, 'Repos', 'communityfinder.md'), `---\nfileClass: Repo\nproject: "[[Knotty]]"\nshort_name: cf\nfolder: ${JSON.stringify(cfRepo)}\nmain_branch: master\nslots: 2\n---\n# communityfinder\n`);
+    setNoteProperties(hostNotePath('cloud-1'), { slots: 'app=f, communityfinder=f' });
+    const cf = path.join(cloud, 'wst-cloud-1', 'wt', 'cf', 'f');
+    if (made) {
+      fs.mkdirSync(cf, { recursive: true });
+      w.git(cf, 'init', '-q', '--initial-branch=master');
+      w.git(cf, 'config', 'receive.denyCurrentBranch', 'updateInstead');
+    }
+    return { cf, cfRepo };
+  }
+  const setupCommands = (): string[] => sshCalls().map((c) => c.command).filter((c) => /setup\.sh (install|add|missing|warm)|receive-pack/.test(c));
+
+  it('sets up a host with a slot of each app: one install, a push to each, and one warm-up naming both', () => {
+    oneHost();
+    const { cf, cfRepo } = withCommunityFinder(true);
+    cloudSetup(args('--host', 'cloud-1'));
+    const commands = setupCommands();
+    expect(commands[0]).toMatch(/setup\.sh install --slot 'wt\/ky\/f' --slot 'wt\/cf\/f' --repo 'repos\/server_components' /);
+    expect(commands.slice(1, 4)).toEqual(["git-receive-pack '/home/ubuntu/wt/ky/f'", "git-receive-pack '/home/ubuntu/wt/cf/f'", "git-receive-pack '/home/ubuntu/repos/server_components'"]);
+    expect(commands[4]).toBe("bash ~/wst-setup/setup.sh warm --slot 'wt/ky/f' --slot 'wt/cf/f'");
+    expect(w.git(cf, 'rev-parse', 'HEAD')).toBe(w.git(cfRepo, 'rev-parse', 'master'));
+  });
+
+  it('on a host already set up, adds only the slot it has not got, and leaves the one it has alone', () => {
+    const { clone } = oneHost();
+    cloudSetup(args('--host', 'cloud-1'));
+    const before = w.git(clone, 'rev-parse', 'HEAD');
+    w.commit(w.repo, 'greeting.txt', 'later\n', 'after the set-up');
+    const { cf, cfRepo } = withCommunityFinder(true);   // `add` only logs here, so its clone is made for it: empty, as add leaves it
+    fs.rmSync(sshLog);
+    const out = cloudSetup(args('--host', 'cloud-1')).join('\n');
+    expect(setupCommands()).toEqual([
+      "bash ~/wst-setup/setup.sh missing --slot 'wt/ky/f' --slot 'wt/cf/f'",
+      "bash ~/wst-setup/setup.sh add --slot 'wt/cf/f' --repo 'repos/server_components'",
+      "git-receive-pack '/home/ubuntu/wt/cf/f'", "git-receive-pack '/home/ubuntu/repos/server_components'",
+      "bash ~/wst-setup/setup.sh warm --slot 'wt/cf/f'",
+    ]);
+    expect(out).toContain('already set up; adding wt/cf/f, and leaving wt/ky/f alone.');
+    expect(w.git(clone, 'rev-parse', 'HEAD')).toBe(before);
+    expect(w.git(cf, 'rev-parse', 'HEAD')).toBe(w.git(cfRepo, 'rev-parse', 'master'));
+
+    // Its warm-up didn't finish (the real setup.sh leaves this mark): the next run carries on with it alone.
+    fs.writeFileSync(path.join(cf, '.git', 'wst-not-warm'), '');
+    fs.rmSync(sshLog);
+    cloudSetup(args('--host', 'cloud-1'));
+    expect(setupCommands().at(-1)).toBe("bash ~/wst-setup/setup.sh warm --slot 'wt/cf/f'");
+  });
+
+  it('run again with nothing missing, does the whole set-up as the first time', () => {
+    oneHost();
+    cloudSetup(args('--host', 'cloud-1'));
+    const first = setupCommands();
+    fs.rmSync(sshLog);
+    cloudSetup(args('--host', 'cloud-1'));
+    const again = setupCommands();
+    expect(again[0]).toBe("bash ~/wst-setup/setup.sh missing --slot 'wt/ky/f'");
+    expect(again.slice(1)).toEqual(first);
+  });
+
+  it("says which of a slot's gates no host can run", () => {
+    oneHost();
+    withCommunityFinder(true);
+    const template = path.join(import.meta.dirname, '..', '..', 'vault', 'template', 'Repos', 'communityfinder.md');
+    const note = path.join(w.vault, 'Repos', 'communityfinder.md');
+    const text = readText(template).replace(/\r\n/g, '\n').replace(/^folder: .*$/m, `folder: ${JSON.stringify(path.join(w.root, 'communityfinder'))}`);
+    fs.writeFileSync(note, text);
+    expect(cloudSetup(args('--host', 'cloud-1')).filter((l) => /^Careful: cf/.test(l))).toEqual([]);
+    fs.writeFileSync(note, text.replace(/```sh\n[\s\S]*?```\n/g, ''));
+    expect(cloudSetup(args('--host', 'cloud-1')).filter((l) => /^Careful: cf/.test(l)).map((l) => l.split(',')[0]))
+      .toEqual(['Careful: cf-linux has only a bat script in communityfinder.md', 'Careful: cf-ui-linux has only a bat script in communityfinder.md']);
   });
 
   it('refuses a host without a note, and a name that is not a host', () => {
