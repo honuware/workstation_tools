@@ -245,12 +245,13 @@ export const EFFECTS: Record<string, Effect> = {
     // review, the packet and `git diff {base_commit}..HEAD` read from).
     const folder = getRepo(linkTarget(item.props.repo)).folder;
     const onto = git(folder, 'merge-base', prop(item, 'base'), prop(item, 'branch')).stdout.trim();
+    const resume = prop(item, 'resume_stage');
     const counted = { restacks_today: restacks, restacks_on: today(), code_changed: changed === 'true', ...(onto ? { base_commit: onto } : {}) };
-    if (changed === 'true') {
+    // Restacked before its build was finished (12/23, Helpdesk S): the build goes on, and the review reads it all after.
+    if (changed === 'true' && resume !== 'build') {
       const wasSigned = asBool(item.props.signed_off);
       return { ...to('review', 'restackChanged', { ...counted, signed_off: false }, `${item.name}'s code changed: back to review.`), also: ['Mason'], key: wasSigned ? 'restackChanged' : null };
     }
-    const resume = prop(item, 'resume_stage');
     if (!resume) throw new Refusal(`${item.name} has no resume_stage to go back to.`);
     // It came from Mason and its code is the same: back to him, with his sign-off as it was.
     if (resume === 'for-you') {

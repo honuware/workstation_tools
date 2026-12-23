@@ -151,7 +151,7 @@ The kernel allows only these. Anything else is refused, with this table's line f
 | active / ci | submitCi `--state green` | completed / ci | "{item} merged and pushed: {short_commit}." |
 | active / ci | submitCi `--state red` | blocked / ci | "{item}: CI failed on {short_commit} after the push. Merges in {repo} wait for you." |
 | any active / any | a moved base, seen by the dispatcher | active / restack | |
-| active / restack | submitRestack `--code-changed true` | active / review (sign-off cleared) | "{item}: its restack changed its code, so it goes back through review; your sign-off is cleared." (only if it was signed off) |
+| active / restack | submitRestack `--code-changed true` | active / review (sign-off cleared); one whose build isn't finished goes back to `build` | "{item}: its restack changed its code, so it goes back through review; your sign-off is cleared." (only if it was signed off) |
 | active / restack | submitRestack `--code-changed false` | the stage it was going to next (`resume_stage`); one that came from `for-you` goes back there, its sign-off kept | |
 | waiting-options / build | every option is option-ready | waiting-options / compare when dispatched | |
 | waiting-options / compare | submitComparison | waiting-choice / compare | "{item}: choose between {n} options." |

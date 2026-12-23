@@ -49,7 +49,7 @@ A restack goes before the item's next stage, and only at a stage boundary (never
 
 **dispatcher.R5 A new item's base, when it starts its build** (D15):
 - the branch of the one item it depends on in the same repo, if that item hasn't completed, its branch exists and it isn't merged into the main branch (`merge-base --is-ancestor <its branch> <main>` fails);
-- if two such items qualify, it waits until one has merged, then builds on the other: try it anyway, and the kernel's refusal ("waits for <a> or <b> to merge") is its reason. Never escalate it: there's nothing for Mason to decide (12/22, Helpdesk S came to him as blocked while the two it builds on were still being built);
+- if two such items qualify, it waits until one has merged, then builds on the other if that one's branch has the merged one's work, else on the main branch once both have merged: try it anyway, and the kernel's refusal ("waits for <a> or <b> to merge", "waits for <b> to merge: it also builds on <a>") is its reason. Never escalate it: there's nothing for Mason to decide (12/22, Helpdesk S came to him as blocked while the two it builds on were still being built);
 - an item made from a finding (it has a `finding`) that isn't built yet waits until everything it depends on in its repo has merged ("waits for <dep> to merge"), then builds on the main branch;
 - otherwise the repo's main branch.
 - **Another repo's item** (an app item that depends on a `server_components` one): it starts once that item has been built and reviewed (`for-you`) or has `completed`, from its own repo's main branch; the kernel gives it the library's branch. Until then its reason is "waits for <dep> to be built and reviewed".

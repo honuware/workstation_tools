@@ -562,6 +562,22 @@ export function fixFindingsText(item: Item): string {
   return out.length ? out.join('\n') : 'No finding in `## Break it` has the decision `fix in the item`.\n';
 }
 
+/** Why the item can't be built on `base`, another item's branch: something it depends on is in the main branch and not in `base`. Empty when it can. */
+function mergedNotIn(item: Item, items: Item[], repo: ReturnType<typeof getRepo>, base: string): string {
+  const main = `refs/heads/${repo.main}`;
+  const tip = `refs/heads/${base}`;
+  // A base whose branch is gone has merged: the item is restacked onto the main branch first (dispatcher.R3).
+  if (!base || base === repo.main || !revParse(repo.folder, tip)) return '';
+  const missing = list(item, 'depends_on').map((d) => items.find((i) => i.name === linkTarget(d))).filter((d): d is Item => {
+    if (!d || linkTarget(d.props.repo) !== repo.name || prop(d, 'branch') === base) return false;
+    const at = [prop(d, 'merge_commit'), prop(d, 'branch') && `refs/heads/${prop(d, 'branch')}`].find((r) => r && revParse(repo.folder, r));
+    return !!at && isAncestor(repo.folder, at, main) && !isAncestor(repo.folder, at, tip);
+  });
+  if (!missing.length) return '';
+  const under = items.find((i) => prop(i, 'branch') === base)?.name ?? base;
+  return `${item.name} waits for ${under} to merge: it also builds on ${missing.map((d) => d.name).join(' and ')}, merged into ${repo.main} and not in ${base}.`;
+}
+
 /** Mason put a blocked item back: its `status` is `active` or `queued` again, with why it was blocked still on it. */
 const isPutBack = (item: Item): boolean => ['active', 'queued'].includes(prop(item, 'status')) && prop(item, 'stage_state') !== 'running' && !!prop(item, 'blocked_reason');
 
@@ -698,6 +714,13 @@ export function dispatchAgent(args: Args): string[] {
       if (!commit) throw new Refusal(`The base ${base} doesn't resolve in ${repo.folder}.`);
       values.base = base;
       values.base_commit = commit;
+    }
+    // Its base must have all it builds on. The rest of it merged into the main branch after this base left there isn't in
+    // it, and a build can't change its base (12/23, Helpdesk S: built on F's branch, without U, merged on master), so it
+    // waits for the base to merge too, and is built on the main branch. An unfinished build isn't restacked onto such a base either.
+    if (plan.stage === 'build' || (plan.stage === 'restack' && plan.values.resume_stage === 'build')) {
+      const lacks = mergedNotIn(item, items, repo, String(values.base ?? (plan.stage === 'restack' && baseFlag ? baseFlag : prop(item, 'base'))));
+      if (lacks) throw new Refusal(lacks);
     }
     const placeholders: Record<string, string> = {};
     if (plan.stage === 'restack') {

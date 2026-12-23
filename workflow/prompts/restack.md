@@ -9,7 +9,7 @@ What this item is built on, `{base}`, has moved to `{base_now}` since `{branch}`
 3. **Rebuild, and run only the tests for the code that changed:** a `--gtest_filter` for the affected suites and the affected spec files, not the full gates. Full gates run when the item reaches Mason and on the merged tree.
 4. **Did this item's own code change?** Yes if you had to change what the item's commits do, not only resolve a conflict mechanically. Write a dated part in `## Hand-over` saying which (`hand-over.md`).
 5. **The stack notice** at the top of the note (`templates\sections\stack-notice.md`): built on `{base}` at `{base_now}`; and if the item's packet was recorded on an older base, whether its code changed.
-6. **Close:** `wst submitRestack --code-changed true` or `--code-changed false`. The kernel records the new `base_commit`. If the code changed, the item goes back through review and, if Mason had signed it off, his sign-off is cleared and he's told.
+6. **Close:** `wst submitRestack --code-changed true` or `--code-changed false`. The kernel records the new `base_commit`. If the code changed, the item goes back through review (or on with its build, if that wasn't finished) and, if Mason had signed it off, his sign-off is cleared and he's told.
 
 ## Rules
 

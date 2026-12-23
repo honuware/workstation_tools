@@ -1301,8 +1301,45 @@ describe('findings (C6)', () => {
     // Beta 1 is merged but still at its CI, so not completed: the build goes on the one still unmerged.
     w.git(w.repo, 'merge', '--quiet', '--no-ff', '-m', 'Beta 1', 'claude/ky/beta-1');
     set(one, { status: 'active', stage: 'ci', stage_state: 'pending' });
+    // Beta 2's branch left the main branch before that and hasn't Beta 1's work, so neither base has both.
+    expect(() => dispatchAgent(args(upper, '--no-start'))).toThrow(/waits for Beta 2 to merge: it also builds on Beta 1, merged into master/);
+    expect(prop(item(upper), 'branch')).toBe('');
+    // Once its branch has it, the build goes on Beta 2.
+    w.git(w.repo, 'checkout', '--quiet', 'claude/ky/beta-2');
+    w.git(w.repo, 'merge', '--quiet', '--no-edit', 'master');
+    w.git(w.repo, 'checkout', '--quiet', 'master');
     dispatchAgent(args(upper, '--no-start'));
     expect(item(upper).props).toMatchObject({ stage: 'build', base: 'claude/ky/beta-2' });
+  });
+
+  it("doesn't go on with a build put back on a base without what has merged, until it's restacked (12/23, Helpdesk S)", () => {
+    for (const b of ['claude/ky/beta-1', 'claude/ky/beta-2']) {
+      w.git(w.repo, 'checkout', '--quiet', '-b', b, 'master');
+      w.commit(w.repo, `${b.slice(-6)}.txt`, 'x\n', `The ${b} item`);
+    }
+    const under = w.git(w.repo, 'rev-parse', 'HEAD').trim();
+    w.git(w.repo, 'branch', 'claude/ky/beta-3');
+    w.git(w.repo, 'checkout', '--quiet', 'master');
+    w.git(w.repo, 'merge', '--quiet', '--no-ff', '-m', 'Beta 1', 'claude/ky/beta-1');
+    const merged = w.git(w.repo, 'rev-parse', 'HEAD').trim();
+    w.git(w.repo, 'branch', '--quiet', '-D', 'claude/ky/beta-1');
+    const one = task('Beta 1');
+    const two = task('Beta 2');
+    const upper = task('Beta 3', '--depends-on', one, '--depends-on', two);
+    const set = (n: string, v: Record<string, unknown>): void => withLock(() => writeText(item(n).path, setProperties(fs.readFileSync(item(n).path, 'utf8'), v as never)));
+    set(one, { status: 'completed', branch: 'claude/ky/beta-1', merge_commit: merged, slot: '', holds: [] });
+    set(two, { status: 'active', stage: 'merge', stage_state: 'running', signed_off: true, branch: 'claude/ky/beta-2', slot: '', holds: [] });
+    set(upper, { status: 'active', stage: 'build', stage_state: 'pending', branch: 'claude/ky/beta-3', base: 'claude/ky/beta-2', base_commit: under });
+    expect(() => dispatchAgent(args(upper, '--no-start'))).toThrow(/waits for Beta 2 to merge: it also builds on Beta 1/);
+    // Nor is it restacked onto that base's new tip, which still hasn't it.
+    expect(() => dispatchAgent(args(upper, '--stage', 'restack', '--base', 'claude/ky/beta-2', '--no-start'))).toThrow(/waits for Beta 2 to merge/);
+    expect(prop(item(upper), 'stage_state')).toBe('pending');
+    // Beta 2 has merged: the restack onto the main branch starts, and the build goes on after it, its code changed or not.
+    w.git(w.repo, 'merge', '--quiet', '--no-ff', '-m', 'Beta 2', 'claude/ky/beta-2');
+    set(two, { status: 'completed' });
+    dispatchAgent(args(upper, '--stage', 'restack', '--base', 'master', '--no-start'));
+    expect(item(upper).props).toMatchObject({ stage: 'restack', base: 'master', resume_stage: 'build' });
+    for (const changed of ['true', 'false']) expect(EFFECTS.submitRestack(item(upper), args('--code-changed', changed), '').values).toMatchObject({ stage: 'build', stage_state: 'pending' });
   });
 
   it('builds on the main branch once both its same-repo items have merged, one still at its CI with its branch deleted (12/22, VAMP 21)', () => {
