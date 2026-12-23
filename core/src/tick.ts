@@ -704,6 +704,28 @@ export function startMerges(dry = false, at: Date = now()): string[] {
   return out;
 }
 
+/**
+ * Starts the CI check of each merge that was pushed, once it's due. On 12/23 six merges whose CI was green within
+ * seconds stood in `ci` for more than half an hour behind a dispatcher's long round, and what is built on them,
+ * signed off, couldn't merge.
+ */
+export function startCiChecks(dry = false, at: Date = now()): string[] {
+  const out: string[] = [];
+  if (budget(loadWorkflow(), 'kernel_fills_slots') !== 1) return out;
+  for (const i of listItems()) {
+    if (prop(i, 'status') !== 'active' || prop(i, 'stage') !== 'ci' || prop(i, 'stage_state') !== 'pending') continue;
+    const due = prop(i, 'not_before');
+    if (due && new Date(due) > at) continue;
+    try {
+      dispatchAgent(parseArgs([i.name, '--stage', 'ci', ...(dry ? ['--dry-run'] : [])]));
+      out.push(dry ? `would start ${i.name}'s CI check` : `${i.name}'s CI check started`);
+    } catch (e) {
+      if (!(e instanceof Refusal)) throw e;
+    }
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- night checks
 
 /** The night gates due: nightly ones once a night, weekly ones once in seven, in the hours from 1 to 6 AM. */
@@ -980,7 +1002,7 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
       if (settled.length) out.push(`merge batches settled: ${settled.join(', ')}`);
     }
     // The next stage of an item in its own slot, at once (Workflow.md § The next stage at once).
-    if (!limited && String(readStatus().paused ?? '') !== 'true' && !safetyHold(claudeVersion(), { dry: true }).hold) out.push(...startRestacks(dry), ...chainStages(dry), ...startMerges(dry), ...fillSlots(dry));
+    if (!limited && String(readStatus().paused ?? '') !== 'true' && !safetyHold(claudeVersion(), { dry: true }).hold) out.push(...startCiChecks(dry), ...startRestacks(dry), ...chainStages(dry), ...startMerges(dry), ...fillSlots(dry));
 
     // 1 and 2: the dispatcher, when something changed.
     const fingerprint = tickFingerprint(at);

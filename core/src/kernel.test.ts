@@ -1828,6 +1828,24 @@ describe('the next stage at once (Mason, 12/18)', () => {
     expect(startMerges()).toEqual([]);
   });
 
+  it('starts the CI check of each pushed merge once it is due (12/23: six stood green for half an hour)', async () => {
+    const { startCiChecks } = await import('./tick.ts');
+    w = makeWorld({ gates: 'app-item' });
+    const pushed = { status: 'active', stage: 'ci', stage_state: 'pending', ci_state: 'running', base: 'master' };
+    writeItemNote(w, 'Beta 1', { ...pushed, branch: 'claude/app/beta-1' }, 'Active');
+    writeItemNote(w, 'Beta 2', { ...pushed, branch: 'claude/app/beta-2', not_before: '2020-01-01T00:00:00' }, 'Active');
+    writeItemNote(w, 'Not due', { ...pushed, branch: 'claude/app/not-due', not_before: '2099-01-01T00:00:00' }, 'Active');
+    writeItemNote(w, 'Red', { ...pushed, branch: 'claude/app/red', status: 'blocked', stage_state: 'done', ci_state: 'red' }, 'Active');
+    await withSettingOff('kernel_fills_slots', () => expect(startCiChecks()).toEqual([]));
+    expect(startCiChecks(true).sort()).toEqual(["would start Beta 1's CI check", "would start Beta 2's CI check"]);
+    expect(item('Beta 1').props).toMatchObject({ stage_state: 'pending' });
+    expect(startCiChecks().sort()).toEqual(["Beta 1's CI check started", "Beta 2's CI check started"]);
+    for (const name of ['Beta 1', 'Beta 2']) expect(item(name).props, name).toMatchObject({ status: 'active', stage: 'ci', stage_state: 'running' });
+    expect(item('Not due').props).toMatchObject({ stage_state: 'pending' });
+    expect(item('Red').props).toMatchObject({ status: 'blocked' });
+    expect(startCiChecks()).toEqual([]);
+  });
+
   it('leaves the merge of an item built on another branch, or with open tweaks, to the dispatcher', async () => {
     const { startMerges } = await import('./tick.ts');
     w = makeWorld({ gates: 'app-item' });

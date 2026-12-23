@@ -261,6 +261,8 @@ Mason, 12/18: a stage waited a median 5 minutes for the dispatcher to start the 
 
 **Merges too** *(12/23: nine signed-off items stood still behind a dispatcher 40 minutes into its round, which had tried only a merge that a hot file held)*: each tick, in each repo with no merge running, the kernel starts the next one itself (`startMerges`), with its batch: the signed-off items built on the main branch with no open tweaks, and a merge `pending` again, in dispatcher.R6's order, the first `dispatchAgent` doesn't refuse. The same setting turns it off.
 
+**CI checks too** *(12/23: six merges whose CI was green within seconds stood in `ci` for more than half an hour behind a dispatcher's round, and signed-off items built on them couldn't merge)*: each tick, first, the kernel starts the `ci` stage of each pushed merge that is `pending` and due (`startCiChecks`). The same setting turns it off.
+
 ## Small items
 
 Mason, 12/18: overnight every item, however small, took 2½ to 5 hours of a slot, and his 16 small fixes waited behind four bigger ones. An item with `size: small` (createTask sets it for one made from a finding or a filed bug; a filed note's own `size` decides, and a feature is `full` unless it says small) takes the light path: break it with one persona and one review of its fixes (`breakit_review_rounds_small`), a walkthrough of only what the fix changed, and 2 hours (`item_hours_small`) before break it is skipped. The build, the code review and its fixes, the gates, the walkthrough and the design review are the same as any item's. Mason sets `size: full` on one that deserves the whole path.
