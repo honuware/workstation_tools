@@ -14,14 +14,15 @@ import { HostUnreachable, toRemote } from './hosts.ts';
 import { getItem, getRepo, listItems, num, prop, SLOT_LETTERS } from './items.ts';
 import { parseArgs, releaseSlot, writeItem } from './kernel.ts';
 import { outboxPath, toolsDir } from './paths.ts';
-import { lenders, mayBorrow } from './lend.ts';
+import { borrowHost, lenders, mayBorrow } from './lend.ts';
 import { runGates, runReplays } from './queue.ts';
-import { buildPrompt, writeStreamJson } from './sessions.ts';
+import { buildPrompt, sessionHost, writeStreamJson } from './sessions.ts';
 import { couldUseSlot, dispatchAgent, freeSlotsFor } from './state.ts';
 import { pullUp, pushDown } from './sync.ts';
 import { remoteBundle, remoteGet } from './remote.ts';
 import { cloudTick, neverStarted, syncFolders } from './tick.ts';
 import { checkCommand, checkTrace, stageContext } from './validator.ts';
+import { readNote } from './vault.ts';
 import { makeCloud, useGitBash } from './testing/cloud-host.ts';
 import type { Cloud } from './testing/cloud-host.ts';
 import { addLibrary, makeWorld, writeItemNote } from './testing/world.ts';
@@ -202,6 +203,95 @@ describe('the note of an item that starts', () => {
     syncFolders();
     pullUp({ run, host: cloud.host(), shadow, item: 'Queued one', stage: 'build' });
     expect(getItem('Queued one').text).toContain('Written on the host.');
+  });
+});
+
+describe('a host with slots of two apps', () => {
+  /** CommunityFinder beside the world's app: the template's own repo note, on a checkout of its own. */
+  function addCommunityFinder(): void {
+    const folder = path.join(w.root, 'communityfinder');
+    w.git(w.root, 'init', '--quiet', '--initial-branch=master', folder);
+    w.commit(folder, 'greeting.txt', 'hello from cf\n', 'start');
+    const remote = path.join(w.root, 'communityfinder.git');
+    w.git(w.root, 'init', '--quiet', '--bare', '--initial-branch=master', remote);
+    w.git(folder, 'remote', 'add', 'origin', remote);
+    w.git(folder, 'push', '--quiet', 'origin', 'master');
+    fs.writeFileSync(path.join(w.vault, 'Projects', 'CommunityFinder.md'), '---\nfileClass: Project\nshort_name: cf\ndescription: test\npriority: 3 Normal\nrank: 3\nstate: active\n---\n# CommunityFinder\n');
+    const template = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'vault', 'template', 'Repos', 'communityfinder.md'), 'utf8').replace(/\r\n/g, '\n');
+    fs.writeFileSync(path.join(w.vault, 'Repos', 'communityfinder.md'), template.replace(/^folder: .*$/m, `folder: ${JSON.stringify(folder)}`));
+  }
+  const cfItem = (name: string, props: Record<string, unknown> = {}): string => writeItemNote(w, name, { repo: '[[communityfinder]]', project: '[[CommunityFinder]]', ...props });
+
+  beforeEach(() => {
+    addLibrary(w);
+    addCommunityFinder();
+    hostProps({ slots: 'app=f, communityfinder=f, server_components=f' });
+    for (const l of ['a', 'b']) busy(`Busy ${l.toUpperCase()}`, l);
+  });
+
+  it("gives a CommunityFinder item that host's slot, with its own folder, ports, database and volumes", () => {
+    cfItem('Events');
+    expect(dispatch('Events').join('\n')).toMatch(/in slot f /);
+    const item = getItem('Events');
+    expect(sessionHost(item)?.name).toBe('cloud-1');
+    const stream = JSON.parse(fs.readFileSync(writeStreamJson(item, getRepo('communityfinder'), 'f'), 'utf8'));
+    expect(stream).toMatchObject({
+      repo: 'communityfinder', slot: 'f', repos: { communityfinder: path.join(w.wt, 'cf', 'f') }, server: { port: 18681, database: 'stream_cf_f' },
+      linuxVolumes: { 'communityfinder-pinned': 'communityfinder-linux-build-pinned-f' },
+    });
+    expect(toRemote(cloud.host(), stream.repos.communityfinder)).toBe(`${cloud.root}/wt/cf/f`);
+    pushDown({ run: prop(item, 'run'), host: cloud.host(), shadow: path.join(w.wt, 'cf', 'f'), item: 'Events', stage: 'build' });
+    expect(fs.readFileSync(`${cloud.root}/wt/cf/f/greeting.txt`, 'utf8')).toBe('hello from cf\n');
+    expect(fs.existsSync(`${cloud.root}/wt/ky/f`)).toBe(false);
+  });
+
+  it("gives the other app's item the same slot when it's free, and never both at once, so they can't share its server_components clone", () => {
+    cfItem('Events', { honuware_branch: 'claude/hw/lib' });
+    writeItemNote(w, 'Payroll', { honuware_branch: 'claude/hw/lib' });
+    writeItemNote(w, 'Library item', { repo: '[[server_components]]', project: '[[Honuware]]' });
+    for (const name of ['Events', 'Payroll', 'Library item']) expect(freeSlotsFor(getItem(name), listItems()), name).toEqual(['f']);
+    expect(dispatch('Payroll').join('\n')).toMatch(/in slot f /);
+    for (const name of ['Events', 'Library item']) {
+      expect(freeSlotsFor(getItem(name), listItems()), name).toEqual([]);
+      expect(() => dispatch(name), name).toThrow(/f is Payroll's/);
+    }
+    writeItem(getItem('Payroll'), { status: 'completed', slot: '', holds: [] });
+    expect(dispatch('Events').join('\n')).toMatch(/in slot f /);
+  });
+
+  it('keeps the cap, use: off and use: first as they were, for either app', () => {
+    cfItem('Events');
+    const slots = 'app=f, communityfinder=f, server_components=f';
+    hostProps({ slots, spent_usd: 200 });
+    expect(() => dispatch('Events')).toThrow(/of their 200 USD cap/);
+    hostProps({ slots, use: 'off' });
+    expect(() => dispatch('Events')).toThrow(/cloud-1 is off/);
+    for (const name of ['Busy A', 'Busy B']) writeItem(getItem(name), { status: 'completed', slot: '', holds: [] });
+    hostProps({ slots, use: 'when-local-full' });
+    expect(freeSlotsFor(getItem('Events'), listItems())).toEqual(['a', 'b', 'f']);
+    hostProps({ slots, use: 'first' });
+    expect(dispatch('Events').join('\n')).toMatch(/in slot f /);
+  });
+
+  it("the template's gates run on a host, and its image is built again there when its Dockerfile changes", () => {
+    const c = loadGates();
+    for (const name of ['cf-linux', 'cf-ui-linux']) {
+      const gate = c.gates.get(name)!;
+      const there = gateForCloud(gate, 'cloud-1');
+      expect(there.lang).toBe('sh');
+      // The same command as here, without cmd's first line.
+      expect(there.script.trim()).toBe(gate.script.replace(/^@echo off\r?\n/, '').trim());
+    }
+    expect(readNote(path.join(w.vault, 'Repos', 'communityfinder.md')).props.cloud_images).toBe('communityfinder_build:latest=server/docker/Dockerfile');
+  });
+
+  it("a local slot's gate with only a bat script stays here, though a host has a slot of its repo", () => {
+    const settings = { ...streamSettings(null), name: 'a', repo: 'communityfinder', repos: { communityfinder: path.join(w.wt, 'cf', 'a') } };
+    const gate = loadGates().gates.get('cf-linux')!;
+    expect(mayBorrow(gate, settings)).toBe(true);
+    const said: string[] = [];
+    expect(borrowHost({ ...gate, sh: undefined }, settings, (l) => said.push(l))).toBeUndefined();
+    expect(said).toEqual([]);
   });
 });
 

@@ -31,14 +31,20 @@ the profile `wst-cloud` reaches its own account, not the one `knottyyoga-deploy`
    - the `wst-cloud` block in `%USERPROFILE%\.ssh\config`, one `Host wst-cloud-K` per host, reached
      through Systems Manager. Nothing else in that file changes;
    - the host notes `Hosts\cloud-1.md` to `Hosts\cloud-8.md` in the Agent Work vault: cloud-1 holds
-     knottyyoga's slot `f`, cloud-2 `g`, and so on to cloud-8 `m`.
+     knottyyoga's slot `f`, cloud-2 `g`, and so on to cloud-8 `m`. A note that's there already keeps its
+     `slots`, so a slot you added stays;
    - It prints the price it expects per hour and per day.
 2. **`wst cloudSetup --host cloud-K`**, once per host after `cloudProvision` (30 to 60 minutes the first
    time; the host is started first if it's stopped). Copies `setup.sh` there and runs it: Docker, Node 22,
    git, ffmpeg, Claude Code, Playwright's browsers, the network `knotty-net`, Postgres 13.1, a clone for the
    slot and one for `server_components`, `workstation_tools` from GitHub, and the timer that powers the
-   machine off after 30 idle minutes. Then it pushes knottyyoga's and server_components' `master` from
-   this machine's folders, and warms the host up with a first Linux build, so the first gate isn't cold.
+   machine off after 30 idle minutes. Then it pushes the `master` of each repo in the note's `slots`, and
+   server_components', from this machine's folders, and warms each slot up with a first Linux build, so the
+   first gate isn't cold.
+   - **On a host already set up, when its note names a slot the host hasn't,** it makes, pushes and warms only
+     that slot, and leaves the others alone. A slot whose warm-up never finished counts as one it hasn't.
+   - **With nothing missing,** it does the whole set-up again for every slot, so run it then only when no item
+     is at work there.
 3. **`wst cloudStatus`**: the hosts AWS has, which are running, whether each is set up, and what they'd
    cost a day.
 4. **`wst cloudStop [--host cloud-K]`**: stops the running hosts (or one). Their disks are kept; nothing is
@@ -46,6 +52,35 @@ the profile `wst-cloud` reaches its own account, not the one `knottyyoga-deploy`
 
 The order the first time: `wst cloudProvision`, then `wst cloudSetup --host cloud-1` (and the same for
 cloud-2 to cloud-8, one console each if you like: they don't share anything), then `wst cloudStatus`.
+
+## Adding a CommunityFinder slot to a host
+
+A host can hold Knotty Yoga and CommunityFinder slots, side by side or one in place of the other. These steps
+use cloud-1 and its letter `f`; for another host, use its own name and letter.
+
+1. In Obsidian, open `Repos\communityfinder.md` in the Agent Work vault and check it has these two things
+   (once, for all the hosts). Both are in this repo's `vault\template\Repos\communityfinder.md`, to copy from:
+   - the property `cloud_images: communityfinder_build:latest=server/docker/Dockerfile`, so a host builds the
+     image again when its Dockerfile changes;
+   - under `#### cf-linux` and `#### cf-ui-linux`, a second block that starts with ```` ```sh ````. Without
+     it the gate can't run on a host: a CommunityFinder item in a cloud slot would stop at its gates.
+2. Open `Hosts\cloud-1.md`. Write down what `use` says, then set `use: off`, so no new stage starts there
+   during the set-up. A stage already running there carries on.
+3. In the same note, add the slot to `slots`:
+   - **beside Knotty Yoga's:** `slots: knottyyoga=f, communityfinder=f, server_components=f`. The two share the
+     letter, so one item at a time uses it, whichever app it's for;
+   - **in place of it:** `slots: communityfinder=f, server_components=f`. First check that no line of `wst listTasks`
+     names slot `f`.
+   - Keep `server_components` with the same letter: an item built on a honuware branch needs it.
+   - A letter on one host can't be on another, and `a` to `e` are this machine's.
+4. In a normal console, from any folder: `wst cloudSetup --host cloud-1`. It starts the host if it's stopped.
+   It should say `already set up; adding wt/cf/f`, and end with a `set_up` line. A line starting `Careful:` means
+   step 1's `sh` blocks are missing.
+5. In `Hosts\cloud-1.md`, set `use` back to what it was.
+6. In the same console: `wst hosts`. cloud-1 should show the new slot, with no `Problem:` line.
+
+If step 4 stops part-way, run it again: it carries on with the slot that isn't finished. To take the slot away
+again, delete `communityfinder=f` from `slots`; its files stay on the host's disk.
 
 **To delete a host for good**, in the EC2 console (browser): cancel its spot request first (Spot Requests,
 the request tagged `wst:host`, Actions, Cancel), then terminate the instance; a persistent request whose

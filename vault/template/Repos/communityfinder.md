@@ -24,6 +24,7 @@ server_program: server\communityfinder_server\out\build\x64-Debug\communityfinde
 database_helper: server\communityfinder_server\out\build\x64-Debug\src\database_helper\communityfinder_database_helper.exe
 claude_md: CLAUDE.md
 scheduler_program: server\communityfinder_server\out\build\x64-Debug\src\scheduler\communityfinder_helper.exe
+cloud_images: communityfinder_build:latest=server/docker/Dockerfile
 ---
 ## Gates
 
@@ -130,6 +131,12 @@ Two parts of this script depend on the machine at the moment it's written, not o
 docker run --rm --name {container} --network knotty-net --cpuset-cpus={cpuset} -v "{repo_folder_docker}/server:/src"{codev_mounts} -v honuware-conan2:/root/.conan2 -v {volume}:/build -v wst-ccache:/ccache -v "{tools_folder_docker}/queue/linux:/tools:ro" -e HONUWARE_DB_SSLMODE=disable -e GATE_BUILD_FUNCTION=cf_build -e GATE_TESTS=communityfinder_tests -e "GATE_PROGRAMS=communityfinder_database_helper communityfinder_helper communityfinder_test_helper communityfinder_server" -w /src communityfinder_build:latest bash /tools/app_gate.sh{filter_arg}
 ```
 
+On a cloud host, which runs Linux, the same command:
+
+```sh
+docker run --rm --name {container} --network knotty-net --cpuset-cpus={cpuset} -v "{repo_folder_docker}/server:/src"{codev_mounts} -v honuware-conan2:/root/.conan2 -v {volume}:/build -v wst-ccache:/ccache -v "{tools_folder_docker}/queue/linux:/tools:ro" -e HONUWARE_DB_SSLMODE=disable -e GATE_BUILD_FUNCTION=cf_build -e GATE_TESTS=communityfinder_tests -e "GATE_PROGRAMS=communityfinder_database_helper communityfinder_helper communityfinder_test_helper communityfinder_server" -w /src communityfinder_build:latest bash /tools/app_gate.sh{filter_arg}
+```
+
 `app_gate.sh` (in `workstation_tools\queue\linux`) also relinks the test program and the four programs when the last gate on `{volume}` was stopped part-way (its `/build/.gate_running` marker is still there), and prints `HONUWARE local /honuware` in co-dev, else `HONUWARE pinned` and the short commit of each `honuware-src` under `/build`.
 
 #### cf-ui-win
@@ -153,6 +160,12 @@ exit /b %FAILED%
 
 ```bat
 @echo off
+docker run --rm --name {container} --cpuset-cpus={cpuset} -v "{repo_folder_docker}/ui:/src:ro" -v "{tools_folder_docker}/queue/linux:/tools:ro" -v {npm_cache_volume}:/root/.npm{karma_filter} -e GATE_CHROMIUM=0 -e "GATE_STEP_1=test=npx ng test --watch=false" node:22-bookworm bash /tools/angular_gate.sh
+```
+
+On a cloud host:
+
+```sh
 docker run --rm --name {container} --cpuset-cpus={cpuset} -v "{repo_folder_docker}/ui:/src:ro" -v "{tools_folder_docker}/queue/linux:/tools:ro" -v {npm_cache_volume}:/root/.npm{karma_filter} -e GATE_CHROMIUM=0 -e "GATE_STEP_1=test=npx ng test --watch=false" node:22-bookworm bash /tools/angular_gate.sh
 ```
 
