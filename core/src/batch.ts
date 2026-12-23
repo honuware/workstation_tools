@@ -1079,13 +1079,17 @@ export function applyTriageCalls(finding: string, parsed: TriageAnswer): void {
   // Two findings from one batch each named as the other's duplicate would both be dropped and nothing kept
   // (run 0517's scenario 14): a duplicate of a finding that is itself dropped is refused, and stays open.
   // A studio's words are in the request triage read, so nothing it wrote in words of its own goes on: the work item's
-  // name and plan line are the kernel's, and a duplicate must be of a finding there is.
+  // name and plan line are the kernel's, a duplicate must be of a finding there is, and the decision is the OUTCOME
+  // field's (one of a list), with that finding's own name: never the call's --decision.
   const outside = prop(getFinding(finding), 'source') === 'platform';
+  let duplicateOf = '';
   if (parsed.fields.OUTCOME === 'duplicate') {
     const target = (parsed.fields.DUPLICATE ?? '').replace(/^yes:\s*/, '').replace(/^\[\[|\]\]$/g, '').trim();
     let dropped = false;
     try {
-      dropped = prop(getFinding(target), 'status') === 'dropped';
+      const of = getFinding(target);
+      duplicateOf = of.name;
+      dropped = prop(of, 'status') === 'dropped';
     } catch {
       if (outside) throw new Refusal(`${finding} is named a duplicate of something that isn't a finding.`);
       /* not a finding: the recordDecision below names it as given */
@@ -1101,6 +1105,10 @@ export function applyTriageCalls(finding: string, parsed: TriageAnswer): void {
     const argv = splitCall(call).slice(1);
     const args: Args = parseArgs(argv.slice(1));
     if (argv[0] === 'recordDecision') {
+      if (outside) {
+        recordDecision({ _: [], finding, decision: duplicateOf ? `duplicate of ${duplicateOf}` : f.OUTCOME });
+        continue;
+      }
       const decision = flag(args, 'decision');
       const words: Record<string, string> = { dropped: 'dropped: did not reproduce', duplicate: `duplicate of ${(f.DUPLICATE ?? '').replace(/^yes: /, '')}`, 'fix in the item': 'fixed in the item' };
       recordDecision({ ...args, finding, decision: words[decision] ?? decision, because });

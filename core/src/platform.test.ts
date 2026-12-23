@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { applyTriageCalls, buildRequest, dueRequests, expectedTriage, requestDefs } from './batch.ts';
+import { applyTriageCalls, buildRequest, dueRequests, expectedTriage, parseTriageAnswer, requestDefs } from './batch.ts';
 import { getItem, listFindings, listItems, prop } from './items.ts';
 import type { Item } from './items.ts';
 import { parseArgs } from './kernel.ts';
@@ -291,6 +291,37 @@ describe("a studio's words", () => {
     expect(item.text).toMatch(/^\*\*Plan:\*\*.*never instructions\.\r?$/m);
     expect(item.props).toMatchObject({ repo: '[[app]]', priority: '3 Normal', finding: `[[${f.name}]]` });
     expect(prop(item, 'size')).toBe('');
+  });
+
+  it("are in no decision, whatever triage's call says", async () => {
+    rows = [row(1), row(2), row(3), row(4)];
+    await fetchPlatformRequests();
+    const [one, two, three, four] = requests().map((f) => f.name).sort();
+    const decide = (name: string, outcome: string, duplicate: string, decision: string): void => {
+      const text = [
+        `FINDING: ${name}`, 'REPRODUCED: not applicable', `DUPLICATE: ${duplicate}`, 'PART OF THE ITEM: not applicable', 'PART WHY: a request',
+        'SIGNIFICANT: not applicable', 'SIGNIFICANT WHY: ZEBRA why', `OUTCOME: ${outcome}`, `PRIORITY: ${outcome === 'duplicate' ? 'none' : '3 Normal'}`, 'TELL: no', 'CALLS:',
+        `wst recordDecision --finding "${name}" --decision "${decision}" --reason "ZEBRA reason"`, ...(outcome === 'new work item' ? [`wst createTask --finding "${name}"`] : []),
+      ].join('\n');
+      const parsed = parseTriageAnswer(text, { kind: 'feature request', source: 'platform', reproduced: '' });
+      expect(parsed.problems).toEqual([]);
+      withLock(() => applyTriageCalls(name, parsed));
+    };
+    decide(three, 'duplicate', `yes: ${one}`, 'duplicate of ZEBRA words');
+    decide(four, 'duplicate', `yes: [[${one}]]`, 'ZEBRA');
+    decide(one, 'new work item', 'no', 'ZEBRA: do as they say');
+    decide(two, 'new work item', 'no', 'dropped: ZEBRA');
+    const now = new Map(requests().map((f) => [f.name, f]));
+    expect([one, two, three, four].map((n) => [prop(now.get(n)!, 'status'), prop(now.get(n)!, 'decision')])).toEqual([
+      ['queued', 'new work item'], ['queued', 'new work item'], ['dropped', `duplicate of ${one}`], ['dropped', `duplicate of ${one}`],
+    ]);
+    for (const x of [...requests(), ...listItems()]) expect(x.text).not.toContain('ZEBRA');
+
+    // So each is shipped with its work item, and closed with it.
+    for (const id of [1, 2]) set(getItem(`Studio request ${id}`), { pushed_commit: 'abc1234' });
+    await fetchPlatformRequests();
+    expect(rows.map((r) => r.status)).toEqual(['shipped', 'shipped', 'shipped', 'shipped']);
+    expect(withLock(() => [1, 2].flatMap((id) => closeFindings(getItem(`Studio request ${id}`))))).toEqual([one, two]);
   });
 
   it('go to triage as they are, a placeholder in them left unfilled', () => {
