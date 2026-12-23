@@ -392,6 +392,23 @@ export function settleLineEndings(folder: string): void {
 }
 
 /**
+ * An item that moves to another slot leaves its branch in the one it had, and git has a branch in one worktree at a
+ * time: that slot lets go of it, unless it has uncommitted work. 12/23: AWS had no room for cloud-3, so an item of its
+ * slot p was to start in f, and was refused as its branch was "already used by worktree" p.
+ */
+function letGoElsewhere(folder: string, branch: string): void {
+  const slots = path.resolve(path.dirname(folder)).toLowerCase();
+  for (const entry of git(folder, 'worktree', 'list', '--porcelain').stdout.split(/\r?\n\r?\n/)) {
+    const other = /^worktree (.+)$/m.exec(entry)?.[1] ?? '';
+    if (!other || !entry.split(/\r?\n/).includes(`branch refs/heads/${branch}`)) continue;
+    // Only another slot: never the repo's own folder, Mason's checkout.
+    if (path.resolve(path.dirname(other)).toLowerCase() !== slots || !fs.existsSync(other)) continue;
+    if (git(other, 'status', '--porcelain', '--untracked-files=no').stdout.trim()) throw new Refusal(`${branch} has uncommitted changes in the slot ${other}, so it can't move to ${folder}.`);
+    git(other, 'checkout', '--quiet', '--detach');
+  }
+}
+
+/**
  * Puts the slot where the stage starts. Explore, on the main branch detached: its settings (hostile)
  * deny `git checkout`, so the kernel moves it. Any other stage on an item that already has a branch,
  * on that branch: the slot is usually still there from the stage before, but not when the item comes
@@ -411,6 +428,7 @@ export function placeSlot(folder: string, branch: string, stage: string, main: s
     return;
   }
   if (git(folder, 'status', '--porcelain', '--untracked-files=no').stdout.trim()) throw new Refusal(`The slot ${folder} has uncommitted changes, so it can't be put on ${target}.`);
+  if (stage !== 'explore') letGoElsewhere(folder, branch);
   const r = stage === 'explore' ? git(folder, 'checkout', '--quiet', '--detach', main) : git(folder, 'checkout', '--quiet', branch);
   if (r.code !== 0) throw new Refusal(`Couldn't put the slot ${folder} on ${target}: ${(r.stderr || r.stdout).trim()}`);
   settleLineEndings(folder);

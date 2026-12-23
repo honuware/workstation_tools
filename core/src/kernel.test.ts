@@ -324,6 +324,24 @@ describe('dispatchAgent and claims', () => {
     expect(() => checkTurn(item('A2'), getRepo('app'), listItems())).toThrow(/A2 waits its turn: Elsewhere and A1 started first/);
   });
 
+  it('takes the branch out of the slot an item had when it moves to another, unless work is uncommitted there (12/23)', () => {
+    task('Moves 1');
+    const { folder } = startBuild('Moves 1');
+    w.commit(folder, 'built.txt', 'built\n', 'built');
+    const it = item('Moves 1');
+    // Its host couldn't be started: the item has no slot any more, and slot a still has its branch.
+    withLock(() => writeText(it.path, setProperties(fs.readFileSync(it.path, 'utf8'), { stage: 'review', stage_state: 'pending', slot: '', holds: [] })));
+    fs.writeFileSync(path.join(folder, 'built.txt'), 'not committed\n');
+    expect(() => dispatchAgent(args('Moves 1', '--slot', 'b', '--no-start'))).toThrow(/claude\/ky\/moves-1 has uncommitted changes in the slot .*a, so it can't move to/);
+    expect(w.git(folder, 'symbolic-ref', '--short', 'HEAD').trim()).toBe('claude/ky/moves-1');
+    w.git(folder, 'reset', '--quiet', '--hard');
+    dispatchAgent(args('Moves 1', '--slot', 'b', '--no-start'));
+    const b = path.join(path.dirname(folder), 'b');
+    expect(w.git(b, 'symbolic-ref', '--short', 'HEAD').trim()).toBe('claude/ky/moves-1');
+    expect(fs.existsSync(path.join(b, 'built.txt'))).toBe(true);
+    expect(w.git(folder, 'rev-parse', '--abbrev-ref', 'HEAD').trim()).toBe('HEAD');
+  });
+
   it('puts a fresh slot on the branch for a stage after the build, and refuses over uncommitted work', () => {
     task('Back 1');
     const { folder } = startBuild('Back 1');
