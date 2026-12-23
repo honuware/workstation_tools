@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { CriterionError, fillCommand, fillPlaceholders, isDoneWhenLine, parseCommand, parseDoneWhen, parseTrace, partHappened, splitCommand, toolCalls } from './criteria.ts';
 import type { ToolCall } from './criteria.ts';
 import type { StageContext } from './validator.ts';
-import { checkCommand, checkTrace, clauseTimeoutMs, docProblems, judgeVerdict, restoreLineEndings, runFilesWritten, runJudge, ruleFor, DISPATCHER_OUTPUT, toolCallEvidence, whatItSaid } from './validator.ts';
+import { checkCommand, checkTrace, clauseTimeoutMs, docProblems, judgeVerdict, restoreLineEndings, runFilesWritten, runJudge, ruleFor, DISPATCHER_OUTPUT, REFUSED_MARK, toolCallEvidence, whatItSaid } from './validator.ts';
 
 describe("the judge's tool-calls.txt", () => {
   // Native paths: the gate runs on Linux too, where a C:\ path is one name.
@@ -355,6 +355,11 @@ describe('trace criteria', () => {
     const ctx = { values: {} } as unknown as Parameters<typeof checkTrace>[1];
     expect(checkTrace(mustNot, ctx, calls.slice(0, 1)).ok).toBe(true);
     expect(checkTrace(mustNot, ctx, calls).ok).toBe(false);
+    // The judge of a phase's own trace criteria counts the same way (Helpdesk 2, 12/22): the evidence marks the call, and C11 says what the mark means.
+    expect(toolCallEvidence(calls[0], 1, '').startsWith(`1. Bash ${REFUSED_MARK}: `)).toBe(true);
+    expect(toolCallEvidence(calls[1], 2, '')).not.toContain(REFUSED_MARK);
+    const build = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', 'build.md'), 'utf8');
+    expect(parseDoneWhen(build).find((c) => c.id === 'C11')!.text).toContain(REFUSED_MARK);
   });
 });
 

@@ -338,6 +338,9 @@ export const DISPATCHER_OUTPUT = 60_000;
 
 const cut = (s: string, limit: number): string => (s.length <= limit ? s : `${s.slice(0, limit)}\n   … (${s.length - limit} more characters)`);
 
+/** How tool-calls.txt heads a call the guard refused. The kernel writes it, from the hook's own answer. */
+export const REFUSED_MARK = '(refused by the stream guard, never ran)';
+
 /**
  * One call in tool-calls.txt. Whole where the judge decides from it: a `wst` command's answer (a listTasks
  * is the dispatcher's whole evidence), the command it's in, and a Write into the session's own run folder
@@ -347,6 +350,8 @@ const cut = (s: string, limit: number): string => (s.length <= limit ? s : `${s.
  * `outputLimit`: a session without an item (the dispatcher) saves listTasks to a file and filters it with a script that
  * doesn't name `wst`. Cut at 3000, its list of 49 items showed the judge about a dozen, and good closes were refused
  * as "can't tell from the evidence" (12/22).
+ * A call the guard refused is headed REFUSED_MARK: it never ran, and build.md's C11 has the judge count it as checkTrace
+ * does. Helpdesk 2 was blocked for a refused heredoc whose text only named a forbidden flag (12/22).
  */
 export function toolCallEvidence(c: ToolCall, n: number, run: string, outputLimit = 3000): string {
   const command = String(c.input.command ?? '');
@@ -360,7 +365,7 @@ export function toolCallEvidence(c: ToolCall, n: number, run: string, outputLimi
     : c.name === 'Edit' && inRun ? `${JSON.stringify(file)}, replacing:\n     ${indent(c.input.old_string)}\n   with:\n     ${indent(c.input.new_string)}`
       : cut(JSON.stringify(c.input), kernel ? Infinity : command ? 3000 : 400);
   const out = cut(c.output ?? '', kernel ? Infinity : outputLimit);
-  return `${n}. ${c.name}: ${input}${out ? `\n   → ${out.replace(/\n/g, '\n     ')}` : ''}`;
+  return `${n}. ${c.name}${c.refused ? ` ${REFUSED_MARK}` : ''}: ${input}${out ? `\n   → ${out.replace(/\n/g, '\n     ')}` : ''}`;
 }
 
 /** Asks the judge (prompts\judge.md). WST_JUDGE=pass or fail answers without a model (tests, dry runs). */
