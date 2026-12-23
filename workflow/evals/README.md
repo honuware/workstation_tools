@@ -80,5 +80,5 @@ Written by hand and walked through the prompt's rules, with the answer recorded;
 
 | File | For | What it holds |
 |---|---|---|
-| `triage-cases.md` | `prompts\triage.md` (scenarios 14 to 16) | Six cases (in the item and small; in the item and significant; outside the item; security; explore finding; didn't reproduce) and a seventh, a duplicate |
+| `triage-cases.md` | `prompts\triage.md` (scenarios 14 to 16) | Six cases (in the item and small; in the item and significant; outside the item; security; explore finding; didn't reproduce) a seventh, a duplicate, and an eighth, a studio's request |
 | `sorting-cases.md` | `prompts\opportunities.md` (scenario 18) | Five tweaks: a one-off, a design rule, a house rule, a workflow change, and one that contradicts DR6 |

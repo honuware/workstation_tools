@@ -35,6 +35,7 @@ describe('Workflow.md', () => {
     expect(w.findingPriority.get('security')).toBe('1 Urgent');
     expect(w.findingPriority.get('bug')).toBe('1 Urgent');
     expect(w.findingPriority.get('dead end')).toBe('4 Low');
+    expect(w.findingPriority.get('feature request')).toBe('3 Normal');
   });
 
   it("and the kernel's transitions are the same table, cell for cell", () => {

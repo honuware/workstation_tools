@@ -23,6 +23,7 @@ wst gate cf --priority 4               # CommunityFinder, at Low priority
 wst gate --status                      # what's running, what's waiting (in run order), the last results
 wst gate --list                        # every gate and group, from the repo notes
 wst replay <finding>                   # a finding's replay script on a fresh database, through the queue
+wst fetchPlatformRequests              # feature requests you approved on the platform site, each filed as a Finding
 ```
 
 Each gate prints one result line, which also goes to `results.log`:
