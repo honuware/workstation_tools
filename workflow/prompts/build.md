@@ -24,6 +24,7 @@ If the item's note has a `finding` property, the item came from triage (`createT
 - **The replay script is the regression test.** Turn it into a test in the repo's own suite (Playwright for a page, a C++ or Angular test for an endpoint or a component). It must fail on `{base_commit}` and pass on your last commit.
 - **Step 4 becomes:** under `## Hand-over`, one line on the cause and one on the fix, instead of ticking a plan doc.
 - **Once it's committed, prove it:** `wst check finding-fixed` (two builds, through the queue: start it in the background, then `wst wait`). It replays the finding in your own slot on `{base_commit}` and on `HEAD`, and remembers each result, so the closer's own check is quick.
+- **If the recorded script itself is wrong** (its log shows it stops in its own setup, before it gets to the bug, on `{base_commit}` and `HEAD` alike): don't stop for it. Correct only what stops it, in a copy in `{run}\replays\`, and run `wst replayAgain "<finding>" --script <the copy> --reason "<what was wrong with the recorded one>"` (in the background, then `wst wait`). The copy takes the recorded one's place only if it fails on `{base_commit}`, for the finding's own reason (read the log), and passes on `HEAD`. Never change what it checks. Say in `## Hand-over` what you corrected.
 - **Don't widen it.** If the fix needs a design choice, use the section below; if it needs more than the finding describes, say so in `## Hand-over` and stop at the finding's own fix.
 
 ## A choice only Mason can make, that he'd want to see

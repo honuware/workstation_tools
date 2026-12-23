@@ -575,6 +575,54 @@ describe('wst replay', () => {
     expect((await ask()).out).toMatch(/that stands/);
   }, 90_000);
 
+  it("replayAgain corrects the script in the build stage of the finding's own item, only when it fails on the base and passes on HEAD (12/22, no-shows)", async () => {
+    const w = makeWorld();
+    addGates(w);
+    const slot = w.slot('a');
+    const base = w.git(slot, 'rev-parse', 'HEAD').trim();
+    w.commit(slot, 'fixed.txt', 'x', 'The fix');
+    const name = '2026-12-11 bug Stops at the waiver';
+    finding(w, name, 'waiver.mjs', 1);
+    withLock(() => {
+      const f = getFinding(name);
+      fs.writeFileSync(f.path, setProperties(f.text, { related_item: '[[Beta 0]]', work_item: '[[Beta 1]]', found_commit: base, status: 'queued', reproduced: 'reproduced', decision: 'new work item' }));
+    });
+    writeItemNote(w, 'Beta 0', { status: 'active', stage: 'merge' }, 'Active');
+    const beta = (stage: string): string => writeItemNote(w, 'Beta 1', { status: 'active', stage, stage_state: 'running', slot: 'a', holds: ['slot:a'], doc: '', phase: '', finding: `[[${name}]]`, base_commit: base }, 'Active');
+    beta('build');
+    const recorded = path.join(w.vault, 'media', 'explore', '2026-12-11', 'waiver.mjs');
+    const script = path.join(w.root, 'right.mjs');
+    const ask = (...more: string[]): ReturnType<typeof wst> => wst(['replayAgain', name, '--reason', 'it stopped at the waiver', ...more], slot);
+    // The recorded script fails on any code, so the finished fix can't be proved with it.
+    expect((await runCheck('finding-fixed', parseArgs(['--item', 'Beta 1']))).ok).toBe(false);
+    expect((await ask()).out).toMatch(/--script/);
+    fs.writeFileSync(script, 'process.exit(1);\n');
+    expect((await ask('--script', script)).out).toMatch(/still reproduces on HEAD/);
+    fs.writeFileSync(script, 'process.exit(0);\n');
+    expect((await ask('--script', script)).out).toMatch(/doesn't reproduce on .*the item's base/);
+    expect(fs.readFileSync(recorded, 'utf8')).toBe('process.exit(1);\n');
+    fs.writeFileSync(script, `import fs from 'node:fs';\nprocess.exit(fs.existsSync(${JSON.stringify(path.join(slot, 'fixed.txt'))}) ? 0 : 1);\n`);
+    beta('fix');
+    expect((await ask('--script', script)).out).toMatch(/or the build stage's/);
+    beta('build');
+    // The world's replay gate doesn't check a commit out, as a repo's does: this one does.
+    const note = path.join(w.vault, 'Repos', 'app.md');
+    const text = fs.readFileSync(note, 'utf8');
+    const line = WIN ? 'node "{replay_script}"' : 'if node "{replay_script}"';
+    expect(text).toContain(line);
+    fs.writeFileSync(note, text.replace(line, `git -C "${slot}" checkout -q --detach {replay_commit}\n${line}`));
+    const branch = w.git(slot, 'rev-parse', 'HEAD').trim();
+    const back = (): string => w.git(slot, 'checkout', '-q', '--detach', branch);
+    const right = await ask('--script', script);
+    back();
+    expect(right.code, right.out).toBe(0);
+    expect(fs.readFileSync(recorded, 'utf8')).toContain('fixed.txt');
+    expect(fs.readFileSync(recorded.replace('.mjs', '.first.mjs'), 'utf8')).toBe('process.exit(1);\n');
+    expect(['reproduced', 'status', 'decision'].map((k) => prop(getFinding(name), k))).toEqual(['reproduced', 'queued', 'new work item']);
+    const fixed = await runCheck('finding-fixed', parseArgs(['--item', 'Beta 1']));
+    expect(fixed.ok, fixed.lines.join(' ')).toBe(true);
+  }, 90_000);
+
   it("runs in the item's own slot, and refuses the default one while another item works there", async () => {
     const w = makeWorld();
     addGates(w);
