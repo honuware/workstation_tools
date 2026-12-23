@@ -181,6 +181,7 @@ export class WalkthroughRecord {
   toJSON() {
     return {
       title: this.title,
+      ...(this.rehearsal ? { rehearsal: true } : {}),
       started: this.started.toISOString(),
       // Which baselines its screenshots are compared with and promoted into (Baselines or Baselines-linux).
       platform: process.platform,
@@ -270,7 +271,15 @@ export async function startWalkthrough({
   // Playwright context options for every window and every check's copy of a page: the time zone and
   // language run is { timezoneId: 'Pacific/Auckland', locale: 'en-GB' } (plan 6d.3).
   contextOptions = {},
+  // A rehearsal (WALK_REHEARSAL=1) finds the script's own mistakes in a minute or two: the same clicks, Expects and
+  // screenshots, without the checks at every size and without the pauses for a viewer. It's never the item's run.
+  rehearsal = process.env.WALK_REHEARSAL === '1',
 } = {}) {
+  if (rehearsal) {
+    checks = null;
+    slowMo = 0;
+    pause = 0;
+  }
   if (!chromium) throw new Error('Pass Playwright\'s chromium: startWalkthrough({ chromium, out }).');
   if (!out) throw new Error('Pass the run\'s folder: startWalkthrough({ chromium, out }) (the walkthrough stage sets WALK_OUT).');
   checkClock(new Date(clock()));
@@ -280,6 +289,7 @@ export async function startWalkthrough({
 
   contextOptions = { ...contextOptions, ...(checks?.contextOptions ?? {}) };   // checksFromEnvironment can carry them (WALK_TIMEZONE, WALK_LOCALE)
   const record = new WalkthroughRecord({ clock, title });
+  record.rehearsal = rehearsal;
   const browser = await chromium.launch({ slowMo, headless });
   const contexts = [];
   const pageWindow = new Map();
@@ -377,7 +387,7 @@ export async function startWalkthrough({
     /** Replaces the caption (a second line for what the video can't show, like the tab's title). */
     async caption(page, text) {
       await page.evaluate((t) => window.__setCaption?.(t), captionText(text)).catch(() => {});
-      await page.waitForTimeout(900);
+      await page.waitForTimeout(rehearsal ? 50 : 900);
     },
 
     /** An Expect of the current step: its words as the doc has them, whether it held, and what was seen. */
@@ -417,6 +427,7 @@ export async function startWalkthrough({
       await browser.close();
       writeFileSync(join(out, 'walkthrough.json'), JSON.stringify(record.toJSON(), null, 2));
       const failed = record.failures.length;
+      if (rehearsal) console.log('A rehearsal: no checks ran, and it doesn\'t count as the item\'s run.');
       console.log(`\n${record.expectCount - failed}/${record.expectCount} Expects held; ${failed} didn't.`);
       if (record.crossedMidnight) console.log('The run crossed midnight: run it again.');
       return failed || record.crossedMidnight ? 1 : 0;

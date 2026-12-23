@@ -18,7 +18,8 @@ import { runAriaCheck, runKeyboardCheck } from '../checks/keyboard.mts';
 import { runTextZoomCheck, sidewaysFinding } from '../checks/text-size.mts';
 import { compareLocaleText, scanDateText } from '../checks/locale.mts';
 import { startWalkthrough } from '../walkthrough-kit.mjs';
-import { createChecks } from '../checks/capture.mts';
+import { captureMatrix } from '../checks/sizes.mts';
+import { createChecks, inParallel } from '../checks/capture.mts';
 import { createServer } from 'node:http';
 
 // A clock that starts at noon and runs on, so these tests pass at any hour (a walkthrough won't start near midnight).
@@ -192,6 +193,53 @@ test('in the kit: the site-wide checks run at each step, reach the step\'s line,
     await open?.finish().catch(() => undefined);
     await site.close();
     rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test('inParallel: never more than its limit at once, every item once, and the first failure is thrown', async () => {
+  let running = 0;
+  let most = 0;
+  const seen: number[] = [];
+  await inParallel([1, 2, 3, 4, 5, 6, 7], 3, async (n) => {
+    most = Math.max(most, ++running);
+    await new Promise((done) => setTimeout(done, 5));
+    seen.push(n);
+    running--;
+  });
+  assert.equal(most, 3);
+  assert.deepEqual(seen.sort(), [1, 2, 3, 4, 5, 6, 7]);
+  await inParallel([], 3, async () => assert.fail('nothing to do'));
+  await assert.rejects(inParallel([1, 2, 3], 2, async (n) => { if (n === 2) throw new Error('two'); }), /two/);
+});
+
+test('captures taken four at once are the ones taken one by one: the same sizes in the same order, pictures and findings', { skip: missing, timeout: 180000 }, async () => {
+  const { chromium, webkit } = await import(pathToFileURL(playwrightFile).href);
+  const site = await startSelfTestSite();
+  const browser = await chromium.launch();
+  const sizes = await loadSizes(ui);
+  const shoot = async (parallel: number): Promise<{ seconds: number; captures: any[] }> => {
+    const out = mkdtempSync(join(tmpdir(), 'parallel-'));
+    const checks = await createChecks({ out, chromium, webkit, uiFolder: ui, sizes, layoutlens: false, parallel });
+    try {
+      const page = await (await browser.newContext()).newPage();
+      await page.goto(`${site.origin}/platform-faults`);
+      const into: any = { captures: [], emails: [], slowPhone: [], live: [], unused: [] };
+      const started = Date.now();
+      await checks.checkShot({ page, stepId: 'P1', stepKey: 'P1' }, into);
+      return { seconds: (Date.now() - started) / 1000, captures: into.captures.map((c: any) => ({ id: c.id, hash: c.hash, findings: c.findings.filter((f: any) => f.source !== 'speed') })) };
+    } finally {
+      await checks.close();
+      rmSync(out, { recursive: true, force: true });
+    }
+  };
+  try {
+    const [four, one] = [await shoot(4), await shoot(1)];
+    assert.deepEqual(four.captures.map((c) => c.id), captureMatrix(sizes).map((c) => c.id));
+    assert.deepEqual(four.captures, one.captures);
+    console.log(`${four.captures.length} captures: ${four.seconds.toFixed(1)} s four at once, ${one.seconds.toFixed(1)} s one by one`);
+  } finally {
+    await browser.close();
+    await site.close();
   }
 });
 

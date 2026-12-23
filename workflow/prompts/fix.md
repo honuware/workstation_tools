@@ -9,7 +9,7 @@ The code review left findings under `## Review findings` in the note. Fix them o
    - fix it, with a test that would have caught it (fails before the fix, passes after), and commit; **or**
    - if it isn't a real problem, can't be fixed within this phase, or Mason asked in the note (a dated line from him, in `## Hand-over` or `## Anything you'd like different?`) that it be left, don't change code for it. Mason's ask is a reason: quote it. The next review will find it again, and the review_rounds budget stops the item there.
    Either way, write under the finding what you did, or why not, in the format of `templates\sections\review-findings.md`.
-3. **Gates:** `wst gate {gates}`, and fix what fails (`wst-workflow:gate-log-reader` for the log).
+3. **Gates:** the tests you changed first, with `--filter` (`common.R7`), then `wst gate {gates}`, and fix what fails (`wst-workflow:gate-log-reader` for the log).
 4. Add a dated part to `## Hand-over` (`templates\sections\hand-over.md`): what changed, and anything the walkthrough should look at again.
 5. **Close:** `wst submitFixes`. If you changed more than the findings asked for (a refactor, a second bug you found), close with `wst submitFixes --beyond-findings` instead: the item goes back through review (D13).
 

@@ -157,6 +157,8 @@ export function latestRun(item: string, vault = workVault(), previous = false): 
   const done = fs.readdirSync(media)
     .map((d) => d.match(/^run-(\d+)$/))
     .filter((m): m is RegExpMatchArray => !!m && fs.existsSync(path.join(media, m[0], 'walkthrough.json')))
+    // A rehearsal (WALK_REHEARSAL=1) ran no checks, so it's never the item's run, whatever its folder is called.
+    .filter((m) => JSON.parse(readText(path.join(media, m[0], 'walkthrough.json'))).rehearsal !== true)
     .map((m) => Number(m[1]))
     .sort((a, b) => a - b);
   const n = previous ? done[done.length - 2] : done[done.length - 1];

@@ -22,9 +22,9 @@ import { getFinding, getItem, getProject, getRepo, itemSlug, prop, slotPlace } f
 import { LIBRARY } from './carry.ts';
 import type { Item } from './items.ts';
 import { stateDir, toolsDir, workVault } from './paths.ts';
-import { remoteBundle, remoteGet, remoteGetWithCpus, remotePut } from './remote.ts';
+import { remoteBundle, remoteGet, remoteGetWithCpus, remoteHas, remotePut } from './remote.ts';
 import { blockItem } from './state.ts';
-import type { SentFile } from './remote.ts';
+import type { FileMark, SentFile } from './remote.ts';
 import { linkTarget, readText, withLock, writeText } from './vault.ts';
 
 const ZERO = '0'.repeat(40);
@@ -173,15 +173,40 @@ export function filesDown(t: SyncTarget, item: Item): string[] {
   return out;
 }
 
-/** Sends files here to their places on the host, in parts of about 32 MB. */
-export function sendFiles(host: Host, locals: string[]): number {
+/** Below this many bytes in all, asking the host what it has costs more than sending everything. */
+const ASK_FROM_BYTES = 1024 * 1024;
+
+/**
+ * Sends files here to their places on the host, in parts of about 32 MB. Bytes the host has already, or that an
+ * earlier file of the same call brought, don't go again: a design fix sent 189 MB of screenshots over the home line,
+ * most of them the same pictures in run-1, run-2 and run-3, and held wst's lock for five minutes (12/22).
+ */
+export function sendFiles(host: Host, locals: string[], onSent?: (f: SentFile) => void): number {
   let part: SentFile[] = [];
   let size = 0;
   let sent = 0;
+  const marks = new Map<string, FileMark>();
+  if (locals.reduce((sum, l) => sum + fs.statSync(l).size, 0) >= ASK_FROM_BYTES) {
+    for (const l of locals) {
+      const bytes = fs.readFileSync(l);
+      marks.set(l, { path: toRemote(host, l), size: bytes.length, sha: createHash('sha256').update(bytes).digest('hex') });
+    }
+  }
+  const there = remoteHas(host, [...marks.values()]);
+  /** By their hash, a path on the host that holds those bytes. */
+  const held = new Map([...marks.values()].filter((m) => there.has(m.path)).map((m) => [m.sha, m.path]));
   for (const local of locals) {
-    const e = fileEntry(local, host);
+    const mark = marks.get(local);
+    const copyOf = mark && (there.has(mark.path) ? mark.path : held.get(mark.sha));
+    const e: SentFile = copyOf ? { path: mark.path, data: null, copyOf, mtimeMs: Math.round(fs.statSync(local).mtimeMs) } : fileEntry(local, host);
+    if (mark && !copyOf) {
+      // A file written since it was hashed goes as it is now, and nothing is copied from it.
+      const sha = createHash('sha256').update(Buffer.from(e.data!, 'base64')).digest('hex');
+      if (sha === mark.sha) held.set(sha, mark.path);
+    }
+    onSent?.(e);
     part.push(e);
-    size += e.data!.length;
+    size += e.data?.length ?? 0;
     if (size > 32 * 1024 * 1024) {
       remotePut(host, part);
       sent += part.length;
@@ -325,6 +350,19 @@ export function pushStreamJson(t: SyncTarget): void {
   const files: SentFile[] = [{ path: `${clone}/stream.json`, data: Buffer.from(JSON.stringify(there, null, 4) + '\n').toString('base64') }];
   if (!had.split(/\r?\n/).includes('/stream.json')) files.push({ path: exclude, data: Buffer.from(`${had}${had && !had.endsWith('\n') ? '\n' : ''}/stream.json\n`).toString('base64') });
   remotePut(t.host, files);
+}
+
+/**
+ * The item's screenshots to the slot it holds, ahead of its dispatch and outside wst's lock: under the lock, pushDown
+ * then finds them there. Only a head start, so whatever goes wrong here is left for the dispatch to deal with.
+ */
+export function sendMediaAhead(host: Host, item: Item, stage: string): number {
+  if (!stageFiles(stage).media || prop(item, 'status') !== 'active' || prop(item, 'stage_state') !== 'pending') return 0;
+  try {
+    return sendFiles(host, filesUnder(mediaDir(item.name), HEAVY));
+  } catch {
+    return 0;
+  }
 }
 
 /** Everything a stage needs on the host before its session starts (design 4.3.2, 4.6.1). */

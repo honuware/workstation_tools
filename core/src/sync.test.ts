@@ -10,7 +10,7 @@ import { getItem, getRepo, prop, slotPlace } from './items.ts';
 import { writeStreamJson } from './sessions.ts';
 import { workflowDir } from './paths.ts';
 import { placeLibrary } from './state.ts';
-import { mergeThree, pullUp, pushDown, stageFiles, SyncRefusal } from './sync.ts';
+import { mergeThree, pullUp, pushDown, sendFiles, sendMediaAhead, stageFiles, SyncRefusal } from './sync.ts';
 import type { SyncTarget } from './sync.ts';
 import { makeCloud } from './testing/cloud-host.ts';
 import type { Cloud } from './testing/cloud-host.ts';
@@ -48,6 +48,46 @@ function sessionBuilds(text = 'built on the cloud\n'): string {
   w.git(clone, 'checkout', '-q', '-b', BRANCH);
   return w.commit(clone, 'greeting.txt', text, 'build on the host');
 }
+
+describe('the screenshots go over the line once', () => {
+  const picture = (run: string, name: string, fill: number): string => {
+    const file = path.join(w.vault, 'media', 'Cloud 1', run, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, Buffer.alloc(700_000, fill));
+    return file;
+  };
+  const send = (files: string[]): string[] => {
+    const crossed: string[] = [];
+    sendFiles(cloud.host(), files, (f) => { if (f.data !== null) crossed.push(path.posix.basename(path.posix.dirname(f.path)) + '/' + path.posix.basename(f.path)); });
+    return crossed;
+  };
+
+  it('sends the same picture of two runs once, and nothing the host holds already', () => {
+    const files = [picture('run-1', 'a.png', 1), picture('run-1', 'b.png', 2), picture('run-2', 'a.png', 1), picture('run-2', 'b.png', 3)];
+    expect(send(files)).toEqual(['run-1/a.png', 'run-1/b.png', 'run-2/b.png']);
+    for (const f of files) {
+      expect(fs.readFileSync(there(f)).equals(fs.readFileSync(f))).toBe(true);
+      expect(Math.abs(fs.statSync(there(f)).mtimeMs - fs.statSync(f).mtimeMs)).toBeLessThan(2);
+    }
+    expect(send(files)).toEqual([]);
+    // A picture changed there, though it has the same size, comes again; so does one that went missing.
+    fs.writeFileSync(there(files[1]), Buffer.alloc(700_000, 9));
+    fs.rmSync(there(files[3]));
+    expect(send(files)).toEqual(['run-1/b.png', 'run-2/b.png']);
+    for (const f of files) expect(fs.readFileSync(there(f)).equals(fs.readFileSync(f))).toBe(true);
+  });
+
+  it('goes ahead of the dispatch only for a waiting stage that walks the site, and never fails it', () => {
+    const file = picture('run-1', 'a.png', 1);
+    expect(sendMediaAhead(cloud.host(), getItem('Cloud 1'), 'design-fix')).toBe(0);   // it's running: the host's files are newer
+    writeItemNote(w, 'Cloud 1', { status: 'active', stage: 'design-fix', stage_state: 'pending', slot: 'f', holds: ['slot:f'], branch: BRANCH, run }, 'Active');
+    expect(sendMediaAhead(cloud.host(), getItem('Cloud 1'), 'fix')).toBe(0);
+    expect(fs.existsSync(there(file))).toBe(false);
+    expect(sendMediaAhead(cloud.host(), getItem('Cloud 1'), 'design-fix')).toBe(1);
+    expect(fs.existsSync(there(file))).toBe(true);
+    expect(sendMediaAhead({ ...cloud.host(), root: '/nowhere' }, getItem('Cloud 1'), 'design-fix')).toBe(0);
+  });
+});
 
 describe('down to the host and back', () => {
   it("puts the host's clone where the slot is, sends the note, doc and run folder, and brings the build's branch back here", () => {

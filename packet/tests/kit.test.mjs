@@ -171,6 +171,31 @@ test('records two windows into one recording, with a screenshot per step and its
     }
   });
 
+test('a rehearsal does every step with no checks and no pauses, and its walkthrough.json says it is one',
+  { skip: !havePlaywright ? `no Playwright at ${playwrightModule}` : false, timeout: 60000 }, async () => {
+    const { chromium } = await import(playwrightModule);
+    const out = mkdtempSync(join(tmpdir(), 'walk-rehearsal-'));
+    try {
+      const started = Date.now();
+      // The pause and the checks a real script asks for are left out; checks: {} would fail for its missing ui folder.
+      const walk = await startWalkthrough({ chromium, out, pause: 20000, checks: {}, rehearsal: true, clock: fromNoon() });
+      const you = await walk.newWindow('you');
+      walk.part(you, 'A', 'Your window');
+      await you.goto('data:text/html,<title>One</title><h1>One</h1>');
+      await walk.step(you, 'A1', 'Open the page.');
+      walk.expect('The heading reads "Two"', (await you.locator('h1').innerText()) === 'Two');
+      await walk.shot(you, 'one');
+      assert.equal(await walk.finish(), 1);   // an Expect that doesn't hold still fails it
+      assert.ok(Date.now() - started < 20000);
+      const json = JSON.parse(readFileSync(join(out, 'walkthrough.json'), 'utf8'));
+      assert.equal(json.rehearsal, true);
+      assert.equal(json.steps[0].checks, undefined);
+      assert.ok(existsSync(join(out, '01-a1-one.png')));
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  });
+
 test('the recording leaves out the checks\' time and a long wait, and keeps every change',
   { skip: !havePlaywright ? `no Playwright at ${playwrightModule}` : !ffmpeg ? 'no ffmpeg' : false, timeout: 120000 }, async () => {
     const { chromium } = await import(playwrightModule);

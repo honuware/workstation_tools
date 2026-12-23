@@ -78,6 +78,8 @@ export interface ChecksOptions {
   /** Turn parts off (tests do; a walkthrough leaves them all on). */
   layoutlens?: boolean;
   axe?: boolean;
+  /** How many copies of a page are captured at once (PARALLEL_CAPTURES; 1 is one after the other). */
+  parallel?: number;
   /** Called with each capture's id as it finishes (progress). */
   onCapture?: (id: string) => void;
   /** The site-wide checks (6d.3, 6d.4). */
@@ -103,6 +105,28 @@ export function notAWebPageFinding(contentType: string): Finding {
   return { source: 'layout', kind: 'not-a-web-page', severity: 'info', detail: `not a web page (${contentType}): checks skipped` };
 }
 
+/**
+ * How many copies of a page are captured at once, after the desktop one. One at a time, a shot took about 80 seconds,
+ * nearly all of a recording's 10 to 13 minutes (12/20 to 12/22), most of it waiting for the page to settle.
+ */
+export const PARALLEL_CAPTURES = 4;
+
+/** Runs `work` on every item, at most `limit` at once. The first failure is thrown once those running have ended. */
+export async function inParallel<T>(items: T[], limit: number, work: (item: T) => Promise<void>): Promise<void> {
+  const waiting = [...items];
+  const errors: unknown[] = [];
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, async () => {
+    while (waiting.length && !errors.length) {
+      try {
+        await work(waiting.shift()!);
+      } catch (e) {
+        errors.push(e);
+      }
+    }
+  }));
+  if (errors.length) throw errors[0];
+}
+
 export async function defaultSettle(page: any): Promise<void> {
   await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => undefined);
   await page.evaluate(() => (document as any).fonts?.ready).catch(() => undefined);
@@ -118,7 +142,7 @@ export async function createChecks(options: ChecksOptions) {
     ? { root: options.baselines.root ?? defaultBaselinesRoot(), repo: options.baselines.repo, walkthrough: options.baselines.walkthrough }
     : undefined;
   const seenFile = options.seenFile ?? (baselines ? join(baselines.root, 'seen.md') : undefined);
-  const browsers: Record<string, any> = {};
+  const browsers: Record<string, Promise<any>> = {};
   const launched = new Set<string>();
   const mailSeen = new Set<string>();
   let helperContext: any = null;
@@ -129,10 +153,11 @@ export async function createChecks(options: ChecksOptions) {
     if (!browsers[engine]) {
       const launcher = engine === 'webkit' ? options.webkit : options.chromium;
       if (!launcher) throw new Error(`No ${engine} to launch: pass Playwright's ${engine} to startWalkthrough.`);
-      browsers[engine] = await launcher.launch();
+      // The launch itself is kept, so captures asking at the same moment share one browser.
+      browsers[engine] = launcher.launch();
       launched.add(engine);
     }
-    return browsers[engine];
+    return await browsers[engine];
   };
 
   if (options.mailpit) await clearMessages(options.mailpit);
@@ -268,7 +293,7 @@ export async function createChecks(options: ChecksOptions) {
       const ordered = [...matrix].sort((a, b) => Number(b.size.name === 'desktop' && b.engine === 'chromium') - Number(a.size.name === 'desktop' && a.engine === 'chromium'));
       const results = new Map<string, CaptureResult>();
       let webPage = true;
-      for (const capture of ordered) {
+      const captureOne = async (capture: Capture): Promise<void> => {
         const { result, labels, text, platform } = await runCapture(capture, request, storageState, url, desktopLabels);
         if (capture.size.name === 'desktop' && capture.engine === 'chromium') {
           desktopLabels.value = labels;
@@ -281,7 +306,9 @@ export async function createChecks(options: ChecksOptions) {
           }
         }
         results.set(capture.id, result);
-      }
+      };
+      if (ordered.length) await captureOne(ordered[0]);
+      await inParallel(ordered.slice(1), options.parallel ?? PARALLEL_CAPTURES, captureOne);
       for (const capture of matrix) into.captures.push(results.get(capture.id)!);
 
       const p = options.platform;
@@ -338,7 +365,7 @@ export async function createChecks(options: ChecksOptions) {
     },
 
     async close(): Promise<void> {
-      for (const engine of launched) await browsers[engine].close().catch(() => undefined);
+      for (const engine of launched) await browsers[engine].then((b) => b.close()).catch(() => undefined);
     },
   };
 }

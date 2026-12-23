@@ -325,8 +325,14 @@ function bundle(): number {
   }
 }
 
-/** A file sent down or read back by sync.ts: its host path, and its bytes in base64 (null: not there). */
-export interface SentFile { path: string; data: string | null; mtimeMs?: number }
+/**
+ * A file sent down or read back by sync.ts: its host path, and its bytes in base64 (null: not there). With `copyOf`
+ * its bytes are already on the host, at that path (its own, when nothing changed), and don't cross the line again.
+ */
+export interface SentFile { path: string; data: string | null; mtimeMs?: number; copyOf?: string }
+
+/** A file as the host is asked about it: whether it holds these bytes at this path already. */
+export interface FileMark { path: string; size: number; sha: string }
 
 const insideRoot = (p: string): boolean => {
   const root = remoteRoot();
@@ -336,21 +342,34 @@ const insideRoot = (p: string): boolean => {
 /** `put`: stdin {files}: each written under the host's home (a null one removed); a path outside it is refused. */
 function put(): number {
   const req: { files: SentFile[] } = JSON.parse(readStdin().toString('utf8') || '{"files":[]}');
-  const bad = req.files.filter((f) => !insideRoot(f.path));
+  const bad = req.files.filter((f) => !insideRoot(f.path) || (f.copyOf !== undefined && !insideRoot(f.copyOf)));
   if (bad.length) {
     say(`put refuses paths outside ${remoteRoot()}: ${bad.map((f) => f.path).join(', ')}`);
     return 2;
   }
   for (const f of req.files) {
-    if (f.data === null) {
+    if (f.data === null && !f.copyOf) {
       fs.rmSync(f.path, { force: true });
       continue;
     }
     fs.mkdirSync(path.posix.dirname(slash(f.path)), { recursive: true });
-    fs.writeFileSync(f.path, Buffer.from(f.data, 'base64'));
+    if (f.data !== null) fs.writeFileSync(f.path, Buffer.from(f.data, 'base64'));
+    else if (f.copyOf !== f.path) fs.copyFileSync(f.copyOf!, f.path);
     if (f.mtimeMs) fs.utimesSync(f.path, new Date(f.mtimeMs), new Date(f.mtimeMs));
   }
   process.stdout.write(JSON.stringify({ wrote: req.files.length }) + '\n');
+  return 0;
+}
+
+/** `has`: stdin {files: FileMark[]}: one JSON line with the paths that hold those very bytes already. */
+function has(): number {
+  const req: { files: FileMark[] } = JSON.parse(readStdin().toString('utf8') || '{"files":[]}');
+  const same = req.files.filter((f) => {
+    if (!insideRoot(f.path)) return false;
+    const st = fs.statSync(f.path, { throwIfNoEntry: false });
+    return !!st?.isFile() && st.size === f.size && createHash('sha256').update(fs.readFileSync(f.path)).digest('hex') === f.sha;
+  });
+  process.stdout.write(JSON.stringify({ same: same.map((f) => f.path) }) + '\n');
   return 0;
 }
 
@@ -414,12 +433,13 @@ export async function remoteMain(argv: string[]): Promise<number> {
     case 'follow': return follow(a._[0], Number(a.from ?? 0) || 0);
     case 'bundle': return bundle();
     case 'put': return put();
+    case 'has': return has();
     case 'get': return get();
     case 'status': process.stdout.write(JSON.stringify(slotStatus(a._[0])) + '\n'); return 0;
     case 'ports': process.stdout.write(JSON.stringify({ listening: await listening(a._.map(Number).filter(Boolean)) }) + '\n'); return 0;
     case 'hours': return hours(a);
     default:
-      say(`not a remote.ts command: ${command ?? ''}. They are session, gate, follow, bundle, put, get, status, ports, hours.`);
+      say(`not a remote.ts command: ${command ?? ''}. They are session, gate, follow, bundle, put, has, get, status, ports, hours.`);
       return 2;
   }
 }
@@ -451,6 +471,10 @@ export function remotePut(host: Host, files: SentFile[]): void {
   if (!files.length) return;
   remoteJson(host, 'put', [], { input: JSON.stringify({ files }), timeoutMs: 30 * 60_000 });
 }
+
+/** Which of these files the host holds already, byte for byte, at their paths. */
+export const remoteHas = (host: Host, files: FileMark[]): Set<string> =>
+  new Set(files.length ? remoteJson<{ same: string[] }>(host, 'has', [], { input: JSON.stringify({ files }), timeoutMs: 2 * 60_000 }).same : []);
 
 /**
  * Reads files on the host (sync.ts: the note and the doc), by the host's paths: their text, or null; and how many

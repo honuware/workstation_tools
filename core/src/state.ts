@@ -28,7 +28,7 @@ import { sessionState, startSession, writeStreamJson } from './sessions.ts';
 import { checkAccount } from './cloud.ts';
 import { HostUnreachable, hostForSlot, hostProblems, loadHosts, notStartedLately, reachable, recordNotStarted, runHost, startHost, underCap } from './hosts.ts';
 import type { Host } from './hosts.ts';
-import { pushDown } from './sync.ts';
+import { pushDown, sendMediaAhead } from './sync.ts';
 import { assertTransitionsMatch } from './transitions.ts';
 import type { TransitionKey } from './transitions.ts';
 import { asBool, getSection, linkTarget, readNote, readText, withLock, setSection } from './vault.ts';
@@ -421,6 +421,13 @@ export function headOf(folder: string): string {
 }
 
 /** Whether dispatchAgent starts the session (sessions, 8.1): not with --no-start or WST_NO_START=1 (scripted runs, C2). */
+/** An item that kept its cloud slot: what's slow to send goes to it before the lock is taken (sync.ts sendMediaAhead). */
+function sendAhead(name: string, stage: string): void {
+  const item = listItems().find((i) => i.name === name);
+  const host = item && prop(item, 'slot') ? hostForSlot(linkTarget(item.props.repo), prop(item, 'slot')) : undefined;
+  if (host) sendMediaAhead(host, item!, stage || prop(item!, 'stage'));
+}
+
 const startsSessions = (args: Args): boolean => !args['no-start'] && process.env.WST_NO_START !== '1';
 
 /** --resume: an interrupted stage carries on in its own session, within 48 hours and 3 resumes (Workflow.md § Budgets). */
@@ -556,6 +563,7 @@ export function clearPutBack(): string[] {
 export function dispatchAgent(args: Args): string[] {
   const name = itemName(args);
   const dryRun = !!args['dry-run'] || process.env.WST_DRY_RUN === '1';
+  if (!dryRun && startsSessions(args) && !args.resume) sendAhead(name, typeof args.stage === 'string' ? args.stage : '');
   return withLock(() => {
     const { workflow } = ctx();
     assertTransitionsMatch(workflow);

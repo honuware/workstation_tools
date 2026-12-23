@@ -484,7 +484,7 @@ export function gateCommand(args: Args): { code: number; out: string[]; results?
   const p = flag(args, 'priority');
   if (p && !/^[1-5]$/.test(p)) throw new Refusal(`--priority is 1 (Urgent) to 5 (Someday), not '${p}'.`, 2);
   const results = runGates(args._, {
-    again: !!args.again, onRun: countGateRun,
+    again: !!args.again, onRun: () => { if (!flag(args, 'filter')) countGateRun(); }, // a filtered run is a quick look: it costs nothing and passes nothing
     stream: flag(args, 'stream'), filter: flag(args, 'filter'), priority: p ? Number(p) : undefined,
     noWait: !!args['no-wait'], minFreeGB: flag(args, 'min-free-gb') ? Number(flag(args, 'min-free-gb')) : undefined,
   });
