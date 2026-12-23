@@ -26,7 +26,7 @@ import { displayTime, dryRunOnCopy, localStamp, now, stateDir, workVault } from 
 import { replayingIn } from './replays.ts';
 import { sessionState, startSession, writeStreamJson } from './sessions.ts';
 import { checkAccount } from './cloud.ts';
-import { HostUnreachable, hostForSlot, hostProblems, loadHosts, reachable, runHost, startHost, underCap } from './hosts.ts';
+import { HostUnreachable, hostForSlot, hostProblems, loadHosts, notStartedLately, reachable, recordNotStarted, runHost, startHost, underCap } from './hosts.ts';
 import type { Host } from './hosts.ts';
 import { pushDown } from './sync.ts';
 import { assertTransitionsMatch } from './transitions.ts';
@@ -220,7 +220,7 @@ function chooseSlot(item: Item, repo: Repo, requested: string, items: Item[], st
     }
     const on = cloud.find((c) => c.letter === slot);
     if (on) {
-      const why = cloudSlotRefusal(on.host, coDev, stage, hosts);
+      const why = cloudSlotRefusal(on.host, coDev, stage, hosts) || (requested ? '' : notStartedLately(on.host));
       if (why) {
         if (requested) throw new Refusal(`Cloud slot ${slot} (${on.host.name}) can't take ${item.name}: ${why}.`);
         passed.push(`${slot} (${on.host.name}) can't: ${why}`);
@@ -708,7 +708,13 @@ export function dispatchAgent(args: Args): string[] {
     // A stopped host is started first (auto_start; cloud.ts checks the account before any AWS call).
     if (host && startsSessions(args)) {
       const up = startHost(host, { checkAccount });
-      if (!up.ok) throw new Refusal(`${item.name} can't start in cloud slot ${slot}: ${up.why}`);
+      if (!up.ok) {
+        if (flag(args, 'slot')) throw new Refusal(`${item.name} can't start in cloud slot ${slot}: ${up.why}`);
+        // Nothing is written yet: choose again, with this host passed over for 10 minutes. One machine AWS has no
+        // room for mustn't keep the item from the ones after it (12/22).
+        recordNotStarted(host, up.why.replace(/\.$/, ''));
+        return dispatchAgent({ ...args, restart: false });
+      }
     }
     if (slot) makeSlot(repo, folder);
     if (slot) placeSlot(folder, String(values.branch ?? prop(item, 'branch')), plan.stage, repo.main);

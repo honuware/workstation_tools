@@ -79,6 +79,37 @@ describe('choosing a cloud slot (design 4.3.1)', () => {
     expect(dispatch('Eager').join('\n')).toMatch(/in slot f /);
   });
 
+  it("goes to the next cloud slot when AWS won't start a host, and tries that host again after 10 minutes", () => {
+    busy('Busy A', 'a');
+    busy('Busy B', 'b');
+    const second = makeCloud(w, { name: 'cloud-2', letter: 'g' });
+    writeItemNote(w, 'Moves on', {});
+    cloud.down();
+    // Each host loses the first connection that reads a file, so a dispatch names the host it chose and starts nothing.
+    for (const c of [cloud, second]) fs.writeFileSync(`${c.root}.drop`, 'remote.ts get');
+    process.env.WST_NO_START = '0';
+    process.env.WST_FAKE_AWS_FAIL = 'no spot capacity';
+    try {
+      expect(() => dispatch('Moves on', '--slot', 'f')).toThrow(/can't start in cloud slot f: AWS wouldn't start cloud-1: .*no spot capacity/);
+      expect(() => dispatch('Moves on')).toThrow(/cloud-2 stopped answering while Moves on's files went to it/);
+      // Neither host can start: the refusal says so for both, and AWS isn't asked about cloud-1 again.
+      second.down();
+      expect(() => dispatch('Moves on')).toThrow(/No free slot for Moves on: .*f \(cloud-1\) can't: AWS wouldn't start cloud-1: .*g \(cloud-2\) can't: AWS wouldn't start cloud-2/);
+      const starts = fs.readFileSync(cloud.awsLog, 'utf8').split('\n').filter((l) => l.includes(cloud.host().instance));
+      expect(starts).toHaveLength(2);
+      delete process.env.WST_FAKE_AWS_FAIL;
+      const file = path.join(w.state, 'cloud', 'not-started.json');
+      const noted = JSON.parse(fs.readFileSync(file, 'utf8'));
+      noted['cloud-1'].at = new Date(Date.now() - 11 * 60_000).toISOString();
+      fs.writeFileSync(file, JSON.stringify(noted));
+      expect(() => dispatch('Moves on')).toThrow(/cloud-1 stopped answering while Moves on's files went to it/);
+    } finally {
+      process.env.WST_NO_START = '1';
+      delete process.env.WST_FAKE_AWS_FAIL;
+      for (const c of [cloud, second]) fs.rmSync(`${c.root}.drop`, { force: true });
+    }
+  });
+
   it('a cloud slot asked for by name says why it can\'t take the item', () => {
     writeItemNote(w, 'Asks', {});
     busy('Busy A', 'a');

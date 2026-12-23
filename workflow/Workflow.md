@@ -423,7 +423,7 @@ Since 12/21/2026 (OQ-44): an item's stages may run on a cloud machine when every
 - the host note has no problem and `use` isn't `off`;
 - the hosts' spend is under `cap_usd` until `cap_until` (200 USD to 1/3/2027); at the cap, no cloud slot is chosen and Mason is told once;
 - the item isn't co-dev (`honuware_branch`): those stay here;
-- the host answers, or `auto_start` lets the kernel start it.
+- the host answers, or `auto_start` lets the kernel start it. When it can't be started (AWS has no spot capacity, say), the item goes to the next free slot, and that host is passed over for 10 minutes.
 
 An item keeps its slot for its next stage. The merge always runs here, in the merges' slot.
 

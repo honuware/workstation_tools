@@ -463,6 +463,30 @@ export function startHost(host: Host, o: { checkAccount: () => unknown; waitMs?:
   }
 }
 
+/** How long a host that couldn't be started is passed over for another slot. */
+const NOT_STARTED_MS = 10 * 60_000;
+const notStartedFile = (): string => path.join(stateDir(), 'cloud', 'not-started.json');
+
+function readNotStarted(): Record<string, { at: string; why: string }> {
+  try {
+    return JSON.parse(fs.readFileSync(notStartedFile(), 'utf8')) as Record<string, { at: string; why: string }>;
+  } catch {
+    return {};
+  }
+}
+
+/** Notes that a host couldn't be started just now (AWS had no spot capacity, say). */
+export function recordNotStarted(host: Host, why: string): void {
+  fs.mkdirSync(path.dirname(notStartedFile()), { recursive: true });
+  fs.writeFileSync(notStartedFile(), JSON.stringify({ ...readNotStarted(), [host.name]: { at: now().toISOString(), why } }, null, 2));
+}
+
+/** Why a host couldn't be started in the last 10 minutes, or '' (none noted, or long enough ago to try again). */
+export function notStartedLately(host: Host): string {
+  const noted = readNotStarted()[host.name];
+  return noted && now().getTime() - new Date(noted.at).getTime() < NOT_STARTED_MS ? noted.why : '';
+}
+
 // ---------------------------------------------------------------- the cap (design §4.9, plan OQ-44)
 
 const DAY_MS = 86_400_000;
