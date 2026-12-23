@@ -991,9 +991,9 @@ export interface TriageAnswer { fields: Record<string, string>; calls: string[];
 const TRIAGE_FIELDS: [string, RegExp][] = [
   ['FINDING', /.+/], ['REPRODUCED', /^(reproduced|not reproduced|not applicable)$/], ['DUPLICATE', /^(no|yes: .+)$/],
   ['PART OF THE ITEM', /^(yes|no|not applicable)$/], ['PART WHY', /.+/], ['SIGNIFICANT', /^(yes|no|not applicable)$/], ['SIGNIFICANT WHY', /.+/],
-  ['OUTCOME', /^(dropped|duplicate|fix in the item|new work item|waiting for the night cap)$/], ['PRIORITY', /^(2 High|3 Normal|4 Low|none)$/], ['TELL', /^(at once|no)$/],
+  ['OUTCOME', /^(dropped|duplicate|fix in the item|new work item|waiting for the night cap)$/], ['PRIORITY', /^(1 Urgent|2 High|3 Normal|4 Low|none)$/], ['TELL', /^(at once|no)$/],
 ];
-const KIND_PRIORITY: Record<string, string> = { security: '2 High', bug: '3 Normal', friction: '4 Low', 'dead end': '4 Low', design: '4 Low' };
+const KIND_PRIORITY: Record<string, string> = { security: '1 Urgent', bug: '1 Urgent', friction: '4 Low', 'dead end': '4 Low', design: '4 Low' };
 
 /** triage-answer: the fields in order, each a value its list allows, and calls that match the outcome; then R1 to R7 recomputed (C2). */
 export function parseTriageAnswer(text: string, finding?: { kind: string; source: string; reproduced: string }, nightCount = 0, nightCap = 10): TriageAnswer {

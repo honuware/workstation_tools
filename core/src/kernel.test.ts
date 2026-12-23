@@ -994,10 +994,10 @@ describe('findings (C6)', () => {
     const name = finding('Pay twice');
     reproduced(name);
     // The order the triage prompt's example gives: the decision, then the item.
-    withLock(() => applyTriageCalls(name, { fields: { PRIORITY: '3 Normal', DUPLICATE: 'no' }, problems: [], calls: [`wst recordDecision --finding "${name}" --decision "new work item"`, 'wst createTask --repo app'] }));
+    withLock(() => applyTriageCalls(name, { fields: { PRIORITY: '1 Urgent', DUPLICATE: 'no' }, problems: [], calls: [`wst recordDecision --finding "${name}" --decision "new work item"`, 'wst createTask --repo app'] }));
     const f = getFinding(name);
     expect(f.props).toMatchObject({ status: 'queued', decision: 'new work item' });
-    expect(item(linkTarget(f.props.work_item)).props).toMatchObject({ priority: '3 Normal', finding: `[[${name}]]` });
+    expect(item(linkTarget(f.props.work_item)).props).toMatchObject({ priority: '1 Urgent', finding: `[[${name}]]` });
   });
 
   it("writes triage's decision, and why, under the finding in the item's Break it section", () => {
@@ -1373,7 +1373,7 @@ describe('findings (C6)', () => {
   it('leaves the finding open, and goes on, when the kernel refuses a triage answer\'s call', () => {
     // Its replay errored, so `reproduced` is blank: the rules still give "new work item", and createTask refuses.
     const name = finding('Pay twice');
-    const text = [`FINDING: ${name}`, 'REPRODUCED: reproduced', 'DUPLICATE: no', 'PART OF THE ITEM: not applicable', 'PART WHY: an explore finding', 'SIGNIFICANT: not applicable', 'SIGNIFICANT WHY: an explore finding', 'OUTCOME: new work item', 'PRIORITY: 3 Normal', 'TELL: no', 'CALLS:', 'wst createTask --repo app', `wst recordDecision --finding "${name}" --decision "new work item"`].join('\n');
+    const text = [`FINDING: ${name}`, 'REPRODUCED: reproduced', 'DUPLICATE: no', 'PART OF THE ITEM: not applicable', 'PART WHY: an explore finding', 'SIGNIFICANT: not applicable', 'SIGNIFICANT WHY: an explore finding', 'OUTCOME: new work item', 'PRIORITY: 1 Urgent', 'TELL: no', 'CALLS:', 'wst createTask --repo app', `wst recordDecision --finding "${name}" --decision "new work item"`].join('\n');
     const record = { id: 'batch-refused', requests: [{ custom_id: 'f1', finding: name }] } as unknown as BatchRecord;
     const answer = { custom_id: 'f1', ok: true, text } as Answer;
     expect(() => withLock(() => writeTriageAnswers(record, new Map([['f1', answer]])))).not.toThrow();
@@ -1453,7 +1453,7 @@ describe('findings (C6)', () => {
     expect(() => withLock(() => createTask(args('--finding', name, '--repo', 'app')))).toThrow(/counts only once `wst replay` says reproduced/);
     reproduced(name);
     const made = withLock(() => createTask(args('--finding', name, '--repo', 'app')));
-    expect(item(made).props).toMatchObject({ priority: '3 Normal', finding: `[[${name}]]` });
+    expect(item(made).props).toMatchObject({ priority: '1 Urgent', finding: `[[${name}]]` });
     expect(getFinding(name).props).toMatchObject({ work_item: `[[${made}]]`, status: 'queued', decision: 'new work item' });
     expect(readStatus()).toMatchObject({ findings_night: nightOf(), findings_items_tonight: 1 });
 

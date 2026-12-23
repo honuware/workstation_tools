@@ -31,7 +31,7 @@ All six are about the same made-up item, so the request's item fields are writte
 - R4: `/my/membership/change` is a line of the surface list, so it is part of the item.
 - R5: the fix needs none of a table or migration, a new endpoint or page, an unlisted hot file or a different flow, so it is small.
 - R6: part of the item and small: `fix in the item`.
-- R7: a bug's priority would be `3 Normal`, but a fix in the item makes no work item, so `none`; not security, so `TELL: no`.
+- R7: a bug's priority would be `1 Urgent`, but a fix in the item makes no work item, so `none`; not security, so `TELL: no`.
 
 **Answer:**
 
@@ -101,7 +101,7 @@ wst createTask --name "Undo an upgrade within a window" --finding "2026-12-10 fr
 - R4: `/my/cards` isn't in the surface list (the item changed the upgrade, not Saved Cards), so it is **not** part of the item. The break-it session found it on the way, which `breakit.R3` allows.
 - R5: not needed to decide; the answer is `not applicable` for a finding that isn't part of the item. (Whether it is small or significant doesn't change the outcome.)
 - R6: not part of the item: `new work item`.
-- R7: a bug is `3 Normal`; `TELL: no`.
+- R7: a bug is `1 Urgent`; `TELL: no`.
 
 **Answer:**
 
@@ -114,16 +114,16 @@ PART WHY: `page /my/cards` is not in the item's surface list.
 SIGNIFICANT: not applicable
 SIGNIFICANT WHY: not needed: the finding isn't part of the item.
 OUTCOME: new work item
-PRIORITY: 3 Normal
+PRIORITY: 1 Urgent
 TELL: no
 CALLS:
 wst recordDecision --finding "2026-12-10 bug Remove on a saved card has no confirmation and loses focus" --decision "new work item" --reason "Saved Cards isn't in the item's surface list."
-wst createTask --name "Confirm before removing a saved card, and keep focus" --finding "2026-12-10 bug Remove on a saved card has no confirmation and loses focus" --priority "3 Normal"
+wst createTask --name "Confirm before removing a saved card, and keep focus" --finding "2026-12-10 bug Remove on a saved card has no confirmation and loses focus" --priority "1 Urgent"
 ```
 
 ## Case 4: a security finding
 
-**Needs:** R4, R6 (the night cap, with a security exemption), R7 (told at once, `2 High`).
+**Needs:** R4, R6 (the night cap, with a security exemption), R7 (told at once, `1 Urgent`).
 
 **The finding:** `security`, source `breakit`, persona 3, page `/api/bookings/cancel`, element `field:booking_id`, `reproduced: reproduced`.
 - *What happened:* signed in as one member, the request to cancel a booking with another member's booking id answers 200 and cancels it.
@@ -136,7 +136,7 @@ wst createTask --name "Confirm before removing a saved card, and keep focus" --f
 - R4: `POST /api/bookings/cancel` isn't in the item's surface list (the item's endpoint is the upgrade), so it is not part of the item.
 - R5: not needed.
 - R6: not part of the item: a `new work item`. The night's count is 10 of 10, so any other finding would be `waiting for the night cap`, but **a security finding is never held back**: `new work item`.
-- R7: security is `2 High`, and `TELL: at once`.
+- R7: security is `1 Urgent`, and `TELL: at once`.
 
 **Answer:**
 
@@ -149,11 +149,11 @@ PART WHY: `endpoint POST /api/bookings/cancel` is not in the item's surface list
 SIGNIFICANT: not applicable
 SIGNIFICANT WHY: not needed: the finding isn't part of the item.
 OUTCOME: new work item
-PRIORITY: 2 High
+PRIORITY: 1 Urgent
 TELL: at once
 CALLS:
 wst recordDecision --finding "2026-12-10 security Another member's booking can be cancelled" --decision "new work item" --reason "The endpoint isn't in the item's surface list; a security finding is not held back by the night cap."
-wst createTask --name "Check that a booking is the caller's before cancelling it" --finding "2026-12-10 security Another member's booking can be cancelled" --priority "2 High"
+wst createTask --name "Check that a booking is the caller's before cancelling it" --finding "2026-12-10 security Another member's booking can be cancelled" --priority "1 Urgent"
 ```
 
 ## Case 5: an explore finding
@@ -248,4 +248,4 @@ wst recordDecision --finding "2026-12-10 bug A price in the upgrade request is c
 
 - C1 *(command)* This file has six `## Case` sections numbered 1 to 6, each with a **Walk** and an **Answer** block that has all the fields of `prompts\triage.md`'s answer form, in order.
 - C2 *(command)* For each case, the kernel's recomputation (`wst check triage-answer --answer <the block>`, rules R1 to R7 from the fields) gives the same `OUTCOME`, `PRIORITY` and `TELL` as the block.
-- C3 *(judge)* The six outcomes are OQ-29's: case 1 fixed in the item, case 2 a work item although part of the item, case 3 a work item because outside the item, case 4 a work item at `2 High` told at once, case 5 a work item because found by explore, case 6 dropped with no work item.
+- C3 *(judge)* The six outcomes are OQ-29's: case 1 fixed in the item, case 2 a work item although part of the item, case 3 a work item because outside the item, case 4 a work item at `1 Urgent` told at once, case 5 a work item because found by explore, case 6 dropped with no work item.

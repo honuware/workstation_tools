@@ -31,8 +31,8 @@ describe('Workflow.md', () => {
   });
 
   it("has each finding kind's priority", () => {
-    expect(w.findingPriority.get('security')).toBe('2 High');
-    expect(w.findingPriority.get('bug')).toBe('3 Normal');
+    expect(w.findingPriority.get('security')).toBe('1 Urgent');
+    expect(w.findingPriority.get('bug')).toBe('1 Urgent');
     expect(w.findingPriority.get('dead end')).toBe('4 Low');
   });
 

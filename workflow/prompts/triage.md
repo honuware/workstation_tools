@@ -16,7 +16,7 @@ A finding has a **kind** (security, bug, friction, dead end, design), a **page**
 - **triage.R4 Part of the item means on its surface.** A `breakit` finding is **part of the item** only if its page, endpoint or email is in the item's surface list (the pages, endpoints and emails the item's changes touched), by its route or template name. Otherwise it is not. If the surface list doesn't let you tell, it is **not** part of the item. *(check: command C2; judge C3)*
 - **triage.R5 Significant means the phase didn't plan it.** A fix is **significant** if it needs any of: (a) a new table or a migration; (b) a new endpoint or a new page; (c) a hot file that isn't on the item's Touches line; (d) a different flow: it changes the order or number of steps a person takes, or what a page is for. Otherwise it is **small**. If the finding's body doesn't let you tell, it is **significant**. *(check: command C2; judge C3)*
 - **triage.R6 The outcome follows from the fields.** Not reproduced: `dropped`. Duplicate: `duplicate`. Explore: `new work item`. A break-it finding that is part of the item and small: `fix in the item`. A break-it finding that is part of the item and significant, or not part of the item: `new work item`. If the night's work-item count is already at its limit, a `new work item` is `waiting for the night cap`, except a security finding, which is never held back. *(check: command C2)*
-- **triage.R7 The work item's priority comes from the kind:** security `2 High`, bug `3 Normal`, friction `4 Low`, dead end `4 Low`, design `4 Low`. A security finding is **told at once** (`TELL: at once`) whatever its outcome, including `fix in the item`. Everything else is `TELL: no`. *(check: command C2)*
+- **triage.R7 The work item's priority comes from the kind:** security `1 Urgent`, bug `1 Urgent`, friction `4 Low`, dead end `4 Low`, design `4 Low`. A security finding is **told at once** (`TELL: at once`) whatever its outcome, including `fix in the item`. Everything else is `TELL: no`. *(check: command C2)*
 - **triage.R8 A design choice goes through options.** A friction, dead-end or design finding whose fix is something a studio could want either way, or a change to a flow, says so in the work item's `--note`: "its fix is a design choice: show options (D10) when building". *(check: judge C3)*
 - **triage.R9 One sentence of evidence for each call.** Each `WHY` names the line of the surface list, the open finding, or the one thing the fix needs, that decided it. No "seems", no general reasoning. *(check: judge C3)*
 - **triage.R10 Answer in exactly this form, and nothing else.** *(check: command C1)*
@@ -32,7 +32,7 @@ PART WHY: <one sentence>
 SIGNIFICANT: yes | no | not applicable
 SIGNIFICANT WHY: <one sentence>
 OUTCOME: dropped | duplicate | fix in the item | new work item | waiting for the night cap
-PRIORITY: 2 High | 3 Normal | 4 Low | none
+PRIORITY: 1 Urgent | 4 Low | none
 TELL: at once | no
 CALLS:
 wst recordDecision --finding "<name>" --decision "<the outcome, in the words of OUTCOME>" --reason "<one sentence: the WHY that decided it>"
