@@ -20,7 +20,7 @@ export const CACHE_VOLUME = 'wst-ccache';
 export const cpusFor = (has: number): number => Math.max(1, Math.min(12, has));
 export const CPUS = cpusFor(availableParallelism());
 
-export type AppName = 'knottyyoga' | 'communityfinder';
+export type AppName = 'knottyyoga' | 'communityfinder' | 'creator_studio';
 
 export interface App {
   name: AppName;
@@ -32,7 +32,11 @@ export interface App {
   databaseHelper: string;
   testHelper: string;
   server: string;
-  scheduler: string;
+  scheduler: string; // '' when it has none
+  /** What its build volumes' keys in stream.json start with, when that isn't its name. */
+  volumeKey?: string;
+  /** The database helper's runs after `--install_schema` on a slot's blank database: made-up accounts to walk through with. */
+  slotSteps?: string[][];
   port: number; // your own checkout's server port (D1)
   database: string; // the database the server and its helper use, App::kDatabaseName
   /** `wst dev <app> db`: the database helper's runs, in order. */
@@ -55,13 +59,21 @@ export const APPS: Record<AppName, App> = {
     // Mason's note on OQ-40: CommunityFinder needs both, in this order.
     dbSteps: [['--recreate_database'], ['--populate_sample_data']],
   },
+  // The demo server and site of the creator app's repo (the video plan's W6 builds them with these names).
+  creator_studio: {
+    name: 'creator_studio', short: 'cs', serverFolder: 'creator_server', image: 'communityfinder_build:latest',
+    buildFunction: 'cs_build', tests: 'creator_server_tests', databaseHelper: 'creator_database_helper',
+    testHelper: 'creator_test_helper', server: 'creator_server', scheduler: '',
+    port: 18082, database: 'creator_studio', volumeKey: 'creator-server',
+    dbSteps: [['--recreate_database'], ['--populate_sample_data']], slotSteps: [['--populate_sample_data']],
+  },
 };
 
 export const HONUWARE = { name: 'honuware', repo: 'server_components', image: 'honuware_build:latest', volume: 'honuware-linux-build-dev' };
 
 export function appByName(name: string): App {
   const app = (APPS as Record<string, App>)[name];
-  if (!app) throw new Error(`No app called '${name}': knottyyoga or communityfinder.`);
+  if (!app) throw new Error(`No app called '${name}': knottyyoga, communityfinder or creator_studio.`);
   return app;
 }
 
@@ -71,7 +83,7 @@ export function appByRepo(repo: string): App | undefined {
 
 /** Every program a build makes: the tests first, as the gates do. */
 export function programs(app: App): string[] {
-  return [app.tests, app.databaseHelper, app.scheduler, app.testHelper, app.server];
+  return [app.tests, app.databaseHelper, app.scheduler, app.testHelper, app.server].filter(Boolean);
 }
 
 /** `wst dev`'s own build volume: `<app>-linux-build-dev`, and a separate one for your server_components checkout, so that setting never sticks. */

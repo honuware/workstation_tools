@@ -8,7 +8,7 @@ import path from 'node:path';
 import { budget, loadWorkflow } from './definitions.ts';
 import { groupGates, readGateRows } from './gates.ts';
 import { git, revParse } from './git.ts';
-import { comparisonFor, getItem, getRepo, list, listFindings, listItems, num, prop, readStatus, signedOff, slotPlace } from './items.ts';
+import { comparisonFor, getItem, getRepo, list, listFindings, listItems, num, prop, readStatus, signedOff, slotPlace, walkthroughOf } from './items.ts';
 import type { Item } from './items.ts';
 import { appendJsonl, flag, flags, holds, itemName, Refusal, releaseSlot, STAGE_BUDGETS, tell, today, writeItem, writeNoteBody } from './kernel.ts';
 import type { Args } from './kernel.ts';
@@ -121,12 +121,20 @@ const to = (stage: string, key: TransitionKey, extra: Record<string, PropertyVal
 });
 
 /**
- * The code is reviewed: break it next, or straight to the walkthrough when the item's hours are spent. A repo with no
+ * The code is reviewed: break it next, or straight to the walkthrough when the item's hours are spent. An item with no
  * website has no page to break or walk through, so it's Mason's next: on 12/16 VAMP 2's library half couldn't start.
+ * One of a desktop app goes to its walkthrough: break it and design only know web pages.
  */
 const toBreakit = (item: Item, key: TransitionKey, values: Record<string, PropertyValue> = {}, said = ''): Move => {
   const repo = getRepo(linkTarget(item.props.repo));
-  if (!repo.ngServePort) {
+  const kind = walkthroughOf(item, repo);
+  if (kind === 'app') {
+    return {
+      ...to('walkthrough', 'appReviewed', { ...values, skipped_checks: [...new Set([...list(item, 'skipped_checks'), 'breakit', 'design'])] }, `${said}${item.name} goes to its walkthrough.`),
+      note: 'This is part of a desktop app, so it had no break it or design check: they only work on web pages. It gets a walkthrough of the app.',
+    };
+  }
+  if (kind === 'none') {
     return {
       key: 'noWebsite',
       values: { ...values, status: 'for-you', stage_state: 'done', for_you_since: localStamp(), packet_base_commit: revParse(repo.folder, prop(item, 'base')) || prop(item, 'base_commit'),

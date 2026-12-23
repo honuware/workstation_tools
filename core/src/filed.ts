@@ -252,6 +252,7 @@ function queueReady(dry: boolean): string[] {
       for (const [prop, flag] of [['depends_on', 'depends-on'], ['hot_files', 'hot-files'], ['append_only', 'append-only']] as const) if (many(prop).length) args[flag] = many(prop);
       if (asBool(note.props.needs_migration)) args['needs-migration'] = true;
       if (asString(note.props.priority)) args.priority = asString(note.props.priority);
+      if (own('walkthrough')) args.walkthrough = own('walkthrough');
       // Workflow.md § Small items: a bug is small unless the note says `size: full`; a feature is full unless it says small.
       args.size = asString(note.props.size) || (asString(note.props.kind) === 'Feature' ? 'full' : 'small');
       // What was noticed may be in code that isn't merged yet.

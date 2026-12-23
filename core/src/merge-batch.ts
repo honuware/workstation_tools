@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { budget, loadWorkflow } from './definitions.ts';
 import { isAncestor } from './git.ts';
-import { getProject, list, listItems, listRepos, num, openTweaks, prop } from './items.ts';
+import { getProject, getRepo, list, listItems, listRepos, num, openTweaks, prop, walkthroughOf } from './items.ts';
 import type { Item } from './items.ts';
 import { dependenciesOf, holds, writeItem } from './kernel.ts';
 import { localStamp, now, workVault } from './paths.ts';
@@ -24,8 +24,12 @@ export const leadOf = (item: Item): string => {
   return b.length && b[0] !== item.name && b.includes(item.name) ? b[0] : '';
 };
 
-/** The prompt a stage's session runs: a batch's lead merges with `prompts\merge-batch.md`; one item alone, as ever. */
-export const promptOf = (def: { name: string; prompt: string }, item: Item | null): string => (def.name === 'merge' && item && leadsBatch(item) ? 'merge-batch' : def.prompt);
+/** The prompt a stage's session runs: a batch's lead merges with `prompts\merge-batch.md`, and a desktop app is walked through with `prompts\walkthrough-app.md`. */
+export function promptOf(def: { name: string; prompt: string }, item: Item | null): string {
+  if (def.name === 'merge' && item && leadsBatch(item)) return 'merge-batch';
+  if (def.name === 'walkthrough' && item && prop(item, 'repo') && walkthroughOf(item, getRepo(linkTarget(item.props.repo))) === 'app') return 'walkthrough-app';
+  return def.prompt;
+}
 
 /**
  * Why an item merges alone, or '' when it may join a batch: its batch was dropped once (`merge_alone`, cleared when

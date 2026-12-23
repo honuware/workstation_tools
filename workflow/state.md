@@ -26,6 +26,7 @@ The kernel checks every write against this file's tables: a property not listed,
 | `size` | Mason | empty, `small` or `full` | `small`: the light path (Workflow.md § Small items). createTask sets it for an item made from a finding or a filed bug |
 | `hot_files` | createTask | names from the Touches line, or `everything` | D7 |
 | `append_only` | createTask | a subset of `hot_files` | The ones it only adds to |
+| `walkthrough` | Mason | empty, `website`, `app` or `none` | What the item's walkthrough is of (`Workflow.md` § Stages); empty means its repo note's. createTask sets it from `--walkthrough` or a filed note |
 | `needs_migration` | createTask | `true`, `false` | |
 | `signed_off` | Mason | `true`, `false` | Merge after this (D6) |
 | `signed_off_with` | kernel (from the tick, on an item it makes for an app item's honuware commits) | a link to a work item, or empty | Its sign-off is that item's: Mason's tick on the app item covers the honuware commits its later stages made (`Workflow.md` § Pushing, *An app item's own honuware commits*) |
@@ -58,7 +59,7 @@ The kernel checks every write against this file's tables: a property not listed,
 | `breakit_open` | kernel (from the findings) | a whole number | Break-it findings recorded for this item and not yet fixed, dropped or made work items |
 | `design_defects`, `design_suggestions` | kernel (from `submitDesign`) | whole numbers | Defects still open in `## Design`; suggestions not yet ticked. The *For you* view shows the second |
 | `design_answered` | kernel | a batch id, `skipped`, or empty | The design request this round was answered by (or skipped); the waiting design stage moves on only once it's set, and it's cleared when the item moves on |
-| `skipped_checks` | kernel | a list of `design`, `screenshots`, `breakit`, `walkthrough` | Checks the item went on without, because the credit or its hours were spent, a batch didn't come back, or its repo has no website; each has a line in its note |
+| `skipped_checks` | kernel | a list of `design`, `screenshots`, `breakit`, `walkthrough` | Checks the item went on without, because the credit or its hours were spent, a batch didn't come back, or it has no web pages to look at; each has a line in its note |
 | `merge_commit`, `pushed_commit`, `ci_state` | kernel | commits; `running`, `green`, `red` | |
 | `blocked_reason` | kernel | one sentence (`templates\sections\blocked-reason.md`) | |
 | `waiting`, `waiting_since` | kernel (from the dispatcher's `recordDecision --waiting`) | one sentence; a time | Why it isn't running now ("waits for a slot"); cleared when a stage starts. The Queue view shows it |
@@ -181,6 +182,7 @@ A claim is a name an item holds. `claim` refuses a name another unfinished item 
 | `ci` | Mason | where CI runs |
 | `gates` | Mason | the group in the note's `## Gates` |
 | `slots`, `server_port`, `ng_serve_port`, `walkthrough_port`, `database`, `database_prefix`, `linux_volumes`, `ui_folder` | Mason | `database_prefix` must start `stream_` |
+| `walkthrough` | Mason | `website`, `app`, `none` or empty: what its items' walkthroughs are of, unless an item says otherwise (`Workflow.md` § Stages) |
 | `mailpit_port`, `mailpit_web_port` | Mason | the base of the slots' Mailpit ports (`Workflow.md` § Slots and ports), 6b.3 |
 | `lived_in_data` | Mason | a command that fills a blank `{database}` with a studio's worth of rows (D18 §3); empty when the repo has none |
 | `live_site_pages` | Mason | the public addresses the live-site check may GET (D19.4.1); empty when it has none. The guard's exception E1 allows exactly these |

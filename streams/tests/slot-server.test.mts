@@ -100,3 +100,15 @@ test('the slot\'s Mailpit joins the shared network, so the server reaches it as 
   assert.deepEqual(after(runArguments('a'), '-p'), ['127.0.0.1:21125:1025', '127.0.0.1:28125:8025']);
   assert.equal(containerMailSecrets('b').mail_server_name, 'mailpit-b');
 });
+
+test("the creator app's demo site: its own image and volume names, its made-up accounts after the schema, and no scheduler", () => {
+  const slot = readSlot(slotFolder({
+    repo: 'creator_studio', linuxVolumes: { 'creator-server-pinned': 'creator-studio-server-linux-build-pinned-a', 'creator-server-codev': 'creator-studio-server-linux-build-a' },
+    server: { port: 18182, bindAddress: '127.0.0.1', database: 'stream_cs_a' },
+  }));
+  assert.equal(slot.volume, 'creator-studio-server-linux-build-pinned-a');
+  const commands = databaseCommands(slot, {});
+  assert.deepEqual(commands.slice(2, 4).map((c) => c.slice(-2)), [['creator_database_helper', '--install_schema'], ['creator_database_helper', '--populate_sample_data']]);
+  const build = buildCommand(slot.app, slot.folder, slot.volume).args;
+  assert.deepEqual(build.slice(-5), ['cs_build', 'creator_server_tests', 'creator_database_helper', 'creator_test_helper', 'creator_server']);
+});

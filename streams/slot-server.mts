@@ -48,7 +48,7 @@ export function readSlot(folder: string): Slot {
   if (!app) throw new Error(`${folder}: stream.json's repo '${stream.repo}' has no server.`);
   if (!stream.server) throw new Error(`${folder}: stream.json has no server section.`);
   assertStreamDatabase(stream.server.database);
-  const key = `${app.name}-${stream.honuwareCoDev ? 'codev' : 'pinned'}`;
+  const key = `${app.volumeKey ?? app.name}-${stream.honuwareCoDev ? 'codev' : 'pinned'}`;
   const volume = stream.linuxVolumes?.[key];
   if (!volume) throw new Error(`${folder}: stream.json has no linuxVolumes.${key}.`);
   const honuware = stream.honuwareCoDev ? stream.repos?.server_components : undefined;
@@ -90,6 +90,7 @@ export function databaseCommands(slot: Slot, from: NodeJS.ProcessEnv = process.e
     psqlArguments(`DROP DATABASE IF EXISTS ${slot.database} WITH (FORCE)`),
     psqlArguments(`CREATE DATABASE ${slot.database}`),
     programRun({ app: slot.app, volume: slot.volume, name: `wst-db-${slotName(slot)}`, database: DATABASE, program: slot.app.databaseHelper, args: ['--install_schema'], plain: env }),
+    ...(slot.app.slotSteps ?? []).map((args) => programRun({ app: slot.app, volume: slot.volume, name: `wst-db-${slotName(slot)}`, database: DATABASE, program: slot.app.databaseHelper, args, plain: env })),
     // The test helper refuses an empty value; Mailpit takes any login, so an empty one is left as it is.
     ...Object.entries(containerMailSecrets(slot.slot)).filter(([, value]) => value !== '').map(([key, value]) =>
       helper(['--command=set_secret', `--key=${key}`, `--value=${value}`], `wst-helper-${slotName(slot)}`)),

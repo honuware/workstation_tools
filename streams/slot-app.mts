@@ -1,0 +1,88 @@
+// A slot's desktop app (creator_studio's creator app), built and run in its Linux build image from the
+// slot's own build volume, as its gate does: no screen, no network, and only ever on made-up data (--demo).
+//
+//   node --no-warnings --experimental-strip-types slot-app.mts build <slot folder>
+//   node --no-warnings --experimental-strip-types slot-app.mts pictures <slot folder> <folder for the pictures>
+//
+// `build` makes the program from what's in the folder now, holding the build queue. `pictures` writes a PNG
+// of every page. The walkthrough kit (packet\app-kit.mjs) starts the app itself, with driveArguments().
+import { spawnSync } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { CPUS, dockerPath } from '../dev/apps.mts';
+import { enterQueue } from '../dev/queue.mts';
+import { readStreamFile } from './slot-mail.mts';
+
+export interface DesktopApp { repo: string; short: string; image: string; source: string; volume: string; program: string }
+
+/** By repo: the build image, the source folder in the repo, the build volume's key in stream.json, and the program. */
+export const DESKTOP_APPS: Record<string, DesktopApp> = {
+  creator_studio: { repo: 'creator_studio', short: 'cs', image: 'creator_studio_app_build:latest', source: 'creator_app', volume: 'creator_app', program: 'creator_app' },
+};
+
+export interface AppSlot { app: DesktopApp; folder: string; slot: string; volume: string; priority: number }
+
+export function readAppSlot(folder: string): AppSlot {
+  const stream = readStreamFile(folder) as ReturnType<typeof readStreamFile> & { linuxVolumes?: Record<string, string>; priority?: number };
+  const app = DESKTOP_APPS[stream.repo ?? ''];
+  if (!app) throw new Error(`${folder}: stream.json's repo '${stream.repo}' has no desktop app.`);
+  const volume = stream.linuxVolumes?.[app.volume];
+  if (!volume) throw new Error(`${folder}: stream.json has no linuxVolumes.${app.volume}.`);
+  return { app, folder, slot: stream.slot, volume, priority: [1, 2, 3, 4, 5].includes(stream.priority ?? 0) ? stream.priority! : 3 };
+}
+
+const name = (s: AppSlot, what: string): string => `wst-app-${what}-${s.app.short}-${s.slot}`;
+
+/** Every run is without a network: the app can't reach OBS, YouTube or a real site, whatever it tries. */
+const base = (s: AppSlot, what: string): string[] => ['run', '--rm', '--name', name(s, what), '--network', 'none'];
+
+/** The program, wherever the build put it. "$@" is what the caller passes on. */
+const START = (s: AppSlot): string => `app=$(find /build -type f -name ${s.app.program} -perm -u+x | head -n 1); [ -n "$app" ] || { echo "The app isn't built: run slot-app.mts build first." >&2; exit 3; }; exec "$app" "$@"`;
+
+export function buildArguments(s: AppSlot): string[] {
+  return [...base(s, 'build'), `--cpuset-cpus=0-${CPUS - 1}`, '-v', `${dockerPath(s.folder)}:/src:ro`, '-v', `${s.volume}:/build`, s.app.image, 'bash', '-c',
+    `set -e; cmake -S /src/${s.app.source} -B /build -G Ninja -DCMAKE_BUILD_TYPE=Debug; cmake --build /build -j ${CPUS} --target ${s.app.program}`];
+}
+
+export function picturesArguments(s: AppSlot, out: string): string[] {
+  return [...base(s, 'pictures'), '-v', `${s.volume}:/build`, '-v', `${dockerPath(out)}:/out`, s.app.image, 'bash', '-c', START(s), 'app', '--demo', '--screenshots', '/out'];
+}
+
+/** The app for a walkthrough: it reads a command a line on its input, and answers each on its output (the plan's W19). */
+export function driveArguments(s: AppSlot, window = 'you'): string[] {
+  return [...base(s, `drive-${window.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`), '-i', '-v', `${s.volume}:/build`, s.app.image, 'bash', '-c', START(s), 'app', '--demo', '--drive'];
+}
+
+function docker(args: string[]): void {
+  const r = spawnSync('docker', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (r.status !== 0) throw new Error(`docker ${args[0]} failed (exit ${r.status}): ${`${r.stdout ?? ''}${r.stderr ?? ''}${r.error?.message ?? ''}`.trim().split(/\r?\n/).slice(-25).join('\n')}`);
+}
+
+export async function buildApp(s: AppSlot, log: (line: string) => void = console.log): Promise<void> {
+  const hold = await enterQueue(`${s.app.short}-build`, s.priority, log);
+  try {
+    docker(buildArguments(s));
+    log(`${s.app.program} is built from ${s.folder}.`);
+  } finally {
+    await hold.release();
+  }
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+  const [command, folder, out] = process.argv.slice(2);
+  try {
+    if (command === 'build' && folder) await buildApp(readAppSlot(folder));
+    else if (command === 'pictures' && folder && out) {
+      mkdirSync(out, { recursive: true });
+      docker(picturesArguments(readAppSlot(folder), out));
+      console.log(`Every page's picture is in ${out}.`);
+    } else {
+      console.error('Usage: slot-app.mts build <slot folder> | pictures <slot folder> <folder for the pictures>');
+      process.exitCode = 2;
+    }
+  } catch (error) {
+    console.error((error as Error).message);
+    process.exitCode = 1;
+  }
+}

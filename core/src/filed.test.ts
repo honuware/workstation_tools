@@ -104,13 +104,16 @@ describe('filing', () => {
   it("queues a note that points at a plan doc's phase, with its name, project, dependencies, hot files and migration (12/19: VAMP's P2)", () => {
     fs.mkdirSync(path.join(w.vault, 'Filed'), { recursive: true });
     const write = (title: string, props: string[]): void => fs.writeFileSync(filed(title), ['---', 'fileClass: Filed issue', 'kind: Feature', 'ready: false', 'repo: "[[app]]"', ...props, '---', `# ${title}`, '', 'The plan is the phase named above.', ''].join('\n'));
-    write('VAMP 10 Weekly', ['name: VAMP 10 Weekly', `doc: ${JSON.stringify(w.doc)}`, 'phase: Phase 7.9', 'needs_migration: true', 'hot_files:', '  - create_database.cpp', '  - web_app.cpp', 'append_only:', '  - create_database.cpp']);
+    write('VAMP 10 Weekly', ['name: VAMP 10 Weekly', `doc: ${JSON.stringify(w.doc)}`, 'phase: Phase 7.9', 'needs_migration: true', 'walkthrough: website', 'hot_files:', '  - create_database.cpp', '  - web_app.cpp', 'append_only:', '  - create_database.cpp']);
     write('VAMP 11 Rooms', ['name: VAMP 11 Rooms', `doc: ${JSON.stringify(w.doc)}`, 'phase: Phase 7.10', 'depends_on:', '  - "[[VAMP 10 Weekly]]"']);
     expect(withLock(() => fileIssues())).toEqual([]);
     for (const t of ['VAMP 11 Rooms', 'VAMP 10 Weekly']) fs.writeFileSync(filed(t), setProperties(fs.readFileSync(filed(t), 'utf8'), { ready: true }));
     expect(withLock(() => fileIssues()).sort()).toEqual(['moved VAMP 10 Weekly: Filed → Started', 'moved VAMP 11 Rooms: Filed → Started', 'queued: VAMP 10 Weekly', 'queued: VAMP 11 Rooms']);
-    expect(getItem('VAMP 10 Weekly').props).toMatchObject({ doc: w.doc, phase: 'Phase 7.9', needs_migration: true, hot_files: ['create_database.cpp', 'web_app.cpp'], append_only: ['create_database.cpp'] });
+    expect(getItem('VAMP 10 Weekly').props).toMatchObject({ doc: w.doc, phase: 'Phase 7.9', needs_migration: true, walkthrough: 'website', hot_files: ['create_database.cpp', 'web_app.cpp'], append_only: ['create_database.cpp'] });
     expect(getItem('VAMP 11 Rooms').props).toMatchObject({ doc: w.doc, phase: 'Phase 7.10', depends_on: ['[[VAMP 10 Weekly]]'] });
+    write('VAMP 12 Reports', ['name: VAMP 12 Reports', `doc: ${JSON.stringify(w.doc)}`, 'phase: Phase 7.10', 'walkthrough: desktop']);
+    fs.writeFileSync(filed('VAMP 12 Reports'), setProperties(fs.readFileSync(filed('VAMP 12 Reports'), 'utf8'), { ready: true }));
+    expect(withLock(() => fileIssues())).toEqual(["VAMP 12 Reports can't be queued: --walkthrough is website, app or none, not 'desktop'."]);
   });
 
   it("moves a note out of Filed once its work is done, and keeps it while a dropped item's replacement is unfinished (Mason, 12/19)", () => {

@@ -76,7 +76,7 @@ function fillTemplate(values: Record<string, string>): string {
   return template.replace(/\{\{([a-z_]+)\}\}/g, (_, k: string) => values[k] ?? '');
 }
 
-const CREATE_TASK_FLAGS = new Set(['name', 'project', 'repo', 'doc', 'phase', 'depends-on', 'hot-files', 'append-only', 'priority', 'touches', 'needs-migration', 'finding', 'kind', 'persona', 'start-data', 'note', 'because', 'size']);
+const CREATE_TASK_FLAGS = new Set(['name', 'project', 'repo', 'doc', 'phase', 'depends-on', 'hot-files', 'append-only', 'priority', 'touches', 'needs-migration', 'walkthrough', 'finding', 'kind', 'persona', 'start-data', 'note', 'because', 'size']);
 
 /** createTask: makes a work item note in Queued\ from the template, and returns its name. */
 export function createTask(args: Args): string {
@@ -146,6 +146,8 @@ export function createTask(args: Args): string {
   // Workflow.md § Small items: a fix of one finding or one filed bug takes the light path unless it says otherwise.
   const size = flag(args, 'size') || (finding ? 'small' : '');
   if (!['', 'small', 'full'].includes(size)) throw new Refusal(`--size is small or full, not '${size}'.`);
+  const walkthrough = flag(args, 'walkthrough');
+  if (!['', 'website', 'app', 'none'].includes(walkthrough)) throw new Refusal(`--walkthrough is website, app or none, not '${walkthrough}'.`);
 
   // The night cap on work items from findings (Workflow.md § Budgets); a security finding is never held.
   if (finding && prop(finding, 'kind') !== 'security') {
@@ -188,6 +190,7 @@ export function createTask(args: Args): string {
   };
   if (priority) values.priority = priority;
   if (size === 'small') values.size = 'small';
+  if (walkthrough) values.walkthrough = walkthrough;
   if (finding) values.finding = `[[${finding.name}]]`;
   if (kind === 'explore') {
     values.kind = 'explore';

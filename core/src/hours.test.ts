@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { EFFECTS } from './closers.ts';
+import { promptOf } from './merge-batch.ts';
 import { hoursLimit, itemHours, overHours } from './hours.ts';
 import { getItem, writeStatus } from './items.ts';
 import { writeItem } from './kernel.ts';
@@ -79,6 +80,30 @@ describe("an item's hours", () => {
       writeItem(getItem(ITEM), { status: 'active', stage_state: 'running', skipped_checks: [] });
     }
     expect(EFFECTS.submitFixes(getItem(ITEM), { _: [], 'beyond-findings': true }, '')).toMatchObject({ values: { stage: 'review' } });
+  });
+
+  it("a desktop app's item goes from its review to a walkthrough of the app, and one that says website keeps every check (Mason, 12/23)", () => {
+    const repo = path.join(w.vault, 'Repos', 'app.md');
+    fs.writeFileSync(repo, fs.readFileSync(repo, 'utf8').replace(/^(ng_serve_port: .*)$/m, '$1\nwalkthrough: app'));
+    const def = { name: 'walkthrough', prompt: 'walkthrough' };
+    writeItemNote(w, ITEM, { status: 'active', stage: 'fix', stage_state: 'running' });
+    for (const move of [EFFECTS.submitFixes(getItem(ITEM), { _: [] }, ''), EFFECTS.submitReview(getItem(ITEM), { _: [], 'findings-file': findings('Nothing found.') }, '')]) {
+      expect(move).toMatchObject({ key: 'appReviewed', values: { status: 'active', stage: 'walkthrough', stage_state: 'pending', skipped_checks: ['breakit', 'design'] } });
+      expect(move.note).toContain('desktop app');
+      writeItem(getItem(ITEM), move.values);
+      expect(promptOf(def, getItem(ITEM))).toBe('walkthrough-app');
+      writeItem(getItem(ITEM), { stage: 'fix', stage_state: 'running', skipped_checks: [] });
+    }
+    // The demo site is in the same repo: its items say website. A library's say none.
+    writeItemNote(w, ITEM, { status: 'active', stage: 'fix', stage_state: 'running', walkthrough: 'website' });
+    expect(EFFECTS.submitFixes(getItem(ITEM), { _: [] }, '')).toMatchObject({ key: 'fixes', values: { stage: 'breakit' } });
+    expect(promptOf(def, getItem(ITEM))).toBe('walkthrough');
+    writeItemNote(w, ITEM, { status: 'active', stage: 'fix', stage_state: 'running', walkthrough: 'none' });
+    expect(EFFECTS.submitFixes(getItem(ITEM), { _: [] }, '')).toMatchObject({ key: 'noWebsite', values: { status: 'for-you' } });
+    // A website with nowhere to serve it has nothing to walk through.
+    fs.writeFileSync(repo, fs.readFileSync(repo, 'utf8').replace(/^ng_serve_port: .*$/m, 'ng_serve_port:'));
+    writeItemNote(w, ITEM, { status: 'active', stage: 'fix', stage_state: 'running', walkthrough: 'website' });
+    expect(EFFECTS.submitFixes(getItem(ITEM), { _: [] }, '')).toMatchObject({ key: 'noWebsite' });
   });
 
   it('leave out what its gates waited in the build queue, once when two waited together (12/17)', () => {

@@ -91,6 +91,16 @@ export interface Project {
   priority: string;
 }
 
+/** What a walkthrough is of: web pages, a desktop app, or nothing (a library). */
+export type WalkthroughKind = 'website' | 'app' | 'none';
+const kindOf = (v: string): WalkthroughKind | '' => (v === 'website' || v === 'app' || v === 'none' ? v : '');
+
+/** An item's own `walkthrough`, else its repo's (Workflow.md § Stages). A website needs a port to serve it on. */
+export function walkthroughOf(item: Item, repo: Repo): WalkthroughKind {
+  const kind = kindOf(prop(item, 'walkthrough')) || repo.walkthrough;
+  return kind === 'website' && !repo.ngServePort ? 'none' : kind;
+}
+
 export interface Repo {
   name: string;
   project: string;
@@ -100,6 +110,8 @@ export interface Repo {
   gates: string;
   serverPort: number;
   ngServePort: number;
+  /** What its items' walkthroughs are of, unless an item says otherwise. */
+  walkthrough: WalkthroughKind;
   walkthroughPort: number;
   mailpitPort: number;
   mailpitWebPort: number;
@@ -134,6 +146,7 @@ export function listRepos(vault = workVault()): Repo[] {
     gates: asString(n.props.gates),
     serverPort: asNumber(n.props.server_port),
     ngServePort: asNumber(n.props.ng_serve_port),
+    walkthrough: kindOf(asString(n.props.walkthrough)) || (asNumber(n.props.ng_serve_port) ? 'website' : 'none'),
     walkthroughPort: asNumber(n.props.walkthrough_port),
     mailpitPort: asNumber(n.props.mailpit_port),
     mailpitWebPort: asNumber(n.props.mailpit_web_port),
