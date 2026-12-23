@@ -3,10 +3,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { useGitBash } from './testing/cloud-host.ts';
 
 const LINUX = path.join(import.meta.dirname, '..', '..', 'queue', 'linux').replace(/\\/g, '/');
 let root: string;
+// On Windows `bash` alone can be WSL's, which has no /bin/bash in Docker's own distribution (the nightly run, 12/23).
+beforeAll(() => useGitBash());
 beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'cache-')).replace(/\\/g, '/'); });
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
