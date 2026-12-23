@@ -250,6 +250,31 @@ function checkMayStart(item: Item, repo: Repo): void {
   if (project.state === 'paused') throw new Refusal(`${project.name} is paused.`);
 }
 
+/** Whether something the item depends on isn't built yet, so it can't start whatever slot is free. */
+export const waitsToBeBuiltOn = (i: Item, items: Item[]): boolean => list(i, 'depends_on').map(linkTarget).some((d) => {
+  const dep = items.find((x) => x.name === d);
+  if (!dep || prop(dep, 'status') === 'completed') return false;
+  const depRepo = linkTarget(dep.props.repo);
+  if (depRepo === linkTarget(i.props.repo)) return !isBuilt(dep);
+  return depRepo !== CO_DEV_REPO || prop(dep, 'status') !== 'for-you' || !prop(dep, 'branch');
+});
+
+/** The slots an item could start in now: its repo's on this machine, then (never for a co-dev item) its cloud slots, less any another item holds. */
+export function freeSlotsFor(item: Item, items: Item[], hosts = loadHosts()): string[] {
+  const repo = getRepo(linkTarget(item.props.repo));
+  const local = 'abcdefghij'.slice(0, Math.max(repo.slots, 1)).split('');
+  const codev = !!prop(item, 'honuware_branch');
+  const cloud = hosts.filter((h) => !cloudSlotRefusal(h, codev, prop(item, 'stage'), hosts) && !notStartedLately(h)).flatMap((h) => h.slots.get(repo.name) ?? []);
+  return [...local, ...cloud].filter((l) => !holdersOf(`slot:${l}`, item.name, items).length);
+}
+
+/** Whether the item could take that slot if it were free: a letter of its repo's, on this machine or a cloud host. */
+export function couldUseSlot(item: Item, slot: string, hosts = loadHosts()): boolean {
+  const repo = getRepo(linkTarget(item.props.repo));
+  if (cloudLetters(repo, hosts).includes(slot)) return !prop(item, 'honuware_branch');
+  return 'abcdefghij'.slice(0, Math.max(repo.slots, 1)).includes(slot);
+}
+
 /**
  * Finish before starting: a new item takes a slot only when the items already started don't need them all. One
  * that waits for a batch has given its slot back for now, and wants it again in minutes: on 12/15 a new item
@@ -263,13 +288,7 @@ export function checkTurn(item: Item, repo: Repo, items: Item[], cloud: string[]
   // One that can't start until an item it depends on is built (dispatchAgent's own refusals below) isn't about to want
   // a slot, and counted it would keep that very item waiting behind it: VAMP 12 waited for Fix Person merge, which
   // waited for VAMP 12 to finish first, and kept two knottyyoga slots from five items besides, overnight (12/21).
-  const waitsOnDependency = (i: Item): boolean => list(i, 'depends_on').map(linkTarget).some((d) => {
-    const dep = items.find((x) => x.name === d);
-    if (!dep || prop(dep, 'status') === 'completed') return false;
-    const depRepo = linkTarget(dep.props.repo);
-    if (depRepo === linkTarget(i.props.repo)) return !isBuilt(dep);
-    return depRepo !== CO_DEV_REPO || prop(dep, 'status') !== 'for-you' || !prop(dep, 'branch');
-  });
+  const waitsOnDependency = (i: Item): boolean => waitsToBeBuiltOn(i, items);
   // An urgent item between two stages (a batch out, a put-back) has its slot kept: another's walkthrough in it would
   // hold it up for an hour (Mason, 12/16: VAMP 1 comes before everything else).
   if (!urgent(item) && !holds(item).some((c) => c.startsWith('slot:'))) {

@@ -35,7 +35,7 @@ import type { SafetyHold } from './safetygate.ts';
 import { fileIssues } from './filed.ts';
 import { carryStrayBranches } from './carry.ts';
 import { replayingIn } from './replays.ts';
-import { clearPutBack, dispatchAgent, machineStatus, mergeSlot, sessionEnded } from './state.ts';
+import { clearPutBack, dispatchAgent, machineStatus, mergeSlot, sessionEnded, couldUseSlot, freeSlotsFor, waitsToBeBuiltOn } from './state.ts';
 import { createTask } from './tasks.ts';
 import { asBool, asList, asString, getSection, linkTarget, ownerAlive, readNote, readText, selfStarted, withLock, writeText } from './vault.ts';
 
@@ -471,7 +471,9 @@ const CHAIN = new Set(['review', 'fix', 'breakit', 'breakit-fix', 'breakit-revie
  * Items whose next stage starts at once, without waiting for the dispatcher (Mason, 12/18: a stage waited a median 5
  * minutes for it, one in ten 18, 12 slot-hours that day). Only the plain case, where the dispatcher has nothing to
  * decide: pending, in the slot the item holds, due, built on its repo's main branch (no restack), nothing it depends
- * on rejected or dropped, and no waiting item of a higher priority that its slot should go to (dispatcher.R7).
+ * on rejected or dropped, and no waiting item of a higher priority that its slot should go to (dispatcher.R7): one
+ * that could start now, in that slot, with no free slot to start in instead. Counting every waiting item, two urgent
+ * ones whose dependencies weren't built held back every other item's next stage (12/22, Helpdesk H and S).
  */
 export function chainable(items: Item[], at: Date = now()): Item[] {
   const rank = (i: Item): number => {
@@ -486,6 +488,12 @@ export function chainable(items: Item[], at: Date = now()): Item[] {
     return Number(p.charAt(0)) || 3;
   };
   const waiting = items.filter((i) => prop(i, 'status') === 'queued' || (prop(i, 'status') === 'active' && prop(i, 'stage_state') === 'pending' && !prop(i, 'slot')));
+  const hosts = loadHosts();
+  const startable = waiting.filter((o) => !waitsToBeBuiltOn(o, items));
+  const slotGoesToAnother = (i: Item): boolean => {
+    const higher = startable.filter((o) => o.name !== i.name && rank(o) < rank(i) && couldUseSlot(o, prop(i, 'slot'), hosts));
+    return higher.some((o) => freeSlotsFor(o, items, hosts).length < higher.length);
+  };
   return items.filter((i) => {
     if (prop(i, 'status') !== 'active' || prop(i, 'stage_state') !== 'pending' || !prop(i, 'slot') || !CHAIN.has(prop(i, 'stage'))) return false;
     const due = prop(i, 'not_before');
@@ -493,7 +501,7 @@ export function chainable(items: Item[], at: Date = now()): Item[] {
     if (prop(i, 'base') && prop(i, 'base') !== getRepo(linkTarget(i.props.repo)).main) return false;
     const deps = list(i, 'depends_on').map(linkTarget).map((d) => items.find((x) => x.name === d));
     if (deps.some((d) => d && ['rejected', 'dropped'].includes(prop(d, 'status')))) return false;
-    return !waiting.some((o) => o.name !== i.name && rank(o) < rank(i));
+    return !slotGoesToAnother(i);
   });
 }
 

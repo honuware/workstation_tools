@@ -1491,4 +1491,23 @@ describe('the next stage at once (Mason, 12/18)', () => {
     writeItemNote(w, 'Beta 2', { status: 'queued', priority: '4 Low' });
     expect(chainable(listItems()).map((i) => i.name)).toEqual(['Beta 1']);
   });
+
+  it("isn't held back by higher-priority work that can't start yet, or that has a free slot of its own (12/22)", async () => {
+    const { chainable } = await import('./tick.ts');
+    const names = (): string[] => chainable(listItems()).map((i) => i.name);
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'walkthrough', stage_state: 'pending', slot: 'a', holds: ['slot:a'], base: 'master', priority: '3 Normal' }, 'Active');
+    const building = { status: 'active', stage: 'build', stage_state: 'running', slot: 'b', holds: ['slot:b'], branch: 'claude/app/beta-2', base: 'master', priority: '1 Urgent' };
+    writeItemNote(w, 'Beta 2', building, 'Active');
+    // Urgent, but what it depends on is still building: no slot would help it.
+    writeItemNote(w, 'Beta 3', { status: 'queued', priority: '1 Urgent', depends_on: ['[[Beta 2]]'] });
+    expect(names()).toEqual(['Beta 1']);
+    // Built now, so it could start, and both slots are taken: the slot is its to take.
+    writeItemNote(w, 'Beta 2', { ...building, stage: 'review' }, 'Active');
+    expect(names()).toEqual([]);
+    // With slot b free it starts there; two such items need slot a as well.
+    writeItemNote(w, 'Beta 2', { ...building, stage: 'review', slot: '', holds: [], stage_state: 'done', status: 'for-you' }, 'Active');
+    expect(names()).toEqual(['Beta 1']);
+    writeItemNote(w, 'Beta 4', { status: 'queued', priority: '1 Urgent' });
+    expect(names()).toEqual([]);
+  });
 });
