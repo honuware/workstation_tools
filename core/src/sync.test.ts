@@ -162,6 +162,65 @@ describe('down to the host and back', () => {
     expect(fs.readFileSync(path.join(run, 'sync', 'note-from-cloud.md'), 'utf8')).toBe(cloudText);
   });
 
+  describe("two sessions on one host, whose copy of the plan doc they share (12/23: VAMP 31 was blocked over VAMP 23's phase)", () => {
+    let other: SyncTarget;
+    const docThere = (): string => fs.readFileSync(there(w.doc), 'utf8');
+    const session = (r: string, item: string): void => fs.writeFileSync(path.join(r, 'session.json'), JSON.stringify({ item, stage: 'build', host: 'cloud-1' }));
+
+    beforeEach(() => {
+      cloud = makeCloud(w, { props: { slots: 'app=f g' } });
+      const run2 = path.join(w.state, 'runs', '2026-12-21', 'cloud-2-build-1');
+      fs.mkdirSync(run2, { recursive: true });
+      writeItemNote(w, 'Cloud 2', { status: 'active', stage: 'build', stage_state: 'running', slot: 'g', holds: ['slot:g'], branch: 'claude/ky/cloud-2', phase: '7.8', run: run2 }, 'Active');
+      other = { run: run2, host: cloud.host(), shadow: w.slot('g'), item: 'Cloud 2', stage: 'build' };
+      session(run, 'Cloud 1');
+      session(run2, 'Cloud 2');
+      fs.appendFileSync(w.doc, '\n- [ ] the box\n');
+    });
+
+    it("one's edit, taken home half done by its own sync, doesn't clash in the other's", () => {
+      pushDown(target());
+      pushDown(other);
+      fs.writeFileSync(there(w.doc), docThere().replace('- [ ] the box', '- [x] the box'));
+      pullUp(target());
+      fs.writeFileSync(there(w.doc), docThere().replace('- [x] the box', '- [x] the box\n  - *As built:* so.'));
+      pullUp(other);
+      expect(prop(getItem('Cloud 2'), 'status')).toBe('active');
+      expect(fs.readFileSync(w.doc, 'utf8')).toContain('- [x] the box\n  - *As built:* so.');
+      expect(pullUp(target()).texts.find((x) => x.kind === 'doc')).toMatchObject({ wroteHere: false, wroteThere: false });
+    });
+
+    it("a dispatch keeps what a running session there wrote since its last sync, and brings what changed here", () => {
+      pushDown(target());
+      fs.writeFileSync(there(w.doc), docThere().replace('- [ ] the box', '- [x] the box'));
+      const text = fs.readFileSync(w.doc, 'utf8');
+      fs.writeFileSync(w.doc, `Mason's line.\n${text}`);
+      pushDown(other);
+      for (const doc of [docThere(), fs.readFileSync(w.doc, 'utf8')]) {
+        expect(doc).toContain('- [x] the box');
+        expect(doc).toContain("Mason's line.");
+      }
+    });
+
+    it('a dispatch sends the doc over what an ended session left there', () => {
+      pushDown(target());
+      fs.writeFileSync(there(w.doc), docThere().replace('- [ ] the box', '- [x] left behind'));
+      fs.writeFileSync(path.join(run, 'end.json'), '{}');
+      pushDown(other);
+      expect(docThere()).toBe(fs.readFileSync(w.doc, 'utf8'));
+      expect(docThere()).not.toContain('left behind');
+    });
+
+    it('an edit of the same place here and there still blocks', () => {
+      pushDown(target());
+      fs.writeFileSync(there(w.doc), docThere().replace('- [ ] the box', '- [x] theirs'));
+      fs.writeFileSync(w.doc, fs.readFileSync(w.doc, 'utf8').replace('- [ ] the box', '- [x] ours'));
+      expect(() => pullUp(target())).toThrow(SyncRefusal);
+      expect(prop(getItem('Cloud 1'), 'status')).toBe('blocked');
+      expect(fs.readFileSync(w.doc, 'utf8')).toContain('- [x] ours');
+    });
+  });
+
   it('refuses, and blocks the item, when the branch moved here since it went down', () => {
     w.git(w.repo, 'branch', BRANCH, 'master');
     w.git(shadow, 'checkout', '-q', BRANCH);

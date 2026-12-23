@@ -186,3 +186,26 @@ test('a green night records the commit as the last green one', async () => {
   assert.equal(existsSync(join(s.vault, 'Queued')), false);
   assert.match(readFileSync(join(s.vault, 'Night reports', '2026-12-09.md'), 'utf8'), /\(knottyyoga, `.{7}`\): passed: ky-win: 10 passed; ky-ui-win: 10 passed/);
 });
+
+test("a gate the queue never started didn't run: no work item, a line in the 9 AM summary, and the next night tries that commit again (12/22)", async () => {
+  const s = scratch();
+  const gates: string[] = [];
+  const night = (day: number, uiStarts: boolean) => runNight({ vault: s.vault, state: s.state, held: s.held, repos: ['knottyyoga'], worktrees: { ky: s.repo }, force: false, dryRun: false,
+    now: () => new Date(2026, 11, day, 2, 0),
+    runGate: (g) => {
+      gates.push(g);
+      return g === 'ky-ui-win' && !uiStarts
+        ? { stdout: '[4:24 AM] knottyyoga ui Windows for night: queued, priority 5 Someday\nWaiting for the machine: only 4.3 GB free, needs 10\n', stderr: 'Gave up after 180 minutes. Still busy: only 4.3 GB free, needs 10\n', status: 1 }
+        : { stdout: `  log: ${s.log} (1.0 min)\n${g}: 10 passed\n`, status: 0 };
+    } }, () => undefined);
+  const state = () => JSON.parse(readFileSync(join(s.state, 'windows.json'), 'utf8')).knottyyoga;
+  assert.equal(await night(10, false), 0);
+  assert.equal(existsSync(join(s.vault, 'Queued')), false, 'nothing failed, so there is nothing to fix');
+  assert.match(readFileSync(join(s.vault, 'Night reports', '2026-12-09.md'), 'utf8'), /\): didn't run: ky-win: 10 passed; ky-ui-win never started: Gave up after 180 minutes/);
+  assert.match(readFileSync(s.held, 'utf8'), /wasn't all tested on .{7}: ky-ui-win never started/);
+  assert.equal(state().lastRun, s.green);
+  assert.equal(state().lastGreen, s.green);
+  assert.equal(await night(11, true), 0);
+  assert.deepEqual(gates, ['ky-win', 'ky-ui-win', 'ky-win', 'ky-ui-win']);
+  assert.equal(state().lastGreen, s.head);
+});

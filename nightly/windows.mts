@@ -8,7 +8,7 @@
 // Each repo builds in its own long-lived worktree, `C:\Users\mason\wt\<short>\night` (made the first
 // night, detached at `master`, so its build stays incremental and your checkout is never touched).
 // For each repo it writes one line in the work vault's Night report: passed, failed, or didn't run
-// because nothing merged since the last night. A failure becomes a work item at `2 High`, with the
+// because nothing merged since the last night or the queue never started a gate (tried again the next night). A failure becomes a work item at `2 High`, with the
 // failing tests or the compiler's errors and the commits since the last green night, and a held
 // notification, so it's in the 9 AM summary.
 //
@@ -65,14 +65,21 @@ export function decide(state: RepoState | undefined, commit: string, force = fal
   return { run: true, why: state?.lastRun ? `master moved from \`${state.lastRun.slice(0, 7)}\`` : 'first night run' };
 }
 
-export interface GateRun { gate: string; result: string; log: string; exitCode: number; failed: boolean }
+/** `started`: false when the queue never got to it (it gave up waiting for the machine, say): that says nothing about the code. */
+export interface GateRun { gate: string; result: string; log: string; exitCode: number; failed: boolean; started: boolean }
 
-/** `wst gate`'s output: the log path line, then the result line last. */
-export function readGateOutput(gate: string, stdout: string, exitCode: number): GateRun {
+/**
+ * `wst gate`'s output: the log path line, then the result line last. The queue prints the log line for every gate it
+ * ran, so a refusal without one is a gate that never started, and why is on stderr (12/22: ky-ui-win waited three
+ * hours for memory, and the "Waiting for the machine" line was filed as a failure nobody could fix).
+ */
+export function readGateOutput(gate: string, stdout: string, exitCode: number, stderr = ''): GateRun {
   const lines = stdout.split(/\r?\n/).map((l) => l.trimEnd()).filter(Boolean);
   const log = /^\s*log: (.+?) \([\d.]+ min\)$/m.exec(stdout)?.[1] ?? '';
-  const result = lines[lines.length - 1] ?? `${gate}: no output`;
-  return { gate, result, log, exitCode, failed: exitCode !== 0 || /: FAILED: /.test(result) };
+  const last = lines[lines.length - 1] ?? `${gate}: no output`;
+  const started = exitCode === 0 || !!log || /: FAILED: /.test(last);
+  const why = stderr.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).pop() ?? last;
+  return { gate, result: started ? last : `${gate} never started: ${why}`, log, exitCode, failed: started && (exitCode !== 0 || /: FAILED: /.test(last)), started };
 }
 
 const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
@@ -99,7 +106,7 @@ export function itemName(repo: string, date: Date): string {
 /** The section a failure's work item starts with: what failed, where its logs are, and the commits that could have caused it. */
 export function failureSection(repo: string, commit: string, runs: GateRun[], details: Record<string, string[]>, commits: string[], lastGreen?: string): string {
   const lines = ['## What failed on Windows', '',
-    `The nightly Windows run (plan 6e.2) on \`master\` at \`${commit.slice(0, 7)}\` failed. An item's gates run on Linux only, so this is the first time these commits were built and tested on Windows. Fix it on this item's branch; it's done when ${runs.map((r) => `\`wst gate ${r.gate}\``).join(' and ')} pass${runs.length === 1 ? 'es' : ''} again.`, ''];
+    `The nightly Windows run (plan 6e.2) on \`master\` at \`${commit.slice(0, 7)}\` failed. An item's gates run on Linux only, so this is the first time these commits were built and tested on Windows. Fix it on this item's branch; it's done when ${runs.filter((r) => r.started).map((r) => `\`wst gate ${r.gate}\``).join(' and ')} pass${runs.filter((r) => r.started).length === 1 ? 'es' : ''} again.`, ''];
   for (const run of runs) {
     lines.push(`- \`${run.gate}\`: ${run.result}`);
     if (run.log) lines.push(`  - log: \`${run.log}\``);
@@ -135,14 +142,14 @@ export interface Options {
   vault: string; state: string; held: string; ref?: string; repos?: string[]; gates?: string[];
   worktrees: Record<string, string>; force: boolean; dryRun: boolean; now?: () => Date;
   /** Runs one gate through the queue (tests replace it): `wst gate`'s output and exit code. */
-  runGate?: (gate: string, folder: string) => { stdout: string; status: number };
+  runGate?: (gate: string, folder: string) => { stdout: string; stderr?: string; status: number };
 }
 
-export function runGateThroughQueue(gate: string, folder: string): { stdout: string; status: number } {
+export function runGateThroughQueue(gate: string, folder: string): { stdout: string; stderr: string; status: number } {
   const g = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', join(TOOLS, 'core', 'src', 'wst.ts'), 'gate', gate, '--stream', folder, '--priority', String(PRIORITY)],
     // windowsHide: the tick starts this run with no console, so a child without it opens a window on Mason's desktop (12/19).
     { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true });
-  return { stdout: g.stdout ?? '', status: g.status ?? 1 };
+  return { stdout: g.stdout ?? '', stderr: g.stderr ?? '', status: g.status ?? 1 };
 }
 
 export function parseOptions(argv: string[]): Options {
@@ -225,15 +232,18 @@ export async function runNight(o: Options, log: (l: string) => void = console.lo
     for (const gate of gates) {
       log(`  wst gate ${gate} --stream ${folder} --priority ${PRIORITY}`);
       const g = (o.runGate ?? runGateThroughQueue)(gate, folder);
-      const run = readGateOutput(gate, g.stdout, g.status);
+      const run = readGateOutput(gate, g.stdout, g.status, g.stderr);
       log(`  ${run.result}`);
       runs.push(run);
     }
     const failed = runs.filter((x) => x.failed);
-    const repoState: RepoState = { ...state[r.repo], lastRun: commit, lastRunAt: now().toISOString() };
-    const result: NightResult = { check: CHECK, repo: r.repo, commit, status: failed.length ? 'failed' : 'passed', summary: runs.map((x) => x.result).join('; ') };
+    const notStarted = runs.filter((x) => !x.started);
+    // With a gate that never started, the commit isn't done with: the next night runs it, moved or not.
+    const repoState: RepoState = { ...state[r.repo], ...(notStarted.length ? {} : { lastRun: commit }), lastRunAt: now().toISOString() };
+    const result: NightResult = { check: CHECK, repo: r.repo, commit, status: failed.length ? 'failed' : notStarted.length ? "didn't run" : 'passed', summary: runs.map((x) => x.result).join('; ') };
+    if (notStarted.length) holdNotification(o.held, `Windows nightly ${r.repo}`, `Windows nightly: ${r.repo} wasn't all tested on ${short}: ${notStarted.map((x) => x.result).join('; ').slice(0, 200)}. The next night tries again.`, now());
     if (!failed.length) {
-      repoState.lastGreen = commit;
+      if (!notStarted.length) repoState.lastGreen = commit;
     } else {
       failures++;
       const details: Record<string, string[]> = {};

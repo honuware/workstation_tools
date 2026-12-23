@@ -8,7 +8,7 @@
 // pullUp, before each forwarded call and when the session ends: one bundle (new run-folder and media files, and
 // the clone's HEAD and status, and in co-dev the library clone's branches); a fetch when HEAD moved; the branch moved here by compare-and-swap (never when it
 // moved here meanwhile: the item is blocked); the shadow reset to it; then the note and plan doc merged three ways
-// with the copy last synced (`<run>\sync\`). A clash writes nothing, keeps the host's copy beside the base and
+// with the copy last synced (`<run>\sync\`, and for the plan doc, which a host's sessions share, one per host). A clash writes nothing, keeps the host's copy beside the base and
 // blocks the item. syncTexts runs the same merge after a call, for what the kernel wrote meanwhile.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -16,9 +16,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { git, revParse } from './git.ts';
-import { HostUnreachable, gitSshCommand, lostConnection, mapText, ssh, toLocal, toRemote, withSessionManagerPlugin } from './hosts.ts';
+import { HostUnreachable, gitSshCommand, lostConnection, mapText, runHost, ssh, toLocal, toRemote, withSessionManagerPlugin } from './hosts.ts';
 import type { Host } from './hosts.ts';
-import { getFinding, getItem, getProject, getRepo, itemSlug, prop, slotPlace } from './items.ts';
+import { getFinding, getItem, getProject, getRepo, itemSlug, listItems, prop, slotPlace } from './items.ts';
 import { LIBRARY } from './carry.ts';
 import type { Item } from './items.ts';
 import { stateDir, toolsDir, workVault } from './paths.ts';
@@ -142,6 +142,42 @@ function texts(t: SyncTarget, item: Item): { kind: 'note' | 'doc'; local: string
   const doc = prop(item, 'doc');
   if (f.doc && doc && fs.existsSync(doc)) out.push({ kind: 'doc', local: doc, base: path.join(syncDir(t.run), 'doc-base.md') });
   return out;
+}
+
+/**
+ * The plan doc as this machine and the host last both had it. A host has one copy of a doc for all its sessions, so
+ * this is the host's, not a run's: with a base per run, one session's sync took half of another's edit home, and the
+ * other half then clashed with it (12/23: VAMP 31 was blocked over Phase 23, which VAMP 23 was writing beside it).
+ */
+const hostDocBase = (host: Host, doc: string): string =>
+  path.join(stateDir(), 'cloud', 'docs', host.name, `${createHash('sha256').update(path.resolve(doc).toLowerCase()).digest('hex').slice(0, 12)}.md`);
+
+type SyncedText = ReturnType<typeof texts>[number];
+
+/** The copy both sides started from: the host's own for a doc, unless this run's is newer (a sync by an older kernel). */
+function readBase(t: SyncTarget, x: SyncedText): string {
+  const shared = hostDocBase(t.host, x.local);
+  if (x.kind !== 'doc' || !fs.existsSync(shared)) return readText(x.base);
+  return fs.existsSync(x.base) && fs.statSync(x.base).mtimeMs > fs.statSync(shared).mtimeMs ? readText(x.base) : readText(shared);
+}
+
+function writeBase(t: SyncTarget, x: SyncedText, text: string): void {
+  fs.mkdirSync(path.dirname(x.base), { recursive: true });
+  fs.writeFileSync(x.base, text);
+  if (x.kind !== 'doc') return;
+  const shared = hostDocBase(t.host, x.local);
+  fs.mkdirSync(path.dirname(shared), { recursive: true });
+  fs.writeFileSync(shared, text);
+}
+
+/** Whether another item's session on this host, not ended yet, works from the same plan doc. */
+function docInUse(t: SyncTarget, doc: string): boolean {
+  const same = path.resolve(doc).toLowerCase();
+  return listItems().some((i) => {
+    const run = prop(i, 'run');
+    return i.name !== t.item && !!run && !!prop(i, 'doc') && path.resolve(prop(i, 'doc')).toLowerCase() === same
+      && !fs.existsSync(path.join(run, 'end.json')) && runHost(run)?.name === t.host.name;
+  });
 }
 
 /** The files that go down at dispatch (design 4.6.1), by their paths here. */
@@ -379,10 +415,19 @@ export function pushDown(t: SyncTarget): { tools: string; files: number } {
   // The library first: each push notes the shadow's HEAD in the run's state, and the item's own is the one to keep.
   if (prop(item, 'honuware_branch')) pushLibrary(t, item);
   pushGit(t, prop(item, 'branch'), repo.main, { branch: prop(item, 'base'), commit: prop(item, 'base_commit') });
-  const locals = filesDown(t, item);
-  const files = sendFiles(t.host, locals);
-  fs.mkdirSync(syncDir(t.run), { recursive: true });
-  for (const x of texts(t, item)) fs.writeFileSync(x.base, readText(x.local));
+  const list = texts(t, item);
+  // A doc another session there is writing in is merged, not sent over what it wrote since its last sync.
+  const beside = list.find((x) => x.kind === 'doc' && fs.existsSync(hostDocBase(t.host, x.local)) && docInUse(t, x.local));
+  const files = sendFiles(t.host, filesDown(t, item).filter((l) => l !== beside?.local));
+  for (const x of list) if (x !== beside) writeBase(t, x, readText(x.local));
+  if (beside) {
+    const base = readBase(t, beside);
+    const s = syncText(t, beside, remoteGet(t.host, [toRemote(t.host, beside.local)]).get(toRemote(t.host, beside.local)), base);
+    // A real clash is left for the sessions' own syncs, which say so: this one starts with the host's copy.
+    // Nothing new on either side writes no base either: the run's own copy is what makes its syncs take the doc.
+    if (!fs.existsSync(beside.base)) fs.writeFileSync(beside.base, base);
+    if (s.send) remotePut(t.host, [s.send]);
+  }
   pushStreamJson(t);
   return { tools, files };
 }
@@ -426,9 +471,31 @@ function clashSection(merged: string): string {
 export interface TextSync { kind: string; wroteHere: boolean; wroteThere: boolean; clash?: string }
 
 /**
+ * One text, merged three ways: a clean merge is written here, is the new base, and is `send` when the host's copy
+ * differs. A clash writes nothing on either side and gives the merged text's section and the host's copy.
+ */
+function syncText(t: SyncTarget, x: SyncedText, cloud: string | null | undefined, base: string): { wroteHere: boolean; send?: SentFile; clash?: { section: string; cloud: string } } {
+  const here = readText(x.local);
+  const send = (text: string): SentFile => ({ path: toRemote(t.host, x.local), data: Buffer.from(text).toString('base64') });
+  if (cloud === null || cloud === undefined) {
+    writeBase(t, x, here);
+    return { wroteHere: false, send: send(here) };
+  }
+  if (cloud === base && here === base) return { wroteHere: false };
+  const merged = cloud === base || cloud === here ? { text: here, clashes: 0 } : here === base ? { text: cloud, clashes: 0 } : mergeThree(here, base, cloud);
+  if (merged.clashes) return { wroteHere: false, clash: { section: clashSection(merged.text), cloud } };
+  if (merged.text !== here) writeText(x.local, merged.text, here);
+  // writeText may escape what Obsidian can't show: the base is what's here now.
+  const now = readText(x.local);
+  writeBase(t, x, now);
+  return { wroteHere: now !== here, ...(now !== cloud ? { send: send(now) } : {}) };
+}
+
+/**
  * The note and the doc, both ways, under the kernel's lock: here, the host's copy and the copy last synced,
  * merged three ways. A clean merge is written to both sides and becomes the base. A clash writes nothing on
- * either side, keeps the host's copy as `<run>\sync\<kind>-from-cloud.md`, blocks the item and throws.
+ * either side, keeps the host's copy as `<run>\sync\<kind>-from-cloud.md` and the base beside it, blocks the item
+ * and throws.
  */
 export function syncTexts(t: SyncTarget): TextSync[] {
   const out: TextSync[] = [];
@@ -439,35 +506,19 @@ export function syncTexts(t: SyncTarget): TextSync[] {
     const there = remoteGet(t.host, list.map((x) => toRemote(t.host, x.local)));
     const send: SentFile[] = [];
     for (const x of list) {
-      const remotePath = toRemote(t.host, x.local);
-      const cloud = there.get(remotePath);
-      const base = readText(x.base);
-      const here = readText(x.local);
-      if (cloud === null || cloud === undefined) {
-        send.push({ path: remotePath, data: Buffer.from(here).toString('base64') });
-        out.push({ kind: x.kind, wroteHere: false, wroteThere: true });
-        continue;
-      }
-      if (cloud === base && here === base) {
-        out.push({ kind: x.kind, wroteHere: false, wroteThere: false });
-        continue;
-      }
-      const merged = cloud === base ? { text: here, clashes: 0 } : here === base ? { text: cloud, clashes: 0 } : mergeThree(here, base, cloud);
-      if (merged.clashes) {
+      const base = readBase(t, x);
+      const s = syncText(t, x, there.get(toRemote(t.host, x.local)), base);
+      if (s.send) send.push(s.send);
+      let clash: string | undefined;
+      if (s.clash) {
         const kept = path.join(syncDir(t.run), `${x.kind}-from-cloud.md`);
-        fs.writeFileSync(kept, cloud);
-        const section = clashSection(merged.text);
-        const reason = `the ${x.kind === 'note' ? 'note' : 'plan doc'} was changed here and on ${t.host.name} in the same place (${section}): nothing was written; this copy is unchanged, the host's is ${kept}, and the copy both started from is ${x.base}`;
-        blockFromSync(t.item, reason);
-        out.push({ kind: x.kind, wroteHere: false, wroteThere: false, clash: reason });
-        continue;
+        fs.writeFileSync(kept, s.clash.cloud);
+        const from = path.join(syncDir(t.run), `${x.kind}-clash-base.md`);
+        fs.writeFileSync(from, base);
+        clash = `the ${x.kind === 'note' ? 'note' : 'plan doc'} was changed here and on ${t.host.name} in the same place (${s.clash.section}): nothing was written; this copy is unchanged, the host's is ${kept}, and the copy both started from is ${from}`;
+        blockFromSync(t.item, clash);
       }
-      if (merged.text !== here) writeText(x.local, merged.text, here);
-      // writeText may escape what Obsidian can't show: the base is what's here now.
-      const now = readText(x.local);
-      if (now !== cloud) send.push({ path: remotePath, data: Buffer.from(now).toString('base64') });
-      fs.writeFileSync(x.base, now);
-      out.push({ kind: x.kind, wroteHere: now !== here, wroteThere: now !== cloud });
+      out.push({ kind: x.kind, wroteHere: s.wroteHere, wroteThere: !!s.send, ...(clash ? { clash } : {}) });
     }
     remotePut(t.host, send);
   });
