@@ -284,7 +284,7 @@ function evidence(ctx: StageContext, calls: ToolCall[], judgedBy = ''): string[]
   // tool-calls.txt, and twice said an event there wasn't (scenario 13, 12/14): a good merge was blocked.
   if (ctx.item) write('history.txt', itemHistory(ctx.item.name, { events: true }).join('\n'));
   else if (ctx.run) write('history.txt', runHistory(ctx.run, ctx.closer).join('\n'));
-  write('tool-calls.txt', calls.map((c, i) => toolCallEvidence(c, i + 1, ctx.run)).join('\n'));
+  write('tool-calls.txt', calls.map((c, i) => toolCallEvidence(c, i + 1, ctx.run, ctx.item ? 3000 : DISPATCHER_OUTPUT)).join('\n'));
   // What the session wrote in its run folder, as it stands at the close (break it's breakit.md, say).
   for (const name of runFilesWritten(ctx.run)) write(`run-${name}`, readText(path.join(ctx.run, name)));
   if (ctx.item) for (const f of itemFindingsEvidence(ctx.item.name)) write(f.name, f.text);
@@ -333,6 +333,9 @@ export function itemFindingsEvidence(itemName: string): { name: string; text: st
   return out;
 }
 
+/** How much of a command's output the judge sees from a dispatcher's session: a line for each of several hundred items. */
+export const DISPATCHER_OUTPUT = 60_000;
+
 const cut = (s: string, limit: number): string => (s.length <= limit ? s : `${s.slice(0, limit)}\n   … (${s.length - limit} more characters)`);
 
 /**
@@ -341,8 +344,11 @@ const cut = (s: string, limit: number): string => (s.length <= limit ? s : `${s.
  * (breakit.md's plans). Anything else is cut, and says so: a command and any output at 3000 characters, another
  * tool's input at 400 (a Read rarely matters). A merge's summary, written and closed in one command, was cut
  * at 400 without a word, and a good merge was blocked (scenario 13, 12/15).
+ * `outputLimit`: a session without an item (the dispatcher) saves listTasks to a file and filters it with a script that
+ * doesn't name `wst`. Cut at 3000, its list of 49 items showed the judge about a dozen, and good closes were refused
+ * as "can't tell from the evidence" (12/22).
  */
-export function toolCallEvidence(c: ToolCall, n: number, run: string): string {
+export function toolCallEvidence(c: ToolCall, n: number, run: string, outputLimit = 3000): string {
   const command = String(c.input.command ?? '');
   const file = String(c.input.file_path ?? '');
   const inRun = !!run && !!file && path.resolve(file).toLowerCase().startsWith(path.resolve(run).toLowerCase() + path.sep);
@@ -353,7 +359,7 @@ export function toolCallEvidence(c: ToolCall, n: number, run: string): string {
   const input = c.name === 'Write' && inRun ? `${JSON.stringify(file)}, whole:\n     ${indent(c.input.content)}`
     : c.name === 'Edit' && inRun ? `${JSON.stringify(file)}, replacing:\n     ${indent(c.input.old_string)}\n   with:\n     ${indent(c.input.new_string)}`
       : cut(JSON.stringify(c.input), kernel ? Infinity : command ? 3000 : 400);
-  const out = cut(c.output ?? '', kernel ? Infinity : 3000);
+  const out = cut(c.output ?? '', kernel ? Infinity : outputLimit);
   return `${n}. ${c.name}: ${input}${out ? `\n   → ${out.replace(/\n/g, '\n     ')}` : ''}`;
 }
 

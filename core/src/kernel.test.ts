@@ -1476,7 +1476,7 @@ describe('the next stage at once (Mason, 12/18)', () => {
 
   it('leaves to the dispatcher one built on another branch, one not yet due, and one whose slot higher-priority work waits for', async () => {
     const { chainable } = await import('./tick.ts');
-    const pending = { status: 'active', stage: 'walkthrough', stage_state: 'pending', slot: 'a', base: 'master' };
+    const pending = { status: 'active', stage: 'walkthrough', stage_state: 'pending', slot: 'a', holds: ['slot:a'], base: 'master' };
     writeItemNote(w, 'Beta 1', pending, 'Active');
     expect(chainable(listItems()).map((i) => i.name)).toEqual(['Beta 1']);
     writeItemNote(w, 'Beta 1', { ...pending, base: 'claude/app/beta-0' }, 'Active');
@@ -1486,6 +1486,8 @@ describe('the next stage at once (Mason, 12/18)', () => {
     writeItemNote(w, 'Beta 1', { ...pending, stage: 'merge' }, 'Active');
     expect(chainable(listItems())).toEqual([]);
     writeItemNote(w, 'Beta 1', { ...pending, priority: '3 Normal' }, 'Active');
+    // The other slot is taken, so the one Beta 1 holds is the only one Beta 2 could start in.
+    writeItemNote(w, 'Beta 3', { status: 'active', stage: 'build', stage_state: 'running', slot: 'b', holds: ['slot:b'], base: 'master', priority: '3 Normal' }, 'Active');
     writeItemNote(w, 'Beta 2', { status: 'queued', priority: '2 High' });
     expect(chainable(listItems())).toEqual([]);
     writeItemNote(w, 'Beta 2', { status: 'queued', priority: '4 Low' });

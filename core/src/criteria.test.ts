@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { CriterionError, fillCommand, fillPlaceholders, isDoneWhenLine, parseCommand, parseDoneWhen, parseTrace, partHappened, splitCommand, toolCalls } from './criteria.ts';
 import type { ToolCall } from './criteria.ts';
 import type { StageContext } from './validator.ts';
-import { checkCommand, checkTrace, clauseTimeoutMs, docProblems, judgeVerdict, restoreLineEndings, runFilesWritten, runJudge, ruleFor, toolCallEvidence, whatItSaid } from './validator.ts';
+import { checkCommand, checkTrace, clauseTimeoutMs, docProblems, judgeVerdict, restoreLineEndings, runFilesWritten, runJudge, ruleFor, DISPATCHER_OUTPUT, toolCallEvidence, whatItSaid } from './validator.ts';
 
 describe("the judge's tool-calls.txt", () => {
   // Native paths: the gate runs on Linux too, where a C:\ path is one name.
@@ -30,6 +30,13 @@ describe("the judge's tool-calls.txt", () => {
     const edit = toolCallEvidence({ name: 'Edit', input: { file_path: path.join(run, 'breakit.md'), old_string: '4. couldn\'t try', new_string: `4. broke: B4. ${long(100)}` } } as ToolCall, 6, run);
     expect(edit).toContain('line 99');
     expect(edit).toMatch(/replacing:[\s\S]*couldn't try[\s\S]*with:/);
+  });
+
+  it("shows a dispatcher's filtered list of items whole (12/22: cut, good closes were refused)", () => {
+    const filtered = { name: 'Bash', input: { command: 'python -c "print the items" /tmp/t.json' }, output: long(2000) } as ToolCall;
+    expect(toolCallEvidence(filtered, 1, run)).toMatch(/more characters\)$/);
+    expect(toolCallEvidence(filtered, 1, run, DISPATCHER_OUTPUT)).toContain('line 1999');
+    expect(toolCallEvidence({ ...filtered, output: long(20_000) }, 1, run, DISPATCHER_OUTPUT)).toMatch(/more characters\)$/);
   });
 
   it('keeps a command with wst in it whole, and says where anything is cut', () => {
