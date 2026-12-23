@@ -90,6 +90,21 @@ describe('the screenshots go over the line once', () => {
 });
 
 describe('down to the host and back', () => {
+  it('brings the finished recording back while the session runs, and its raw videos only at the end (12/22)', () => {
+    pushDown(target('walkthrough'));
+    const media = path.join(w.vault, 'media', 'Cloud 1', 'run-1');
+    const onHost = (name: string): void => {
+      fs.mkdirSync(path.posix.dirname(`${there(media)}/${name}`), { recursive: true });
+      fs.writeFileSync(`${there(media)}/${name}`, name);
+    };
+    for (const name of ['walkthrough.mp4', 'raw/page.webm', 'frames/1.png', 'shot.png']) onHost(name);
+    const here = (name: string): boolean => fs.existsSync(path.join(media, name));
+    pullUp(target('walkthrough'));
+    expect([here('walkthrough.mp4'), here('shot.png'), here('raw/page.webm'), here('frames/1.png')]).toEqual([true, true, false, false]);
+    pullUp(target('walkthrough'), { final: true });
+    expect([here('raw/page.webm'), here('frames/1.png')]).toEqual([true, true]);
+  });
+
   it("puts the host's clone where the slot is, sends the note, doc and run folder, and brings the build's branch back here", () => {
     const streamFile = writeStreamJson(getItem('Cloud 1'), getRepo('app'), 'f');
     fs.writeFileSync(streamFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(streamFile, 'utf8')), cpus: 999 }));

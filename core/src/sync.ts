@@ -52,6 +52,12 @@ export function stageFiles(stage: string): StageFiles {
 
 /** Never sent down with the item's media: recordings and raw frames (they come back once, at the end). */
 const HEAVY = ['\\.(mp4|webm|mkv|mov)$', '(^|/)frames/'];
+/**
+ * Not brought back until the session has ended: the raw videos. The finished recording (walkthrough.mp4, 1 to 3 MB)
+ * comes with the rest: submitWalkthrough checks it's there while the session still runs, and refused a finished
+ * walkthrough for it (12/22, the suggested add-on's fix, which then came to Mason as blocked).
+ */
+const LATE = ['\\.(webm|mkv|mov)$', '(^|/)(frames|raw)/'];
 /** The kernel's own files in a run folder: never taken back from the host, whatever their times say. */
 const KERNEL_OWNED = ['^(wst|hooks|verdicts|kernel-writes)\\.jsonl$', '^(session|end|command|start|runner|forward|placeholders)\\.json$', '^session\\.(jsonl|stderr\\.txt)$', '^start-(note|doc)\\.md$', '^prompt(-resume-\\d+)?\\.md$', '^sync/', '^forward/', '^forward\\.log$', '^evidence/', '^long/'];
 
@@ -523,7 +529,7 @@ export function pullUp(t: SyncTarget, o: { final?: boolean } = {}): PullResult {
   const roots = [runRemote, toRemote(t.host, mediaDir(t.item))];
   const have = { ...manifest(t.host, t.run), ...manifest(t.host, mediaDir(t.item)) };
   const clone = cloneOf(t);
-  const b = remoteBundle(t.host, { roots, have, skip: o.final ? [] : HEAVY, slot: clone, ...(readState(t.run).library ? { library: cloneOf(libraryTarget(t, path.basename(t.shadow))) } : {}) });
+  const b = remoteBundle(t.host, { roots, have, skip: o.final ? [] : LATE, slot: clone, ...(readState(t.run).library ? { library: cloneOf(libraryTarget(t, path.basename(t.shadow))) } : {}) });
   const files = unpack(t.host, b.root, b.files, b.tar, runRemote);
   const slot = b.slot ?? { head: '', branch: '', dirty: [] };
   let moved = false;
@@ -591,7 +597,9 @@ export function sendTree(host: Host, folder: string, commit: string, hostLetter:
   const beside = toRemote(host, path.join(path.dirname(folder), hostLetter));
   if (there === beside) throw new Error(`${folder} is ${host.name}'s own slot there`);
   if (gitThere(host, there, ['rev-parse', '--git-dir']).code !== 0) {
-    const made = gitThere(host, beside, ['clone', '--quiet', '--no-checkout', '.', there]);
+    // Beside the host's own slot when that's there (honuware's is made at its first co-dev item), else empty: the push fills it.
+    const own = gitThere(host, beside, ['rev-parse', '--git-dir']).code === 0;
+    const made = own ? gitThere(host, beside, ['clone', '--quiet', '--no-checkout', '.', there]) : gitThere(host, host.root, ['init', '--quiet', there]);
     if (made.code !== 0) throw new Error(`no checkout for ${folder} on ${host.name}: ${made.out}`);
   }
   const r = gitHere(folder, ['push', '--quiet', url(host, there), `+${commit}:refs/wst/lent`]);

@@ -211,6 +211,14 @@ describe("a host lends its CPUs to this machine's slots (12/22)", () => {
     expect(fs.readFileSync(`${there}/greeting.txt`, 'utf8')).toBe(fs.readFileSync(path.join(slot, 'greeting.txt'), 'utf8'));
   });
 
+  it("makes the checkout there when the host has no slot of that repo yet (honuware's is made at its first co-dev item)", () => {
+    const { slot, there } = start();
+    fs.rmSync(`${cloud.root}/wt/ky/f`, { recursive: true, force: true });
+    const [r] = runGates(['app-linux'], { stream: slot, again: true, print: () => undefined });
+    expect(fs.readFileSync(r.log, 'utf8')).toContain(`built in ${there} with`);
+    expect(w.git(there, 'rev-parse', 'HEAD')).toBe(w.git(slot, 'rev-parse', 'HEAD'));
+  });
+
   it("runs here when no host answers, and when the host is lost during it", () => {
     const { slot } = start();
     const lines: string[] = [];
