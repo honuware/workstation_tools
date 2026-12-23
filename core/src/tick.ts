@@ -183,15 +183,20 @@ export function blockNotice(n: Notice, at: Date): 'now' | 'later' | 'never' {
   return prop(item, 'status') !== 'blocked' ? 'never' : checkupsTurn(item, at) ? 'later' : 'now';
 }
 
+/** Completed\\{yyyy}\\{MM}\\{dd}, from the vault's top: a folder a day, so each shows what was finished (Mason, 12/22: 267 notes in one month's). */
+const completedFolder = (day: Date): string => path.join('Completed', String(day.getFullYear()), pad(day.getMonth() + 1), pad(day.getDate()));
+
 /** Workflow.md § Folders: the folder an item's note belongs in, from the vault's top. */
 export function folderFor(item: Item, at: Date = now()): string {
   const status = prop(item, 'status');
   // A version of a page that was or wasn't picked is no finished work: in Completed it looked like it (Mason, 12/16).
   if (['chosen', 'not-chosen'].includes(status)) return 'Options';
   if (FINISHED.has(status)) {
-    const d = prop(item, 'completed_on') ? localDay(prop(item, 'completed_on')) : at;
-    const day = Number.isNaN(d.getTime()) ? at : d;
-    return path.join('Completed', String(day.getFullYear()), pad(day.getMonth() + 1));
+    const d = prop(item, 'completed_on') ? localDay(prop(item, 'completed_on')) : null;
+    if (d && !Number.isNaN(d.getTime())) return completedFolder(d);
+    // A dropped item has no date: it stays in the day it was filed under, or it would move to today's every day.
+    const have = path.relative(workVault(), path.dirname(item.path));
+    return /^Completed[\\/]\d{4}[\\/]\d{2}[\\/]\d{2}$/.test(have) ? have : completedFolder(at);
   }
   if (waitsForItsApp(item)) return 'Active';
   if (['for-you', 'waiting-decision', 'waiting-choice'].includes(status)) return 'For you';
@@ -238,7 +243,7 @@ export function syncFolders(at: Date = now(), dry = false): string[] {
     for (const f of fs.readdirSync(forYou).filter((x) => x.endsWith('.md'))) {
       const note = readNote(path.join(forYou, f));
       if (asString(note.props.kind) !== 'comparison' || !asString(note.props.chosen)) continue;
-      const target = path.join(vault, 'Completed', String(at.getFullYear()), pad(at.getMonth() + 1), f);
+      const target = path.join(vault, completedFolder(at), f);
       out.push(`${dry ? 'would move ' : ''}${note.name}: For you → Completed`);
       if (dry || fs.existsSync(target)) continue;
       fs.mkdirSync(path.dirname(target), { recursive: true });

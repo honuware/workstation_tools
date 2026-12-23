@@ -18,7 +18,7 @@ Written once every option of a decision is built and walked through, as a note o
 4. Inside the table, every `|` in step text is written `\|`, and the embed's width separator is `\|360`. A raw `<` outside a code span is `\<`.
 5. The note ends with the last table row (no trailing text).
 6. Two or three options, never one or four; every option must have a finished walkthrough run.
-7. When Mason ticks one (`- [x] Option B: …`), whoever carries the choice on sets `chosen: <letter>` and adds `decided_on: <yyyy-MM-dd>` in the front matter and moves the note, unchanged otherwise, to `Completed\<yyyy>\<MM>\`.
+7. When Mason ticks one (`- [x] Option B: …`), whoever carries the choice on sets `chosen: <letter>` and adds `decided_on: <yyyy-MM-dd>` in the front matter and moves the note, unchanged otherwise, to `Completed\<yyyy>\<MM>\<dd>\`.
 8. A month after the choice, media clean-up replaces this note's embeds of a decided option's media with one line, `*Screenshots and recording removed on <M/d/yyyy>.*`, where the first one was.
 
 ## Example
@@ -67,7 +67,7 @@ chosen:
 | **A4** Scroll back to the top of the checkout. | - | ![[media/Beta 12.4f option B/run-1/04-a4-banner.png\|360]] |
 ```
 
-After Mason ticked B on 12/11/2026 (now in `Completed\2026\12\`; only these lines differ):
+After Mason ticked B on 12/11/2026 (now in `Completed\2026\12\11\`; only these lines differ):
 
 ```markdown
 chosen: B

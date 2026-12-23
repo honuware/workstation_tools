@@ -452,10 +452,10 @@ The tick keeps each item note in the folder its properties say, and its line in 
 | blocked without a branch, until then | `Queued\` |
 | blocked, once the checkup has looked and left it to Mason | `For you\` |
 | for-you, waiting-decision, waiting-choice | `For you\` |
-| completed, rejected, dropped | `Completed\{yyyy}\{MM}\`, by `completed_on` |
+| completed, rejected, dropped | `Completed\{yyyy}\{MM}\{dd}\`, by `completed_on`; without one (a dropped item), the day it was filed |
 | chosen, not-chosen (an item's options, once one is picked) | `Options\` |
 
-Comparison notes go in `For you\` while open, and to `Completed\{yyyy}\{MM}\` once chosen. Media never moves: `media\{item}\run-{n}\`, embedded by its path from the vault's top.
+Comparison notes go in `For you\` while open, and to `Completed\{yyyy}\{MM}\{dd}\` once chosen. Media never moves: `media\{item}\run-{n}\`, embedded by its path from the vault's top.
 
 Filed issues stay in `Filed\`: each is its work item's plan doc (`state.md` § Filed issue note), and the `Filed` view lists them.
 

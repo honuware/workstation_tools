@@ -10,6 +10,9 @@ views:
     filters:
       and:
         - fileClass == "Work item"
+    groupBy:
+      property: completed_on
+      direction: DESC
     order:
       - file.name
       - status

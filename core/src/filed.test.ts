@@ -112,7 +112,7 @@ describe('filing', () => {
   it("moves a note out of Filed once its work is done, and keeps it while a dropped item's replacement is unfinished (Mason, 12/19)", () => {
     fs.mkdirSync(path.join(w.vault, 'Filed'), { recursive: true });
     const write = (title: string, workItem: string): void => fs.writeFileSync(filed(title), ['---', 'fileClass: Filed issue', 'kind: Bug', 'ready: true', 'repo: "[[app]]"', `work_item: "[[${workItem}]]"`, '---', `# ${title}`, ''].join('\n'));
-    const done = path.join('Completed', '2026', '12');
+    const done = path.join('Completed', '2026', '12', '20');
     writeItemNote(w, 'Fix Done', { status: 'completed' }, done);
     writeItemNote(w, 'Fix Dup', { status: 'dropped', decision: 'Same as [[Fix Group]].' }, done);
     writeItemNote(w, 'Fix Group', { status: 'active' }, 'Active');
@@ -135,7 +135,7 @@ describe('filing', () => {
   it("moves a note named like its finished item beside it, not over it (12/20: VAMP 8's note stayed in Filed)", () => {
     fs.mkdirSync(path.join(w.vault, 'Filed'), { recursive: true });
     fs.writeFileSync(filed('VAMP 8 Ages'), ['---', 'fileClass: Filed issue', 'kind: Feature', 'ready: true', 'repo: "[[app]]"', 'work_item: "[[VAMP 8 Ages]]"', '---', '# VAMP 8 Ages', ''].join('\n'));
-    const done = path.join('Completed', '2026', '12');
+    const done = path.join('Completed', '2026', '12', '20');
     writeItemNote(w, 'VAMP 8 Ages', { status: 'completed' }, done);
     const item = path.join(w.vault, done, 'VAMP 8 Ages.md');
     const itemText = fs.readFileSync(item, 'utf8');

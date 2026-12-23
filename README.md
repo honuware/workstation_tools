@@ -130,7 +130,7 @@ forwarder in `%APPDATA%\npm` (on your PATH).
 ## The work vault
 
 `C:\Users\mason\Documents\Obsidian\Agent Work` (plan D11, D16): the work items, one note each
-for its whole life, in `Queued\`, `Active\`, `For you\` and `Completed\<year>\<month>\`; the
+for its whole life, in `Queued\`, `Active\`, `For you\` and `Completed\<year>\<month>\<day>\`; the
 master list `Work items.md`; `Status.md` (the kernel's own state); `Project Info.md`; a note
 per project (`Projects\`) and per repo (`Repos\`); and the views in `views\`:
 

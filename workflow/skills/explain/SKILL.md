@@ -9,7 +9,7 @@ Every session is recorded in full; this reads the records and tells Mason what h
 
 ## Where things are
 
-- The item's note in `C:\Users\mason\Documents\Obsidian\Agent Work\` (Queued, Active, For you, `Completed\yyyy\MM`): its properties (`status`, `stage`, `stage_state`, `waiting`, `blocked_reason`, `attempts`, `holds`) and sections.
+- The item's note in `C:\Users\mason\Documents\Obsidian\Agent Work\` (Queued, Active, For you, `Completed\yyyy\MM\dd`): its properties (`status`, `stage`, `stage_state`, `waiting`, `blocked_reason`, `attempts`, `holds`) and sections.
 - The run records: `%LOCALAPPDATA%\workstation_tools\runs\{date}\{item slug}-{stage}-{n}\`, one folder per session:
   - `prompt.md`: what the session was asked;
   - `command.json`: how it was started (model, effort, settings, caps);

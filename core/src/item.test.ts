@@ -248,8 +248,8 @@ describe("one item's whole way (Phase 8, Done when C2)", () => {
     expect(getFinding(mended).text).toMatch(new RegExp(`fixed in \\[\\[${ITEM}\\]\\], on master as ${merge.slice(0, 7)}`));
     // The same thing breaking again later is a new finding, not "already recorded".
     expect(found('greeting')).toMatch(/The greeting is lost 2$/);
-    const [yyyy, mm] = prop(done, 'completed_on').split('-');
-    expect(sync()).toBe(path.join('Completed', yyyy, mm));
+    const [yyyy, mm, dd] = prop(done, 'completed_on').split('-');
+    expect(sync()).toBe(path.join('Completed', yyyy, mm, dd));
 
     // ---- the record: every stage change, in order, with the refused closer counted.
     const history = ok(w.repo, {}, 'getTaskStatus', ITEM, '--history').trim().split(/\r?\n/);

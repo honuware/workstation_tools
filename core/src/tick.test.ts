@@ -332,7 +332,10 @@ describe('folders and the master list', () => {
     writeItemNote(w, 'Waiting', { status: 'queued' });
     const at = new Date('2026-12-11T14:00:00');
     // The 1st, read as the local day (not UTC midnight, the day before here).
-    expect(folderFor(getItem('Done'), at)).toBe(path.join('Completed', '2026', '12'));
+    expect(folderFor(getItem('Done'), at)).toBe(path.join('Completed', '2026', '12', '01'));
+    // Dropped with no date: filed under the day it's first seen, and still there the day after.
+    writeItemNote(w, 'Dropped', { status: 'dropped' }, path.join('Completed', '2026', '12'));
+    expect(folderFor(getItem('Dropped'), at)).toBe(path.join('Completed', '2026', '12', '11'));
     // A version of a page that was or wasn't picked isn't finished work (Mason, 12/16: three sat in Completed, never signed off).
     writeItemNote(w, 'Page (option A)', { status: 'chosen', completed_on: '2026-12-11' }, path.join('Completed', '2026', '12'));
     expect(folderFor(getItem('Page (option A)'), at)).toBe('Options');
@@ -341,10 +344,11 @@ describe('folders and the master list', () => {
     expect(getItem('Page (option A)').path).toContain(path.join('Options', 'Page'));
     expect(out).toContain(`Ready: Active → For you`);
     expect(fs.existsSync(path.join(w.vault, 'For you', 'Ready.md'))).toBe(true);
-    expect(fs.existsSync(path.join(w.vault, 'Completed', '2026', '12', 'Done.md'))).toBe(true);
+    expect(fs.existsSync(path.join(w.vault, 'Completed', '2026', '12', '01', 'Done.md'))).toBe(true);
+    expect(folderFor(getItem('Dropped'), new Date('2026-12-12T14:00:00'))).toBe(path.join('Completed', '2026', '12', '11'));
     const master = fs.readFileSync(path.join(w.vault, 'Work items.md'), 'utf8');
     expect(master).toContain('- [[For you/Ready|Ready]] · For you');
-    expect(master).toContain('- [[Completed/2026/12/Done|Done]] · Completed');
+    expect(master).toContain('- [[Completed/2026/12/01/Done|Done]] · Completed');
     expect(master).toContain('- [[Queued/Waiting|Waiting]] · Queued');
     expect(withLock(() => syncFolders(at))).toEqual([]);
   });
