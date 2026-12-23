@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   bodyParts, getSection, parseProperties, phaseSection, readTable, setProperties, setSection, splitRow, VaultError, withLock, writeText,
 } from './vault.ts';
@@ -81,6 +81,40 @@ describe('the lock', () => {
     const dead = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout;
     fs.writeFileSync(path.join(process.env.WORKSTATION_TOOLS_STATE, 'wst.lock'), JSON.stringify({ pid: Number(dead), at: new Date().toISOString() }));
     expect(withLock(() => 'mine')).toBe('mine');
+  });
+
+  it('is gone afterwards too when the first tries to remove it fail (12/23: a lock left behind held everything up for five minutes)', () => {
+    process.env.WORKSTATION_TOOLS_STATE = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-lock-'));
+    const file = path.join(process.env.WORKSTATION_TOOLS_STATE, 'wst.lock');
+    const busy = (): never => {
+      throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+    };
+    const rm = vi.spyOn(fs, 'rmSync').mockImplementationOnce(busy).mockImplementationOnce(busy);
+    try {
+      expect(withLock(() => 'done')).toBe('done');
+      expect(rm).toHaveBeenCalledTimes(3);
+    } finally {
+      rm.mockRestore();
+    }
+    expect(fs.existsSync(file)).toBe(false);
+  });
+
+  it('is gone afterwards too when another command had it aside at the release, and gives it back (12/23)', () => {
+    process.env.WORKSTATION_TOOLS_STATE = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-lock-'));
+    const file = path.join(process.env.WORKSTATION_TOOLS_STATE, 'wst.lock');
+    const read = vi.spyOn(fs, 'readFileSync');
+    try {
+      withLock(() => {
+        fs.renameSync(file, `${file}.1.stale`);
+        read.mockImplementationOnce(() => {
+          fs.renameSync(`${file}.1.stale`, file);
+          throw Object.assign(new Error('ENOENT: no such file or directory'), { code: 'ENOENT' });
+        });
+      });
+    } finally {
+      read.mockRestore();
+    }
+    expect(fs.existsSync(file)).toBe(false);
   });
 });
 

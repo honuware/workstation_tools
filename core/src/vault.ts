@@ -318,10 +318,26 @@ export function withLock<T>(fn: () => T): T {
     return fn();
   } finally {
     held = 0;
+    releaseLock(file, mine);
+  }
+}
+
+/**
+ * Removes this process's own lock, trying again when it can't. Two things can stop it: another command took the lock
+ * aside for the one before it, whose holder had just ended, and is about to give it back (withLock, above); or, on
+ * Windows, another program has the file open. Tried once, the lock stayed behind, and while its process lived (a
+ * session's runner lives for hours) every wst command waited out the five minutes of a stale lock (12/23).
+ */
+function releaseLock(file: string, mine: string): void {
+  let gone = 0;
+  for (let tries = 0; tries < 100; tries++) {
     try {
-      if (fs.readFileSync(file, 'utf8') === mine) fs.rmSync(file, { force: true });
-    } catch {
-      /* already gone */
+      if (fs.readFileSync(file, 'utf8') === mine) fs.rmSync(file);
+      return;
+    } catch (e) {
+      // Ours, so it should be there: a second is long enough for whoever took it aside to give it back.
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT' && ++gone > 20) return;
+      sleep(50);
     }
   }
 }
