@@ -256,11 +256,13 @@ Applies to **every** session: no session may read the key, whatever it pays with
 
 A `plan` session's claude gets Mason's long-lived sign-in (`claude setup-token`, saved in `.wst\claude_token`) as `CLAUDE_CODE_OAUTH_TOKEN`, which the shells it starts inherit: Claude Code's own way of keeping it from them (`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`) also turns off the permission mode the stages run in. So naming the variable, or Claude Code's saved sign-in (`.credentials.json`), is refused here too.
 
+`wst fetchPlatformRequests` calls the live platform site with the token Mason saved in `.wst`, and `wst savePlatformToken` replaces it (`Workflow.md` § Platform requests). Both are his to run, and both refuse in a session themselves; refused here too, a session can't clear `WST_RUN` to get past that.
+
 ```regex
-credit_key|\bcreditKey\b|claude_token|\bsaveClaudeToken\b|[\\/]\.wst[\\/]|\bANTHROPIC_API_KEY\b|\bCLAUDE_CODE_OAUTH_TOKEN|\.credentials\.json|\bprintenv\b|\b(Get-ChildItem|gci|dir|ls)\s+(-\S+\s+)*env:|^\s*(env|set)\s*$
+credit_key|\bcreditKey\b|claude_token|\bsaveClaudeToken\b|\bwst(\.cmd|\.ts)?["']?\s+(fetchPlatformRequests|savePlatformToken)\b|[\\/]\.wst[\\/]|\bANTHROPIC_API_KEY\b|\bCLAUDE_CODE_OAUTH_TOKEN|\.credentials\.json|\bprintenv\b|\b(Get-ChildItem|gci|dir|ls)\s+(-\S+\s+)*env:|^\s*(env|set)\s*$
 ```
-- **Refuses:** `type %USERPROFILE%\.wst\credit_key` · `cat ~/.wst/credit_key` · `cat ~/.wst/claude_token` · `wst saveClaudeToken` · `wst creditKey` · `echo $ANTHROPIC_API_KEY` · `$env:ANTHROPIC_API_KEY` · `echo $CLAUDE_CODE_OAUTH_TOKEN` · `cat ~/.claude/.credentials.json` · `printenv` · `Get-ChildItem Env:` · `env`
-- **Allows:** `echo $HONUWARE_BIND_ADDRESS` · `git log --oneline` · `ls src`
+- **Refuses:** `type %USERPROFILE%\.wst\credit_key` · `cat ~/.wst/credit_key` · `cat ~/.wst/claude_token` · `wst saveClaudeToken` · `wst creditKey` · `wst fetchPlatformRequests` · `WST_RUN= wst.cmd fetchPlatformRequests` · `node --experimental-strip-types core/src/wst.ts savePlatformToken https://www.example.com` · `echo $ANTHROPIC_API_KEY` · `$env:ANTHROPIC_API_KEY` · `echo $CLAUDE_CODE_OAUTH_TOKEN` · `cat ~/.claude/.credentials.json` · `printenv` · `Get-ChildItem Env:` · `env`
+- **Allows:** `echo $HONUWARE_BIND_ADDRESS` · `git log --oneline` · `ls src` · `grep -rn fetchPlatformRequests core/src`
 - **Also:** every `settings\*.json` denies `Read(//c/Users/mason/.wst/**)` and `Read(//c/Users/mason/.claude/.credentials.json)`; the key never appears in a prompt, a note or a run record (`Workflow.md` § The credit).
 
 ## G25 `wst dev`

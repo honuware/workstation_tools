@@ -83,7 +83,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   delete process.env.WST_WORKFLOW_DIR;
-  process.env.WST_STAGE = '';
+  for (const k of ['WST_ITEM', 'WST_STAGE', 'WST_RUN']) process.env[k] = '';
   server.closeAllConnections();
   await new Promise((resolve) => { server.close(resolve); });
 });
@@ -185,10 +185,15 @@ describe('wst fetchPlatformRequests', () => {
   });
 
   it("is Mason's alone, and needs a token", async () => {
-    process.env.WST_STAGE = 'build';
-    await expect(fetchPlatformRequests()).rejects.toThrow(/Mason's to run/);
-    await expect(savePlatformToken(parseArgs(['https://www.example.com']))).rejects.toThrow(/Mason's to run/);
-    process.env.WST_STAGE = '';
+    // The second is a session with no item, as runSession starts the dispatcher, the checkup and the summary.
+    const run = path.join(w.root, 'a-run');
+    for (const session of [{ WST_ITEM: 'Beta 1', WST_STAGE: 'build', WST_RUN: run }, { WST_ITEM: '', WST_STAGE: '', WST_RUN: run }]) {
+      Object.assign(process.env, session);
+      await expect(fetchPlatformRequests()).rejects.toThrow(/Mason's to run/);
+      await expect(savePlatformToken(parseArgs(['https://www.example.com']))).rejects.toThrow(/Mason's to run/);
+    }
+    Object.assign(process.env, { WST_ITEM: '', WST_STAGE: '', WST_RUN: '' });
+    expect(JSON.parse(fs.readFileSync(process.env.WST_PLATFORM_TOKEN_FILE!, 'utf8'))).toEqual({ site: origin(), token: TOKEN });
     fs.rmSync(process.env.WST_PLATFORM_TOKEN_FILE!);
     await expect(fetchPlatformRequests()).rejects.toThrow(/no platform token yet/);
     expect(calls).toEqual([]);

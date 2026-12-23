@@ -282,7 +282,7 @@ What the break-it and explore sessions, and the design stage, produce (D18 §3).
 
 ## Platform requests
 
-A studio's staff can ask the platform team for a feature from their helpdesk, and Mason approves or declines each on the platform site (the AI helpdesk plan, P10.6 to P10.8). `wst fetchPlatformRequests` (`core\src\platform.ts`) brings the approved ones here. It is Mason's to run, and refuses in a stage's session.
+A studio's staff can ask the platform team for a feature from their helpdesk, and Mason approves or declines each on the platform site (the AI helpdesk plan, P10.6 to P10.8). `wst fetchPlatformRequests` (`core\src\platform.ts`) brings the approved ones here. It is Mason's to run, and refuses in every session the kernel starts, with an item or without (the dispatcher, the checkup, the summary); so does `wst savePlatformToken`, and the guard refuses both (G24).
 
 | Setting | Value |
 |---|---|

@@ -36,9 +36,10 @@ interface Platform { origin: string; host: string; token: string }
 
 const tokenFile = (): string => process.env.WST_PLATFORM_TOKEN_FILE || path.join(process.env.USERPROFILE || os.homedir(), '.wst', 'platform_requests.json');
 
-/** Both commands are Mason's, in a normal console: no stage's session reaches the live site or holds its token. */
+/** Both commands are Mason's, in a normal console: no session reaches the live site or holds its token. */
 function onlyMason(command: string): void {
-  if (process.env.WST_STAGE) throw new Refusal(`wst ${command} is Mason's to run: a stage's session never reaches the platform site.`);
+  // Every session the kernel starts has a run (the dispatcher, the checkup and the summary have no item, so no stage).
+  if (process.env.WST_ITEM || process.env.WST_STAGE || process.env.WST_RUN) throw new Refusal(`wst ${command} is Mason's to run: a session never reaches the platform site.`);
 }
 
 /** The site's origin. https, as the token goes with every call; http only for a server on this machine. */
