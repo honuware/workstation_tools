@@ -198,7 +198,7 @@ An app item's library half can merge before its break it. Then a break-it fix, a
 
 ### Merge batches (OQ-45, Mason 12/22)
 
-One merge session merges several signed-off items of a repo, one after another, runs the gates once on top, and the kernel pushes them once: the gates, and the merge slot, are spent once for the lot. **The setting** is `merge_batch_size` in **Budgets**: the most items in one batch, 8. At 1 every merge is one item, exactly as above.
+One merge session merges several signed-off items of a repo, one after another, runs the gates once on top, and the kernel pushes them once: the gates, and the merge slot, are spent once for the lot. **The setting** is `merge_batch_size` in **Budgets**: the most items in one batch, 10. At 1 every merge is one item, exactly as above.
 
 **Picking a batch.** When `dispatchAgent` starts a merge (the item the line picks: the dispatcher's order, `dispatcher.R6`), that item is the batch's **lead**. The kernel then adds, up to the setting, every other item of the same repo that may merge now by the same test `dispatchAgent` uses for a merge: `for-you`, signed off, no open tweaks, its project not paused, its attempts not used, its hot files not held by an item outside the batch, and everything it's built on completed or **earlier in this batch**. The one-at-a-time rule is the one the batch replaces. They're taken in the line's order (effective priority, the project's priority, its rank, the place in `Work items.md`, queued oldest first), one at a time from the top, starting again after each, so an item stacked on one just taken joins right after it. **An item merges alone**, in no batch and leading none: one with `merge_alone` (its batch was dropped once), a Windows nightly item (`Windows nightly <repo> …`), an explore item, an option.
 
@@ -241,7 +241,7 @@ One merge session merges several signed-off items of a repo, one after another, 
 | An item keeps its slot until For you *(Mason, 12/22: "why not just hold a machine until completion?")*: 1 keeps it from its build on, also while it waits for break it's triage or the design answer, whatever else waits; 0 gives it back at each batch, and to higher-priority work | `hold_slot_until_for_you` | 1 | not a budget: the setting for **Priority**'s *An item keeps its slot* |
 | The kernel puts waiting items in free slots itself, each tick *(12/22)*: 1 does (§ Free slots at once); 0 leaves it to the dispatcher | `kernel_fills_slots` | 1 | nothing: a setting |
 | This machine's slots run their Linux gates on the cloud hosts *(Mason, 12/22: "Why should my computer be the bottleneck?")*: 1 sends them there, 0 keeps them here | `local_gates_on_hosts` | 1 | not a budget: the setting for **Cloud slots**' *They lend their CPUs* |
-| The most items in one merge batch *(OQ-45, Mason 12/22; 8 from 12/22, "merge as many as possible together")*: one merge session merges up to this many signed-off items of a repo, runs the gates once, and pushes once; 1 merges every item alone | `merge_batch_size` | 8 | not a budget: the setting for **Merge batches** (**Pushing**) |
+| The most items in one merge batch *(OQ-45, Mason 12/22; 8 from 12/22, "merge as many as possible together"; 10 from 12/23, "batch a lot of merges")*: one merge session merges up to this many signed-off items of a repo, runs the gates once, and pushes once; 1 merges every item alone | `merge_batch_size` | 10 | not a budget: the setting for **Merge batches** (**Pushing**) |
 
 `attempts`, `gate_runs`, `resumes` and `judge_sendbacks` start again at 0 with each new stage.
 
