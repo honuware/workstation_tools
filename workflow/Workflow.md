@@ -454,7 +454,7 @@ An item keeps its slot until `For you` (**Priority**). The merge always runs her
 
 ## Folders
 
-The tick keeps each item note in the folder its properties say, and its line in `Work items.md` in step. A crash part-way leaves a mismatch the next tick puts right.
+The tick keeps each item note in the folder its properties say, and its line in `Work items.md` in step: once before it sends and collects the batches, which can take minutes, and once after. A crash part-way leaves a mismatch the next tick puts right.
 
 | Status | Folder |
 |---|---|

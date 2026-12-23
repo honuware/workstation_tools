@@ -897,6 +897,9 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
           out.push(`${what} stopped: ${(e as Error).message}`);
         }
       };
+      // The folders first as well as last: with many picture checks to send and collect, this part took ten minutes, and
+      // a note Mason had answered stood in For you all that time (12/22).
+      out.push(...withLock(() => syncFolders(at)));
       await part('bringing back held findings', async () => withLock(() => releaseHeld(at)));
       await part('sending batches', () => sendDue(at));
       if (!state.collected || at.getTime() - new Date(state.collected).getTime() >= 10 * 60_000) {

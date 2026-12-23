@@ -2,7 +2,7 @@
 // seen-before record, a design stage waiting on planted batches (Done when C5), a resend, and P6.
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appendSeen, defaultBaselinesRoot } from '../../packet/checks/baselines.mts';
 import { run as runChecksCli } from '../../packet/checks/cli.mts';
 import { allRecords, buildRequest, cacheOrderProblems, parseDesignAnswer, collectBatches, dueRequests, opportunityEntries, promptParts, queueDue, readRecord, requestCost, requestDefs, screenshotPlan, seenFile, sendBatch, sendDue, sendingMark } from './batch.ts';
@@ -70,6 +70,29 @@ function answer(id: string, text: string, texts: Record<string, string> = {}): v
 
 const [H1, H2, H3] = ['a', 'b', 'c'].map((c) => c.repeat(64));
 const OK = 'VERDICT: ok\nCHECKS:\n- the card fits\nFINDINGS:\n- none\n';
+
+describe('the tick', () => {
+  it("moves the notes to their folders before it sends the batches, which can take ten minutes (12/22)", async () => {
+    const { tick } = await import('./tick.ts');
+    writeItemNote(w, ITEM, { status: 'active', stage: 'build', stage_state: 'pending' }, 'For you');
+    const active = path.join(w.vault, 'Active', `${ITEM}.md`);
+    let atSending: boolean | null = null;
+    // The batches' first step reads the due requests: where the note is by then is what Mason sees while they go.
+    const real = fs.readdirSync;
+    const spy = vi.spyOn(fs, 'readdirSync').mockImplementation(((p: fs.PathLike, ...rest: unknown[]) => {
+      if (atSending === null && path.basename(String(p)) === 'due') atSending = fs.existsSync(active);
+      return (real as (...a: unknown[]) => unknown)(p, ...rest);
+    }) as typeof fs.readdirSync);
+    queueDue('sorting', ITEM);
+    atSending = null;
+    try {
+      await tick({ _: [], quiet: true } as never);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(atSending).toBe(true);
+  });
+});
 
 describe('the sorting request', () => {
   it("is sent with the item's phase (run 0827 held it back for a hole in {phase})", async () => {
