@@ -746,11 +746,21 @@ describe('a tick killed at any point (C4)', () => {
     for (const ms of [150, 400, 700, 1000, 1400, 1900, 2600, 3500]) await wst(['tick'], w.root, ms);
     const full = await wst(['tick'], w.root);
     expect(full.code, full.out).toBe(0);
-    await settle(() => (lines(nightRuns).length >= 2 ? '' : 'the night checks'));
+    // A check is recorded, then started: a tick killed between the two misses that night's run (tick.ts says so), so
+    // one may be missing, but only one that was recorded, and none runs twice. 20 seconds is plenty for both to start.
+    const recorded = (): string[] => Object.keys(JSON.parse(fs.readFileSync(path.join(w.state, 'tick.json'), 'utf8')).nightRuns ?? {}).filter((g) => g.startsWith('app-')).sort();
+    const enough = Date.now() + 20_000;
+    await settle(() => {
+      const ran = lines(nightRuns);
+      return ran.length >= 2 || (ran.length === 1 && recorded().length === 2 && Date.now() > enough) ? '' : `the night checks (ran: ${ran.join(', ') || 'none'}; recorded: ${recorded().join(', ') || 'none'})`;
+    });
 
     for (const file of allNotes(w.vault)) expect(() => readNote(file), file).not.toThrow();
     expect(listItems().filter((i) => prop(i, 'kind') === 'explore')).toHaveLength(1);
-    expect(lines(nightRuns).sort()).toEqual(['app-crawl', 'app-fuzz']);
+    const ran = lines(nightRuns).sort();
+    expect(new Set(ran).size, ran.join()).toBe(ran.length);
+    expect(recorded()).toEqual(['app-crawl', 'app-fuzz']);
+    expect(recorded()).toEqual(expect.arrayContaining(ran));
     expect(fs.existsSync(path.join(w.state, 'tick.lock'))).toBe(false);
 
     // At 10 AM: the summary, once.
@@ -759,7 +769,7 @@ describe('a tick killed at any point (C4)', () => {
     await settle(() => (String(readStatus().last_summary ?? '') === '12/12/2026' ? '' : 'the summary'));
     await settle();
     expect(lines(starts).filter((l) => l.includes('summary'))).toHaveLength(1);
-    expect(lines(nightRuns)).toHaveLength(2);
+    expect(lines(nightRuns).sort()).toEqual(ran);
     for (const file of allNotes(w.vault)) expect(() => readNote(file), file).not.toThrow();
     // Nothing was sent twice.
     const sent = lines(w.env.WST_NOTIFY_LOG).map((l) => JSON.parse(l)).map((n) => `${n.at}|${n.key}|${n.text}`);
