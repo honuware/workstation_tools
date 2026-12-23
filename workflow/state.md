@@ -116,9 +116,9 @@ One note per finding, made by `wst recordFinding` (D18 §3), named `{yyyy-MM-dd}
 
 Mason may set `status: dropped` (he disagrees; the same fingerprint isn't made again while it is dropped) and write `Mason-` lines in the body. `done` is set when its work item completes or its fix is merged.
 
-## Filed issue note (`Filed\`)
+## Filed issue note (`Filed\`, then `Started\`)
 
-One note per thing Mason wants done that isn't a phase of a plan. He makes it with QuickAdd, from the vault's `Templates\Bug.md` or `Templates\Feature.md`, or files it from a work item's *Noticed, not changed* list: then the tick makes it from `templates\Filed issue.md` once the item is signed off and its **File work item** box is ticked. The note is the plan doc of the work item it becomes: its **Phase 1** holds what was noticed, Mason's notes and the **Done when**.
+One note per thing Mason wants done that isn't a phase of a plan. He makes it with QuickAdd, from the vault's `Templates\Bug.md` or `Templates\Feature.md`, or files it from a work item's *Noticed, not changed* list: then the tick makes it from `templates\Filed issue.md` once the item is signed off and its **File work item** box is ticked. Once its work item is made, the note moves to `Started\`, so `Filed\` holds only what waits for `ready`; once the work is done, it goes beside its item in `Completed\`. The note is the plan doc of the work item it becomes: its **Phase 1** holds what was noticed, Mason's notes and the **Done when**.
 
 | Property | Owner | Values |
 |---|---|---|

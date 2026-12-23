@@ -26,6 +26,7 @@ const change = (file: string, from: string, to: string): void => {
   fs.writeFileSync(file, t.replace(from, () => to));
 };
 const filed = (name: string): string => path.join(w.vault, 'Filed', `${name}.md`);
+const started = (name: string): string => path.join(w.vault, 'Started', `${name}.md`);
 
 describe('the checkbox', () => {
   it('is read with or without a repo, and nothing else is one', () => {
@@ -72,11 +73,14 @@ describe('filing', () => {
     withLock(() => fileIssues());
     const plan = filed("Free events can't be booked");
     fs.writeFileSync(plan, setProperties(fs.readFileSync(plan, 'utf8'), { ready: true, priority: '2 High' }));
-    expect(withLock(() => fileIssues())).toEqual(["queued: Fix Free events can't be booked"]);
+    // Filed\ is only what waits for his `ready`: the note goes to Started\, and the item's plan with it (Mason, 12/22).
+    expect(withLock(() => fileIssues())).toEqual(["queued: Fix Free events can't be booked", "moved Free events can't be booked: Filed → Started"]);
+    expect(fs.existsSync(plan)).toBe(false);
     const made = getItem("Fix Free events can't be booked");
-    expect(made.props).toMatchObject({ status: 'queued', priority: '2 High', phase: '1', doc: plan, repo: '[[app]]', size: 'small' });
+    expect(made.props).toMatchObject({ status: 'queued', priority: '2 High', phase: '1', doc: started("Free events can't be booked"), repo: '[[app]]', size: 'small' });
     expect(list(made, 'depends_on')).toEqual(['[[Beta 1]]']);
-    expect(prop(readNote(plan) as never, 'work_item')).toBe("[[Fix Free events can't be booked]]");
+    expect(made.text).not.toMatch(/Filed(%2F|\/)Free/);
+    expect(prop(readNote(started("Free events can't be booked")) as never, 'work_item')).toBe("[[Fix Free events can't be booked]]");
     expect(withLock(() => fileIssues())).toEqual([]);
   });
 
@@ -90,11 +94,11 @@ describe('filing', () => {
     }
     expect(withLock(() => fileIssues())).toEqual([]);
     for (const title of ['The menu hides', 'Gift cards']) fs.writeFileSync(filed(title), setProperties(fs.readFileSync(filed(title), 'utf8'), { ready: true }));
-    expect(withLock(() => fileIssues()).sort()).toEqual(['queued: Build Gift cards', 'queued: Fix The menu hides']);
-    expect(getItem('Build Gift cards').props).toMatchObject({ status: 'queued', phase: '1', doc: filed('Gift cards'), repo: '[[app]]' });
+    expect(withLock(() => fileIssues()).sort()).toEqual(['moved Gift cards: Filed → Started', 'moved The menu hides: Filed → Started', 'queued: Build Gift cards', 'queued: Fix The menu hides']);
+    expect(getItem('Build Gift cards').props).toMatchObject({ status: 'queued', phase: '1', doc: started('Gift cards'), repo: '[[app]]' });
     expect(getItem('Build Gift cards').props.size ?? null).toBeNull();
     expect(getItem('Fix The menu hides').props).toMatchObject({ size: 'small' });
-    expect(prop(readNote(filed('The menu hides')) as never, 'work_item')).toBe('[[Fix The menu hides]]');
+    expect(prop(readNote(started('The menu hides')) as never, 'work_item')).toBe('[[Fix The menu hides]]');
   });
 
   it("queues a note that points at a plan doc's phase, with its name, project, dependencies, hot files and migration (12/19: VAMP's P2)", () => {
@@ -104,7 +108,7 @@ describe('filing', () => {
     write('VAMP 11 Rooms', ['name: VAMP 11 Rooms', `doc: ${JSON.stringify(w.doc)}`, 'phase: Phase 7.10', 'depends_on:', '  - "[[VAMP 10 Weekly]]"']);
     expect(withLock(() => fileIssues())).toEqual([]);
     for (const t of ['VAMP 11 Rooms', 'VAMP 10 Weekly']) fs.writeFileSync(filed(t), setProperties(fs.readFileSync(filed(t), 'utf8'), { ready: true }));
-    expect(withLock(() => fileIssues()).sort()).toEqual(['queued: VAMP 10 Weekly', 'queued: VAMP 11 Rooms']);
+    expect(withLock(() => fileIssues()).sort()).toEqual(['moved VAMP 10 Weekly: Filed → Started', 'moved VAMP 11 Rooms: Filed → Started', 'queued: VAMP 10 Weekly', 'queued: VAMP 11 Rooms']);
     expect(getItem('VAMP 10 Weekly').props).toMatchObject({ doc: w.doc, phase: 'Phase 7.9', needs_migration: true, hot_files: ['create_database.cpp', 'web_app.cpp'], append_only: ['create_database.cpp'] });
     expect(getItem('VAMP 11 Rooms').props).toMatchObject({ doc: w.doc, phase: 'Phase 7.10', depends_on: ['[[VAMP 10 Weekly]]'] });
   });
@@ -119,17 +123,33 @@ describe('filing', () => {
     writeItemNote(w, 'Fix Dropped', { status: 'dropped', decision: 'Not wanted.' }, done);
     writeItemNote(w, 'Fix Running', { status: 'active' }, 'Active');
     for (const [t, i] of [['Done', 'Fix Done'], ['Dup', 'Fix Dup'], ['Dropped', 'Fix Dropped'], ['Running', 'Fix Running']]) write(t, i);
-    expect(withLock(() => fileIssues(true)).sort()).toEqual([`would move Done: Filed → ${done}`, `would move Dropped: Filed → ${done}`]);
+    const all = ['Done', 'Dropped', 'Dup', 'Running'];
+    expect(withLock(() => fileIssues(true)).sort()).toEqual([...all.map((t) => `would move ${t}: Filed → Started`), `would move Done: Filed → ${done}`, `would move Dropped: Filed → ${done}`].sort());
     expect(fs.existsSync(filed('Done'))).toBe(true);
-    expect(withLock(() => fileIssues()).sort()).toEqual([`moved Done: Filed → ${done}`, `moved Dropped: Filed → ${done}`]);
-    expect(fs.readdirSync(path.join(w.vault, 'Filed')).sort()).toEqual(['Dup.md', 'Running.md']);
+    expect(withLock(() => fileIssues()).sort()).toEqual([...all.map((t) => `moved ${t}: Filed → Started`), `moved Done: Started → ${done}`, `moved Dropped: Started → ${done}`].sort());
+    expect(fs.readdirSync(path.join(w.vault, 'Filed'))).toEqual([]);
+    expect(fs.readdirSync(path.join(w.vault, 'Started')).sort()).toEqual(['Dup.md', 'Running.md']);
     expect(fs.existsSync(path.join(w.vault, done, 'Done.md'))).toBe(true);
     expect(listItems().map((i) => i.name)).not.toContain('Done');
     // The group finishes, and tick moves it: its duplicate's note follows.
     fs.renameSync(path.join(w.vault, 'Active', 'Fix Group.md'), path.join(w.vault, done, 'Fix Group.md'));
     const group = path.join(w.vault, done, 'Fix Group.md');
     fs.writeFileSync(group, setProperties(fs.readFileSync(group, 'utf8'), { status: 'completed' }));
-    expect(withLock(() => fileIssues())).toEqual([`moved Dup: Filed → ${done}`]);
+    expect(withLock(() => fileIssues())).toEqual([`moved Dup: Started → ${done}`]);
+  });
+
+  it("leaves a note in Filed while a session works from it, and moves it once the stage ends", () => {
+    fs.mkdirSync(path.join(w.vault, 'Filed'), { recursive: true });
+    fs.writeFileSync(filed('Busy'), ['---', 'fileClass: Filed issue', 'kind: Bug', 'ready: true', 'repo: "[[app]]"', 'work_item: "[[Fix Busy]]"', '---', '# Busy', ''].join('\n'));
+    writeItemNote(w, 'Fix Busy', { status: 'active', stage: 'build', stage_state: 'running', doc: filed('Busy') }, 'Active');
+    expect(withLock(() => fileIssues())).toEqual([]);
+    expect(prop(getItem('Fix Busy'), 'doc')).toBe(filed('Busy'));
+    const item = getItem('Fix Busy').path;
+    fs.writeFileSync(item, setProperties(fs.readFileSync(item, 'utf8'), { stage_state: 'pending' }));
+    expect(withLock(() => fileIssues(true))).toEqual(['would move Busy: Filed → Started']);
+    expect(withLock(() => fileIssues())).toEqual(['moved Busy: Filed → Started']);
+    expect(prop(getItem('Fix Busy'), 'doc')).toBe(started('Busy'));
+    expect(fs.existsSync(started('Busy'))).toBe(true);
   });
 
   it("moves a note named like its finished item beside it, not over it (12/20: VAMP 8's note stayed in Filed)", () => {
@@ -140,7 +160,7 @@ describe('filing', () => {
     const item = path.join(w.vault, done, 'VAMP 8 Ages.md');
     const itemText = fs.readFileSync(item, 'utf8');
     const into = path.join(done, 'Filed issues');
-    expect(withLock(() => fileIssues())).toEqual([`moved VAMP 8 Ages: Filed → ${into}`]);
+    expect(withLock(() => fileIssues())).toEqual(['moved VAMP 8 Ages: Filed → Started', `moved VAMP 8 Ages: Started → ${into}`]);
     expect(fs.existsSync(filed('VAMP 8 Ages'))).toBe(false);
     expect(fs.readFileSync(item, 'utf8')).toBe(itemText);
     expect(fs.readFileSync(path.join(w.vault, into, 'VAMP 8 Ages.md'), 'utf8')).toContain('fileClass: Filed issue');
@@ -158,8 +178,8 @@ describe('filing', () => {
     expect(withLock(() => fileIssues()).join()).toMatch(/can't be queued: .*no \*\*Done when\*\* block/);
     expect(prop(readNote(plan) as never, 'problem')).toMatch(/Done when/);
     fs.writeFileSync(plan, fs.readFileSync(plan, 'utf8').replace(/^Done$/m, '**Done when**'));
-    expect(withLock(() => fileIssues())).toEqual(["queued: Fix Free events can't be booked"]);
-    expect(prop(readNote(plan) as never, 'problem')).toBe('');
+    expect(withLock(() => fileIssues())).toEqual(["queued: Fix Free events can't be booked", "moved Free events can't be booked: Filed → Started"]);
+    expect(prop(readNote(started("Free events can't be booked")) as never, 'problem')).toBe('');
     // The item it came from is finished, so there's nothing to wait for.
     expect(list(getItem("Fix Free events can't be booked"), 'depends_on')).toEqual([]);
   });

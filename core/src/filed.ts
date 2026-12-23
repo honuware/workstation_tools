@@ -1,10 +1,10 @@
 // Filed issues: what a stage noticed and left alone, made into work by Mason in two ticks.
 //   1. In a note's "Noticed, not changed" list he ticks **File work item** and signs off: the kernel makes a plan
 //      note in Filed\, where he adds what he wants.
-//   2. He ticks `ready` on it: the kernel makes a queued work item whose plan is that note.
+//   2. He ticks `ready` on it: the kernel makes a queued work item whose plan is that note, and moves the note to
+//      Started\, so Filed\ holds only what still waits for his `ready` (Mason, 12/22).
 // He also makes one himself, with QuickAdd from the vault's Templates\Bug.md or Feature.md: step 2 is the same.
-//   3. Once its work is done, the note moves out of Filed\ to its work item's folder in Completed\, so Filed\ shows
-//      only what's new or still being worked on (Mason, 12/19).
+//   3. Once its work is done, the note moves on to its work item's folder in Completed\ (Mason, 12/19).
 import fs from 'node:fs';
 import path from 'node:path';
 import { FINISHED, getRepo, listFindings, listItems, prop } from './items.ts';
@@ -13,12 +13,17 @@ import { flags, writeNoteBody } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { displayTime } from './paths.ts';
 import { workVault } from './paths.ts';
-import { createTask } from './tasks.ts';
+import { createTask, obsidianLink } from './tasks.ts';
 import { asBool, asString, fileWorkItemLine, linkTarget, readNote, readTemplate, safeMarkdown, setProperties, writeText } from './vault.ts';
 
 const SECTION = 'What I did and why';
 const ENDED = new Set(['completed', 'dropped', 'rejected']);
 const filedDir = (): string => path.join(workVault(), 'Filed');
+const startedDir = (): string => path.join(workVault(), 'Started');
+
+/** Every filed note, waiting for `ready` or started. */
+const filedNotes = (): string[] => [filedDir(), startedDir()].filter((d) => fs.existsSync(d))
+  .flatMap((d) => fs.readdirSync(d).filter((f) => f.endsWith('.md')).map((f) => path.join(d, f)));
 
 interface Noticed {
   /** The bullet's line, and its last nested line. */
@@ -77,17 +82,15 @@ export function knownIssues(except = ''): string {
   };
   const covers = new Map<string, string[]>();
   const filed: string[] = [];
-  if (fs.existsSync(filedDir())) {
-    for (const f of fs.readdirSync(filedDir()).filter((x) => x.endsWith('.md'))) {
-      const note = readNote(path.join(filedDir(), f));
-      if (asString(note.props.fileClass) !== 'Filed issue') continue;
-      const seen = note.text.match(/^\*\*Noticed\*\* while working on .*?: (.*)$/m)?.[1] ?? '';
-      const line = `[[${path.basename(f, '.md')}]]${seen ? `: ${seen.slice(0, 200)}` : ''}`;
-      const workItem = asString(note.props.work_item);
-      if (!workItem) { filed.push(`- ${line}`); continue; }
-      const target = liveItem(linkTarget(workItem));
-      if (target && seen) covers.set(target.name, [...(covers.get(target.name) ?? []), line]);
-    }
+  for (const file of filedNotes()) {
+    const note = readNote(file);
+    if (asString(note.props.fileClass) !== 'Filed issue') continue;
+    const seen = note.text.match(/^\*\*Noticed\*\* while working on .*?: (.*)$/m)?.[1] ?? '';
+    const line = `[[${path.basename(file, '.md')}]]${seen ? `: ${seen.slice(0, 200)}` : ''}`;
+    const workItem = asString(note.props.work_item);
+    if (!workItem) { filed.push(`- ${line}`); continue; }
+    const target = liveItem(linkTarget(workItem));
+    if (target && seen) covers.set(target.name, [...(covers.get(target.name) ?? []), line]);
   }
   const items = all.filter((i) => i.name !== except && !FINISHED.has(prop(i, 'status')))
     .map((i) => [`- [[${i.name}]]`, ...(covers.get(i.name) ?? []).map((c) => `  - ${c}`)].join('\n'));
@@ -117,7 +120,7 @@ export function addFileBoxes(text: string): string {
 function fileIssue(item: Item, noticed: string, title: string, repo: string): string {
   const base = cleanTitle(title) || titleFrom(noticed);
   let name = base;
-  const taken = (n: string): boolean => fs.existsSync(path.join(filedDir(), `${n}.md`)) || listItems().some((i) => i.name === `Fix ${n}` || i.name === `Build ${n}`);
+  const taken = (n: string): boolean => [filedDir(), startedDir()].some((d) => fs.existsSync(path.join(d, `${n}.md`))) || listItems().some((i) => i.name === `Fix ${n}` || i.name === `Build ${n}`);
   for (let k = 2; taken(name); k++) name = `${base} ${k}`;
   const date = displayTime().split(' ')[0];
   const values: Record<string, string> = { title: name, item: item.name, date, noticed: safeMarkdown(noticed) };
@@ -152,23 +155,49 @@ export function fileIssues(dry = false): string[] {
     const text = lines.join(nl);
     if (!dry && text !== item.text) writeNoteBody(item, () => text);
   }
-  return [...out, ...queueReady(dry), ...retireFiled(dry)];
+  return [...out, ...queueReady(dry), ...moveStarted(dry), ...retireFiled(dry)];
 }
 
 /**
- * Moves each filed note whose work is done out of Filed\, next to the item that finished it in Completed\. Mason,
+ * Moves each note whose work item is made from Filed\ to Started\ (Mason, 12/22: 54 of Filed's 60 notes were already
+ * work items, and the ones waiting for his `ready` were lost among them). An item whose plan is the note gets the new
+ * path, so a note a session is working from waits until its stage ends.
+ */
+function moveStarted(dry: boolean): string[] {
+  if (!fs.existsSync(filedDir())) return [];
+  const same = (a: string, b: string): boolean => !!a && path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+  const items = listItems();
+  const out: string[] = [];
+  for (const f of fs.readdirSync(filedDir()).filter((x) => x.endsWith('.md'))) {
+    const file = path.join(filedDir(), f);
+    const target = path.join(startedDir(), f);
+    const note = readNote(file);
+    if (asString(note.props.fileClass) !== 'Filed issue' || !asString(note.props.work_item) || fs.existsSync(target)) continue;
+    const planned = items.filter((i) => same(prop(i, 'doc'), file));
+    if (planned.some((i) => prop(i, 'stage_state') === 'running')) continue;
+    out.push(`${dry ? 'would move' : 'moved'} ${path.basename(f, '.md')}: Filed → Started`);
+    if (dry) continue;
+    const link = obsidianLink(file);
+    fs.mkdirSync(startedDir(), { recursive: true });
+    fs.renameSync(file, target);
+    for (const i of planned) writeText(i.path, setProperties(i.text.replaceAll(link, obsidianLink(target)), { doc: target }), i.text);
+  }
+  return out;
+}
+
+/**
+ * Moves each filed note whose work is done next to the item that finished it in Completed\. Mason,
  * 12/19: 73 of Filed's notes were for finished items, and the new ones were hard to find among them. A dropped item
  * is followed to the one its decision names (a duplicate, or one folded into a group): while that one is unfinished,
  * the note stays, as `knownIssues` reads it there. A note named like its item (VAMP 8's note and work item
  * share a name, 12/20) goes in that folder's `Filed issues` instead, never over the item.
  */
 function retireFiled(dry: boolean): string[] {
-  if (!fs.existsSync(filedDir())) return [];
   const byName = new Map(listItems().map((i) => [i.name, i]));
   const completed = path.join(workVault(), 'Completed');
   const out: string[] = [];
-  for (const f of fs.readdirSync(filedDir()).filter((x) => x.endsWith('.md'))) {
-    const file = path.join(filedDir(), f);
+  for (const file of filedNotes()) {
+    const f = path.basename(file);
     const note = readNote(file);
     if (asString(note.props.fileClass) !== 'Filed issue' || !asString(note.props.work_item)) continue;
     let at = byName.get(linkTarget(note.props.work_item));
@@ -184,7 +213,7 @@ function retireFiled(dry: boolean): string[] {
     const into = fs.existsSync(path.join(folder, f)) ? path.join(folder, 'Filed issues') : folder;
     const target = path.join(into, f);
     if (fs.existsSync(target)) continue;
-    out.push(`${dry ? 'would move' : 'moved'} ${path.basename(f, '.md')}: Filed → ${path.relative(workVault(), into)}`);
+    out.push(`${dry ? 'would move' : 'moved'} ${path.basename(f, '.md')}: ${path.basename(path.dirname(file))} → ${path.relative(workVault(), into)}`);
     if (dry) continue;
     fs.mkdirSync(into, { recursive: true });
     fs.renameSync(file, target);

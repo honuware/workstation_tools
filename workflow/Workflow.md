@@ -457,7 +457,7 @@ The tick keeps each item note in the folder its properties say, and its line in 
 
 Comparison notes go in `For you\` while open, and to `Completed\{yyyy}\{MM}\{dd}\` once chosen. Media never moves: `media\{item}\run-{n}\`, embedded by its path from the vault's top.
 
-Filed issues stay in `Filed\`: each is its work item's plan doc (`state.md` § Filed issue note), and the `Filed` view lists them.
+A filed issue is in `Filed\` until its work item is made, in `Started\` while that's worked on (each is its work item's plan doc, `state.md` § Filed issue note), then beside the finished item in `Completed\`. The `Filed` view lists the first two.
 
 Checking notes (D18), which the tick doesn't move:
 - `Findings\`: one note per finding, kept for good (`templates\sections\finding-note.md`); its status says where it is, and the `Findings` view lists them.
