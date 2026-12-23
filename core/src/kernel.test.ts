@@ -224,10 +224,11 @@ describe('dispatchAgent and claims', () => {
     // Over an hour, it isn't about to want the slot (12/16: five stuck at design kept fourteen from starting). That's
     // news to the tick, and the dispatcher recording why it waits doesn't start its hour again.
     const before = tickFingerprint();
-    set('A2', { waiting_since: since(65) });
+    const overAnHourAgo = since(65); // Read once: worked out twice, the clock can tick over a second in between.
+    set('A2', { waiting_since: overAnHourAgo });
     expect(tickFingerprint()).not.toBe(before);
     recordDecision(args('--item', 'A2', '--waiting', 'waits for batch msgbatch_1'));
-    expect(prop(item('A2'), 'waiting_since')).toBe(since(65));
+    expect(prop(item('A2'), 'waiting_since')).toBe(overAnHourAgo);
     expect(dispatchAgent(args('A3', '--dry-run'))[0]).toMatch(/would dispatch A3/);
     set('A2', { waiting_since: since(5) });
     set('Now 1', { priority: '1 Urgent' });
