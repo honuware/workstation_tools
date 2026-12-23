@@ -468,27 +468,41 @@ function lastAttemptNote(run: string): string {
   return fs.existsSync(file) ? '\n' + readText(file) : '';
 }
 
+/**
+ * Whether the run's session ever began: claude's first line comes as it starts. On 12/23 cloud-7 stopped answering
+ * while two sessions were being started there; resumed, each asked for a conversation that never was, ended at once
+ * ("No conversation found with session ID"), and cost its item an attempt.
+ */
+export function sessionBegan(run: string): boolean {
+  const file = path.join(run, 'session.jsonl');
+  return fs.existsSync(file) && readText(file).split(/\r?\n/).some((l) => l.trim() && !l.includes('"startup_failure_reason"'));
+}
+
 /** Writes the run's prompt.md, command.json and session.json, then starts the runner. Returns its process id. */
 export function startSession(o: StartOptions): number {
   const workflow = loadWorkflow();
   const def = workflow.stages.get(o.stage) ?? workflow.sessions.get(o.stage);
   if (!def) throw new Refusal(`Workflow.md § Stages has no stage or session ${o.stage}.`);
   if (def.settings.startsWith('(none')) throw new Refusal(`${o.stage} is a batch request, not a session (Workflow.md § Batch requests).`);
-  const previous = o.resume ? readSessionRecord(o.run) : null;
+  // One that never began has nothing to resume: it starts, with the prompt it was to have.
+  const resume = !!o.resume && sessionBegan(o.run);
+  const previous = resume ? readSessionRecord(o.run) : null;
   const sessionId = previous?.sessionId || randomUUID();
   const { model, effort } = modelAndEffort(def, o.item);
   const host = sessionHost(o.item);
-  const prompt = o.resume
+  const first = path.join(o.run, 'prompt.md');
+  const prompt = resume
     ? 'You were interrupted (a restart, a low-memory stop or the usage limit) and are resumed now. Follow common.R16 before anything else: run `git status` and `wst getTaskStatus`, then carry on with your stage and end with its closer.\n'
+    : o.resume && fs.existsSync(first) ? readText(first)
     : buildPrompt(def, o.item, o.run, o.extra, host) + lastAttemptNote(o.run) + (o.dryRun ? DRY_RUN_NOTE : '');
-  fs.writeFileSync(path.join(o.run, o.resume ? `prompt-resume-${Date.now()}.md` : 'prompt.md'), prompt);
+  fs.writeFileSync(path.join(o.run, resume ? `prompt-resume-${Date.now()}.md` : 'prompt.md'), prompt);
   const c = claudeProgram();
-  const own = sessionArgs(def, o.run, model, effort, { sessionId, resume: !!o.resume });
+  const own = sessionArgs(def, o.run, model, effort, { sessionId, resume });
   // On a host, remote.ts runs claude (or its stand-in) itself, with the host's paths.
   const args = host ? own.map((a) => mapText(host, a, 'toRemote')) : [...c.prefix, ...own];
   const record: SessionRecord = {
     name: o.item?.name ?? o.stage, stage: o.stage, item: o.item?.name ?? '', cwd: o.cwd, program: host ? 'claude' : c.program, args,
-    paysWith: def.paysWith, sessionId, resume: !!o.resume, started: localStamp(), dryRun: o.dryRun, env: o.env,
+    paysWith: def.paysWith, sessionId, resume, started: localStamp(), dryRun: o.dryRun, env: o.env,
     ...(host ? { host: host.name, remoteCwd: toRemote(host, o.cwd), remoteRun: toRemote(host, o.run) } : {}),
   };
   fs.writeFileSync(path.join(o.run, 'session.json'), JSON.stringify(record, null, 2));
@@ -496,7 +510,7 @@ export function startSession(o: StartOptions): number {
   const head = fs.existsSync(path.join(o.cwd, '.git')) ? revParse(o.cwd, 'HEAD') : '';
   fs.writeFileSync(path.join(o.run, 'command.json'), JSON.stringify({
     command: [c.program, ...args], settings: path.join(workflowDir(), 'settings', `${def.settings}.json`), model, effort,
-    claudeVersion: claudeVersion(), headBefore: head, cwd: o.cwd, paysWith: def.paysWith, resumed: !!o.resume,
+    claudeVersion: claudeVersion(), headBefore: head, cwd: o.cwd, paysWith: def.paysWith, resumed: resume,
   }, null, 2));
   if (o.wait) {
     runSession(o.run);

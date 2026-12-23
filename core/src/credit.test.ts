@@ -291,6 +291,31 @@ describe("a session's environment (8.1, Pays with)", () => {
     }
   });
 
+  it('starts a session that never began when it is resumed: there is no conversation to go back to (12/23, cloud-7)', () => {
+    const w = creditWorld();
+    process.env.WST_NOW = '2026-12-10T12:00:00';
+    fakeClaude(w);
+    const run = newRunFolder('summary', 'summary');
+    const json = (name: string): Record<string, unknown> => JSON.parse(fs.readFileSync(path.join(run, name), 'utf8')) as Record<string, unknown>;
+    const go = (resume: boolean): void => void startSession({ item: null, stage: 'summary', run, cwd: w.root, wait: true, resume });
+    go(false);
+    const [id, prompt] = [json('session.json').sessionId, fs.readFileSync(path.join(run, 'prompt.md'), 'utf8')];
+    // It began: resumed, it goes back to its own conversation.
+    go(true);
+    expect(json('session.json')).toMatchObject({ sessionId: id, resume: true });
+    expect(json('session.json').args).toContain('--resume');
+    // The connection dropped before claude's first line, or all it said was that there's no such conversation.
+    for (const said of ['', '{"type":"result","is_error":true,"startup_failure_reason":"resume_target_not_found"}\n']) {
+      fs.writeFileSync(path.join(run, 'session.jsonl'), said);
+      go(true);
+      expect(json('session.json')).toMatchObject({ resume: false });
+      expect(json('session.json').sessionId).not.toBe(id);
+      expect(json('session.json').args).not.toContain('--resume');
+      expect(json('command.json')).toMatchObject({ resumed: false });
+      expect(fs.readFileSync(path.join(run, 'prompt.md'), 'utf8')).toBe(prompt);
+    }
+  });
+
   it("counts a resumed run's own spend only, and a usage-limit stop only when the session's own hook said so", () => {
     const w = creditWorld();
     process.env.WST_NOW = '2026-12-10T12:00:00';
