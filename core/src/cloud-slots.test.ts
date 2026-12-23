@@ -17,9 +17,9 @@ import { lenders, mayBorrow } from './lend.ts';
 import { runGates, runReplays } from './queue.ts';
 import { buildPrompt, writeStreamJson } from './sessions.ts';
 import { couldUseSlot, dispatchAgent, freeSlotsFor } from './state.ts';
-import { pushDown } from './sync.ts';
+import { pullUp, pushDown } from './sync.ts';
 import { remoteGet } from './remote.ts';
-import { cloudTick, neverStarted } from './tick.ts';
+import { cloudTick, neverStarted, syncFolders } from './tick.ts';
 import { checkCommand, checkTrace, stageContext } from './validator.ts';
 import { makeCloud, useGitBash } from './testing/cloud-host.ts';
 import type { Cloud } from './testing/cloud-host.ts';
@@ -189,6 +189,20 @@ function cloudItem(name = 'Gated'): { shadow: string; run: string; clone: string
   pushDown({ run, host: cloud.host(), shadow, item: name, stage: 'build' });
   return { shadow, run, clone: `${cloud.root}/wt/ky/f` };
 }
+
+describe('the note of an item that starts', () => {
+  it("is in Active before its host gets it, so what the session writes there comes back after a tick (12/22: a hand-over written in Queued never did)", () => {
+    const { shadow, run } = cloudItem('Queued one');
+    const active = path.join(w.vault, 'Active', 'Queued one.md');
+    expect(JSON.parse(fs.readFileSync(path.join(run, 'start.json'), 'utf8')).notePath).toBe(active);
+    // The session writes at the path its prompt gave it; the tick moves the notes to their folders meanwhile.
+    const named = toRemote(cloud.host(), JSON.parse(fs.readFileSync(path.join(run, 'start.json'), 'utf8')).notePath);
+    fs.appendFileSync(named, '\nWritten on the host.\n');
+    syncFolders();
+    pullUp({ run, host: cloud.host(), shadow, item: 'Queued one', stage: 'build' });
+    expect(getItem('Queued one').text).toContain('Written on the host.');
+  });
+});
 
 describe("a host lends its CPUs to this machine's slots (12/22)", () => {
   const start = (): { slot: string; there: string } => {

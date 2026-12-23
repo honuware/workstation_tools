@@ -344,6 +344,18 @@ function snapshot(run: string, item: Item, stage: string, head: string, mainTip:
   );
 }
 
+/**
+ * A starting stage's note, in Active\ before its prompt names it and its host gets it. Left to the tick, the move came
+ * after: a cloud session wrote its hand-over in Queued\, the kernel read Active\, and its judge twice found none (12/22).
+ */
+function intoActive(item: Item): Item {
+  const target = path.join(workVault(), 'Active', path.basename(item.path));
+  if (fs.existsSync(target)) return item;
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.renameSync(item.path, target);
+  return getItem(item.name);
+}
+
 /** Stages that put the slot where they need it themselves: the merge (a detached main), and choose (nothing). */
 const OWN_CHECKOUT = new Set(['merge', 'choose']);
 
@@ -767,7 +779,9 @@ export function dispatchAgent(args: Args): string[] {
     values.run = run;
     values.session = '';
     values.session_started = localStamp();
-    const written = writeItem(item, values);
+    const written = intoActive(writeItem(item, values));
+    const batchNotes = companions.map(intoActive);
+    if (companions.length) placeholders.batch_items = batchItemsText([written, ...batchNotes], items);
     const head = headOf(folder);
     // A new attempt at the same stage: its work starts where the stage did, not where the last attempt stopped.
     const again = putBack || num(item, 'attempts') > 0 || (!!prop(item, 'run') && fs.existsSync(path.join(prop(item, 'run'), 'put-back.json')));
@@ -796,7 +810,7 @@ export function dispatchAgent(args: Args): string[] {
     // Each companion is at the merge too, with a run of its own (its history, its note's and plan doc's starting
     // copies), and no session: the lead's merges it.
     const mainTip = revParse(repo.folder, `refs/heads/${repo.main}`);
-    for (const c of companions) {
+    for (const c of batchNotes) {
       const cRun = newRunFolder(c.name, 'merge');
       const cWritten = writeItem(c, { ...companionValues(c), run: cRun, session: '', session_started: localStamp() });
       snapshot(cRun, cWritten, 'merge', head, mainTip);

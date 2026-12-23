@@ -295,7 +295,7 @@ describe('dispatchAgent and claims', () => {
     expect(() => checkTurn(item('A2'), getRepo('app'), listItems())).not.toThrow();
     // One whose next stage is pending may want either back, so it still counts.
     set('Elsewhere', { status: 'active', stage: 'review', stage_state: 'pending', slot: '', holds: [], branch: 'claude/ky/elsewhere', base: 'master' });
-    expect(() => checkTurn(item('A2'), getRepo('app'), listItems())).toThrow(/A2 waits its turn: A1 and Elsewhere started first/);
+    expect(() => checkTurn(item('A2'), getRepo('app'), listItems())).toThrow(/A2 waits its turn: Elsewhere and A1 started first/);
   });
 
   it('puts a fresh slot on the branch for a stage after the build, and refuses over uncommitted work', () => {
