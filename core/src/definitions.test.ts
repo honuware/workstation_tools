@@ -5,6 +5,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CLOUD_LETTERS } from './cloud.ts';
 import { budget, checkWrite, loadGuardRules, loadState, loadWorkflow } from './definitions.ts';
+import { SLOT_LETTERS } from './items.ts';
 import { checkWorkflowRules } from './rules.ts';
 import { CHECKS, DEFERRED_CHECKS } from './checks.ts';
 import { COMMAND_NAMES, DEFERRED } from './wst.ts';
@@ -124,10 +125,10 @@ describe('the rule test', () => {
 describe('state.md', () => {
   it("allows every slot letter: this machine's, the merges' and each cloud host's", () => {
     const { item } = loadState();
-    // 12/22/2026: the list stopped at j, so cloud-6 to cloud-8 were refused every item.
-    for (const slot of ['a', 'b', 'c', 'd', 'e', ...CLOUD_LETTERS]) {
+    // 12/22/2026: the list stopped at j, then at m, and the hosts' slots after it were refused every item.
+    for (const slot of [...SLOT_LETTERS, ...CLOUD_LETTERS]) {
       expect(() => checkWrite(item, { slot }, 'kernel', new Set())).not.toThrow();
     }
-    expect(() => checkWrite(item, { slot: 'z' }, 'kernel', new Set())).toThrow(/isn't allowed/);
+    expect(() => checkWrite(item, { slot: 'aa' }, 'kernel', new Set())).toThrow(/isn't allowed/);
   });
 });

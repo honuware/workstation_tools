@@ -10,8 +10,8 @@ import type { Criterion } from './criteria.ts';
 import { loadWorkflow } from './definitions.ts';
 import { fillScript, gateForCloud, loadGates, settingsOnHost, streamSettings } from './gatedefs.ts';
 import { HostUnreachable, toRemote } from './hosts.ts';
-import { getItem, getRepo, listItems, num, prop } from './items.ts';
-import { parseArgs, releaseSlot } from './kernel.ts';
+import { getItem, getRepo, listItems, num, prop, SLOT_LETTERS } from './items.ts';
+import { parseArgs, releaseSlot, writeItem } from './kernel.ts';
 import { outboxPath, toolsDir } from './paths.ts';
 import { lenders, mayBorrow } from './lend.ts';
 import { runGates, runReplays } from './queue.ts';
@@ -48,6 +48,17 @@ describe('choosing a cloud slot (design 4.3.1)', () => {
     writeItemNote(w, 'Second', {});
     expect(dispatch('Second').join('\n')).toMatch(/in slot f /);
     expect(prop(getItem('Second'), 'slot')).toBe('f');
+  });
+
+  it("fills a host's second slot once its first is taken, whatever its letter (12/22: state.md stopped at m, and nothing could start in o)", () => {
+    hostProps({ slots: 'app=f t' });
+    busy('Busy A', 'a');
+    busy('Busy B', 'b');
+    busy('Busy F', 'f');
+    writeItemNote(w, 'Second there', {});
+    expect(dispatch('Second there').join('\n')).toMatch(/in slot t /);
+    expect(prop(getItem('Second there'), 'slot')).toBe('t');
+    for (const letter of SLOT_LETTERS) writeItem(getItem('Second there'), { slot: letter });
   });
 
   it('an item keeps its cloud slot for its next stage, even with a local slot free', () => {
