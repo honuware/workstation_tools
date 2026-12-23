@@ -126,6 +126,19 @@ describe('createTask', () => {
     expect(list(item(two), 'depends_on').map(linkTarget)).toEqual([one, 'Beta hw']);
   });
 
+  it('takes an item whose own name has a comma, alone and in a list (12/23, "with 400, not 401")', () => {
+    const plan = path.join(w.root, 'plan.md');
+    fs.writeFileSync(plan, '# Answer it\n\n## Phase 1 — Answer it\n\n**Done when**\n- C1 *(judge)* It is answered.\n');
+    const comma = task('Answer with 400, not 401');
+    const plain = task('Beta 1');
+    const half = (name: string, ...a: string[]): string => withLock(() => createTask(args('--name', name, '--repo', 'app', '--plan-file', plan, ...a)));
+    half('Beta hw', '--needed-by', `${plain}, ${comma}`);
+    for (const n of [plain, comma]) expect(list(item(n), 'depends_on').map(linkTarget)).toEqual(['Beta hw']);
+    half('Beta next', '--depends-on', comma, '--depends-on', plain);
+    expect(list(item('Beta next'), 'depends_on').map(linkTarget)).toEqual([comma, plain]);
+    expect(() => half('Beta last', '--needed-by', `${comma}, Nobody`)).toThrow(/--needed-by Nobody isn't a work item/);
+  });
+
   it('refuses a second library half for an item that already waits for one, unless it builds on the first (12/23, two for the same limits)', () => {
     const plan = path.join(w.root, 'plan.md');
     fs.writeFileSync(plan, '# Limit it\n\n## Phase 1 — Limit it\n\n**Done when**\n- C1 *(judge)* It is limited.\n');

@@ -77,6 +77,26 @@ function fillTemplate(values: Record<string, string>): string {
   return template.replace(/\{\{([a-z_]+)\}\}/g, (_, k: string) => values[k] ?? '');
 }
 
+/**
+ * A flag's item names: repeated, or in one value with commas between. A name may have a comma of its own, so the most
+ * parts that together are an item's name are one name (12/23: "… with 400, not 401" couldn't be given its library half).
+ */
+function itemFlags(args: Args, key: string, items: Item[]): string[] {
+  const known = new Set(items.map((i) => i.name));
+  const v = args[key];
+  return (Array.isArray(v) ? v : [flag(args, key)]).flatMap((value) => {
+    const parts = value.split(',');
+    const out: string[] = [];
+    for (let at = 0; at < parts.length;) {
+      let end = parts.length;
+      while (end > at + 1 && !known.has(linkTarget(parts.slice(at, end).join(',').trim()))) end--;
+      out.push(linkTarget(parts.slice(at, end).join(',').trim()));
+      at = end;
+    }
+    return out.filter(Boolean);
+  });
+}
+
 const CREATE_TASK_FLAGS = new Set(['name', 'project', 'repo', 'doc', 'phase', 'depends-on', 'hot-files', 'append-only', 'priority', 'touches', 'needs-migration', 'walkthrough', 'finding', 'kind', 'persona', 'start-data', 'note', 'because', 'size', 'plan-file', 'needed-by']);
 
 /**
@@ -145,11 +165,11 @@ export function createTask(args: Args): string {
     }
   }
 
-  const dependsOn = flags(args, 'depends-on').map(linkTarget);
+  const dependsOn = itemFlags(args, 'depends-on', items);
   // A break-it finding is in its item's unmerged branch: the fix is built on that, not on a main branch without the code.
   const foundIn = finding && prop(finding, 'source') === 'breakit' ? items.find((i) => i.name === linkTarget(finding.props.related_item)) : undefined;
   if (foundIn && !['completed', 'dropped'].includes(prop(foundIn, 'status')) && !dependsOn.includes(foundIn.name)) dependsOn.push(foundIn.name);
-  const neededBy = flags(args, 'needed-by').map(linkTarget).map((n) => {
+  const neededBy = itemFlags(args, 'needed-by', items).map((n) => {
     const by = items.find((i) => i.name === n);
     if (!by) throw new Refusal(`--needed-by ${n} isn't a work item.`);
     if (FINISHED.has(prop(by, 'status')) || !['', 'build'].includes(prop(by, 'stage')) || prop(by, 'stage_state') === 'running') {

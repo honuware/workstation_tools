@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { FINISHED, getRepo, listFindings, listItems, prop } from './items.ts';
 import type { Item } from './items.ts';
-import { flags, writeNoteBody } from './kernel.ts';
+import { writeNoteBody } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { displayTime } from './paths.ts';
 import { workVault } from './paths.ts';
@@ -256,7 +256,7 @@ function queueReady(dry: boolean): string[] {
       // Workflow.md § Small items: a bug is small unless the note says `size: full`; a feature is full unless it says small.
       args.size = asString(note.props.size) || (asString(note.props.kind) === 'Feature' ? 'full' : 'small');
       // What was noticed may be in code that isn't merged yet.
-      if (from && !ENDED.has(prop(from, 'status'))) args['depends-on'] = [...flags(args, 'depends-on'), from.name];
+      if (from && !ENDED.has(prop(from, 'status'))) args['depends-on'] = [...many('depends_on'), from.name];
       const name = createTask(args);
       writeText(file, setProperties(before, { work_item: `[[${name}]]`, problem: '' }), before);
       out.push(`queued: ${name}`);
