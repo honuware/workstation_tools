@@ -95,7 +95,7 @@ exit /b %FAILED%
 
 ```bat
 @echo off
-docker run --rm --name {container} --network knotty-net --cpuset-cpus={cpuset} -v "{repo_folder_docker}:/src" -v honuware-conan2:/root/.conan2 -v {volume}:/build -e HONUWARE_DB_SSLMODE=disable -w /src honuware_build:latest bash docker/build_and_test.sh{filter_arg}
+docker run --rm --name {container} --network knotty-net --cpuset-cpus={cpuset} -v "{repo_folder_docker}:/src" -v honuware-conan2:/root/.conan2 -v {volume}:/build -v wst-ccache:/ccache -v "{tools_folder_docker}/queue/linux:/tools:ro" -e HONUWARE_DB_SSLMODE=disable -w /src honuware_build:latest bash /tools/with_cache.sh docker/build_and_test.sh{filter_arg}
 ```
 
 ### Sanitizers

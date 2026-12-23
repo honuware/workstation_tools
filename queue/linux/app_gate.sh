@@ -7,7 +7,8 @@
 #   GATE_TEST_DATABASES  optional: the container running test_databases.sh. With it, a full run
 #                        is split over GATE_SHARDS test programs at once (split_tests.sh)
 # Each step prints "STEP <name> exit=<code>", and every step runs even when one before it
-# failed, so a failing test never hides a program that doesn't build.
+# failed, so a failing test never hides a program that doesn't build. A filtered run (arguments
+# for the test program) is a quick look at a few tests and passes nothing: it builds no programs.
 cd /src
 failed=0
 
@@ -19,6 +20,9 @@ if [ -f /build/.gate_running ]; then
 fi
 touch /build/.gate_running
 
+# What another slot on this machine has compiled is copied, not compiled again.
+if [ -f /tools/compile_cache.sh ]; then . /tools/compile_cache.sh; use_compile_cache; fi
+
 if [ -n "$GATE_TEST_DATABASES" ] && [ $# -eq 0 ]; then
   bash /tools/split_tests.sh
 else
@@ -29,6 +33,7 @@ echo "STEP tests exit=$code"
 [ $code -ne 0 ] && failed=1
 
 . docker/build_common.sh
+[ $# -gt 0 ] && GATE_PROGRAMS=
 for t in $GATE_PROGRAMS; do
   "$GATE_BUILD_FUNCTION" "$t" > "/tmp/build_$t.log" 2>&1
   code=$?
@@ -36,6 +41,7 @@ for t in $GATE_PROGRAMS; do
   if [ $code -ne 0 ]; then failed=1; tail -n 40 "/tmp/build_$t.log"; fi
 done
 
+type compile_cache_line > /dev/null 2>&1 && compile_cache_line
 if [ -n "$HONUWARE_SRC_DIR" ]; then
   echo "HONUWARE local $HONUWARE_SRC_DIR"
 else

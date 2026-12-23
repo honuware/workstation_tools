@@ -158,7 +158,7 @@ docker run --rm --name {container} --network none --cpuset-cpus={cpuset} -v "{re
 
 ```bat
 @echo off
-docker run --rm --name {container} --network knotty-net --cpuset-cpus={cpuset} -v "{repo_folder_docker}:/repo"{codev_mounts} -v honuware-conan2:/root/.conan2 -v {volume}:/build -v "{tools_folder_docker}/queue/linux:/tools:ro" -e HONUWARE_DB_SSLMODE=disable -e GATE_BUILD_FUNCTION=cs_build -e GATE_TESTS=creator_server_tests -e "GATE_PROGRAMS=creator_database_helper creator_test_helper creator_server" -w / communityfinder_build:latest bash /repo/docker/server_gate.sh{filter_arg}
+docker run --rm --name {container} --network knotty-net --cpuset-cpus={cpuset} -v "{repo_folder_docker}:/repo"{codev_mounts} -v honuware-conan2:/root/.conan2 -v {volume}:/build -v wst-ccache:/ccache -v "{tools_folder_docker}/queue/linux:/tools:ro" -e HONUWARE_DB_SSLMODE=disable -e GATE_BUILD_FUNCTION=cs_build -e GATE_TESTS=creator_server_tests -e "GATE_PROGRAMS=creator_database_helper creator_test_helper creator_server" -w / communityfinder_build:latest bash /repo/docker/server_gate.sh{filter_arg}
 ```
 
 #### cs-ui-linux

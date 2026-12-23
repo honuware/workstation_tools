@@ -24,6 +24,7 @@ import type { Args } from './kernel.ts';
 import { busyReasons, dockerContainers, dockerHeadroomGB, freeMemoryGB, heavyWork, processes, quietRules, runningFrom } from './machine.ts';
 import { displayTime, localStamp, now, resultsLog, stateDir, toolsDir, workVault } from './paths.ts';
 import { blockItem } from './state.ts';
+import { borrowHost } from './lend.ts';
 import { sendCommit, sendReplays } from './sync.ts';
 import { writeFinding } from './tasks.ts';
 import { linkTarget, ownerAlive, readText, selfStarted, sleep, withLock } from './vault.ts';
@@ -370,7 +371,6 @@ export function runGates(names: string[], o: { stream?: string; filter?: string;
   // A cloud slot's shadow: its gates run on its host, from their sh blocks (a gate with only a bat one is refused).
   const host = streamHost(file);
   const defs = new Map(gates.map((g) => [g, host ? gateForCloud(catalog.gates.get(g)!, host.name) : catalog.gates.get(g)!]));
-  const onHost = host ? settingsOnHost(settings, (p) => toRemote(host, p)) : settings;
   // The workflow's own tests go after every item's: on 12/15 they held the pilot up for 40 minutes.
   const own = !process.env.WST_ITEM && gates.every((g) => catalog.gates.get(g)?.repo === 'workstation_tools');
   const priority = o.priority ?? (own ? 5 : settings.priority);
@@ -402,13 +402,20 @@ export function runGates(names: string[], o: { stream?: string; filter?: string;
     if (!counted) o.onRun?.();
     counted = true;
     const gate = defs.get(name)!;
+    // One of this machine's slots: a cloud host with CPUs to spare runs it, on the worktree as it stands (lend.ts).
+    const lender = host ? undefined : borrowHost(gate, settings, print);
+    const on = host ?? lender;
+    const script = (at: Host | undefined): string => at
+      ? fillScript(catalog, host ? gate : gateForCloud(gate, at.name), settingsOnHost(settings, (p) => toRemote(at, p)), { filter: o.filter, running: [], tools: toRemote(at, toolsDir()), onHost: true })
+      : fillScript(catalog, gate, settings, { filter: o.filter, running });
     const running = !host && process.platform === 'win32' && gate.lang === 'bat' && gate.script.includes(':programs') ? runningFromBuild(catalog, gate, settings) : [];
-    const script = fillScript(catalog, gate, onHost, { filter: o.filter, running, ...(host ? { tools: toRemote(host, toolsDir()), onHost: true } : {}) });
-    print(`[${displayTime().split(' ').slice(1).join(' ')}] ${gate.label} for ${settings.name}: queued${host ? ` on ${host.name}` : ''}, priority ${priorityName(priority)}`);
+    print(`[${displayTime().split(' ').slice(1).join(' ')}] ${gate.label} for ${settings.name}: queued${on ? ` on ${on.name}` : ''}, priority ${priorityName(priority)}`);
     const limit = jobMinutes(name);
-    const run = host
-      ? runCloudJob(host, name, script, { stream: settings.name, priority, minFreeGB: o.minFreeGB, say: (l) => print(l) })
-      : runQueuedJob(name, script, gate.lang, { stream: settings.name, priority, noWait: o.noWait, minFreeGB: o.minFreeGB, say: (l) => print(l) });
+    const inCloud = on ? runCloudJob(on, name, script(on), { stream: settings.name, priority, minFreeGB: o.minFreeGB, say: (l) => print(l) }) : undefined;
+    if (lender && inCloud?.hostLost) print(`${lender.name} stopped answering during the gate: it runs on this machine instead.`);
+    const run = inCloud && !(lender && inCloud.hostLost)
+      ? inCloud
+      : runQueuedJob(name, script(undefined), gate.lang, { stream: settings.name, priority, noWait: o.noWait, minFreeGB: o.minFreeGB, say: (l) => print(l) });
     if ('hostLost' in run && run.hostLost) {
       // Not a result: nothing in results.log, and the run is given back to the stage.
       refundGateRun();

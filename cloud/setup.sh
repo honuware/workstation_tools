@@ -181,7 +181,7 @@ warm_slot() {
     # The ky-linux gate's own line (Repos\knottyyoga.md), on a few tests: it fills Conan's cache,
     # honuware's fetch and the slot's build volume. A failing test here doesn't stop the set-up.
     docker_ run --rm --name "wst-warm-$letter" --network knotty-net \
-      -v "$dir/server:/src" -v honuware-conan2:/root/.conan2 -v "knottyyoga-linux-build-pinned-$letter:/build" \
+      -v "$dir/server:/src" -v honuware-conan2:/root/.conan2 -v "knottyyoga-linux-build-pinned-$letter:/build" -v wst-ccache:/ccache \
       -v "$TOOLS/queue/linux:/tools:ro" -e HONUWARE_DB_SSLMODE=disable -e GATE_BUILD_FUNCTION=knotty_yoga_build \
       -e GATE_TESTS=knottyyoga_tests -e "GATE_PROGRAMS=knottyyoga_database_helper knottyyoga_helper knottyyoga_test_helper knottyyoga_the_server" \
       -w /src "$BUILD_IMAGE" bash /tools/app_gate.sh '--gtest_filter=ClockEdgeTest.*' > "/tmp/wst-warm-$letter.log" 2>&1 \

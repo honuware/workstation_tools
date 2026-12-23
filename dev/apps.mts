@@ -13,6 +13,8 @@ export const NETWORK = 'knotty-net';
 export const DB_HOST = 'postgresql';
 export const DB_PORT = '5432';
 export const CONAN_VOLUME = 'honuware-conan2';
+/** What any slot on this machine has compiled (queue/linux/compile_cache.sh). */
+export const CACHE_VOLUME = 'wst-ccache';
 export const CPUS = 12;
 
 export type AppName = 'knottyyoga' | 'communityfinder';
@@ -81,6 +83,11 @@ export function dockerPath(path: string): string {
 
 export function toolsMount(): string {
   return `${dockerPath(join(TOOLS, 'dev', 'linux'))}:/tools:ro`;
+}
+
+/** The gates' own shell files: compile_cache.sh. */
+export function cacheMount(): string {
+  return `${dockerPath(join(TOOLS, 'queue', 'linux'))}:/queue:ro`;
 }
 
 /** The names of the containers that run for as long as you want them (servers, Mailpit): the build queue doesn't wait for them. */

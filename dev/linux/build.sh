@@ -12,9 +12,11 @@ if [ -f /build/.dev_build_running ]; then
   for t in "$@"; do find /build -name "$t" -type f -delete; done
 fi
 touch /build/.dev_build_running
+if [ -f /queue/compile_cache.sh ]; then . /queue/compile_cache.sh; use_compile_cache; fi
 . docker/build_common.sh
 "$function_name" "$@"
 code=$?
+type compile_cache_line > /dev/null 2>&1 && compile_cache_line
 if [ $code -eq 0 ]; then
   rm -f /build/.dev_build_running
   echo "BUILT $*"

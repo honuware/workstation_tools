@@ -13,6 +13,7 @@ import { HostUnreachable, toRemote } from './hosts.ts';
 import { getItem, getRepo, listItems, num, prop } from './items.ts';
 import { parseArgs, releaseSlot } from './kernel.ts';
 import { outboxPath, toolsDir } from './paths.ts';
+import { lenders, mayBorrow } from './lend.ts';
 import { runGates, runReplays } from './queue.ts';
 import { buildPrompt, writeStreamJson } from './sessions.ts';
 import { couldUseSlot, dispatchAgent, freeSlotsFor } from './state.ts';
@@ -141,12 +142,13 @@ describe('choosing a cloud slot (design 4.3.1)', () => {
 function addGates(): void {
   fs.appendFileSync(path.join(w.vault, 'Repos', 'app.md'), [
     '', '### The gates', '', '| Gate | Result label | Notes |', '|---|---|---|',
-    '| `app-linux` | `app Linux` | |', '| `app-win` | `app Windows` | |', '| `app-docs` | `app docs` | |', '| `app-slow` | `app slow` | |', '| `app-cpus` | `app cpus` | |', '| `ky-replay` | `app replay` | |', '',
+    '| `app-linux` | `app Linux` | |', '| `app-win` | `app Windows` | |', '| `app-docs` | `app docs` | |', '| `app-slow` | `app slow` | |', '| `slow-linux` | `slow Linux` | |', '| `app-cpus` | `app cpus` | |', '| `ky-replay` | `app replay` | |', '',
     '#### app-linux', '', '```bat', '@echo off', 'echo [  PASSED  ] 3 tests.', '```', '',
     '```sh', "echo 'built in {repo_folder} with {tools_folder}/queue/linux'", "echo '[  PASSED  ] 3 tests.'", "echo '[==========] 3 tests from 1 test suite ran. (1 ms total)'", '```', '',
     '#### app-win', '', '```bat', '@echo off', 'echo windows', '```', '',
     '#### app-docs', '', '```bat', '@echo off', 'echo docs', '```', '',
     '#### app-slow', '', '```sh', 'sleep 6', "echo '[  PASSED  ] 3 tests.'", '```', '',
+    '#### slow-linux', '', '```sh', 'sleep 6', "echo '[==========] 3 tests from 1 test suite ran. (1 ms total)'", "echo '[  PASSED  ] 3 tests.'", '```', '',
     '#### ky-replay', '', '```bat', '@echo off', 'echo REPLAY reproduced here', '```', '',
     '```sh', 'echo "in {night_slot} at {replay_commit} from {tools_folder}"', 'cd "{night_slot}" && git cat-file -t "{replay_commit}"', 'if node "{replay_script}"; then echo "REPLAY not reproduced"; else echo "REPLAY reproduced"; fi', '```', '',
     '#### app-cpus', '', '```sh', 'echo "cpus {cpus} cpuset {cpuset}"', '```', '',
@@ -167,6 +169,86 @@ function cloudItem(name = 'Gated'): { shadow: string; run: string; clone: string
   pushDown({ run, host: cloud.host(), shadow, item: name, stage: 'build' });
   return { shadow, run, clone: `${cloud.root}/wt/ky/f` };
 }
+
+describe("a host lends its CPUs to this machine's slots (12/22)", () => {
+  const start = (): { slot: string; there: string } => {
+    addGates();
+    useGitBash();
+    writeItemNote(w, 'Local', {});
+    dispatch('Local', '--slot', 'a');
+    const slot = path.join(w.wt, 'ky', 'a');
+    // The host's own slot, as cloudSetup makes it: the borrowed checkout is cloned from it.
+    if (!fs.existsSync(`${cloud.root}/wt/ky/f`)) w.git(w.repo, 'clone', '-q', w.repo, `${cloud.root}/wt/ky/f`);
+    writeStreamJson(getItem('Local'), getRepo('app'), 'a');
+    return { slot, there: `${cloud.root}/wt/ky/a` };
+  };
+  const results = (): string => fs.readFileSync(path.join(w.state, 'queue', 'results.log'), 'utf8');
+
+  it('runs a local slot\'s Linux gate there, on the worktree as it stands, and changes nothing in it', () => {
+    const { slot, there } = start();
+    const lines: string[] = [];
+    const gate = (): string => fs.readFileSync(runGates(['app-linux'], { stream: slot, again: true, print: (l) => lines.push(l) })[0].log, 'utf8');
+    expect(gate(), lines.join('\n')).toContain(`built in ${there} with ${cloud.root}/workstation_tools/queue/linux`);
+    expect(lines.join('\n')).toMatch(/app Linux for a: queued on cloud-1/);
+    expect(results()).toMatch(/\ta\tapp-linux\t0\t/);
+    expect(w.git(there, 'rev-parse', 'HEAD')).toBe(w.git(slot, 'rev-parse', 'HEAD'));
+
+    // Changed, new and staged files go too; the slot's index, HEAD and files stay as they were.
+    fs.writeFileSync(path.join(slot, 'greeting.txt'), 'changed here\n');
+    fs.writeFileSync(path.join(slot, 'new.txt'), 'new\n');
+    const before = [w.git(slot, 'status', '--porcelain'), w.git(slot, 'rev-parse', 'HEAD')];
+    gate();
+    expect([w.git(slot, 'status', '--porcelain'), w.git(slot, 'rev-parse', 'HEAD')]).toEqual(before);
+    expect(fs.readFileSync(`${there}/greeting.txt`, 'utf8')).toBe('changed here\n');
+    expect(fs.existsSync(`${there}/new.txt`)).toBe(true);
+    expect(results()).toMatch(/uncommitted changes on [0-9a-f]+/);
+
+    // What's gone here goes there as well: nothing of an earlier gate is left to build.
+    fs.rmSync(path.join(slot, 'new.txt'));
+    w.git(slot, 'checkout', '--', 'greeting.txt');
+    gate();
+    expect(fs.existsSync(`${there}/new.txt`)).toBe(false);
+    expect(fs.readFileSync(`${there}/greeting.txt`, 'utf8')).toBe(fs.readFileSync(path.join(slot, 'greeting.txt'), 'utf8'));
+  });
+
+  it("runs here when no host answers, and when the host is lost during it", () => {
+    const { slot } = start();
+    const lines: string[] = [];
+    process.env.WST_HOST_LOST_AFTER_MS = '500';
+    try {
+      const down = JSON.stringify(`${cloud.root}.down`);
+      spawn(process.execPath, ['-e', `setTimeout(() => require('fs').writeFileSync(${down}, 'down'), 4000)`], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      const [r] = runGates(['slow-linux'], { stream: slot, again: true, print: (l) => lines.push(l) });
+      expect(r.exitCode, lines.join('\n')).toBe(0);
+      expect(lines.join('\n')).toMatch(/cloud-1 stopped answering during the gate: it runs on this machine instead/);
+      lines.length = 0;
+      runGates(['slow-linux'], { stream: slot, again: true, print: (l) => lines.push(l) });
+      expect(lines.join('\n')).not.toMatch(/cloud-1/);
+    } finally {
+      delete process.env.WST_HOST_LOST_AFTER_MS;
+      fs.rmSync(`${cloud.root}.down`, { force: true });
+    }
+  }, 60_000);
+
+  it('only for a slot\'s own Linux gates, each letter from another host, and never past the cap', () => {
+    const settings = { ...streamSettings(null), name: 'a', repos: { app: path.join(w.wt, 'ky', 'a') } };
+    const gate = { name: 'app-linux', repo: 'app', night: null };
+    expect(mayBorrow(gate, settings)).toBe(true);
+    expect(mayBorrow({ ...gate, name: 'app-win' }, settings)).toBe(false);
+    expect(mayBorrow(gate, { ...settings, name: 'dev' })).toBe(false);
+    expect(mayBorrow(gate, { ...settings, repos: { app: w.repo } })).toBe(false);
+    const second = makeCloud(w, { name: 'cloud-2', letter: 'g' });
+    try {
+      expect(lenders('a', ['app']).map((h) => h.name)).toEqual(['cloud-1', 'cloud-2']);
+      expect(lenders('b', ['app']).map((h) => h.name)).toEqual(['cloud-2', 'cloud-1']);
+      expect(lenders('a', ['app', 'nothing-there'])).toEqual([]);
+      hostProps({ spent_usd: 500 });
+      expect(lenders('a', ['app'])).toEqual([]);
+    } finally {
+      fs.rmSync(`${second.root}.drop`, { force: true });
+    }
+  });
+});
 
 describe("a cloud slot's gates (design 3.5.2, 4.7)", () => {
   it('keep the sh block beside the bat one, run it there, and refuse a gate with only a bat block', () => {

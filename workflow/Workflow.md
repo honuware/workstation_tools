@@ -237,6 +237,7 @@ One merge session merges several signed-off items of a repo, one after another, 
 | An explore run | **Stages** | 3 USD, 80 turns (1.50 USD, 40 turns until 12/21/2026) | counts as the run's one attempt; the findings it recorded stand |
 | The turn rule's count *(OQ-43, Mason 12/21)*: 1 counts only started items that hold one of the repo's slots or whose next stage needs one and is pending; 0 counts every started item | `turn_counts_only_slot_users` | 1 | not a budget: the setting for **Finish before starting** (**Priority**) |
 | An item keeps its slot until For you *(Mason, 12/22: "why not just hold a machine until completion?")*: 1 keeps it from its build on, also while it waits for break it's triage or the design answer, whatever else waits; 0 gives it back at each batch, and to higher-priority work | `hold_slot_until_for_you` | 1 | not a budget: the setting for **Priority**'s *An item keeps its slot* |
+| This machine's slots run their Linux gates on the cloud hosts *(Mason, 12/22: "Why should my computer be the bottleneck?")*: 1 sends them there, 0 keeps them here | `local_gates_on_hosts` | 1 | not a budget: the setting for **Cloud slots**' *They lend their CPUs* |
 | The most items in one merge batch *(OQ-45, Mason 12/22; 8 from 12/22, "merge as many as possible together")*: one merge session merges up to this many signed-off items of a repo, runs the gates once, and pushes once; 1 merges every item alone | `merge_batch_size` | 8 | not a budget: the setting for **Merge batches** (**Pushing**) |
 
 `attempts`, `gate_runs`, `resumes` and `judge_sendbacks` start again at 0 with each new stage.
@@ -429,6 +430,8 @@ Since 12/21/2026 (OQ-44): an item's stages may run on a cloud machine when every
 - the item isn't co-dev (`honuware_branch`), or the host's `slots` names `server_components` too;
 - no finding's replay is in its slot (nor in one of this machine's: a replay swaps the code and the database there);
 - the host answers, or `auto_start` lets the kernel start it. When it can't be started (AWS has no spot capacity, say), the item goes to the next free slot, and that host is passed over for 10 minutes.
+
+**They lend their CPUs to this machine's slots** (the **Budgets** row `local_gates_on_hosts`; `lend.ts`): a Linux gate of slots `a` to `e` runs on a host, in a checkout of that slot's own there (`~/wt/ky/a`) with its own build volumes, so it takes no cloud slot, and the next one builds warm: each letter goes to the same host while that one answers. The worktree goes as it stands, uncommitted changes included, and the result is recorded here as always. A stopped host isn't started for it. When no host answers, the cap is reached, or the host is lost during the gate, the gate runs in this machine's queue. Replays, Windows gates and night checks stay here.
 
 An item keeps its slot until `For you` (**Priority**). The merge always runs here, in the merges' slot.
 

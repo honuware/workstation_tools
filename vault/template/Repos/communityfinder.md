@@ -127,7 +127,7 @@ Two parts of this script depend on the machine at the moment it's written, not o
 
 ```bat
 @echo off
-docker run --rm --name {container} --network knotty-net --cpuset-cpus={cpuset} -v "{repo_folder_docker}/server:/src"{codev_mounts} -v honuware-conan2:/root/.conan2 -v {volume}:/build -v "{tools_folder_docker}/queue/linux:/tools:ro" -e HONUWARE_DB_SSLMODE=disable -e GATE_BUILD_FUNCTION=cf_build -e GATE_TESTS=communityfinder_tests -e "GATE_PROGRAMS=communityfinder_database_helper communityfinder_helper communityfinder_test_helper communityfinder_server" -w /src communityfinder_build:latest bash /tools/app_gate.sh{filter_arg}
+docker run --rm --name {container} --network knotty-net --cpuset-cpus={cpuset} -v "{repo_folder_docker}/server:/src"{codev_mounts} -v honuware-conan2:/root/.conan2 -v {volume}:/build -v wst-ccache:/ccache -v "{tools_folder_docker}/queue/linux:/tools:ro" -e HONUWARE_DB_SSLMODE=disable -e GATE_BUILD_FUNCTION=cf_build -e GATE_TESTS=communityfinder_tests -e "GATE_PROGRAMS=communityfinder_database_helper communityfinder_helper communityfinder_test_helper communityfinder_server" -w /src communityfinder_build:latest bash /tools/app_gate.sh{filter_arg}
 ```
 
 `app_gate.sh` (in `workstation_tools\queue\linux`) also relinks the test program and the four programs when the last gate on `{volume}` was stopped part-way (its `/build/.gate_running` marker is still there), and prints `HONUWARE local /honuware` in co-dev, else `HONUWARE pinned` and the short commit of each `honuware-src` under `/build`.

@@ -1,7 +1,7 @@
 // The `docker` commands `wst dev` (plan 6e.4) and the slots' servers (6e.3) run. Pure: each
 // returns the arguments, plus the values Docker reads from its own environment (`-e NAME` with no
 // value), so a printed command never holds a secret. Tested in dev\tests\dev.test.mts.
-import { CONAN_VOLUME, CPUS, HONUWARE, dockerPath, programs, toolsMount } from './apps.mts';
+import { CACHE_VOLUME, CONAN_VOLUME, CPUS, HONUWARE, cacheMount, dockerPath, programs, toolsMount } from './apps.mts';
 import type { App } from './apps.mts';
 
 export interface DockerCommand {
@@ -49,7 +49,7 @@ export function programRun(run: ProgramRun): string[] {
 function sourceMounts(repoFolder: string, volume: string, honuwareFolder?: string): string[] {
   const args = ['-v', `${dockerPath(repoFolder)}/server:/src`];
   if (honuwareFolder) args.push('-v', `${dockerPath(honuwareFolder)}:/honuware`, '-e', 'HONUWARE_SRC_DIR=/honuware');
-  args.push('-v', `${CONAN_VOLUME}:/root/.conan2`, '-v', `${volume}:/build`);
+  args.push('-v', `${CONAN_VOLUME}:/root/.conan2`, '-v', `${volume}:/build`, '-v', `${CACHE_VOLUME}:/ccache`, '-v', cacheMount());
   return args;
 }
 

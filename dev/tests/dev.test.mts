@@ -57,6 +57,7 @@ test('build: every program in one container, from your checkout, in <app>-linux-
     assert.ok(args.includes(`C:/Users/mason/source/repos/${app.name}/server:/src`));
     assert.ok(args.includes(`${app.name}-linux-build-dev:/build`));
     assert.ok(args.includes('honuware-conan2:/root/.conan2'));
+    assert.ok(args.includes('wst-ccache:/ccache'));
     assert.ok(!args.some((a) => a.includes(':/honuware')), 'the pinned honuware, like your Windows tree');
     assert.deepEqual(args.slice(args.indexOf(app.image)), [app.image, 'bash', '/tools/build.sh', app.buildFunction, ...programs(app)]);
     assert.deepEqual(programs(app).slice().sort(), [app.databaseHelper, app.scheduler, app.server, app.testHelper, app.tests].sort());

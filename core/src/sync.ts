@@ -582,6 +582,26 @@ function takeCommits(t: SyncTarget, head: string, branch: string): boolean {
   return moved;
 }
 
+/**
+ * One of this machine's worktrees to a host that lends it its CPUs (lend.ts): a checkout of its own there, made once from
+ * the host's own slot, put exactly on that commit. Files that didn't change keep their times, so its build stays warm.
+ */
+export function sendTree(host: Host, folder: string, commit: string, hostLetter: string): void {
+  const there = toRemote(host, folder);
+  const beside = toRemote(host, path.join(path.dirname(folder), hostLetter));
+  if (there === beside) throw new Error(`${folder} is ${host.name}'s own slot there`);
+  if (gitThere(host, there, ['rev-parse', '--git-dir']).code !== 0) {
+    const made = gitThere(host, beside, ['clone', '--quiet', '--no-checkout', '.', there]);
+    if (made.code !== 0) throw new Error(`no checkout for ${folder} on ${host.name}: ${made.out}`);
+  }
+  const r = gitHere(folder, ['push', '--quiet', url(host, there), `+${commit}:refs/wst/lent`]);
+  if (r.code !== 0) throw new Error(`${commit.slice(0, 7)} didn't reach ${host.name}: ${r.out}`);
+  for (const args of [['checkout', '--quiet', '--force', '--detach', commit], ['clean', '-fdq']]) {
+    const done = gitThere(host, there, args);
+    if (done.code !== 0) throw new Error(`git ${args[0]} on ${host.name}: ${done.out}`);
+  }
+}
+
 /** A commit a replay checks out in the slot's clone on the host: sent there when the clone hasn't got it. */
 export function sendCommit(host: Host, shadow: string, commit: string): void {
   const clone = toRemote(host, shadow);

@@ -134,7 +134,7 @@ Two parts of this script depend on the machine at the moment it's written, not o
 @echo off
 docker rm -f wst-scratch-{container} >nul 2>&1
 docker run -d --rm --name wst-scratch-{container} --network knotty-net --tmpfs /data:mode=777 -e POSTGRES_USER=docker -e POSTGRES_PASSWORD=docker -v "{tools_folder_docker}/queue/linux:/tools:ro" postgres:13.1 bash /tools/test_databases.sh >nul
-docker run --rm --name {container} --network knotty-net --cpuset-cpus={cpuset} -v "{repo_folder_docker}/server:/src"{codev_mounts} -v honuware-conan2:/root/.conan2 -v {volume}:/build -v "{tools_folder_docker}/queue/linux:/tools:ro" -e HONUWARE_DB_SSLMODE=disable -e GATE_BUILD_FUNCTION=knotty_yoga_build -e GATE_TESTS=knottyyoga_tests -e "GATE_PROGRAMS=knottyyoga_database_helper knottyyoga_helper knottyyoga_test_helper knottyyoga_the_server" -e GATE_TEST_DATABASES=wst-scratch-{container} -e GATE_FLOOR=4800 -e "GATE_TOGETHER=PageHeadTest.ThePageTagsLookupCanBeRegisteredAndCleared:GetPageHeadTest.*:PageRouteTest.*" -w /src knottyyoga_build:latest bash /tools/app_gate.sh{filter_arg}
+docker run --rm --name {container} --network knotty-net --cpuset-cpus={cpuset} -v "{repo_folder_docker}/server:/src"{codev_mounts} -v honuware-conan2:/root/.conan2 -v {volume}:/build -v wst-ccache:/ccache -v "{tools_folder_docker}/queue/linux:/tools:ro" -e HONUWARE_DB_SSLMODE=disable -e GATE_BUILD_FUNCTION=knotty_yoga_build -e GATE_TESTS=knottyyoga_tests -e "GATE_PROGRAMS=knottyyoga_database_helper knottyyoga_helper knottyyoga_test_helper knottyyoga_the_server" -e GATE_TEST_DATABASES=wst-scratch-{container} -e GATE_FLOOR=4800 -e "GATE_TOGETHER=PageHeadTest.ThePageTagsLookupCanBeRegisteredAndCleared:GetPageHeadTest.*:PageRouteTest.*" -w /src knottyyoga_build:latest bash /tools/app_gate.sh{filter_arg}
 set CODE=%ERRORLEVEL%
 docker rm -f wst-scratch-{container} >nul 2>&1
 exit /b %CODE%
@@ -263,14 +263,14 @@ exit /b %CODE%
 
 ```bat
 @echo off
-docker run --rm --name {container} --network knotty-net --cpuset-cpus={cpuset} -v "{repo_folder_docker}/server:/src"{codev_mounts} -v honuware-conan2:/root/.conan2 -v {volume}:/build -v "{tools_folder_docker}/queue/linux:/tools:ro" -e HONUWARE_DB_SSLMODE=disable -e GATE_BUILD_FUNCTION=knotty_yoga_build -e GATE_TESTS=knottyyoga_tests -e "GATE_PROGRAMS=" -w /src knottyyoga_build:latest bash /tools/app_gate.sh{filter_arg} --gtest_shuffle --gtest_repeat=3
+docker run --rm --name {container} --network knotty-net --cpuset-cpus={cpuset} -v "{repo_folder_docker}/server:/src"{codev_mounts} -v honuware-conan2:/root/.conan2 -v {volume}:/build -v wst-ccache:/ccache -v "{tools_folder_docker}/queue/linux:/tools:ro" -e HONUWARE_DB_SSLMODE=disable -e GATE_BUILD_FUNCTION=knotty_yoga_build -e GATE_TESTS=knottyyoga_tests -e "GATE_PROGRAMS=" -w /src knottyyoga_build:latest bash /tools/app_gate.sh{filter_arg} --gtest_shuffle --gtest_repeat=3
 ```
 
 #### night-clock-edges
 
 ```bat
 @echo off
-docker run --rm --name {container} --network knotty-net --cpuset-cpus={cpuset} -v "{repo_folder_docker}/server:/src"{codev_mounts} -v honuware-conan2:/root/.conan2 -v {volume}:/build -v "{tools_folder_docker}/queue/linux:/tools:ro" -e HONUWARE_DB_SSLMODE=disable -e GATE_BUILD_FUNCTION=knotty_yoga_build -e GATE_TESTS=knottyyoga_tests -e "GATE_PROGRAMS=" -w /src knottyyoga_build:latest bash /tools/app_gate.sh{filter_arg} --gtest_filter=ClockEdgeTest.*
+docker run --rm --name {container} --network knotty-net --cpuset-cpus={cpuset} -v "{repo_folder_docker}/server:/src"{codev_mounts} -v honuware-conan2:/root/.conan2 -v {volume}:/build -v wst-ccache:/ccache -v "{tools_folder_docker}/queue/linux:/tools:ro" -e HONUWARE_DB_SSLMODE=disable -e GATE_BUILD_FUNCTION=knotty_yoga_build -e GATE_TESTS=knottyyoga_tests -e "GATE_PROGRAMS=" -w /src knottyyoga_build:latest bash /tools/app_gate.sh{filter_arg} --gtest_filter=ClockEdgeTest.*
 ```
 
 #### night-random-ui
