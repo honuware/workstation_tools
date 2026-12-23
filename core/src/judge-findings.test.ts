@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parseDoneWhen } from './criteria.ts';
 import type { Item } from './items.ts';
 import { workflowDir } from './paths.ts';
-import { runJudge } from './validator.ts';
+import { laterItemsText, laterPhaseItems, runJudge } from './validator.ts';
 
 let root = '';
 const saved: Record<string, string | undefined> = {};
@@ -77,5 +77,54 @@ describe("a judge's evidence", () => {
     const copy = path.join(run, 'evidence', 'workflow-Personas.md');
     expect(fs.readFileSync(copy, 'utf8')).toBe(fs.readFileSync(path.join(workflowDir(), 'Personas.md'), 'utf8'));
     expect(fs.existsSync(path.join(run, 'evidence', 'workflow-Design-rules.md'))).toBe(false);
+  });
+});
+
+describe('a phase split between repos (Helpdesk 3, 12/23)', () => {
+  const work = (name: string, repo: string, more: Record<string, unknown> = {}): Item =>
+    ({ name, path: '', text: '', props: { fileClass: 'Work item', doc: 'C:\\docs\\Plan.md', phase: 'Phase 3', repo: `[[${repo}]]`, status: 'queued', ...more } }) as unknown as Item;
+  const hw = work('Engine hw', 'server_components', { status: 'active' });
+  const app = work('App takes it', 'knottyyoga', { depends_on: ['[[Engine hw]]'] });
+  const names = (items: Item[]): string[] => items.map((i) => i.name);
+
+  it('leaves the rest to an unfinished item of the phase, in another repo, that is built after this one', () => {
+    expect(names(laterPhaseItems(hw, [hw, app]))).toEqual(['App takes it']);
+    expect(laterItemsText([app])).toBe('- **App takes it**, in knottyyoga');
+    const between = work('Between', 'other', { phase: 'Phase 2', depends_on: ['[[Engine hw]]'] });
+    expect(names(laterPhaseItems(hw, [hw, work('App takes it', 'knottyyoga', { depends_on: ['[[Between]]'] }), between]))).toEqual(['App takes it']);
+  });
+
+  it('leaves nothing to anyone else, so the last item of a phase meets all of it', () => {
+    expect(laterPhaseItems(app, [hw, app])).toEqual([]);
+    for (const more of [{ depends_on: [] }, { status: 'completed' }, { status: 'dropped' }, { phase: 'Phase 4' }, { doc: 'C:\\docs\\Other.md' }, { repo: '[[server_components]]' }]) {
+      expect(laterPhaseItems(hw, [hw, work('App takes it', 'knottyyoga', { depends_on: ['[[Engine hw]]'], ...more })]), JSON.stringify(more)).toEqual([]);
+    }
+  });
+
+  it("is in the judge's evidence, and C11 and the build's step 5a go by it", () => {
+    const vault = path.join(root, 'vault');
+    const note = (folder: string, name: string, repo: string, depends: string): string => {
+      const file = path.join(vault, folder, `${name}.md`);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, `---\nfileClass: Work item\nrepo: "[[${repo}]]"\ndoc: C:\\docs\\Plan.md\nphase: Phase 3\nstatus: queued\ndepends_on:${depends}\n---\n# ${name}\n`);
+      return file;
+    };
+    const file = note('Active', 'Engine hw', 'server_components', '');
+    note('Queued', 'App takes it', 'knottyyoga', '\n  - "[[Engine hw]]"');
+    const fake = path.join(root, 'fake-claude.mjs');
+    fs.writeFileSync(fake, "process.stdout.write('VERDICT: pass\\n');\n");
+    process.env.WST_CLAUDE = fake;
+    const prompt = path.join(workflowDir(), 'prompts', 'build.md');
+    const text = fs.readFileSync(prompt, 'utf8');
+    const c = parseDoneWhen(text).find((x) => x.id === 'C11')!;
+    const judged = (item: Item, run: string): string => {
+      fs.mkdirSync(run, { recursive: true });
+      expect(runJudge(c, { item, stage: 'build', closer: 'requestReview', promptFile: prompt, run, folder: '', values: {}, conditions: new Set() }, []).ok).toBe(true);
+      return path.join(run, 'evidence', 'phase-items.md');
+    };
+    expect(fs.readFileSync(judged({ ...hw, path: file }, path.join(root, 'run-hw')), 'utf8')).toContain('- **App takes it**, in knottyyoga');
+    expect(fs.existsSync(judged({ ...app, path: path.join(vault, 'Queued', 'App takes it.md') }, path.join(root, 'run-app')))).toBe(false);
+    expect(c.text).toContain('phase-items.md');
+    expect(text).toContain('{later_items}');
   });
 });

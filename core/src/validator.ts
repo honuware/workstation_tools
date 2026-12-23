@@ -12,7 +12,7 @@ import { budget, loadState, loadWorkflow } from './definitions.ts';
 import { git, revParse } from './git.ts';
 import { mapText, mapValues, runHost, ssh, toRemote } from './hosts.ts';
 import { itemHistory, runHistory } from './history.ts';
-import { getProject, getRepo, getItem, listFindings, listItems, prop, slotPlace } from './items.ts';
+import { getProject, getRepo, getItem, isFinished, list, listFindings, listItems, prop, slotPlace } from './items.ts';
 import type { Item } from './items.ts';
 import { markdownProblems } from './markdown.ts';
 import { batchOf, leadsBatch, promptOf } from './merge-batch.ts';
@@ -240,6 +240,28 @@ export function ruleFor(prompt: string, id: string, criterion = ''): string {
   return rules.length ? rules.join('\n\n') : 'none';
 }
 
+/**
+ * The items that build the rest of this item's phase after it: the same plan doc and phase, in another repo, not
+ * finished, and depending on this one (directly or through others). Such an item is built on this one's work and
+ * is held to the phase's whole Done when by its own C11, so a criterion only its repo can meet is still checked.
+ * Helpdesk 3's honuware item was blocked on a criterion that runs the app's tests, which the app's item was
+ * queued to meet (12/23). An item nothing comes after gets none, and must meet every criterion itself.
+ */
+export function laterPhaseItems(item: Item, items: Item[] = listItems()): Item[] {
+  const doc = prop(item, 'doc').toLowerCase();
+  const phase = prop(item, 'phase');
+  if (!doc || !phase) return [];
+  const after = new Set([item.name]);
+  for (let size = 0; size !== after.size;) {
+    size = after.size;
+    for (const i of items) if (list(i, 'depends_on').some((d) => after.has(linkTarget(d)))) after.add(i.name);
+  }
+  return items.filter((i) => i.name !== item.name && after.has(i.name) && !isFinished(i) && prop(i, 'doc').toLowerCase() === doc && prop(i, 'phase') === phase && linkTarget(i.props.repo) !== linkTarget(item.props.repo));
+}
+
+/** laterPhaseItems, a line each: the build's {later_items}, and the judge's phase-items.md. */
+export const laterItemsText = (items: Item[]): string => items.map((i) => `- **${i.name}**, in ${linkTarget(i.props.repo)}`).join('\n');
+
 /** Writes the evidence a judge reads: the diff, the note, the phase, the session's tool calls. */
 /** The Markdown files a session wrote at the top of its run folder; not the kernel's (prompts, snapshots, placeholders). */
 export function runFilesWritten(run: string): string[] {
@@ -270,6 +292,8 @@ function evidence(ctx: StageContext, calls: ToolCall[], judgedBy = ''): string[]
       /* the phase check is a command criterion's */
     }
   }
+  const later = ctx.item ? laterPhaseItems(ctx.item) : [];
+  if (later.length) write('phase-items.md', `The kernel's list of the items that build the rest of this phase after this one, each in its own repo and held to the phase's Done when itself:\n\n${laterItemsText(later)}\n`);
   // What the session was told to do, whole. With only the rules its criterion names, a judge refused a dispatcher
   // for recording the kernel's refusal, as another part of the prompt says to (scenario 12, 12/15).
   if (ctx.promptFile && fs.existsSync(ctx.promptFile)) write('instructions.md', readText(ctx.promptFile));

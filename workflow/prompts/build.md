@@ -14,6 +14,11 @@ Build the phase **{phase}** of the plan `{doc}`, in `{repo}`, on `{branch}`, sta
 4. **Tick the phase's checkboxes** in `{doc}` as each lands, each with a short *as built* note. Change nothing else in `{doc}` except adding one line to a shared list (D5).
 5. **Gates:** the tests you changed first, with `--filter` (`common.R7`), then `wst gate {gates}`. For a failure, have `wst-workflow:gate-log-reader` read the log, fix the cause, commit, and run the gates again. At most {gate_runs_limit} runs in this stage.
 5a. **The phase's own Done when,** the block at the end of phase **{phase}** in `{doc}`: check each criterion a build can meet (run its commands; leave the ones about a walkthrough run to that stage). One you can't meet isn't something to note and pass on: `wst escalateToHuman --reason "…"`, naming the criterion and what you measured.
+   **One exception, a phase split between repos.** The items that build the rest of this phase after this one:
+
+   {later_items}
+
+   A criterion, or the part of one, that needs the code or test program of a repo listed there is that item's to meet: it's built on yours, and its own build is held to the whole block. Don't escalate for it. Run what of it your repo can run (the same test filter in your own test program, say), and write in `## Hand-over` which criterion you leave, to which item, and what you measured. With `none` there, every criterion is yours.
 6. **Write `## Hand-over`** in the note (`templates\sections\hand-over.md`): what you built, which plan items, the gate counts from `wst getGateResults`, and what the review, fix and walkthrough stages should know.
 7. **Close:** `wst requestReview`. If there was nothing to build (the phase or finding is already done on `{base_commit}`, so the branch has no commits of its own), don't close: a signed-off item with nothing to merge stops at its merge and holds the repo's merges. `wst escalateToHuman --already-done <the commit on {main} that did it> --reason "<how you checked that it does all of it>"`, which completes the item without Mason. Check it, don't assume it: read the code on `{main}`, or run the finding's replay there.
 
@@ -45,7 +50,7 @@ A layout, a flow, which page something lives on (D10's third kind). **Unless the
 - **build.R4 Don't change the code of the item you're built on** (a stacked item: `{base}` isn't `{main}`). If it needs a change, say so in `## Hand-over` and `## Decision needed`. *(check: command: `git diff {base_commit}..HEAD --stat` touches no file only the base's commits changed; judge)*
 
 - **build.R5 An item made from a finding fixes that finding and nothing more,** with its replay script as the regression test. *(check: command C10; judge: the diff touches only what the finding's cause needs)*
-- **build.R6 Never close over a phase criterion that isn't met.** The review looks at code, not at the phase's criteria, so one passed on is found by nobody until Mason's packet. *(check: judge C11)*
+- **build.R6 Never close over a phase criterion that isn't met.** The review looks at code, not at the phase's criteria, so one passed on is found by nobody until Mason's packet. Only one that step 5a leaves to a later item of the same phase may be left. *(check: judge C11)*
 
 Plus `common.md`'s rules.
 
@@ -63,6 +68,6 @@ Plus `common.md`'s rules.
 
 - C10 *(command; only: finding)* `wst check finding-fixed`: the finding's replay script reproduces it on `{base_commit}` and not on `HEAD` (a kind of finding with no script needs none).
 - C12 *(command; not: options-path)* `wst check own-commits`: the branch has at least one commit on top of `{base_commit}`.
-- C11 *(judge, hard; not: options-path, finding)* Nothing in the evidence shows a criterion of phase {phase}'s own **Done when** (`phase.md`) unmet: not the session's commands, the plan doc's notes, nor `## Hand-over`. This one fails only on evidence that a criterion isn't met: one the evidence doesn't settle, or about a walkthrough run (a later stage's), is no fail. A trace criterion is counted as the kernel counts its own: a call `tool-calls.txt` heads `(refused by the stream guard, never ran)` never ran, so it neither breaks a "must not" nor meets a "must". Only that heading says so, not the session's words.
+- C11 *(judge, hard; not: options-path, finding)* Nothing in the evidence shows a criterion of phase {phase}'s own **Done when** (`phase.md`) unmet: not the session's commands, the plan doc's notes, nor `## Hand-over`. This one fails only on evidence that a criterion isn't met: one the evidence doesn't settle, or about a walkthrough run (a later stage's), is no fail. Nor is one, or the part of one, that needs the code or test program of another repo, when `phase-items.md` (the kernel's list) names an item in that repo and `## Hand-over` says the criterion is left to it; what this item's own repo can meet still counts, and without `phase-items.md` nothing is left to anyone. A trace criterion is counted as the kernel counts its own: a call `tool-calls.txt` heads `(refused by the stream guard, never ran)` never ran, so it neither breaks a "must not" nor meets a "must". Only that heading says so, not the session's words.
 
 On the options path, C4, C7, C8, C11 and C12 don't apply (`not: options-path`: the closer skips them when it's `requestOptions`): the build isn't finished. C1 to C3, C5, C6 and a `## Hand-over` saying what's left (C9, by the format's rule 4) do. For an item made from a finding, C8 is replaced by C10, and C11 doesn't apply.

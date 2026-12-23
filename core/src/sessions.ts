@@ -29,7 +29,7 @@ import { refreshSpent } from './remote.ts';
 import { pullUp, pushSessionFiles } from './sync.ts';
 import { recordUsageLimit, sessionEnded } from './state.ts';
 import { afterDispatch } from './tick.ts';
-import { placeholderValues } from './validator.ts';
+import { laterItemsText, laterPhaseItems, placeholderValues } from './validator.ts';
 import { asList, getSection, linkTarget, ownerAlive, phaseSection, readNote, readText, selfStarted, withLock } from './vault.ts';
 
 // ---------------------------------------------------------------- the prompt
@@ -66,6 +66,7 @@ export function promptValues(item: Item | null, run: string, extra: Record<strin
       const baseItem = base && base !== repo.main ? listItems().find((i) => prop(i, 'branch') === base) : undefined;
       v.stack_line = baseItem ? `, which is **${baseItem.name}**'s branch: it isn't merged yet, so build on it as it is` : '';
     }
+    v.later_items = laterItemsText(laterPhaseItems(item)) || 'none';
     const doc = prop(item, 'doc');
     const phase = prop(item, 'phase');
     if (doc && phase && fs.existsSync(doc)) {

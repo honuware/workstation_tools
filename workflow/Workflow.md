@@ -539,6 +539,7 @@ What `sessions` fills into a prompt. A placeholder with no value is an error, so
 | `{gates}` | the repo note's group (`gates`), or "none: its own tests" |
 | `{gate_runs_limit}` | the `gate_runs` budget (**Budgets**), so a prompt never names a limit of its own |
 | `{stack_line}` | the build stage: empty when `{base}` is `{main}`; otherwise ", which is **{base item}**'s branch: it isn't merged yet, so build on it as it is" |
+| `{later_items}` | the build stage: the items that build the rest of the same phase in another repo after this one (same `doc` and `phase`, not finished, depending on this item), a line each, or `none` |
 | `{migrations}` | the repo note's `migrations` file (`none: the repo has no migrations` when it names none) |
 | `{database}`, `{server_port}`, `{ng_serve_port}` | the slot's walkthrough database and ports (**Slots and ports**) |
 | `{server_program}`, `{database_helper}`, `{scheduler_program}`, `{ui_folder}` | the repo note's |
