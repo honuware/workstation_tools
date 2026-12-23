@@ -10,7 +10,7 @@ import { parseArgs, Refusal, today, writeItem, writeNoteBody } from './kernel.ts
 import { stopHook } from './hooks.ts';
 import { loadWorkflow } from './definitions.ts';
 import { buildPrompt } from './sessions.ts';
-import { checkTurn, clearPutBack, claim, dispatchAgent, escalateToHuman, freeSlotsFor, getGateResults, machineStatus, makeSlot, nextTime, planStage, recordDecision, settleLineEndings, sessionEnded } from './state.ts';
+import { checkTurn, clearPutBack, claim, dispatchAgent, escalateToHuman, freeSlotsFor, getGateResults, machineStatus, makeSlot, nextTime, planStage, recordDecision, settleLineEndings, sessionEnded, waitsToBeBuiltOn } from './state.ts';
 import { blockNotice, folderFor, tickFingerprint } from './tick.ts';
 import { onlyReads, ownershipProblems, phasesBuiltMeanwhile, stageContext, stageMarkdown, validate } from './validator.ts';
 import { createTask, madeTonight, nightOf, recordFinding, routeOf, withdrawFinding } from './tasks.ts';
@@ -103,6 +103,27 @@ describe('createTask', () => {
     } finally {
       delete process.env.WST_WORKFLOW_DIR;
     }
+  });
+
+  it("gives items their library half: the plan kept in Started, and each waits for it (12/23, honuware's email change)", () => {
+    const plan = path.join(w.root, 'plan.md');
+    fs.writeFileSync(plan, '# Limit it\n\n## Phase 1 — Limit it\n\nCount them.\n\n**Done when**\n- C1 *(judge)* It is limited.\n');
+    const one = task('Beta 1');
+    const two = task('Beta 2', '--depends-on', one);
+    const make = (...a: string[]): string => withLock(() => createTask(args('--name', 'Beta hw', '--repo', 'app', '--plan-file', plan, ...a)));
+    expect(() => make('--needed-by', 'Nobody')).toThrow(/isn't a work item/);
+    expect(() => make('--needed-by', one, '--depends-on', two)).toThrow(/make a loop/);
+    withLock(() => writeItem(item(one), { status: 'active', stage: 'review', stage_state: 'pending' }));
+    expect(() => make('--needed-by', one)).toThrow(/only one not built yet can/);
+    withLock(() => writeItem(item(one), { status: 'blocked', stage: 'build', stage_state: 'pending' }));
+    const doc = path.join(w.vault, 'Started', 'Beta hw plan.md');
+    expect(fs.existsSync(doc)).toBe(false);
+    make('--needed-by', `${one},${two}`);
+    expect(item('Beta hw').props).toMatchObject({ doc, phase: '1', status: 'queued' });
+    expect(readNote(doc).props).toMatchObject({ fileClass: 'Filed issue', work_item: '[[Beta hw]]' });
+    expect(fs.readFileSync(doc, 'utf8')).toContain('Count them.');
+    expect(list(item(one), 'depends_on').map(linkTarget)).toEqual(['Beta hw']);
+    expect(list(item(two), 'depends_on').map(linkTarget)).toEqual([one, 'Beta hw']);
   });
 
   it("writes triage's --note under the plan line", () => {
@@ -1265,6 +1286,12 @@ describe('findings (C6)', () => {
     set(half, { status: 'for-you', stage: 'fix', stage_state: 'done', skipped_checks: ['breakit', 'walkthrough', 'design'] });
     expect(folderFor(item(half))).toBe('Active');
     expect(blockNotice({ at: '', item: half, key: 'noWebsite:run', text: '' }, new Date())).toBe('later');
+    // An app item made from a finding waits for the half's merge (its replay must still fail on its base), so the half comes alone.
+    set(app, { finding: '[[A finding]]' });
+    expect(() => dispatchAgent(args(app, '--no-start'))).toThrow(/waits for Beta 1 hw, in server_components, to merge: it fixes a finding/);
+    expect(waitsToBeBuiltOn(item(app), listItems())).toBe(true);
+    expect(folderFor(item(half))).toBe('For you');
+    set(app, { finding: '' });
     dispatchAgent(args(app, '--no-start'));
     expect(item(app).props).toMatchObject({ stage: 'build', honuware_branch: 'claude/hw/beta-1-hw', base: 'master' });
     const folder = slotPlace(getRepo('server_components'), prop(item(app), 'slot')).folder;

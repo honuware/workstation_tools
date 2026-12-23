@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { isDoneWhenLine } from './criteria.ts';
 import { checkWrite, loadState, loadWorkflow } from './definitions.ts';
 import { gitOut } from './git.ts';
-import { blocksFingerprint, findingCounts, findingsDir, getFinding, getItem, getProject, getRepo, list, listFindings, listItems, prop, readStatus, writeStatus } from './items.ts';
+import { blocksFingerprint, FINISHED, findingCounts, findingsDir, getFinding, getItem, getProject, getRepo, list, listFindings, listItems, prop, readStatus, writeStatus } from './items.ts';
 import type { Item, Repo } from './items.ts';
 import { flag, flags, itemName, Refusal, tell, writeItem, writeNoteBody, ctx, appendJsonl, runFolder } from './kernel.ts';
 import type { Args } from './kernel.ts';
@@ -42,11 +42,12 @@ export function obsidianLink(file: string): string {
   }
 }
 
-/** Refuses a dependency that's missing or would make a loop. */
-function checkDependencies(name: string, dependsOn: string[], items: Item[]): void {
+/** Refuses a dependency that's missing or would make a loop; `neededBy` are the items that will depend on this one. */
+function checkDependencies(name: string, dependsOn: string[], items: Item[], neededBy: string[] = []): void {
   const graph = new Map(items.map((i) => [i.name, asList(i.props.depends_on).map(linkTarget)]));
   for (const d of dependsOn) if (!graph.has(d)) throw new Refusal(`The dependency '${d}' isn't a work item.`);
   graph.set(name, dependsOn);
+  for (const n of neededBy) graph.set(n, [...(graph.get(n) ?? []), name]);
   const visiting = new Set<string>();
   const done = new Set<string>();
   const walk = (n: string, trail: string[]): void => {
@@ -76,9 +77,16 @@ function fillTemplate(values: Record<string, string>): string {
   return template.replace(/\{\{([a-z_]+)\}\}/g, (_, k: string) => values[k] ?? '');
 }
 
-const CREATE_TASK_FLAGS = new Set(['name', 'project', 'repo', 'doc', 'phase', 'depends-on', 'hot-files', 'append-only', 'priority', 'touches', 'needs-migration', 'walkthrough', 'finding', 'kind', 'persona', 'start-data', 'note', 'because', 'size']);
+const CREATE_TASK_FLAGS = new Set(['name', 'project', 'repo', 'doc', 'phase', 'depends-on', 'hot-files', 'append-only', 'priority', 'touches', 'needs-migration', 'walkthrough', 'finding', 'kind', 'persona', 'start-data', 'note', 'because', 'size', 'plan-file', 'needed-by']);
 
-/** createTask: makes a work item note in Queued\ from the template, and returns its name. */
+/**
+ * createTask: makes a work item note in Queued\ from the template, and returns its name.
+ *
+ * `--plan-file` instead of `--doc`: the plan is that file, kept as a note in Started\. `--needed-by "<item>"`: that
+ * item, not built yet, depends on the new one. Together they give an item its library half once its build finds the fix
+ * belongs there: on 12/23 two findings about honuware's email change were filed in knottyyoga, whose builds may not
+ * change honuware, and nothing could hand them over.
+ */
 export function createTask(args: Args): string {
   // A misspelt flag (`--hot-file`) would otherwise make an item without what it asked for (Phase 9 found the planner's prompt doing it).
   const unknown = Object.keys(args).filter((k) => k !== '_' && !CREATE_TASK_FLAGS.has(k));
@@ -112,12 +120,17 @@ export function createTask(args: Args): string {
   if (NAME_BAD.test(name)) throw new Refusal(`A work item's name can't have any of \\ / : * ? " < > |: '${name}'.`);
   if (items.some((i) => i.name === name)) throw new Refusal(`There's already a work item called '${name}'.`);
 
-  const doc = flag(args, 'doc');
-  const phase = flag(args, 'phase');
+  const planFile = flag(args, 'plan-file');
+  if (planFile && (flag(args, 'doc') || finding || kind)) throw new Refusal('--plan-file is the plan: it goes with none of --doc, --finding and --kind.');
+  if (planFile && !fs.existsSync(planFile)) throw new Refusal(`--plan-file ${planFile} doesn't exist.`);
+  const doc = planFile ? path.join(workVault(), 'Started', `${name} plan.md`) : flag(args, 'doc');
+  if (planFile && fs.existsSync(doc)) throw new Refusal(`${doc} exists already.`);
+  const phase = flag(args, 'phase') || (planFile ? '1' : '');
   if (!finding && kind !== 'explore') {
     if (!doc || !phase) throw new Refusal('createTask needs --doc and --phase (or --finding).');
-    if (!fs.existsSync(doc)) throw new Refusal(`The plan doc ${doc} doesn't exist.`);
-    const lines = readText(doc).split(/\r?\n/);
+    const plan = planFile || doc;
+    if (!fs.existsSync(plan)) throw new Refusal(`The plan doc ${plan} doesn't exist.`);
+    const lines = readText(plan).split(/\r?\n/);
     let section;
     try {
       section = phaseSection(lines, phase);
@@ -133,7 +146,15 @@ export function createTask(args: Args): string {
   // A break-it finding is in its item's unmerged branch: the fix is built on that, not on a main branch without the code.
   const foundIn = finding && prop(finding, 'source') === 'breakit' ? items.find((i) => i.name === linkTarget(finding.props.related_item)) : undefined;
   if (foundIn && !['completed', 'dropped'].includes(prop(foundIn, 'status')) && !dependsOn.includes(foundIn.name)) dependsOn.push(foundIn.name);
-  checkDependencies(name, dependsOn, items);
+  const neededBy = flags(args, 'needed-by').map(linkTarget).map((n) => {
+    const by = items.find((i) => i.name === n);
+    if (!by) throw new Refusal(`--needed-by ${n} isn't a work item.`);
+    if (FINISHED.has(prop(by, 'status')) || !['', 'build'].includes(prop(by, 'stage')) || prop(by, 'stage_state') === 'running') {
+      throw new Refusal(`${n} can't wait for a new item: it's ${prop(by, 'status')}, at ${prop(by, 'stage') || 'no stage'} (${prop(by, 'stage_state') || 'not started'}), and only one not built yet can.`);
+    }
+    return by;
+  });
+  checkDependencies(name, dependsOn, items, neededBy.map((i) => i.name));
   const hot = flags(args, 'hot-files');
   const appendOnly = flags(args, 'append-only');
   for (const a of appendOnly) if (!hot.includes(a)) throw new Refusal(`--append-only names ${a}, which isn't in --hot-files.`);
@@ -199,7 +220,13 @@ export function createTask(args: Args): string {
   }
   checkWrite(loadState().item, values, 'createTask', ctx().stages, ['Mason']);
   const file = path.join(workVault(), 'Queued', `${name}.md`);
+  // A started filed note, as one Mason marked ready is: it goes to Completed\ with its item (filed.ts).
+  if (planFile) {
+    fs.mkdirSync(path.dirname(doc), { recursive: true });
+    writeText(doc, setProperties(readText(planFile), { fileClass: 'Filed issue', ready: true, repo: `[[${repo.name}]]`, filed_on: displayTime().split(' ')[0], work_item: `[[${name}]]` }));
+  }
   writeText(file, setProperties(text, values));
+  for (const by of neededBy) writeItem(by, { depends_on: [...list(by, 'depends_on'), `[[${name}]]`] }, 'createTask');
 
   if (finding) {
     writeFinding(finding, { work_item: `[[${name}]]`, status: 'queued', decision: 'new work item', triaged_date: displayTime().split(' ')[0] }, `made [[${name}]]`, flag(args, 'because'));

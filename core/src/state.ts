@@ -259,9 +259,11 @@ function checkMayStart(item: Item, repo: Repo): void {
 /**
  * An item made from a finding, not yet built, waits until what it depends on in its repo has merged: the finding is
  * usually in that item's own new code, which one stacked on it may not change (build.R4), and it can't merge sooner
- * anyway (12/22: the 404 for person ids stopped at a decision for Mason on Helpdesk U's branch).
+ * anyway (12/22: the 404 for person ids stopped at a decision for Mason on Helpdesk U's branch). A library item it
+ * depends on has to merge too: the item is proved by the replay failing on its base and passing on HEAD, and built on
+ * the library's branch both have the fix; once merged, only HEAD's pin does (12/23, the email-change limits).
  */
-const waitsForMerge = (i: Item, dep: Item): boolean => !!prop(i, 'finding') && ['', 'build'].includes(prop(i, 'stage')) && prop(dep, 'status') !== 'completed';
+export const waitsForMerge = (i: Item, dep: Item): boolean => !!prop(i, 'finding') && ['', 'build'].includes(prop(i, 'stage')) && prop(dep, 'status') !== 'completed';
 
 /** Whether something the item depends on isn't built yet, so it can't start whatever slot is free. */
 export const waitsToBeBuiltOn = (i: Item, items: Item[]): boolean => list(i, 'depends_on').map(linkTarget).some((d) => {
@@ -269,7 +271,7 @@ export const waitsToBeBuiltOn = (i: Item, items: Item[]): boolean => list(i, 'de
   if (!dep || prop(dep, 'status') === 'completed') return false;
   const depRepo = linkTarget(dep.props.repo);
   if (depRepo === linkTarget(i.props.repo)) return !isBuilt(dep) || waitsForMerge(i, dep);
-  return depRepo !== CO_DEV_REPO || prop(dep, 'status') !== 'for-you' || !prop(dep, 'branch');
+  return depRepo !== CO_DEV_REPO || prop(dep, 'status') !== 'for-you' || !prop(dep, 'branch') || waitsForMerge(i, dep);
 });
 
 /**
@@ -694,6 +696,7 @@ export function dispatchAgent(args: Args): string[] {
       if (depRepo !== linkTarget(item.props.repo) && prop(dep, 'status') !== 'completed') {
         if (depRepo !== CO_DEV_REPO) throw new Refusal(`${item.name} waits for ${d} to merge: it's in ${depRepo}, and ${item.name} builds on its merged version.`);
         if (prop(dep, 'status') !== 'for-you' || !prop(dep, 'branch')) throw new Refusal(`${item.name} waits for ${d}, in ${depRepo}, to be built and reviewed.`);
+        if (waitsForMerge(item, dep)) throw new Refusal(`${item.name} waits for ${d}, in ${depRepo}, to merge: it fixes a finding, and its proof needs the finding still there on its base.`);
         if (library) throw new Refusal(`${item.name} waits for all but one of the ${depRepo} items it builds on to merge: they come to Mason on their own, and it builds on one library branch.`);
         library = prop(dep, 'branch');
       }

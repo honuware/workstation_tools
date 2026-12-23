@@ -35,7 +35,7 @@ import type { SafetyHold } from './safetygate.ts';
 import { fileIssues } from './filed.ts';
 import { carryStrayBranches } from './carry.ts';
 import { replayingIn } from './replays.ts';
-import { cantUseSlotSoon, clearPutBack, CO_DEV_REPO, dispatchAgent, machineStatus, mergeSlot, sessionEnded, couldUseSlot, freeSlotsFor, hotClaims, listTasksJson, waitsToBeBuiltOn } from './state.ts';
+import { cantUseSlotSoon, clearPutBack, CO_DEV_REPO, dispatchAgent, machineStatus, mergeSlot, sessionEnded, couldUseSlot, freeSlotsFor, hotClaims, listTasksJson, waitsForMerge, waitsToBeBuiltOn } from './state.ts';
 import { createTask } from './tasks.ts';
 import { asBool, asList, asString, getSection, linkTarget, ownerAlive, readNote, readText, selfStarted, withLock, writeText } from './vault.ts';
 
@@ -170,13 +170,14 @@ const localDay = (s: string): Date => new Date(/^\d{4}-\d{2}-\d{2}$/.test(s) ? `
  * come together, with the app half's recording (12/16: VAMP 2's library came alone, and looked like no work at all).
  * An app item with two or more library halves still to merge can't be built until all but one have: it isn't waited
  * for, or he'd never see the halves and it would never start (12/22: five security fixes and one app item). Nor is one
- * that builds on a library's merged version alone, any but CO_DEV_REPO's (12/23: Video W2, in the UI library).
+ * that builds on a library's merged version alone, any but CO_DEV_REPO's (12/23: Video W2, in the UI library), or one
+ * made from a finding that isn't built yet (`waitsForMerge`): each would wait for the other for good.
  */
 export function waitsForItsApp(item: Item, all?: Item[]): boolean {
   if (prop(item, 'status') !== 'for-you' || !list(item, 'skipped_checks').includes('walkthrough') || asBool(item.props.signed_off)) return false;
   // Listed only for an item this can be true of: folderFor asks it of every note in the vault.
   const items = all ?? listItems();
-  const users = items.filter((i) => !FINISHED.has(prop(i, 'status')) && linkTarget(i.props.repo) !== linkTarget(item.props.repo) && list(i, 'depends_on').map(linkTarget).includes(item.name));
+  const users = items.filter((i) => !FINISHED.has(prop(i, 'status')) && linkTarget(i.props.repo) !== linkTarget(item.props.repo) && list(i, 'depends_on').map(linkTarget).includes(item.name) && !waitsForMerge(i, item));
   const unmergedHalves = (i: Item): number => list(i, 'depends_on').map(linkTarget)
     .filter((d) => items.some((x) => x.name === d && !FINISHED.has(prop(x, 'status')) && linkTarget(x.props.repo) === linkTarget(item.props.repo))).length;
   const canStart = (i: Item): boolean => linkTarget(item.props.repo) === CO_DEV_REPO && unmergedHalves(i) < 2;
