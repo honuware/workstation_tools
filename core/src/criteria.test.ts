@@ -64,6 +64,13 @@ describe("the judge's tool-calls.txt", () => {
     for (const r of ['R4 What each item needs', 'R6 Priority', 'R7 Filling']) expect(ruleFor(dispatcher, 'C4', c4.text)).toContain(`dispatcher.${r}`);
   });
 
+  it('tells every stage that a nearly spent session goes on, as a new one takes over, and only a criterion it can\'t meet is escalated (Video W11 on 12/23)', () => {
+    const common = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', 'common.md'), 'utf8');
+    const rule = common.split('\n').find((l) => l.startsWith('- **common.R14 '))!;
+    expect(rule).toMatch(/nearly out of turns or money isn't a reason to escalate[^*]*a new session then carries on from there/);
+    expect(rule).toMatch(/can't meet a criterion[^*]*don't loop[^*]*`wst escalateToHuman --reason/);
+  });
+
   it("gives the CI judge the rule for a manual job nobody started (VAMP 3's image:builder on 12/17)", () => {
     const ci = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', 'ci.md'), 'utf8');
     const c2 = parseDoneWhen(ci).find((c) => c.id === 'C2')!;
