@@ -208,6 +208,16 @@ describe('when a checkup starts', () => {
     expect(checkupsTurn(getItem('A'), later(0.6))).toBe(false);
   });
 
+  it('keeps one that waits for the main session out of For you, for six hours (12/23, Helpdesk 7)', () => {
+    const iso = (d: Date): string => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
+    const where = (hours: number): string[] => [folderFor(getItem('A'), later(hours)), blockNotice({ at: '', item: 'A', key: 'escalateBlocked:run', text: '' }, later(hours))];
+    blocked('A', "C3 isn't met. Needed: the main session's live run 3", { branch: 'claude/ky/a', session_started: iso(AT) });
+    expect(where(1)).toEqual(['Active', 'later']);
+    expect(where(7)).toEqual(['For you', 'now']);
+    blocked('A', 'C3 refused', { branch: 'claude/ky/a', session_started: iso(AT) });
+    expect(where(1)).toEqual(['For you', 'now']);
+  });
+
   it('looks once more at what an interrupted checkup never finished, and only once more', () => {
     blocked('A', 'C3 refused');
     const run = inCheckup();

@@ -101,6 +101,18 @@ export function checkupsTurn(item: Item, at: Date = now()): boolean {
   return !!state.run && !!state.keys?.includes(key) && sessionState(state.run, at).state === 'alive';
 }
 
+/** How long after its session started a blocked item may wait for the main session before it's Mason's. */
+const MAIN_SESSION_MS = 6 * 3600_000;
+
+/**
+ * A blocked item whose reason asks for the main session (the Claude session Mason talks to), not for him: Helpdesk 7's
+ * live evals. He found it in `For you` three times on 12/23 with nothing to do. After six hours it's his, as nobody came.
+ */
+export function waitsForMainSession(item: Item, at: Date = now()): boolean {
+  if (prop(item, 'status') !== 'blocked' || !/\bmain session\b/i.test(prop(item, 'blocked_reason'))) return false;
+  return at.getTime() - new Date(prop(item, 'session_started')).getTime() < MAIN_SESSION_MS;
+}
+
 /** The trouble nobody is on, now. Each has a key, so the same trouble isn't looked at as if it were new. */
 export function troubles(at: Date = now()): Trouble[] {
   const items = listItems();
