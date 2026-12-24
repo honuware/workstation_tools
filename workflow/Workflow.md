@@ -483,7 +483,7 @@ Since 12/21/2026 (OQ-44): an item's stages may run on a cloud machine when every
 
 **They lend their CPUs to this machine's slots** (the **Budgets** row `local_gates_on_hosts`; `lend.ts`): a Linux gate of slots `a` to `e` runs on a host, in a checkout of that slot's own there (`~/wt/ky/a`) with its own build volumes, so it takes no cloud slot, and the next one builds warm: each letter goes to the same host while that one answers. The worktree goes as it stands, uncommitted changes included, and the result is recorded here as always. A stopped host isn't started for it. When no host answers, the cap is reached, or the host is lost during the gate, the gate runs in this machine's queue. Replays, Windows gates and night checks stay here.
 
-An item keeps its slot until `For you` (**Priority**). The merge always runs here, in the merges' slot.
+An item keeps its slot until `For you` (**Priority**). The merge always runs here, in the merges' slot. Where a repo has cloud slots and three or more here, the last free one here is kept for a merge too (Mason, 12/24): nothing else starts in it.
 
 **The map.** Each folder here has its place on the host: the vault's parent is `<root>/Obsidian`, the state folder `<root>/wst-state`, `wt` is `<root>/wt`, and `workstation_tools` is `<root>/workstation_tools`. Prompts, arguments, `stream.json` and gate scripts are filled with the host's paths (`{tools}` among them); what comes back is mapped again.
 

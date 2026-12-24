@@ -209,6 +209,19 @@ export function cloudSlotRefusal(host: Host, coDev: boolean, stage: string, host
 }
 
 /**
+ * This machine's slots an item may take: the free ones, less the last, which is kept for a merge, as merges run only
+ * here. On 12/24 three low priority fixes and a build took all four while cloud slots were starting up, and a page
+ * Mason had just signed off couldn't merge. Only where the repo has cloud slots to use instead, and three or more here.
+ */
+function localSlotsFor(item: Item, repo: Repo, items: Item[], stage: string, hosts: Host[]): string[] {
+  const letters = 'abcdefghij'.slice(0, Math.max(repo.slots, 1)).split('');
+  if (stage === 'merge' || prop(item, 'status') === 'for-you' || letters.length < 3 || !cloudLetters(repo, hosts).length) return letters;
+  const own = letters.filter((l) => holds(item).includes(`slot:${l}`));
+  const free = letters.filter((l) => !own.includes(l) && !holdersOf(`slot:${l}`, item.name, items).length);
+  return letters.filter((l) => l !== free[free.length - 1]);
+}
+
+/**
  * The slot: the item's own if it has one (it keeps it for all its stages), else a free one of this machine's, then a
  * free cloud slot of the repo's (a host's `slots`), which takes it only when cloudSlotRefusal allows (a host with
  * `use: first` is tried before this machine's). Why each cloud slot was passed over goes in the refusal.
@@ -221,6 +234,7 @@ function chooseSlot(item: Item, repo: Repo, requested: string, items: Item[], st
   const first = cloud.filter((c) => c.host.use === 'first').map((c) => c.letter);
   const later = cloud.filter((c) => c.host.use !== 'first').map((c) => c.letter);
   const all = [...first, ...letters, ...later];
+  const here = localSlotsFor(item, repo, items, stage, hosts);
   const own = holds(item).find((c) => c.startsWith('slot:'))?.slice(5);
   const candidates = requested ? [requested] : own && all.includes(own) ? [own, ...all.filter((l) => l !== own)] : all;
   const passed: string[] = [];
@@ -229,6 +243,10 @@ function chooseSlot(item: Item, repo: Repo, requested: string, items: Item[], st
     const taken = holdersOf(`slot:${slot}`, item.name, items);
     if (taken.length) {
       if (requested) throw new Refusal(`Slot ${slot} is taken by ${taken[0].name}.`);
+      continue;
+    }
+    if (!requested && letters.includes(slot) && !here.includes(slot)) {
+      passed.push(`${slot} is kept for a merge`);
       continue;
     }
     // A replay checks its commit out there and gives it a blank database, under whoever works in it (12/22, slot f).
@@ -309,7 +327,7 @@ export function cantUseSlotSoon(i: Item, items: Item[], at: Date): boolean {
 /** The slots an item could start in now: its repo's on this machine, then its cloud slots (a co-dev item's, on hosts with one for the library too), less any another item holds. */
 export function freeSlotsFor(item: Item, items: Item[], hosts = loadHosts()): string[] {
   const repo = getRepo(linkTarget(item.props.repo));
-  const local = 'abcdefghij'.slice(0, Math.max(repo.slots, 1)).split('');
+  const local = localSlotsFor(item, repo, items, prop(item, 'stage'), hosts);
   const codev = !!prop(item, 'honuware_branch');
   const cloud = hosts.filter((h) => !cloudSlotRefusal(h, codev, prop(item, 'stage'), hosts) && !notStartedLately(h)).flatMap((h) => h.slots.get(repo.name) ?? []);
   return [...local, ...cloud].filter((l) => !holdersOf(`slot:${l}`, item.name, items).length && (holds(item).includes(`slot:${l}`) || !replayingInSlot(l)));

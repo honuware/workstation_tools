@@ -57,6 +57,25 @@ describe('choosing a cloud slot (design 4.3.1)', () => {
     expect(prop(getItem('Second'), 'slot')).toBe('f');
   });
 
+  it("keeps this machine's last free slot for a merge where there are three or more (12/24: four builds had them, and a signed-off page couldn't merge)", () => {
+    const repo = path.join(w.vault, 'Repos', 'app.md');
+    fs.writeFileSync(repo, fs.readFileSync(repo, 'utf8').replace(/^slots:.*$/m, 'slots: 3'));
+    busy('Busy A', 'a');
+    busy('Busy B', 'b');
+    writeItemNote(w, 'Next', {});
+    expect(freeSlotsFor(getItem('Next'), listItems())).toEqual(['f']);
+    expect(dispatch('Next').join('\n')).toMatch(/in slot f /);
+    writeItemNote(w, 'After', {});
+    expect(() => dispatch('After')).toThrow(/c is kept for a merge/);
+    // One that has the slot already keeps it, and what's signed off may take the last.
+    busy('Holder', 'c');
+    writeItem(getItem('Holder'), { stage_state: 'pending' });
+    expect(freeSlotsFor(getItem('Holder'), listItems())).toEqual(['c']);
+    writeItem(getItem('Holder'), { status: 'completed', slot: '', holds: [] });
+    writeItemNote(w, 'Signed off', { status: 'for-you', stage: 'design', stage_state: 'done', signed_off: true });
+    expect(freeSlotsFor(getItem('Signed off'), listItems())).toEqual(['c']);
+  });
+
   it("fills a host's second slot once its first is taken, whatever its letter (12/22: state.md stopped at m, and nothing could start in o)", () => {
     hostProps({ slots: 'app=f t' });
     busy('Busy A', 'a');
