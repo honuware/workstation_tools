@@ -2,21 +2,53 @@
 // the judge's history.txt.
 import fs from 'node:fs';
 import path from 'node:path';
-import { itemSlug } from './items.ts';
+import { git } from './git.ts';
+import { getItem, getRepo, itemSlug, prop } from './items.ts';
 import { runsDir } from './paths.ts';
-import { readText } from './vault.ts';
+import { linkTarget, readText } from './vault.ts';
 
 const READS = new Set(['check', 'getTaskStatus', 'getGateResults', 'listTasks', '--help', '(session start)']);
+
+/** Stages whose HEAD moves over commits that aren't theirs: a rebase's, the other branches of a merge. */
+const MOVES_OVER = /-(restack|merge)-\d+$/;
+
+/**
+ * The commits a finished run made, a line each: from where it started (start.json) to where it ended (end.json).
+ * No wst command says who made a fix. A judge that saw only the break-it stage record a bug called the walkthrough's
+ * own fix of it invented, and held a tested merge of ten items (12/23). What the item's base holds is not its own: a
+ * first build starts from wherever its slot was left, before that base.
+ */
+function commitsMade({ folder, base }: { folder: string; base: string }, dir: string, run: string): string[] {
+  if (!folder || !base || MOVES_OVER.test(run)) return [];
+  try {
+    const [start, end] = ['start.json', 'end.json'].map((f) => JSON.parse(readText(path.join(dir, run, f))) as { at?: string; head?: string });
+    if (!start.head || !end.head || start.head === end.head) return [];
+    const r = git(folder, 'log', '--reverse', '--first-parent', '--format=%h %s', `${start.head}..${end.head}`, `^${base}`);
+    return r.code ? [] : r.stdout.trim().split(/\r?\n/).filter(Boolean).slice(0, 30).map((c) => `${end.at} ${run}: this stage committed ${c.slice(0, 400)}`);
+  } catch {
+    return []; // still running, or a run from before these files
+  }
+}
+
+function codeOf(name: string): { folder: string; base: string } {
+  try {
+    const item = getItem(name);
+    return { folder: getRepo(linkTarget(prop(item, 'repo'))).folder, base: prop(item, 'base_commit') };
+  } catch {
+    return { folder: '', base: '' }; // no such item or repo any more: its commands are still its history
+  }
+}
 
 /**
  * Every wst command recorded for the item, from its run folders, oldest first. `events` leaves out the
  * ones that only read and succeeded, and gives each answer's first lines, not only its first: a held
- * push says why on its second.
+ * push says why on its second. It adds the commits each stage made.
  */
 export function itemHistory(name: string, o: { events?: boolean } = {}): string[] {
   const out: string[] = [];
   const stem = `${itemSlug(name)}-`;
   if (!fs.existsSync(runsDir())) return ['No runs recorded.'];
+  const code = o.events ? codeOf(name) : { folder: '', base: '' };
   for (const day of fs.readdirSync(runsDir()).sort()) {
     const dir = path.join(runsDir(), day);
     if (!fs.statSync(dir).isDirectory()) continue;
@@ -39,6 +71,7 @@ export function itemHistory(name: string, o: { events?: boolean } = {}): string[
           /* a line cut short by a crash */
         }
       }
+      out.push(...commitsMade(code, dir, run));
     }
   }
   return out.length ? out : ['No runs recorded.'];

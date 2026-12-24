@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parseDoneWhen } from './criteria.ts';
 import { itemHistory, runHistory } from './history.ts';
 import type { Item } from './items.ts';
+import { makeWorld, writeItemNote } from './testing/world.ts';
 import { runJudge } from './validator.ts';
 
 const HELD = ['Not pushed; Toy 1.13 is blocked and Mason has been told:\n- origin/master..HEAD has 1 commit(s) that aren\'t the item\'s: b392d92 Mason\'s own change'];
@@ -88,5 +89,31 @@ describe("an item's history", () => {
     const instructions = path.join(run, 'evidence', 'instructions.md');
     expect(fs.readFileSync(seen, 'utf8')).toContain(instructions);
     expect(fs.readFileSync(instructions, 'utf8')).toBe('# Merge\n');
+  });
+});
+
+describe("an item's history, for a judge", () => {
+  it('names the stage that committed each fix, and gives a restack or a merge none (12/23: a merge of ten was held over a true entry)', () => {
+    const w = makeWorld();
+    const old = w.git(w.repo, 'rev-parse', 'HEAD');
+    const base = w.commit(w.repo, 'b.txt', 'b\n', 'What the item is built on');
+    writeItemNote(w, 'Beta 1', { base_commit: base });
+    const fix = w.commit(w.repo, 'a.txt', 'a\n', 'A deactivated run shows as Inactive');
+    const run = (name: string, start: string, end: string): void => {
+      const dir = path.join(process.env.WORKSTATION_TOOLS_STATE!, 'runs', '2026-12-23', name);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'start.json'), JSON.stringify({ head: start }));
+      if (end) fs.writeFileSync(path.join(dir, 'end.json'), JSON.stringify({ at: 'T9', head: end }));
+      fs.writeFileSync(path.join(dir, 'wst.jsonl'), JSON.stringify({ at: 'T1', command: 'dispatchAgent', args: [], code: 0, out: [] }));
+    };
+    run('beta-1-build-1', old, base);
+    run('beta-1-breakit-1', base, base);
+    run('beta-1-walkthrough-1', base, fix);
+    run('beta-1-restack-1', base, fix);
+    run('beta-1-merge-1', base, fix);
+    run('beta-1-tweaks-1', fix, '');
+    const made = (o: { events?: boolean }): string[] => itemHistory('Beta 1', o).filter((l) => l.includes('committed'));
+    expect(made({ events: true })).toEqual([expect.stringMatching(/^T9 beta-1-walkthrough-1: this stage committed [0-9a-f]{7,} A deactivated run shows as Inactive$/)]);
+    expect(made({})).toEqual([]);
   });
 });
