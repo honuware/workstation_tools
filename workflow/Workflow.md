@@ -10,21 +10,21 @@ Each stage of a work item is a new `claude -p` session (D13), started by `wst di
 
 | Stage | Model | Effort | Settings | Prompt | Closer | Max turns | Max spend (USD) | Needs a slot | Pays with |
 |---|---|---|---|---|---|---|---|---|---|
-| build | claude-fable-5-2 | low | build | build | requestReview | 300 | 30 | yes | plan |
-| option | claude-fable-5-2 | low | build | option | submitOption | 150 | 20 | yes | plan |
-| review | claude-fable-5-2 | medium | review | review | submitReview | 80 | 12 | yes | plan |
-| fix | claude-fable-5-2 | low | build | fix | submitFixes | 150 | 12 | yes | plan |
-| walkthrough | claude-fable-5-2 | low | walkthrough | walkthrough | submitWalkthrough | 150 | 20 | yes | plan |
+| build | claude-opus-5-6 | medium | build | build | requestReview | 300 | 15 | yes | plan |
+| option | claude-sonnet-5-6 | high | build | option | submitOption | 150 | 5 | yes | plan |
+| review | claude-opus-5-6 | high | review | review | submitReview | 80 | 5 | yes | plan |
+| fix | claude-opus-5-6 | medium | build | fix | submitFixes | 150 | 5 | yes | plan |
+| walkthrough | claude-sonnet-5-6 | medium | walkthrough | walkthrough | submitWalkthrough | 150 | 5 | yes | plan |
 | breakit | claude-sonnet-5-6 | medium | hostile | breakit | submitBreakit | 150 | 5 | yes | plan |
-| breakit-fix | claude-fable-5-2 | low | walkthrough | breakit-fix | submitBreakitFixes | 150 | 12 | yes | plan |
-| breakit-review | claude-fable-5-2 | medium | review | breakit-review | submitBreakitReview | 60 | 8 | yes | plan |
+| breakit-fix | claude-opus-5-6 | medium | walkthrough | breakit-fix | submitBreakitFixes | 150 | 5 | yes | plan |
+| breakit-review | claude-opus-5-6 | high | review | breakit-review | submitBreakitReview | 60 | 3 | yes | plan |
 | design | claude-opus-5-6 | medium | (none: a batch request) | design | submitDesign | 1 | 1 | no | credit |
-| design-fix | claude-fable-5-2 | low | walkthrough | design-fix | submitDesignFixes | 150 | 12 | yes | plan |
-| tweaks | claude-fable-5-2 | low | walkthrough | tweaks | submitTweaks | 100 | 20 | yes | plan |
-| restack | claude-fable-5-2 | low | build | restack | submitRestack | 150 | 20 | yes | plan |
-| merge | claude-fable-5-2 | low | merge | merge | submitMerge | 120 | 40 | yes | plan |
+| design-fix | claude-opus-5-6 | low | walkthrough | design-fix | submitDesignFixes | 150 | 5 | yes | plan |
+| tweaks | claude-sonnet-5-6 | medium | walkthrough | tweaks | submitTweaks | 100 | 5 | yes | plan |
+| restack | claude-sonnet-5-6 | high | build | restack | submitRestack | 150 | 5 | yes | plan |
+| merge | claude-sonnet-5-6 | medium | merge | merge | submitMerge | 120 | 10 | yes | plan |
 | ci | claude-haiku-5-5 | low | observer | ci | submitCi | 30 | 1 | no | plan |
-| compare | claude-fable-5-2 | medium | observer | compare | submitComparison | 60 | 12 | no | plan |
+| compare | claude-opus-5-6 | high | observer | compare | submitComparison | 60 | 5 | no | plan |
 | choose | claude-sonnet-5-6 | low | merge | choose | submitChoice | 30 | 1 | no | plan |
 | explore | claude-sonnet-5-6 | high | hostile | explore | submitExplore | 80 | 3 | yes | plan |
 | triage | claude-sonnet-5-6 | high | (none: a batch request) | triage | submitTriage | 1 | 0.25 | no | credit |
@@ -42,7 +42,6 @@ Sessions that aren't stages of an item:
 
 - **Pays with** (D18, *Paying for it*; OQ-31): `plan` sessions run with `ANTHROPIC_API_KEY` removed and use Mason's plan; `credit` sessions and batch requests use the key and are counted against the month's credit (**The credit**, below). No session's environment holds the key: every session runs with `ANTHROPIC_API_KEY` removed, and a `credit` session's claude gets the key from `wst creditKey` through Claude Code's `apiKeyHelper` setting (the run's `credit-settings.json`), so nothing the session starts inherits it. Building, reviewing, fixing, the walkthrough and **break it** (it needs tools, every turn depends on the last, so it can't be batched) pay with the plan; the checking that is one question, or a paced run of its own, pays with the credit.
 - **Until 1/3/2027: the plan's doubled usage** (Mason, 12/21/2026). While Anthropic doubles the plan's usage, `build`, `fix`, `breakit-fix` and `design-fix` run on `claude-opus-5-6` (they were `claude-sonnet-5-6`), the judges and `explore` pay with the plan (they were `credit`), and explore runs up to three a night at 80 turns and 3 USD (**Explore**). On 1/3/2027 put each back as it was: the four models to `claude-sonnet-5-6`, `judge`, `judge, hard` and `explore` to `credit`, explore to 1 run, 40 turns and 1.50 USD. The batch stages (design, triage, the screenshot reviews) stay on the credit throughout: a batch can't use the plan.
-- **On Claude Fable since 12/23/2026, until Mason resets their Fable usage** (Mason: "Let's do it! Make the switch!"): Fable draws on the plan's weekly usage, and a Fable reset gives back what it used, so the stages that build, review, fix, record and merge run on `claude-fable-5-2` at low effort (the reviews at medium), each with a higher most-it-may-spend, as Fable's price per token is two to four times theirs. `breakit` and `explore` stay on Sonnet: they play an attacker, which Fable's safety checks can refuse. After the reset the table goes back to its rows before this commit, which the lines around this one describe.
 - **Lower effort since 12/23/2026** (Mason): on the 5.6 models `build`, `fix`, `breakit-fix` and `breakit` run at medium and `design-fix` at low (all were high), to get more items out of the plan's usage. The reviews stay at high: they catch what a cheaper build misses. If reviews start finding more, or items take more rounds, put these back to high.
 - **One item on another model**: `model` in a work item's note is used for its `build`, `option`, `fix`, `tweaks` and `restack`, ahead of its project's. For trying a cheaper model on a few small items (12/23: `claude-sonnet-5-6` on small bug fixes, against like ones on Opus).
 - **What an item's walkthrough is of** (Mason, 12/23/2026: none of the video items had one): the item's `walkthrough`, or when that's empty its repo note's: `website` (the usual: break it, the walkthrough, design), `app` (a desktop program, creator_studio's creator app: a recorded walkthrough of the app on its demo data, with `prompts\walkthrough-app.md`; break it and design look at web pages, so they're skipped) or `none` (a library: straight to Mason). With neither, a repo with an `ng_serve_port` is a `website` and any other is `none`.
