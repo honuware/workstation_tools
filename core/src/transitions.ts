@@ -60,7 +60,7 @@ export const T = {
   choice: ['waiting-choice / choose', 'submitChoice', 'active / build (`stage_state: pending`)'],
   escalateDecision: ['any / any', 'escalateToHuman, a decision', 'waiting-decision / same'],
   escalateBlocked: ['any / any', 'escalateToHuman, anything else; a budget runs out', 'blocked / same'],
-  alreadyDone: ['build / running', "escalateToHuman `--already-done <commit>`: the main branch, or `workstation_tools`' for the workflow's own files, has the work already (the commit is on it, and the item's branch has none of its own)", 'completed / done'],
+  alreadyDone: ['build / running', "escalateToHuman `--already-done <commit>`: the main branch, or another repo's when the work was that repo's to do, has the work already (the commit is on it, and the item's branch has none of its own)", 'completed / done'],
   escalateRetry: ['any / any', 'escalateToHuman `--retry-after <HH:mm>`', 'unchanged, pending again from that time'],
   guardRefused: ['any / any', 'the guard refuses a command', 'unchanged'],
   masonUnblocks: ['waiting-decision or blocked / any', 'Mason sets `status` back to `active` (or `queued`)', 'that'],

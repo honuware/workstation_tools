@@ -1135,9 +1135,10 @@ function retryLater(name: string, reason: string, time: string): string[] {
  * escalateToHuman --already-done <commit>: a build that finds its work on the main branch already completes the item.
  * On 12/22 two such fixes sat in For you as blocked, though Mason had nothing to do in either. The kernel checks what
  * it can: the commit is on the main branch, and the item's branch has none of its own.
- * The commit may be on workstation_tools' main branch instead: the workflow's own files (the spelling check's word
- * list, 12/24) are no other repo's to change, so an item there can only find them already changed. And a branch built
- * on an unmerged item has that item's commits, which aren't its own: it's compared with its base too.
+ * The commit may be on another repo's main branch instead: the workflow's own files (the spelling check's word list,
+ * 12/24) are in workstation_tools, and what was noticed on a library's card can be the app's to paint, and fixed there
+ * (the helpdesk card's Confirm button, 12/24). The item's own repo is looked in first. And a branch built on an
+ * unmerged item has that item's commits, which aren't its own: it's compared with its base too.
  */
 function alreadyDone(name: string, reason: string, commit: string): string[] {
   return withLock(() => {
@@ -1145,12 +1146,12 @@ function alreadyDone(name: string, reason: string, commit: string): string[] {
     if (prop(item, 'stage') !== 'build' || prop(item, 'stage_state') !== 'running') throw new Refusal(`--already-done is a running build's: ${name} is ${prop(item, 'status')}, at ${prop(item, 'stage') || 'no stage'} (${prop(item, 'stage_state') || 'not started'}).`);
     const repo = getRepo(linkTarget(item.props.repo));
     const main = `refs/heads/${repo.main}`;
-    const tools = listRepos().find((r) => r.name === 'workstation_tools' && r.name !== repo.name);
-    const at = [repo, ...(tools ? [tools] : [])].find((r) => {
+    const others = listRepos().filter((r) => r.name !== repo.name);
+    const at = [repo, ...others].find((r) => {
       const found = revParse(r.folder, commit);
       return !!found && isAncestor(r.folder, found, `refs/heads/${r.main}`);
     });
-    if (!at) throw new Refusal(`--already-done takes the commit on ${repo.main} that did it: ${commit} isn't on ${repo.main}${tools ? `, nor on ${tools.name}'s ${tools.main}` : ''}.`);
+    if (!at) throw new Refusal(`--already-done takes the commit on ${repo.main} that did it: ${commit} isn't on ${repo.main}${others.length ? `, nor on the main branch of ${others.map((r) => r.name).join(', ')}` : ''}.`);
     const sha = revParse(at.folder, commit);
     const where = at === repo ? repo.main : `${at.name}'s ${at.main}`;
     const branch = `refs/heads/${prop(item, 'branch')}`;

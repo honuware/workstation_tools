@@ -1037,12 +1037,28 @@ describe('escalateToHuman', () => {
     const base = w.commit(slot, 'base.txt', 'base\n', "the unmerged item's work");
     withLock(() => writeItem(item('Beta 1'), { base_commit: base }));
     const done = (commit: string): string[] => escalateToHuman(args('--already-done', commit, '--reason', 'the list has the word'));
-    expect(() => done(stray)).toThrow(/isn't on master, nor on workstation_tools's master/);
+    expect(() => done(stray)).toThrow(/isn't on master, nor on the main branch of workstation_tools/);
     w.commit(slot, 'mine.txt', 'mine\n', 'work of its own');
     expect(() => done(did)).toThrow(/there is something to merge/);
     w.git(slot, 'reset', '--quiet', '--hard', 'HEAD~1');
     expect(done(did).join(' ')).toMatch(/Beta 1 is complete: workstation_tools's master had it already/);
     expect(item('Beta 1').props).toMatchObject({ status: 'completed', stage_state: 'done', slot: null });
+  });
+
+  it("completes a library's build whose work is on the app's main branch (the helpdesk card's Confirm button, 12/24)", () => {
+    const app = path.join(w.root, 'otherapp');
+    fs.mkdirSync(app);
+    w.git(app, 'init', '--quiet', '--initial-branch=trunk');
+    const did = w.commit(app, 'button.scss', 'red\n', 'the red, a shade deeper');
+    const stray = w.git(app, 'commit-tree', '-m', 'on no branch', `${did}^{tree}`);
+    fs.writeFileSync(path.join(w.vault, 'Repos', 'otherapp.md'), ['---', 'fileClass: Repo', 'project: "[[Knotty]]"', 'short_name: oth', `folder: ${JSON.stringify(app)}`, 'main_branch: trunk', 'gates:', 'slots: 1', '---', '# otherapp', ''].join('\n'));
+    task('Beta 1');
+    startBuild('Beta 1');
+    const done = (commit: string): string[] => escalateToHuman(args('--already-done', commit, '--reason', 'the app paints the button'));
+    expect(() => done(stray)).toThrow(/isn't on master, nor on the main branch of otherapp/);
+    expect(done(did).join(' ')).toMatch(/Beta 1 is complete: otherapp's trunk had it already/);
+    expect(item('Beta 1').props).toMatchObject({ status: 'completed', stage_state: 'done', slot: null });
+    expect(getSection(item('Beta 1').text, 'Hand-over')!.join('\n')).toContain(`(${did.slice(0, 8)} on otherapp's trunk)`);
   });
 
   it('writes why a stage stopped into the Hand-over, after what is there (scenario 10, 12/14: only blocked_reason had it)', () => {
