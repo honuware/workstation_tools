@@ -19,8 +19,23 @@ export function parseProcesses(json: string): Proc[] {
   return (Array.isArray(list) ? list : [list]).map((p) => ({ pid: p.ProcessId, name: p.Name ?? '', path: p.ExecutablePath ?? '', commandLine: p.CommandLine ?? '' }));
 }
 
-/** Every process, with its program file and command line (one PowerShell call on Windows, ps elsewhere). */
-export function processes(): Proc[] {
+/** Whether a Linux process runs in a Docker container, by its `/proc/<pid>/cgroup`. */
+export const inContainer = (cgroup: string): boolean => /\/docker[-/][0-9a-f]{12,}/.test(cgroup);
+
+function cgroupOf(pid: number): string {
+  try {
+    return fs.readFileSync(`/proc/${pid}/cgroup`, 'utf8');
+  } catch {
+    return '';   // it has ended, or this isn't Linux
+  }
+}
+
+/**
+ * Every process, with its program file and command line (one PowerShell call on Windows, ps elsewhere). Not those in
+ * containers: Windows never shows them, but a Linux host's ps does, so on a cloud host a gate's own `creator_tests`
+ * counted as work outside the queue and the second lane stood empty (12/24). The containers are looked at by name.
+ */
+export function processes(cgroup: (pid: number) => string = cgroupOf): Proc[] {
   if (process.platform === 'win32') {
     const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
       'Get-CimInstance Win32_Process -Property ProcessId,Name,ExecutablePath,CommandLine | Select-Object ProcessId,Name,ExecutablePath,CommandLine | ConvertTo-Json -Compress'],
@@ -32,7 +47,7 @@ export function processes(): Proc[] {
   return (r.stdout ?? '').split('\n').filter(Boolean).map((l) => {
     const m = l.trim().match(/^(\d+)\s+(\S+)\s*(.*)$/);
     return m ? { pid: Number(m[1]), name: m[2], path: '', commandLine: m[3] } : null;
-  }).filter((p): p is Proc => !!p);
+  }).filter((p): p is Proc => !!p && !inContainer(cgroup(p.pid)));
 }
 
 export function dockerContainers(): string[] {

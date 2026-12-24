@@ -15,7 +15,7 @@ import { getFinding, getRepo, prop } from './items.ts';
 import { recordFinding } from './tasks.ts';
 import { parseArgs } from './kernel.ts';
 import { effectivePriority, enterQueue, exitQueue, jobMinutes, mayJoin, normalizeGateArgs, queueOrder, refuseOtherWindowsGates, replaysGive, runningJobs } from './queue.ts';
-import { busyReasons, ciJobs, heavyWork, parseProcesses, quietRules, usedGB } from './machine.ts';
+import { busyReasons, ciJobs, heavyWork, inContainer, parseProcesses, processes, quietRules, usedGB } from './machine.ts';
 import { ownerAlive, selfStarted, setProperties, withLock } from './vault.ts';
 import type { Ticket } from './queue.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
@@ -368,6 +368,23 @@ describe('two jobs at once (Mason, 12/19)', () => {
     const containers = ['wq-ky-linux-a', 'wst-build-knottyyoga-linux-build-pinned-c', 'runner-abc-build', 'knotty-postgres-docker'];
     expect(heavyWork([], containers, quietRules())).toEqual(['container wq-ky-linux-a', 'container wst-build-knottyyoga-linux-build-pinned-c', 'container runner-abc-build']);
     expect(heavyWork([], containers, quietRules(), new Set(), true)).toEqual(['container runner-abc-build']);
+  });
+
+  it("knows a process in a container by its cgroup, however Docker names it", () => {
+    const id = '3f1c0a9b7d2e4f5a6b7c8d9e0f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c';
+    expect(inContainer(`0::/system.slice/docker-${id}.scope\n`)).toBe(true);
+    expect(inContainer(`12:pids:/docker/${id}\n`)).toBe(true);
+    expect(inContainer('0::/system.slice/docker.service\n')).toBe(false);
+    expect(inContainer('0::/user.slice/user-1000.slice/session-4.scope\n')).toBe(false);
+    expect(inContainer('')).toBe(false);
+  });
+
+  it.runIf(process.platform === 'linux')("leaves a container's processes out on a Linux host, as Windows never shows them (12/24)", () => {
+    const outside = processes(() => '0::/user.slice/session-4.scope');
+    expect(outside.some((p) => p.pid === process.pid)).toBe(true);
+    const inside = processes((pid) => (pid === process.pid ? '0::/system.slice/docker-3f1c0a9b7d2e4f5a.scope' : ''));
+    expect(inside.length).toBeGreaterThan(0);
+    expect(inside.some((p) => p.pid === process.pid)).toBe(false);
   });
 
   it('counts a CI job on this machine as one of the two jobs, not as work that stops both (12/21)', () => {
