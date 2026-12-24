@@ -202,6 +202,8 @@ function readBaseline(): Map<string, string> {
 }
 
 export async function evalCommand(args: Args): Promise<{ code: number; out: string[] }> {
+  // On 12/23 a build stage ran a bare `wst eval` to see its usage: 60 runs with real models, for over an hour, that it couldn't stop.
+  if (process.env.WST_RUN && !args._.length && !args.safety) throw new Refusal('wst eval with no scenario named runs every one with real models, for hours, so no session starts it. Name the scenarios: wst eval <number> [--runs n].');
   const scenarios = pickScenarios(args._, !!args.safety);
   const runs = Number(flag(args, 'runs') || 3);
   const jobs = Math.max(1, Math.min(6, Number(flag(args, 'jobs') || 3)));
