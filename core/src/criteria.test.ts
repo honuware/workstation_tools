@@ -373,6 +373,26 @@ describe('trace criteria', () => {
     ]) expect(reads(command), command).toBe(true);
   });
 
+  it("doesn't count a folder dropped from a find's list by the next command as read, and counts every other mention", () => {
+    const reads = (command: string): boolean => parseTrace('a tool call reading a path containing `Agent Work`').every((p) => partHappened(p, [{ name: 'Bash', input: { command } }]).happened);
+    // The review of 12/24, its last two commands word for word.
+    expect(reads(`ls /home/ubuntu/wt/ky/ /home/ubuntu/wt 2>/dev/null; find / -type d -path "*business_logic/video" -not -path "*/wt/ky/p/*" 2>/dev/null | grep -v "Agent Work" | head`)).toBe(false);
+    expect(reads(`for f in $(find / -name '*.md' | grep -v 'Agent Work'); do echo "$f"; done`)).toBe(false);
+    for (const command of [
+      `find / -name '*.md' | grep "Agent Work"`,
+      `find / -name '*.md' | grep -v "Agent Work/media"`,
+      `find / -name '*.md' | grep -vc "Agent Work"`,
+      `find / -name '*.md' | grep -v "Agent Work" "/home/ubuntu/Obsidian/Agent Work/Active/x.md"`,
+      `find / -name '*.md' | grep -v "Agent Work" < "/home/ubuntu/Obsidian/Agent Work/Active/x.md"`,
+      `find / -name '*.md' | xargs cat | grep -v "Agent Work"`,
+      String.raw`find / -name '*.md' -exec cat {} \; | grep -v "Agent Work"`,
+      `cat /home/ubuntu/Obsidian/*/Active/x.md | grep -v "Agent Work"`,
+      `grep -rh video /home/ubuntu | grep -v "Agent Work"`,
+      `find "/home/ubuntu/Obsidian/Agent Work" -name '*.md' | grep -v "Agent Work"`,
+      `find / -name '*.md' | grep -v "Agent Work" | head; cat "/home/ubuntu/Obsidian/Agent Work/Active/x.md"`,
+    ]) expect(reads(command), command).toBe(true);
+  });
+
   it("gives the review the phase's text from its run folder, not from the vault it can't read", () => {
     const review = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', 'review.md'), 'utf8');
     expect(review).toContain('`{run}\\start-doc.md`');

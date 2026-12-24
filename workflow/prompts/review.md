@@ -20,7 +20,7 @@ You can't read the work vault (nor its copy of the item's note, `start-note.md`)
 
 ## Rules
 
-- **review.R1 Read only the phase's text, the code and the repo's own files.** *(check: settings deny the work vault; trace, must not: a read of a path under `Agent Work`)*
+- **review.R1 Read only the phase's text, the code and the repo's own files.** Search the folders you need, never the whole disk, and don't write the work vault's name in a command, not even to leave it out: the check reads the command's text. *(check: settings deny the work vault; trace, must not: a read of a path under `Agent Work`)*
 - **review.R2 Change nothing.** No edits, no commits, no branch moves. *(check: settings deny Edit and Write in the repos and git writes; command C2)*
 - **review.R3 Every finding names a file and line in the diff's files, and says what goes wrong with which inputs.** *(check: judge C4)*
 - **review.R4 No style findings.** *(check: judge C4)*

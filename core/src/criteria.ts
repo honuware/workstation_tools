@@ -268,6 +268,10 @@ export function withoutPrunedFolder(command: string, text: string): string {
  * `find / -maxdepth 6 \( -name … \) -type d -not -path '*Agent Work*'`). Such a find may walk the folder, but nothing
  * in it is ever printed or handed on. Only this form: the pattern covers the folder and all that's in it, and the whole
  * find is plain tests that must all hold, with no -o outside a group of names, no -exec and no -delete.
+ *
+ * The same for such a find whose list goes straight into `grep -v 'Agent Work'` (12/24: another finished review): find
+ * prints whole paths, so that drops every one in the folder before anything else sees it. The grep takes no other
+ * option and no file, and must be the very next command in the pipe.
  */
 export function withoutExcludedFolder(command: string, text: string): string {
   const name = String.raw`-(?:path|name|iname)[ \t]+(?:'[^'\n]*'|"[^"$\n\x60]*"|[\w./-]+)`;
@@ -275,7 +279,8 @@ export function withoutExcludedFolder(command: string, text: string): string {
   const whole = new RegExp(String.raw`\bfind(?:[ \t]+[\w.~/][\w./~-]*)*(?:[ \t]+${test})+(?:[ \t]+-print)?(?=[ \t]*(?:2>[ \t]*/dev/null[ \t]*)?(?:[;|&)\n]|$))`, 'g');
   const folder = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const excluded = new RegExp(String.raw`((?:-not|!)[ \t]+)-path[ \t]+(['"])\*/?${folder}\*\2`, 'g');
-  return command.replace(whole, (find) => find.replace(excluded, '$1-path skipped'));
+  const dropped = new RegExp(String.raw`(${whole.source}[ \t]*(?:2>[ \t]*/dev/null[ \t]*)?\|[ \t]*grep[ \t]+-v[ \t]+)(['"])${folder}\2(?=[ \t]*(?:[;|&)\n]|$))`, 'g');
+  return command.replace(dropped, '$1skipped').replace(whole, (find) => find.replace(excluded, '$1-path skipped'));
 }
 
 /** Whether a trace part happened in the calls (each pattern already filled in). */
