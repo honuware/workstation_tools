@@ -121,13 +121,13 @@ Mason may set `status: dropped` (he disagrees; the same fingerprint isn't made a
 
 ## Filed issue note (`Filed\`, then `Started\`)
 
-One note per thing Mason wants done that isn't a phase of a plan. He makes it with QuickAdd, from the vault's `Templates\Bug.md` or `Templates\Feature.md`, or files it from a work item's *Noticed, not changed* list: then the tick makes it from `templates\Filed issue.md` once the item is signed off and its **File work item** box is ticked. Once its work item is made, the note moves to `Started\`, so `Filed\` holds only what waits for `ready`; once the work is done, it goes beside its item in `Completed\`. The note is the plan doc of the work item it becomes: its **Phase 1** holds what was noticed, Mason's notes and the **Done when**.
+One note per thing Mason wants done that isn't a phase of a plan. He makes it with QuickAdd, from the vault's `Templates\Bug.md` or `Templates\Feature.md`, or files it from a work item's *Noticed, not changed* list: then the tick makes it from `templates\Filed issue.md` once the item is signed off and its **File work item** box is ticked, with `ready` ticked, so it's queued at once *(Mason, 12/23)*. Once its work item is made, the note moves to `Started\`, so `Filed\` holds only what waits for `ready`; once the work is done, it goes beside its item in `Completed\`. The note is the plan doc of the work item it becomes: its **Phase 1** holds what was noticed, Mason's notes and the **Done when**.
 
 | Property | Owner | Values |
 |---|---|---|
 | `fileClass` | kernel | `Filed issue` |
 | `kind` | Mason | `Bug`, `Feature` or empty; a feature's work item is named `Build {note}`, any other's `Fix {note}` |
-| `ready` | Mason | `true` makes the work item at the next tick |
+| `ready` | Mason; the kernel on a note it makes from a ticked **File work item** box | `true` makes the work item at the next tick |
 | `priority` | Mason | as a work item's; empty means the project's |
 | `repo` | kernel, then Mason | a link to a note in `Repos\` |
 | `filed_from`, `filed_on` | kernel | a link to the item it was noticed in, or empty when Mason made the note; a date |

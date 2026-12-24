@@ -1,7 +1,7 @@
-// Filed issues: what a stage noticed and left alone, made into work by Mason in two ticks.
+// Filed issues: what a stage noticed and left alone, made into work by Mason's one tick.
 //   1. In a note's "Noticed, not changed" list he ticks **File work item** and signs off: the kernel makes a plan
-//      note in Filed\, where he adds what he wants.
-//   2. He ticks `ready` on it: the kernel makes a queued work item whose plan is that note, and moves the note to
+//      note in Filed\, ready already (Mason, 12/23: he ticked `ready` on every one and changed nothing).
+//   2. A note with `ready` ticked: the kernel makes a queued work item whose plan is that note, and moves the note to
 //      Started\, so Filed\ holds only what still waits for his `ready` (Mason, 12/22).
 // He also makes one himself, with QuickAdd from the vault's Templates\Bug.md or Feature.md: step 2 is the same.
 //   3. Once its work is done, the note moves on to its work item's folder in Completed\ (Mason, 12/19).
@@ -127,7 +127,7 @@ function fileIssue(item: Item, noticed: string, title: string, repo: string): st
   const text = readTemplate('Filed issue.md').replace(/\{\{([a-z_]+)\}\}/g, (_, k: string) => values[k] ?? '');
   fs.mkdirSync(filedDir(), { recursive: true });
   writeText(path.join(filedDir(), `${name}.md`), setProperties(text, {
-    fileClass: 'Filed issue', ready: false, priority: '', size: 'small', repo: `[[${repo || linkTarget(item.props.repo)}]]`, filed_from: `[[${item.name}]]`, filed_on: date, problem: '', work_item: '',
+    fileClass: 'Filed issue', ready: true, priority: '', size: 'small', repo: `[[${repo || linkTarget(item.props.repo)}]]`, filed_from: `[[${item.name}]]`, filed_on: date, problem: '', work_item: '',
   }));
   return name;
 }

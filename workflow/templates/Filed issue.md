@@ -3,7 +3,7 @@ fileClass: Filed issue
 ---
 # {{title}}
 
-*Write what you want under **Mason's notes** and change anything else you like. Set `priority` and `repo` above if they're wrong (no priority means the project's). Then tick `ready`: within a minute it's in the work queue. To drop it, delete this note.*
+*You ticked this in the list of the item it was noticed in, so it's in the work queue already. `work_item` above is its work item; to drop it, set that item's `status` to `dropped`.*
 
 ## Phase 1 — {{title}}
 

@@ -1,4 +1,4 @@
-// Filed issues: a thing noticed, ticked and signed off, becomes a plan note; marked ready, a queued work item.
+// Filed issues: a thing noticed, ticked and signed off, becomes a plan note and a queued work item at once.
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -49,35 +49,33 @@ describe('the checkbox', () => {
 });
 
 describe('filing', () => {
-  it('waits for the sign-off, then makes the plan note and links it', () => {
+  it('waits for the sign-off, then makes the plan note, links it, and queues it with no tick on the note (Mason, 12/23)', () => {
     const file = note();
     change(file, '- [ ] File work item: Free', '- [x] File work item: Free');
     expect(withLock(() => fileIssues())).toEqual([]);
     expect(fs.existsSync(path.join(w.vault, 'Filed'))).toBe(false);
     change(file, 'signed_off: false', 'signed_off: true');
     expect(withLock(() => fileIssues(true))).toEqual(["would file: Free events can't be booked"]);
-    expect(withLock(() => fileIssues())).toEqual(["filed from Beta 1: Free events can't be booked"]);
+    expect(withLock(() => fileIssues())).toEqual(["filed from Beta 1: Free events can't be booked", "queued: Fix Free events can't be booked", "moved Free events can't be booked: Filed → Started"]);
     expect(getItem(ITEM).text).toContain("  - Filed: [[Free events can't be booked]]");
     expect(getItem(ITEM).text).toContain('  - [ ] File work item: The key is padded');
-    const plan = readNote(filed("Free events can't be booked"));
-    expect(plan.props).toMatchObject({ fileClass: 'Filed issue', ready: false, repo: '[[app]]', filed_from: '[[Beta 1]]' });
+    const plan = readNote(started("Free events can't be booked"));
+    expect(plan.props).toMatchObject({ fileClass: 'Filed issue', ready: true, repo: '[[app]]', filed_from: '[[Beta 1]]' });
     expect(plan.text).toContain('A free event (price \\$0) shows no way to book it');
-    // Once is enough, and nothing is queued before Mason says it's ready.
+    // Once is enough, and the one he didn't tick isn't queued.
     expect(withLock(() => fileIssues())).toEqual([]);
-    expect(listItems().map((i) => i.name)).toEqual([ITEM]);
+    expect(listItems().map((i) => i.name).sort()).toEqual([ITEM, "Fix Free events can't be booked"].sort());
   });
 
-  it('queues it when ready, with that note as its plan, after the item it was noticed in', () => {
+  it('queues it with that note as its plan, after the item it was noticed in', () => {
     const file = note({ signed_off: true });
     change(file, '- [ ] File work item: Free', '- [x] File work item: Free');
-    withLock(() => fileIssues());
     const plan = filed("Free events can't be booked");
-    fs.writeFileSync(plan, setProperties(fs.readFileSync(plan, 'utf8'), { ready: true, priority: '2 High' }));
     // Filed\ is only what waits for his `ready`: the note goes to Started\, and the item's plan with it (Mason, 12/22).
-    expect(withLock(() => fileIssues())).toEqual(["queued: Fix Free events can't be booked", "moved Free events can't be booked: Filed → Started"]);
+    expect(withLock(() => fileIssues())).toEqual(["filed from Beta 1: Free events can't be booked", "queued: Fix Free events can't be booked", "moved Free events can't be booked: Filed → Started"]);
     expect(fs.existsSync(plan)).toBe(false);
     const made = getItem("Fix Free events can't be booked");
-    expect(made.props).toMatchObject({ status: 'queued', priority: '2 High', phase: '1', doc: started("Free events can't be booked"), repo: '[[app]]', size: 'small' });
+    expect(made.props).toMatchObject({ status: 'queued', phase: '1', doc: started("Free events can't be booked"), repo: '[[app]]', size: 'small' });
     expect(list(made, 'depends_on')).toEqual(['[[Beta 1]]']);
     expect(made.text).not.toMatch(/Filed(%2F|\/)Free/);
     expect(prop(readNote(started("Free events can't be booked")) as never, 'work_item')).toBe("[[Fix Free events can't be booked]]");
@@ -172,12 +170,10 @@ describe('filing', () => {
   });
 
   it('says on the note why one can\'t be queued, and queues it once that\'s put right', () => {
-    const file = note({ status: 'completed', signed_off: true });
-    change(file, '- [ ] File work item: Free', '- [x] File work item: Free');
-    withLock(() => fileIssues());
+    note({ status: 'completed', signed_off: true });
     const plan = filed("Free events can't be booked");
-    const good = setProperties(fs.readFileSync(plan, 'utf8'), { ready: true });
-    fs.writeFileSync(plan, good.replace('**Done when**', 'Done'));
+    fs.mkdirSync(path.dirname(plan), { recursive: true });
+    fs.writeFileSync(plan, ['---', 'fileClass: Filed issue', 'ready: true', 'repo: "[[app]]"', 'filed_from: "[[Beta 1]]"', '---', "# Free events can't be booked", '', "## Phase 1 — Free events can't be booked", '', '### To do', '- [ ] Fix it.', '', 'Done', '- C1 *(judge)* It can be booked.', ''].join('\n'));
     expect(withLock(() => fileIssues()).join()).toMatch(/can't be queued: .*no \*\*Done when\*\* block/);
     expect(prop(readNote(plan) as never, 'problem')).toMatch(/Done when/);
     fs.writeFileSync(plan, fs.readFileSync(plan, 'utf8').replace(/^Done$/m, '**Done when**'));
