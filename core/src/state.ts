@@ -475,6 +475,25 @@ export function pinsMissing(app: Repo, library: Repo, branch: string): string[] 
   return pins.filter((p) => !!revParse(library.folder, p) && !!revParse(library.folder, `refs/heads/${branch}`) && !isAncestor(library.folder, p, `refs/heads/${branch}`));
 }
 
+/**
+ * The library branch of a half `dep` was built on that has merged, while the code `item` starts from (its own branch, or
+ * `dep`'s) still pins a library without it: the pin moves only in `dep`'s merge, which has cleared its
+ * `honuware_branch` by then. Empty when there's none, or no pin to tell by.
+ */
+function mergedHalf(item: Item, dep: Item, items: Item[], app: Repo): string {
+  const from = [prop(item, 'branch'), prop(dep, 'branch')].find((b) => b && revParse(app.folder, `refs/heads/${b}`));
+  if (!from) return '';
+  const halves = list(dep, 'depends_on').map((d) => items.find((i) => i.name === linkTarget(d)))
+    .filter((d): d is Item => !!d && linkTarget(d.props.repo) === CO_DEV_REPO && prop(d, 'status') === 'completed' && !!prop(d, 'branch') && !!prop(d, 'merge_commit'));
+  if (!halves.length) return '';
+  const library = getRepo(CO_DEV_REPO);
+  const r = git(app.folder, 'grep', '-h', '-E', '(GIT_TAG|_PIN)', `refs/heads/${from}`, '--', '*CMakeLists.txt');
+  const pins = (r.stdout.match(/\b[0-9a-f]{40}\b/g) ?? []).filter((p) => !!revParse(library.folder, p));
+  if (r.code !== 0 || !pins.length) return '';
+  const half = halves.find((h) => !!revParse(library.folder, prop(h, 'merge_commit')) && !pins.some((p) => isAncestor(library.folder, prop(h, 'merge_commit'), p)));
+  return half ? prop(half, 'branch') : '';
+}
+
 /** Puts the library's slot on the branch an app is built on, detached: the app's stages read it and never change it. */
 export function placeLibrary(library: Repo, slot: string, branch: string): void {
   const { folder } = slotPlace(library, slot);
@@ -714,7 +733,9 @@ export function dispatchAgent(args: Args): string[] {
       }
       // Stacked on an unmerged item of its own repo that builds on a library branch, it builds on that branch
       // too: its base needs what the library half adds (12/17, VAMP 5 on VAMP 2's csv_writer.h).
-      const inherited = depRepo === linkTarget(item.props.repo) && prop(dep, 'status') !== 'completed' ? prop(dep, 'honuware_branch') : '';
+      // At its merge that property is cleared, and its branch pins the old library until the merge is done (12/23, Page
+      // Content's rows on Video W3: its server didn't compile), so the merged half is looked up.
+      const inherited = depRepo === linkTarget(item.props.repo) && prop(dep, 'status') !== 'completed' ? prop(dep, 'honuware_branch') || mergedHalf(item, dep, items, repo) : '';
       if (inherited) {
         if (library && library !== inherited) throw new Refusal(`${item.name} would build on two library branches, ${library} and ${inherited}; make one depend on the other.`);
         library = inherited;

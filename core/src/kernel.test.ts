@@ -1382,6 +1382,36 @@ describe('findings (C6)', () => {
     expect(item(upper).props).toMatchObject({ stage: 'build', base: 'claude/ky/beta-1', honuware_branch: 'claude/hw/beta-1-hw' });
   });
 
+  it('builds an item on the merged library half its base still lacks in its pin, while that base merges (12/23, Page Content on Video W3)', () => {
+    const library = path.join(w.root, 'library');
+    w.git(w.root, 'clone', '--quiet', w.repo, library);
+    const note = fs.readFileSync(path.join(w.vault, 'Repos', 'app.md'), 'utf8');
+    fs.writeFileSync(path.join(w.vault, 'Repos', 'server_components.md'), note.replace(/^folder: .*$/m, `folder: ${JSON.stringify(library)}`).replace('short_name: ky', 'short_name: hw').replace(/^# app$/m, '# server_components'));
+    const old = w.git(library, 'rev-parse', 'HEAD').trim();
+    w.commit(library, 'video.h', 'video\n', 'The library half, merged');
+    const merged = w.git(library, 'rev-parse', 'HEAD').trim();
+    w.git(w.repo, 'checkout', '--quiet', '-b', 'claude/ky/beta-1');
+    w.commit(w.repo, 'CMakeLists.txt', `set(APP_HONUWARE_PIN ${old})\n`, 'The base, on the old pin');
+    w.git(w.repo, 'checkout', '--quiet', '-b', 'claude/ky/pinned');
+    w.commit(w.repo, 'CMakeLists.txt', `set(APP_HONUWARE_PIN ${merged})\n`, 'Moves the pin itself');
+    w.git(w.repo, 'checkout', '--quiet', 'master');
+    const half = task('Beta 1 hw');
+    const lower = task('Beta 1', '--depends-on', half);
+    const upper = task('Beta 2', '--depends-on', lower);
+    const pinned = task('Beta 3', '--depends-on', lower);
+    const set = (n: string, v: Record<string, unknown>): void => withLock(() => writeText(item(n).path, setProperties(fs.readFileSync(item(n).path, 'utf8'), v as never)));
+    set(half, { repo: '[[server_components]]', status: 'completed', branch: 'claude/hw/beta-1-hw', merge_commit: merged });
+    set(lower, { status: 'active', stage: 'merge', stage_state: 'running', branch: 'claude/ky/beta-1', honuware_branch: '', slot: '', holds: [] });
+    dispatchAgent(args(upper, '--no-start'));
+    expect(item(upper).props).toMatchObject({ stage: 'build', base: 'claude/ky/beta-1', honuware_branch: 'claude/hw/beta-1-hw' });
+    // The half's branch is gone with its merge, so the library's slot is on its main branch.
+    expect(w.git(slotPlace(getRepo('server_components'), prop(item(upper), 'slot')).folder, 'rev-parse', 'HEAD').trim()).toBe(merged);
+    // One whose own branch pins the merged library is built with its pin.
+    set(pinned, { status: 'active', stage: 'build', stage_state: 'pending', branch: 'claude/ky/pinned', base: 'claude/ky/beta-1' });
+    dispatchAgent(args(pinned, '--no-start'));
+    expect(prop(item(pinned), 'honuware_branch')).toBe('');
+  });
+
   it("refuses a base other than the unmerged same-repo item's branch it builds on (12/21, VAMP 26)", () => {
     w.git(w.repo, 'checkout', '--quiet', '-b', 'claude/ky/beta-1');
     w.commit(w.repo, 'lower.txt', 'lower\n', 'The lower item');
