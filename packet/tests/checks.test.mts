@@ -30,7 +30,7 @@ import { judgeSamples } from '../checks/slow-phone.mts';
 import { desktopOnlyFinding, desktopOnlyLabels } from '../checks/page-checks.mts';
 import { frameTimes, sheetCells } from '../checks/review.mts';
 import { layoutChecksExpression, loadLayoutChecksSource, loadSizes } from '../checks/repo-modules.mts';
-import { axeFindings, axeSeverity } from '../checks/axe.mts';
+import { axeFindings, axeSeverity, frameFromAnotherSite } from '../checks/axe.mts';
 import { run as runCli } from '../checks/cli.mts';
 import { uiFolderFromPlaywright } from '../checks/env.mts';
 
@@ -414,6 +414,31 @@ test('axe\'s violations become findings, serious ones as errors', () => {
   assert.equal(axeSeverity('moderate'), 'warning');
   const findings = axeFindings([{ id: 'button-name', impact: 'critical', help: 'Buttons must have discernible text', nodes: [{ target: ['#a'] }, { target: ['main', 'button'] }] }]);
   assert.deepEqual(findings.map((f) => [f.source, f.kind, f.selector, f.severity]), [['axe', 'button-name', '#a', 'error'], ['axe', 'button-name', 'main button', 'error']]);
+});
+
+test('an axe finding inside another site\'s frame is information that names the site, and never pushes the site\'s own off the list', () => {
+  const inPlayer = Array.from({ length: 7 }, (_, i) => ({ target: ['#player', `#b${i}`] }));
+  const findings = axeFindings(
+    [{ id: 'button-name', impact: 'critical', help: 'Buttons must have discernible text', nodes: [...inPlayer, { target: ['#save'] }] }],
+    (target) => (target[0] === '#player' ? 'https://www.youtube.com' : null));
+  assert.equal(findings.length, 6);
+  assert.deepEqual(findings.slice(0, 5).map((f) => f.severity), Array(5).fill('info'));
+  assert.equal(findings[0].detail, 'Buttons must have discernible text (critical), inside a frame from another site (https://www.youtube.com)');
+  assert.deepEqual(unexpectedFindings(findings).map((f) => [f.selector, f.severity, f.detail]), [['#save', 'error', 'Buttons must have discernible text (critical)']]);
+});
+
+test('a frame is from another site by its address; one with no address of its own belongs to the page around it', () => {
+  const frame = (url: string, parent: any = null) => ({ url: () => url, parentFrame: () => parent });
+  const main = frame('https://studio.test/videos');
+  const page = { url: () => main.url() };
+  const player = frame('https://www.youtube.com/embed/x', main);
+  assert.equal(frameFromAnotherSite(main, page), null);
+  assert.equal(frameFromAnotherSite(player, page), 'https://www.youtube.com');
+  assert.equal(frameFromAnotherSite(frame('https://studio.test/form', main), page), null);
+  for (const url of ['about:blank', 'about:srcdoc', 'data:text/html,x', '']) {
+    assert.equal(frameFromAnotherSite(frame(url, main), page), null, url);
+    assert.equal(frameFromAnotherSite(frame(url, player), page), 'https://www.youtube.com', url);
+  }
 });
 
 test('loads the mobile audit\'s layout checks from the repo under test, as plain JavaScript that defines layoutChecks', { skip: !existsSync(join(UI, 'e2e/mobile-audit/layout-checks.ts')) }, () => {
