@@ -98,14 +98,16 @@ export function tickFingerprint(at: Date = now()): string {
 /**
  * An item that waits for Mason, built on an item that has since merged as it was: it is built on the main branch now,
  * and its merge takes in what's new. Left on the old base it needed a restack, which starts only on an active item:
- * on 12/17 two signed-off fixes could never have merged. Under the lock.
+ * on 12/17 two signed-off fixes could never have merged. The same for one that waits for its options: it waited for
+ * them, and they for its restack (12/24). Under the lock.
  */
+const SETTLES = new Set(['for-you', 'waiting-options', 'waiting-choice']);
 export function settleMergedBases(dry = false): string[] {
   const out: string[] = [];
   const items = listItems();
   for (const item of items) {
     const base = prop(item, 'base');
-    if (prop(item, 'status') !== 'for-you' || !base || !prop(item, 'base_commit')) continue;
+    if (!SETTLES.has(prop(item, 'status')) || !base || !prop(item, 'base_commit')) continue;
     const under = items.find((i) => i.name !== item.name && prop(i, 'branch') === base);
     if (!under || prop(under, 'status') !== 'completed') continue;
     const repo = getRepo(linkTarget(item.props.repo));
