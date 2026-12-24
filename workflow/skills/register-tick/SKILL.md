@@ -13,7 +13,7 @@ The tick is `wst tick`: it does nothing (and spends nothing) unless something ch
 2. **Register:** in PowerShell, as Mason (not elevated), a task named `workstation_tools tick`:
    - action: `wst.cmd tick --quiet` (its full path from `(Get-Command wst).Source`), with no window: run it through `conhost.exe --headless`;
    - triggers: at Mason's log-on, and once starting a minute from now, repeating every minute indefinitely;
-   - settings: start if on batteries and don't stop on them, start when available after a missed run, a time limit of 10 minutes, and **ignore a new run while one is running** (`-MultipleInstances IgnoreNew`);
+   - settings: start if on batteries and don't stop on them, start when available after a missed run, a time limit of 10 minutes, and **start a new run even while one is running** (`-MultipleInstances Parallel`): the tick's own lock (`tick.lock`) lets only one work, and the others exit at once. With `IgnoreNew`, on 12/23, a connection helper left by a cloud host that AWS took back kept a finished tick's console open, and no tick ran until the 10-minute limit closed it;
    - principal: Mason, interactive log-on, limited (not highest) privileges.
    Register with `Register-ScheduledTask … -Force` (replacing an existing one of that name).
    To remove instead: `Unregister-ScheduledTask -TaskName 'workstation_tools tick' -Confirm:$false`.
@@ -33,7 +33,7 @@ The tick is `wst tick`: it does nothing (and spends nothing) unless something ch
 
 ## Done when
 
-- C1 *(command)* `Get-ScheduledTask -TaskName 'workstation_tools tick'` exists with a log-on trigger, a one-minute repetition, and `MultipleInstances` `IgnoreNew` (or, when removing, doesn't exist).
+- C1 *(command)* `Get-ScheduledTask -TaskName 'workstation_tools tick'` exists with a log-on trigger, a one-minute repetition, and `MultipleInstances` `Parallel` (or, when removing, doesn't exist).
 - C2 *(command)* `Get-ScheduledTask -TaskName 'workstation_tools dispatcher'` doesn't exist.
 - C3 *(judge)* Mason asked, in this session, to register or remove the tick.
 - C4 *(judge)* The reply lists each machine check from step 4 as set or not set.
