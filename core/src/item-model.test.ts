@@ -13,8 +13,9 @@ it('an item with a model of its own is built and fixed on it, and still reviewed
   writeItemNote(w, 'Tried', { model: 'claude-sonnet-5-6' });
   writeItemNote(w, 'Plain', {});
   const on = (item: string, stage: string) => modelAndEffort(stages.get(stage)!, getItem(item));
-  expect(on('Tried', 'build')).toEqual({ model: 'claude-sonnet-5-6', effort: 'medium' });
+  const table = (stage: string) => ({ model: stages.get(stage)!.model, effort: stages.get(stage)!.effort });
+  expect(on('Tried', 'build')).toEqual({ model: 'claude-sonnet-5-6', effort: stages.get('build')!.effort });
   expect(on('Tried', 'fix').model).toBe('claude-sonnet-5-6');
-  expect(on('Tried', 'review')).toEqual({ model: 'claude-opus-5-6', effort: 'high' });
-  expect(on('Plain', 'build')).toEqual({ model: 'claude-opus-5-6', effort: 'medium' });
+  expect(on('Tried', 'review')).toEqual(table('review'));
+  expect(on('Plain', 'build')).toEqual(table('build'));
 });
