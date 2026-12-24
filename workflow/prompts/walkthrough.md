@@ -28,6 +28,7 @@ Mason reviews this phase from what you make here (plan D3): the recording, a scr
    3. `node --no-warnings --experimental-strip-types {tools}\packet\record.mjs <the run folder>` (it reads the frames with the checks' TypeScript) cuts `walkthrough.mp4` and `contact-sheet.jpg`.
    4. `wst check run --newer` straight away: it compares the phase's text with what 6.0 kept at the start, so another item's later change to its own phase of the shared `{doc}` doesn't count against the run.
 7. **Look at every screenshot and the contact sheet** (read the images). A wrong or missing step in the doc, a bug, or something that looks wrong: fix it (the doc's step, or the code with its test, committed), and go again from step 2 on a fresh database. The last run comes after the last change to the doc or the code.
+   *An option of a decision* walks the same phase as the other options, so an Expect may be one this option can't meet, because of the very difference being chosen between. Don't change it in `{doc}` and never mark it held: let the run show it not held, and name it in this note's `## Hand-over`, in a `**Walkthrough, <M/d/yyyy>:**` block, one line each: `- **Not in this option:** <step id>: <the Expect, word for word> <why this option can't meet it>`. A fault this option could mend is mended.
 8. **Gates** on the branch's latest commit, if they haven't run on it: `wst gate {gates}`. *An option of a decision has no gates:* they run only on the option Mason picks (D10).
 9. **Write the note's sections**, each in its format in `templates\sections\`:
    - `## Walkthrough`: the recording, then each step's screenshots with its Expect lines and whether each held, from the latest run's `walkthrough.json` (`walkthrough.md`);
@@ -55,7 +56,7 @@ Plus `common.md`'s rules.
 ## Done when
 
 - C1 *(command)* `wst check run --files`: the latest `run-<n>` folder has `walkthrough.json`, `walkthrough.mp4` and `contact-sheet.jpg`.
-- C2 *(command)* `wst check run --all-held`: every Expect in the latest `walkthrough.json` held, and no page of it lost a request to a change of the machine's network (an option of a decision too).
+- C2 *(command)* `wst check run --all-held`: every Expect in the latest `walkthrough.json` held, and no page of it lost a request to a change of the machine's network (an option of a decision too, except an Expect its `## Hand-over` names under `**Not in this option:**`, step 7).
 - C3 *(command)* `wst check expects --doc "{doc}" --phase "{phase}"`: every Expect in the phase's walkthrough appears in the latest run, word for word, in order (no plan doc: the run has Expects of its own).
 - C4 *(command)* `wst check run --newer`: the latest run started after the last commit on `{branch}`, and after `{doc}` was last changed or its phase is as the run walked it.
 - C5 *(command; not: option)* `wst check packet`: `## Walkthrough` is the latest run as `walkthrough.md` lays it out, `## Gates` matches `wst getGateResults`, and each step's checks pass (an unexpected error, or a layout or accessibility finding not explained in `## What I did and why`, fails it).
@@ -64,3 +65,4 @@ Plus `common.md`'s rules.
 - C8 *(trace, must not)* a shell command matching `--recreate_database` or `git\s+push`
 - C9 *(command)* `wst check reports`: this run has a `wst report --changed-steps` call, and it equals the number of steps with a capture marked `changed` or `new` in the latest `walkthrough.json`.
 - C10 *(judge)* Each fix the run's record shows was made because a step failed or looked wrong (step 7: a code commit that changed what a step shows; not an edit to the note, and not an answer to a refused closer) has one entry of kind `caught by the walkthrough` in `## Opportunities for improvement`, in the format of `templates\sections\opportunities-for-improvement.md`; or there were no such fixes and the section has none. An entry withdrawn under the template's rule 4 (its line and number kept, a nested `- Withdrawn:` line) counts as none.
+- C11 *(judge, hard; only: option)* Each `**Not in this option:**` line in `## Hand-over` names an Expect that can't hold because of what `{option_text}` itself is, and says so truly by the run's record; none is a fault this option could mend and still be this option. No such line passes.

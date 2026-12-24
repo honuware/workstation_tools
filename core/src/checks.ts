@@ -510,7 +510,11 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
       if (!run) return unmet(`${c.item.name} has no finished walkthrough run (media\\${c.item.name}\\run-<n>\\walkthrough.json).`);
       const problems: string[] = [];
       if (args.files) for (const f of ['walkthrough.json', 'walkthrough.mp4', 'contact-sheet.jpg']) if (!fs.existsSync(path.join(run.folder, f))) problems.push(`run-${run.number} has no ${f}.`);
-      if (args['all-held'] && run.data.failed) problems.push(`${run.data.failed} Expects didn't hold in run-${run.number}.`);
+      const differ = args['all-held'] && run.data.failed && prop(c.item, 'option_of') ? explainedByOption(run, readText(c.item.path)) : 0;
+      if (args['all-held'] && (run.data.failed ?? 0) > differ) {
+        const named = differ ? ` (${differ} more are named under **Not in this option:**)` : '';
+        problems.push(`${(run.data.failed ?? 0) - differ} Expects didn't hold in run-${run.number}${named}.`);
+      }
       // Its pages weren't whole, so neither its Expects nor its screenshots are the site's: the run after it is the item's.
       if (args['all-held'] && run.data.networkChanged?.length) problems.push(`${networkChangedWords(run.data.networkChanged)} in run-${run.number}: run it again.`);
       if (args.newer) {
@@ -860,6 +864,19 @@ function answerText(args: Args): { file: string; text: string } {
 function requestText(args: Args, answerFile: string): string | null {
   const file = flag(args, 'request') || path.join(path.dirname(answerFile), 'request.md');
   return fs.existsSync(file) ? readText(file) : null;
+}
+
+/**
+ * How many of an option's Expects that didn't hold its Hand-over names, each in a line of its own:
+ * `- **Not in this option:** A1: <the Expect, word for word>. <Why>`. Every option walks the same phase, whose Expects
+ * were written before the choice, so one that is the other option's can't hold here (12/24: both options of a pinned
+ * bar were refused). They still show as not held, the judge reads each line (walkthrough.md C11), and the item itself
+ * is walked through again after the choice with every Expect held.
+ */
+function explainedByOption(run: Run, note: string): number {
+  const said = (getSection(note, 'Hand-over') ?? []).map((l) => l.match(/^- \*\*Not in this option:\*\* (.+)$/)?.[1]).filter((x): x is string => !!x);
+  return (run.data.steps ?? []).flatMap((s) => (s.expects ?? []).filter((e) => !e.ok).map((e) => `${s.id}: ${safeMarkdown(e.text)}`))
+    .filter((start) => said.some((l) => l.startsWith(start) && /\w+\W+\w+/.test(l.slice(start.length)))).length;
 }
 
 /** An item came from a finding, or is an option built for an item that did (options carry no finding of their own). */

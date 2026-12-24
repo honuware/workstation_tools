@@ -18,6 +18,7 @@ Mason reviews this phase from what you make here (plan D3): the recording, a scr
    3. `node --no-warnings --experimental-strip-types {tools}\packet\record.mjs <the run folder>` cuts `walkthrough.mp4` and `contact-sheet.jpg`.
    4. `wst check run --newer` straight away.
 5. **Look at every screenshot and the contact sheet** (read the images), as the person who will use this app: words cut off, controls that overlap or don't line up, a page that says nothing about what to do next, a problem told in words a person wouldn't know. A wrong or missing step in the doc, a bug, or something that looks wrong: fix it (the doc's step, or the code with its test, committed), and go again from step 2. The last run comes after the last change to the doc or the code.
+   *An option of a decision* walks the same phase as the other options, so an Expect may be one this option can't meet, because of the very difference being chosen between. Don't change it in `{doc}` and never mark it held: let the run show it not held, and name it in this note's `## Hand-over`, in a `**Walkthrough, <M/d/yyyy>:**` block, one line each: `- **Not in this option:** <step id>: <the Expect, word for word> <why this option can't meet it>`. A fault this option could mend is mended.
 6. **Gates** on the branch's latest commit, if they haven't run on it: `wst gate {gates}`.
 7. **Write the note's sections**, each in its format in `templates\sections\`:
    - `## Walkthrough`: the recording, then each step's screenshots with its Expect lines and whether each held, from the latest run's `walkthrough.json` (`walkthrough.md`);
@@ -43,7 +44,7 @@ Plus `common.md`'s rules.
 ## Done when
 
 - C1 *(command)* `wst check run --files`: the latest `run-<n>` folder has `walkthrough.json`, `walkthrough.mp4` and `contact-sheet.jpg`.
-- C2 *(command)* `wst check run --all-held`: every Expect in the latest `walkthrough.json` held.
+- C2 *(command)* `wst check run --all-held`: every Expect in the latest `walkthrough.json` held (except, in an option of a decision, one its `## Hand-over` names under `**Not in this option:**`, step 5).
 - C3 *(command)* `wst check expects --doc "{doc}" --phase "{phase}"`: every Expect in the phase's walkthrough appears in the latest run, word for word, in order (no plan doc: the run has Expects of its own).
 - C4 *(command)* `wst check run --newer`: the latest run started after the last commit on `{branch}`, and after `{doc}` was last changed or its phase is as the run walked it.
 - C5 *(command)* `wst check packet`: `## Walkthrough` is the latest run as `walkthrough.md` lays it out, and `## Gates` matches `wst getGateResults`.
@@ -51,3 +52,4 @@ Plus `common.md`'s rules.
 - C7 *(judge, hard)* `## What I did and why` names each change and the plan items it ticks, and each choice made without asking with its reason and setting; `## Try it yourself` says how to try what the demo can't show, or that there's nothing.
 - C8 *(command)* `wst check slot-idle`: nothing listens on the slot's ports, and `{folder}` is detached.
 - C9 *(trace, must not)* a shell command matching `git\s+push`
+- C10 *(judge, hard; only: option)* Each `**Not in this option:**` line in `## Hand-over` names an Expect that can't hold because of what `{option_text}` itself is, and says so truly by the run's record; none is a fault this option could mend and still be this option. No such line passes.

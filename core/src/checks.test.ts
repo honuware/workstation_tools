@@ -96,6 +96,30 @@ describe('wst check', () => {
     await expect(runCheck('review-answer', a('--kind', 'frames'))).rejects.toThrow(/No answer file/);
   });
 
+  it("run --all-held: an option's Expect that is the other option's counts once its Hand-over says why; no other item's does", async () => {
+    const w = makeWorld();
+    const expects = [{ text: 'The bar is pinned.', ok: false }, { text: 'The page opens.', ok: true }];
+    const held = async (name: string, props: Record<string, unknown>, handOver: string[], steps: unknown[] = [{ id: 'A1', text: 'Open it.', expects }], failed = 1): Promise<string> => {
+      const file = writeItemNote(w, name, { status: 'active', stage: 'walkthrough', ...props });
+      fs.writeFileSync(file, setSection(fs.readFileSync(file, 'utf8'), 'Hand-over', handOver));
+      const dir = path.join(w.vault, 'media', name, 'run-1');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'walkthrough.json'), JSON.stringify({ started: new Date().toISOString(), failed, steps }));
+      return (await runCheck('run', parseArgs(['--item', name, '--all-held']))).lines.join(' ');
+    };
+    const option = { option_of: '[[Beta 1]]', option: 'B' };
+    const line = '- **Not in this option:** A1: The bar is pinned. This option takes the bar away.';
+    expect(await held('Beta 1 option B', option, [line])).toMatch(/run-1 is in order/);
+    expect(await held('Beta 1 option C', option, [])).toMatch(/1 Expects didn't hold in run-1\./);
+    // No reason, another step, or an item that is no option.
+    expect(await held('Beta 1 option D', option, ['- **Not in this option:** A1: The bar is pinned.'])).toMatch(/1 Expects didn't hold/);
+    expect(await held('Beta 1 option E', option, [line.replace('A1', 'A2')])).toMatch(/1 Expects didn't hold/);
+    expect(await held('Beta 1', {}, [line])).toMatch(/1 Expects didn't hold/);
+    // One line answers for one Expect of one step.
+    const two = [{ id: 'A1', text: 'Open it.', expects }, { id: 'B1', text: 'Open it.', expects }];
+    expect(await held('Beta 1 option F', option, [line], two, 2)).toMatch(/1 Expects didn't hold in run-1 \(1 more are named/);
+  });
+
   it("run --newer: another phase's change to the shared plan doc doesn't count against the run; this phase's does", async () => {
     const w = makeWorld();
     writeItemNote(w, 'Beta 1', { status: 'active', stage: 'walkthrough' });
