@@ -18,6 +18,42 @@ export const SLOW_REQUEST_MS = 1000;
 export const SHOT_GRACE_MS = 1000;
 const STYLE_REFUSAL = /^Refused to apply a stylesheet because its hash, its nonce, or .unsafe-inline. appears in neither/;
 
+/**
+ * Chromium drops every request in flight with this when the machine's network changes, and a container starting or
+ * stopping for another slot's work changes it (12/23: several items' walkthrough runs were done again for it). The page then lacks a
+ * script or an answer through no fault of its own, so whatever loaded it is loaded again.
+ */
+export const NETWORK_CHANGED = /ERR_NETWORK_CHANGED/;
+export const NETWORK_CHANGE_TRIES = 3;
+const NETWORK_CHANGE_NOTE = "the machine's network changed under the browser: not the page's doing";
+
+/**
+ * Runs `attempt` again, up to `tries` times, when the machine's network changed under it: a page it watched (through
+ * the `watching` it's handed) lost a request to the change, or it threw the change itself. The last try's result or
+ * error stands whatever happened, so a network that keeps changing still shows, as failed requests.
+ */
+export async function againOnNetworkChange<T>(
+  attempt: (watching: (page: any) => PageWatch) => Promise<T>,
+  options: { tries?: number; wait?: (ms: number) => Promise<unknown> } = {},
+): Promise<T> {
+  const tries = options.tries ?? NETWORK_CHANGE_TRIES;
+  const wait = options.wait ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
+  for (let n = 1; ; n++) {
+    const watches: PageWatch[] = [];
+    const watching = (page: any): PageWatch => { const w = new PageWatch(page); watches.push(w); return w; };
+    let value: T | undefined;
+    let error: unknown;
+    let threw = false;
+    try { value = await attempt(watching); } catch (e) { error = e; threw = true; }
+    const changed = watches.some((w) => w.networkChanges > 0) || (threw && NETWORK_CHANGED.test(String((error as Error)?.message ?? error)));
+    if (!changed || n >= tries) {
+      if (threw) throw error;
+      return value as T;
+    }
+    await wait(1000 * n);
+  }
+}
+
 export interface WatchedEvent extends Finding {
   /** The walkthrough step current when it happened (the live window only). */
   step?: string;
@@ -26,6 +62,8 @@ export interface WatchedEvent extends Finding {
 
 export class PageWatch {
   events: WatchedEvent[] = [];
+  /** Requests the page lost because the machine's network changed (NETWORK_CHANGED). */
+  networkChanges = 0;
   private started = new Map<unknown, number>();
   private resourceErrors = new Set<string>();
   private consoleErrors: WatchedEvent[] = [];
@@ -104,7 +142,21 @@ export class PageWatch {
     this.started.delete(request);
     // The page closing under a request is not the page's fault.
     if (/ERR_ABORTED|NS_BINDING_ABORTED|cancelled|Load request cancelled/i.test(failure)) return;
-    this.push({ source: 'errors', kind: 'request-failed', severity: 'error', detail: `${request.method()} ${request.url()} ${failure}` });
+    const changed = NETWORK_CHANGED.test(failure);
+    if (changed) this.networkChanges++;
+    this.push({ source: 'errors', kind: 'request-failed', severity: 'error', detail: `${request.method()} ${request.url()} ${failure}${changed ? ` (${NETWORK_CHANGE_NOTE})` : ''}` });
+  }
+
+  /** Where the watch is now, for `rewind`. */
+  checkpoint(): { events: number; networkChanges: number } {
+    return { events: this.events.length, networkChanges: this.networkChanges };
+  }
+
+  /** Forgets everything since `to`: the page was loaded again because the machine's network changed under that load. */
+  rewind(to: { events: number; networkChanges: number }): void {
+    const dropped = new Set(this.events.splice(to.events));
+    this.consoleErrors = this.consoleErrors.filter((e) => !dropped.has(e));
+    this.networkChanges = to.networkChanges;
   }
 
   private onDone(request: any) {

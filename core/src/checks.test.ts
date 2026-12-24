@@ -59,6 +59,18 @@ describe('the Walkthrough section', () => {
     expect(lines).toContain('**A1.** Open \\<the page>');
     expect(lines).toContain('- Expect: The page opens');
     expect(lines[0]).toMatch(/^\*Run 2, 12\/11\/2026 \d+:05 [AP]M: 1 steps, 1 Expects\.\*$/);
+    expect(lines.join('\n')).not.toMatch(/network/);
+  });
+
+  it("warns of a run whose pages lost requests to a change of the machine's network, naming the steps", () => {
+    const warning = (networkChanged: string[]): string | undefined => walkthroughLines({ number: 2, folder: '', embed: 'media/Beta 1/run-2', data: { started: '2026-12-11T17:05:00', networkChanged } })
+      .find((l) => /network/.test(l));
+    expect(warning([])).toBeUndefined();
+    expect(warning(['A3'])).toBe("> [!warning] The machine's network changed under the browser at A3, so the page lost requests: run it again.");
+    expect(warning(['A3', 'B1'])).toMatch(/browser at A3 and B1, so/);
+    expect(warning(['A3', 'B1', 'C2'])).toMatch(/browser at A3, B1 and C2, so/);
+    expect(warning([''])).toMatch(/browser before the first step, so/);
+    expect(warning(['', 'A1'])).toMatch(/browser before the first step and A1, so/);
   });
 });
 
@@ -73,6 +85,13 @@ describe('wst check', () => {
     const a = (...x: string[]): ReturnType<typeof parseArgs> => parseArgs(['--item', 'Beta 1', ...x]);
     expect((await runCheck('run', a('--files'))).lines.join(' ')).toMatch(/no walkthrough\.mp4/);
     expect((await runCheck('run', a('--all-held'))).lines.join(' ')).toMatch(/1 Expects didn't hold/);
+    // A run in which the machine's network changed under a page isn't the item's run, though every Expect held.
+    fs.writeFileSync(path.join(dir, 'walkthrough.json'), JSON.stringify({ started: new Date().toISOString(), failed: 0, steps: [], networkChanged: ['B2'] }));
+    expect((await runCheck('run', a('--all-held'))).lines.join(' ')).toMatch(/network changed under the browser at B2, so the page lost requests in run-1: run it again/);
+    expect((await runCheck('run', a('--files'))).lines.join(' ')).not.toMatch(/network/);
+    fs.writeFileSync(path.join(dir, 'walkthrough.json'), JSON.stringify({ started: new Date().toISOString(), failed: 0, steps: [], networkChanged: [] }));
+    expect((await runCheck('run', a('--all-held'))).lines.join(' ')).toMatch(/run-1 is in order/);
+    fs.writeFileSync(path.join(dir, 'walkthrough.json'), JSON.stringify({ started: new Date().toISOString(), failed: 1, steps: [] }));
     await expect(runCheck('sparkle', a())).rejects.toThrow(/No check called sparkle/);
     await expect(runCheck('review-answer', a('--kind', 'frames'))).rejects.toThrow(/No answer file/);
   });

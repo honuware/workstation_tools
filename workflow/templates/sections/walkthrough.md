@@ -12,6 +12,7 @@ Written by the walkthrough stage (and the tweaks stage, after it reruns the walk
       - `<length>` is from `recordingSeconds`: under 60, `45 s`; otherwise `<minutes> min <seconds> s` (`2 min 48 s`, `3 min 0 s`). With no `recordingSeconds`, drop `, recording about …` and end `… Expects.*`.
    2. Only if `failed` is more than 0: `> [!warning] <failed> of <expectCount> Expects didn't hold in this run (marked below).`
    3. Only if `crossedMidnight` is true: `> [!warning] This run crossed midnight, so the day's figures changed partway through: run it again.`
+      - Then, only if `networkChanged` has any step: `> [!warning] The machine's network changed under the browser at <steps>, so the page lost requests: run it again.` `<steps>` are its step ids, in order, joined with commas and a last ` and ` (`at A3`, `at A3 and B1`, `at A3, B1 and C2`); an empty id reads `before the first step`, and when it comes first the `at ` is dropped. It's the line the run itself printed at its end.
    4. The recording, if `recording` is set: `![[media/<item>/run-<n>/<recording>]]`.
    5. Only if `spelling` is set (the run's walkthrough script turned the spelling check on): one line, `Spelling: nothing unknown in <files> changed files.` when `spelling.words` is empty, otherwise `> [!warning] Spelling: <n> unknown words in <files> changed files: <word> (<file>), <word> (<file>), ...` with each word and file copied from `spelling.words`, in order, and one blank line after.
    6. For each step, in the order of `steps`:
@@ -101,7 +102,7 @@ A step whose text has a `<` outside code: `**C2.** Type \<none> in **Promo code*
 
 All from the run's `walkthrough.json` (the recorder's output in `media/<item>/run-<n>/`), never retyped:
 
-- `<n>`: the run folder's number; `started`, `recordingSeconds`, `recording`, `crossedMidnight`.
+- `<n>`: the run folder's number; `started`, `recordingSeconds`, `recording`, `crossedMidnight`, `networkChanged`.
 - The step count is `steps.length`; the Expect count is `expectCount`; the failed count is `failed`. The validator recounts the lines: `- Expect:` lines plus `- **Didn't hold:**` lines equal `expectCount`, and `- **Didn't hold:**` lines equal `failed`.
 - Each step's `id`, `text`, `part`, `shots` (file names, in order), and each Expect's `text`, `ok` and `detail`; each Part's `label` and `title` from `parts`.
 - Every embedded file exists in that run folder.

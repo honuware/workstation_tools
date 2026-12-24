@@ -13,7 +13,7 @@ import { deflateSync, crc32 } from 'node:zlib';
 import { AUDIT_SIZES, buildSizes, captureMatrix } from '../checks/sizes.mts';
 import { applyExpected, unexpectedFindings } from '../checks/findings.mts';
 import type { Finding } from '../checks/findings.mts';
-import { PageWatch } from '../checks/watch.mts';
+import { againOnNetworkChange, PageWatch } from '../checks/watch.mts';
 import { distinctFindings, stepLine } from '../checks/summary.mts';
 import type { CaptureResult, StepChecks } from '../checks/summary.mts';
 import {
@@ -145,6 +145,86 @@ test('watches console errors, uncaught exceptions, failed requests, server error
   ]);
   assert.ok(watch.findings().every((f) => f.step === 'A1'));
   assert.match(watch.findings().find((f) => f.kind === 'slow-request')!.detail, /GET http:\/\/x\/api\/slow 1400 ms/);
+});
+
+test("a request lost to a change of the machine's network is counted and says so, and a load done again is forgotten", () => {
+  const page = fakePage();
+  const watch = new PageWatch(page, { currentStep: () => 'A1' });
+  page.emit('console', message('error', 'before'));
+  const at = watch.checkpoint();
+  assert.equal(watch.networkChanges, 0);
+  const lost = request('GET', 'http://x/main.js', 'net::ERR_NETWORK_CHANGED');
+  page.emit('request', lost);
+  page.emit('requestfailed', lost);
+  page.emit('console', message('error', 'app is not defined'));
+  const refused = request('GET', 'http://x/api/dead', 'net::ERR_CONNECTION_REFUSED');
+  page.emit('requestfailed', refused);
+  assert.equal(watch.networkChanges, 1);
+  assert.deepEqual(watch.findings().map((f) => f.detail), [
+    'before',
+    "GET http://x/main.js net::ERR_NETWORK_CHANGED (the machine's network changed under the browser: not the page's doing)",
+    'app is not defined',
+    'GET http://x/api/dead net::ERR_CONNECTION_REFUSED',
+  ]);
+  assert.ok(watch.findings().every((f) => f.severity === 'error'));
+  watch.rewind(at);
+  assert.equal(watch.networkChanges, 0);
+  assert.deepEqual(watch.findings().map((f) => f.detail), ['before']);
+  // And it goes on watching.
+  page.emit('requestfailed', lost);
+  assert.equal(watch.networkChanges, 1);
+  assert.equal(watch.findings().length, 2);
+});
+
+test("what loads a page is done again when the machine's network changed under it, three times at most, and for nothing else", async () => {
+  const lost = () => request('GET', 'http://x/main.js', 'net::ERR_NETWORK_CHANGED');
+  const waits: number[] = [];
+  const wait = async (ms: number) => { waits.push(ms); };
+  // A page that lost a request on the first two loads, and a good third.
+  let tries = 0;
+  const value = await againOnNetworkChange(async (watching) => {
+    const page = fakePage();
+    const watch = watching(page);
+    if (++tries <= 2) page.emit('requestfailed', lost());
+    return `try ${tries}, ${watch.findings().length} findings`;
+  }, { wait });
+  assert.equal(value, 'try 3, 0 findings');
+  assert.deepEqual(waits, [1000, 2000]);
+
+  // The load itself failing with it (page.goto throws) counts the same.
+  tries = 0;
+  assert.equal(await againOnNetworkChange(async () => { if (++tries === 1) throw new Error('page.goto: net::ERR_NETWORK_CHANGED at http://x/'); return tries; }, { wait }), 2);
+
+  // A network that keeps changing: the third try's result stands, with what it saw; or its error.
+  tries = 0;
+  const findings = await againOnNetworkChange(async (watching) => {
+    const page = fakePage();
+    const watch = watching(page);
+    tries++;
+    page.emit('requestfailed', lost());
+    return watch.findings();
+  }, { wait });
+  assert.equal(tries, 3);
+  assert.match(findings[0].detail, /ERR_NETWORK_CHANGED \(the machine's network changed/);
+  tries = 0;
+  await assert.rejects(againOnNetworkChange(async () => { tries++; throw new Error('net::ERR_NETWORK_CHANGED'); }, { wait }), /ERR_NETWORK_CHANGED/);
+  assert.equal(tries, 3);
+
+  // Anything else is nobody's to do again: another error, another failed request, a page that timed out after losing nothing.
+  tries = 0;
+  await assert.rejects(againOnNetworkChange(async () => { tries++; throw new Error('Timeout 30000ms exceeded'); }, { wait }), /Timeout/);
+  assert.equal(tries, 1);
+  tries = 0;
+  await againOnNetworkChange(async (watching) => { const page = fakePage(); watching(page); tries++; page.emit('requestfailed', request('GET', 'http://x/a', 'net::ERR_CONNECTION_REFUSED')); }, { wait });
+  assert.equal(tries, 1);
+  // A page that timed out because the change left it blank is done again.
+  tries = 0;
+  assert.equal(await againOnNetworkChange(async (watching) => {
+    const page = fakePage();
+    watching(page);
+    if (++tries === 1) { page.emit('requestfailed', lost()); throw new Error('Timeout 30000ms exceeded'); }
+    return 'shown';
+  }, { wait }), 'shown');
 });
 
 test("a card frame from another site refusing the screenshot's own stylesheet is info; the page's own refusal still counts", async () => {

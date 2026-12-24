@@ -23,6 +23,7 @@ import { createChecks, inParallel } from '../checks/capture.mts';
 import { runAxe } from '../checks/axe.mts';
 import { unexpectedFindings } from '../checks/findings.mts';
 import { createServer } from 'node:http';
+import { losingRequests } from './network-change.mjs';
 
 // A clock that starts at noon and runs on, so these tests pass at any hour (a walkthrough won't start near midnight).
 const fromNoon = () => { const started = Date.now(); return () => new Date(2026, 11, 8, 12).getTime() + Date.now() - started; };
@@ -283,6 +284,74 @@ test('a bare picture the step opens gets one info finding and none of the page c
     await browser.close();
     server.close();
     rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test("the checks load a page again when the machine's network changed under it: a lost script is no finding, and a network that keeps changing still is", { skip: missing, timeout: 180000 }, async () => {
+  const { chromium } = await import(pathToFileURL(playwrightFile).href);
+  const server = createServer((req, res) => {
+    if (req.url === '/app.js') { res.writeHead(200, { 'content-type': 'text/javascript' }); res.end('document.querySelector("h1").textContent = "Loaded";'); return; }
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end('<!doctype html><html lang="en"><head><title>Page</title><link rel="icon" href="data:,"></head><body><main><h1>Blank</h1><p>Words to read.</p></main><script src="/app.js"></script></body></html>');
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const origin = `http://127.0.0.1:${(server.address() as any).port}`;
+  const sizes = (await loadSizes(ui)).filter((s) => s.name === 'desktop' || s.isPhone).slice(0, 2).map((s) => ({ ...s, webkit: false }));
+  const walkthrough = async (lose: (url: string) => boolean) => {
+    const out = mkdtempSync(join(tmpdir(), 'checks-network-'));
+    const lossy = losingRequests(chromium, lose);
+    let open: { finish(): Promise<number> } | null = null;
+    try {
+      const walk = await startWalkthrough({
+        chromium: lossy, out, pause: 0, slowMo: 0, clock: fromNoon(), networkWait: async () => undefined,
+        checks: { uiFolder: ui, sizes, layoutlens: false, networkWait: async () => undefined, platform: { keyboard: true, text200: true } },
+      });
+      open = walk;
+      const page = await walk.newWindow('you');
+      walk.part(page, 'A');
+      await walk.step(page, 'N1', 'Open the page.', { slowPhone: true });
+      await page.goto(`${origin}/`);
+      walk.expect('The heading reads "Loaded"', (await page.locator('h1').innerText()) === 'Loaded');
+      await walk.shot(page, 'page');
+      open = null;
+      const code = await walk.finish();
+      const record = JSON.parse(readFileSync(join(out, 'walkthrough.json'), 'utf8'));
+      const checks = record.steps[0].checks;
+      const lostFindings = [...checks.live, ...checks.slowPhone, ...checks.captures.flatMap((c: any) => c.findings)].filter((f: any) => /ERR_NETWORK_CHANGED/.test(f.detail));
+      return { code, record, checks, lostFindings, lost: lossy.lost.length };
+    } finally {
+      await open?.finish().catch(() => undefined);
+      rmSync(out, { recursive: true, force: true });
+    }
+  };
+  try {
+    // Every load of the page loses its script the first time: the window's own, each capture's, each check's copy and the slow phone's.
+    let loads = 0;
+    const firstOfEach = (url: string): boolean => {
+      if (url === `${origin}/`) loads++;
+      if (!url.endsWith('/app.js')) return false;
+      return loads % 2 === 1;
+    };
+    const again = await walkthrough(firstOfEach);
+    assert.ok(again.lost >= 1 + sizes.length, `${again.lost} scripts lost`);
+    assert.deepEqual(again.lostFindings, []);
+    assert.deepEqual([again.code, again.record.networkChanged], [0, []]);
+    assert.equal(again.checks.captures.length, sizes.length);
+    assert.ok(!again.checks.captures.flatMap((c: any) => c.findings).some((f: any) => f.kind === 'request-failed'), JSON.stringify(again.checks.captures));
+
+    // The script is lost every time after the window's own page has it: each capture gives up after three loads and says what it lost, and whose doing it was.
+    let scripts = 0;
+    const always = await walkthrough((url) => url.endsWith('/app.js') && ++scripts > 1);
+    assert.equal(always.checks.captures.length, sizes.length);
+    for (const capture of always.checks.captures) {
+      const failed = capture.findings.filter((f: any) => f.kind === 'request-failed');
+      assert.equal(failed.length, 1, JSON.stringify(capture.findings));
+      assert.match(failed[0].detail, /app\.js net::ERR_NETWORK_CHANGED \(the machine's network changed under the browser: not the page's doing\)/);
+    }
+    assert.ok(always.lost >= 3 * sizes.length, `${always.lost} scripts lost`);
+    assert.deepEqual(always.record.networkChanged, []);   // the window's own page lost nothing
+  } finally {
+    server.close();
   }
 });
 
