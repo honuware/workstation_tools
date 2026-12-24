@@ -203,6 +203,7 @@ An app item's library half can merge before its break it. Then a break-it fix, a
 *"Items queued from a document" come to him; "not the things that were noticed", nor the hw and hwui items: he had been ticking all of those unread, and they waited for it.* Each tick, the kernel ticks `signed_off` itself, with `signed_off_by: rule` (`signOffByRule`), on an item that is `for-you`, has no open tweak, and is one of these:
 
 - made from a note in the Agent Work vault (something noticed, or a bug he filed), but not from one whose `kind` is `Feature`;
+- made from a finding of a break-it or explore run;
 - in a library, `server_components` or `honuware-web-components`;
 - a Windows nightly fix.
 

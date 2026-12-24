@@ -51,6 +51,12 @@ describe('sign-off by rule', () => {
     expect(run()).toEqual([]);
   });
 
+  it('signs off a fix made from a finding, which has no plan document (12/23)', () => {
+    writeItemNote(w, 'Stop Enter from sending twice', { ...ready, doc: '', finding: '[[bug Enter sends twice]]' }, 'For you');
+    run();
+    expect(signed('Stop Enter from sending twice')).toBe(true);
+  });
+
   it('signs off a library half of a plan, and not a page he asked for in a note of his own', () => {
     addLibrary(w);
     writeItemNote(w, 'Beta 1 hw', { ...ready, repo: '[[server_components]]' }, 'For you');

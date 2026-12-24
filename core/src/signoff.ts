@@ -22,7 +22,8 @@ export function coveredByRule(item: Item): boolean {
   if (prop(item, 'kind') || prop(item, 'option_of') || prop(item, 'signed_off_with')) return false;
   if (LIBRARIES.has(linkTarget(item.props.repo)) || /^Windows nightly /.test(item.name)) return true;
   const doc = prop(item, 'doc');
-  if (!doc) return false;
+  // Made from a finding of a break-it or explore run: no plan document asked for it.
+  if (!doc) return !!prop(item, 'finding');
   const inside = path.relative(workVault(), doc);
   if (inside.startsWith('..') || path.isAbsolute(inside)) return false;
   return !(fs.existsSync(doc) && String(readNote(doc).props.kind ?? '') === 'Feature');
