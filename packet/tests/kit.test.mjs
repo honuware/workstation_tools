@@ -63,6 +63,17 @@ test("a page that lost a request to a change of the machine's network while it o
   assert.deepEqual(page.gotos, [['http://x/', { waitUntil: 'load' }], ['http://x/', { waitUntil: 'load' }], ['http://x/', { waitUntil: 'load' }]]);
   assert.deepEqual(log, { seen: 0, forgotten: [0, 0], waits: [1000, 2000] });   // what the first two loads saw is taken back
 
+  // The network changes once more while the kit waits to open the page again, and the page still open loses a request of its own:
+  // that page is thrown away whole, so this is taken back with the rest.
+  page = fakePage(['lost', 'ok']);
+  log = { seen: 0, forgotten: [], waits: [] };
+  throughNetworkChanges(page, {
+    seen: () => { log.seen += 1; }, mark: () => log.seen, forget: (at) => { log.forgotten.push(at); log.seen = at; },
+    wait: async (ms) => { log.waits.push(ms); page.emit('requestfailed', lostRequest()); },
+  });
+  assert.equal(await page.goto('http://x/'), 'answer 2');
+  assert.deepEqual(log, { seen: 0, forgotten: [0], waits: [1000] });
+
   // A network that keeps changing: the third load stands, and what it lost is still told.
   ({ page, log } = watched(['lost', 'lost', 'lost', 'ok']));
   assert.equal(await page.goto('http://x/'), 'answer 3');
@@ -312,14 +323,15 @@ test("in a real browser: a page that lost its script while it opened is opened a
     });
     await new Promise((done) => server.listen(0, '127.0.0.1', done));
     const origin = `http://127.0.0.1:${server.address().port}`;
-    const walkthrough = async (lose, script) => {
+    const walkthrough = async (lose, script, whileWaiting = async () => {}) => {
       const out = mkdtempSync(join(tmpdir(), 'walk-network-'));
       const lossy = losingRequests(chromium, lose);
       const said = [];
       const log = console.log;
       try {
-        const walk = await startWalkthrough({ chromium: lossy, out, pause: 0, slowMo: 0, clock: fromNoon(), networkWait: async () => {} });
-        const you = await walk.newWindow('you');
+        let you = null;
+        const walk = await startWalkthrough({ chromium: lossy, out, pause: 0, slowMo: 0, clock: fromNoon(), networkWait: () => whileWaiting(you) });
+        you = await walk.newWindow('you');
         walk.part(you, 'A');
         await walk.step(you, 'A1', 'Open the page.');
         await you.goto(`${origin}/`);
@@ -340,6 +352,15 @@ test("in a real browser: a page that lost its script while it opened is opened a
       assert.deepEqual(opened.lost, ['/app.js', '/app.js']);
       assert.deepEqual([opened.code, opened.json.failed, opened.json.networkChanged], [0, 0, []]);
       assert.doesNotMatch(opened.said, /network/);
+
+      // The script is lost on the first load, and while the kit waits to open the page again the network changes once more:
+      // the half-loaded page, still open, loses a request of its own. That page is thrown away, and so is what it lost.
+      scriptLoads = 0;
+      const between = await walkthrough((url) => (url.endsWith('/app.js') && ++scriptLoads === 1) || url.endsWith('/api'), async () => {},
+        async (you) => { await you.evaluate(() => fetch('/api').catch(() => undefined)); await you.waitForTimeout(100); });
+      assert.deepEqual(between.lost, ['/app.js', '/api']);
+      assert.deepEqual([between.code, between.json.failed, between.json.networkChanged], [0, 0, []]);
+      assert.doesNotMatch(between.said, /network/);
 
       const clicked = await walkthrough((url) => url.endsWith('/api'), async (walk, you) => {
         await walk.step(you, 'A2', 'Click Save.');

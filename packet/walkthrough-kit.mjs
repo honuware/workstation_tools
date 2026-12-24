@@ -79,8 +79,9 @@ export function throughNetworkChanges(page, {
         if (error !== null) throw error;
         return response;
       }
-      forget(at);
+      // After the wait: the page left open through it is thrown away too, with whatever it loses meanwhile.
       await wait(1000 * n);
+      forget(at);
     }
   };
 }
