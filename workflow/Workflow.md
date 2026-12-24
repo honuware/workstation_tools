@@ -208,7 +208,7 @@ An app item's library half can merge before its break it. Then a break-it fix, a
 - in a library, `server_components` or `honuware-web-components`;
 - a Windows nightly fix.
 
-Its review, its gates and every other check have run as before, and its merge is the same as any other. Its note stays in `Active`, and he isn't told it's ready, only that it merged. **Still his:** everything queued from a plan document in an app or in workstation_tools; anything `blocked` or `waiting-decision`; an explore run and an option. **To hold one back,** he unticks `signed_off`, or writes a tweak: then the rule leaves it alone. A restack that changes its code sends it through review again, and the rule signs it off again after. `sign_off_by_rule` 0 turns the rule off.
+Its review, its gates and every other check have run as before, and its merge is the same as any other. Its note stays in `Active`, and he isn't told it's ready, only that it merged. **Still his:** everything queued from a plan document in an app or in workstation_tools; anything `blocked` or `waiting-decision`; an explore run and an option. **To hold one back,** he unticks `signed_off`, or writes a tweak: then the rule leaves it alone. A restack that changes its code sends it through review again, and the rule signs it off again after. `sign_off_by_rule` 0 turns the rule off. **What such an item noticed** and left alone is all filed, with no tick needed *(Mason, 12/24)*: each thing on its **Noticed, not changed** list, or, in an item without that list, each `Outside this change:` line of its review. The notes wait in `Filed\` for his `ready`, like any other.
 
 ### Merge batches (OQ-45, Mason 12/22)
 

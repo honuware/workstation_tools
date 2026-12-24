@@ -1,6 +1,8 @@
 // Filed issues: what a stage noticed and left alone, made into work by Mason's one tick.
 //   1. In a note's "Noticed, not changed" list he ticks **File work item** and signs off: the kernel makes a plan
 //      note in Filed\, which waits there for his `ready` (Mason, 12/24; for a day they were ready already).
+//      An item the sign-off rule covers he doesn't read, so all of its list is filed, ticked or not (Mason, 12/24:
+//      some 490 things noticed in such items had been left in notes nobody opened).
 //   2. A note with `ready` ticked: the kernel makes a queued work item whose plan is that note, and moves the note to
 //      Started\, so Filed\ holds only what still waits for his `ready` (Mason, 12/22).
 // He also makes one himself, with QuickAdd from the vault's Templates\Bug.md or Feature.md: step 2 is the same.
@@ -13,6 +15,7 @@ import { writeNoteBody } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { displayTime } from './paths.ts';
 import { workVault } from './paths.ts';
+import { coveredByRule } from './signoff.ts';
 import { createTask, obsidianLink } from './tasks.ts';
 import { asBool, asString, fileWorkItemLine, linkTarget, readNote, readTemplate, safeMarkdown, setProperties, writeText } from './vault.ts';
 
@@ -116,6 +119,20 @@ export function addFileBoxes(text: string): string {
   return lines.join(nl);
 }
 
+/**
+ * What a review saw outside the change, one `Outside this change:` line each in `## Review findings`. A library item has
+ * no walkthrough to list them under **Noticed, not changed**, so they're filed from here. A line filed has its link.
+ */
+export function outsideLines(lines: string[]): { line: number; text: string }[] {
+  const start = lines.findIndex((l) => l.trim() === '## Review findings');
+  if (start < 0) return [];
+  const end = lines.findIndex((l, n) => n > start && l.startsWith('## '));
+  return lines.flatMap((l, line) => {
+    const text = l.match(/^(?:- )?\**Outside this change:\**\s*(\S.*)$/)?.[1];
+    return text && line > start && (end < 0 || line < end) && !/ Filed: \[\[[^\]]+\]\]$/.test(l) ? [{ line, text }] : [];
+  });
+}
+
 /** The plan note for one thing noticed, from templates\Filed issue.md. Returns its name. */
 function fileIssue(item: Item, noticed: string, title: string, repo: string): string {
   const base = cleanTitle(title) || titleFrom(noticed);
@@ -132,6 +149,9 @@ function fileIssue(item: Item, noticed: string, title: string, repo: string): st
   return name;
 }
 
+/** The filed note of that title, not done yet, or ''. */
+const sameFiled = (title: string): string => (filedNotes().some((f) => path.basename(f, '.md') === cleanTitle(title)) ? cleanTitle(title) : '');
+
 /** The tick's step: checkboxes for what's waiting, plan notes for what's ticked, work items for what's ready. Under the caller's lock. */
 export function fileIssues(dry = false): string[] {
   const out: string[] = [];
@@ -141,14 +161,26 @@ export function fileIssues(dry = false): string[] {
     const boxed = addFileBoxes(item.text);
     const nl = boxed.includes('\r\n') ? '\r\n' : '\n';
     const lines = boxed.split(/\r?\n/);
+    // Nobody reads this item's list for a tick, and its merge is still to come: one finished before 12/24 stays as it is.
+    const all = signedOff && !ENDED.has(prop(item, 'status')) && coveredByRule(item);
     if (signedOff) {
-      for (const b of noticedBullets(lines)) {
+      const bullets = noticedBullets(lines);
+      for (const b of bullets) {
         const box = fileWorkItemLine(lines[b.box] ?? '');
-        if (!box?.ticked) continue;
+        if (!box || !(box.ticked || all)) continue;
         if (dry) { out.push(`would file: ${box.title}`); continue; }
         const repo = box.repo && repoExists(box.repo) ? box.repo : '';
-        const name = fileIssue(item, b.text, box.title, repo);
+        // The same title twice in a day is the same problem, seen by two items before either was filed.
+        const name = (!box.ticked && sameFiled(box.title)) || fileIssue(item, b.text, box.title, repo);
         lines[b.box] = `  - Filed: [[${name}]]`;
+        out.push(`filed from ${item.name}: ${name}`);
+      }
+      for (const o of all && !bullets.length ? outsideLines(lines) : []) {
+        // The place comes first in such a line, and makes no title: `path:line`: what goes wrong.
+        const title = titleFrom(o.text.replace(/^`[^`]+`:?\s*/, ''));
+        if (dry) { out.push(`would file: ${title}`); continue; }
+        const name = sameFiled(title) || fileIssue(item, o.text, title, '');
+        lines[o.line] += ` Filed: [[${name}]]`;
         out.push(`filed from ${item.name}: ${name}`);
       }
     }

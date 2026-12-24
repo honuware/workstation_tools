@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { addFileBoxes, fileIssues, knownIssues, noticedBullets, titleFrom } from './filed.ts';
+import { addFileBoxes, fileIssues, knownIssues, noticedBullets, outsideLines, titleFrom } from './filed.ts';
 import { getItem, list, listItems, prop } from './items.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
@@ -72,6 +72,45 @@ describe('filing', () => {
     expect(withLock(() => fileIssues())).toEqual([]);
     expect(listItems().map((i) => i.name)).toEqual([ITEM]);
     expect(fs.existsSync(started("Free events can't be booked"))).toBe(false);
+  });
+
+  it("files all of the list of an item he doesn't read, not ready, and none of one he does (Mason, 12/24)", () => {
+    const file = note({ signed_off: true });
+    expect(withLock(() => fileIssues())).toEqual([]);
+    // A library's item merges by the rule.
+    change(file, 'repo: "[[app]]"', 'repo: "[[server_components]]"');
+    expect(withLock(() => fileIssues(true))).toHaveLength(2);
+    expect(withLock(() => fileIssues())).toHaveLength(2);
+    expect(getItem(ITEM).text).not.toContain('File work item');
+    expect(readNote(filed("Free events can't be booked")).props).toMatchObject({ ready: false, repo: '[[server_components]]', filed_from: '[[Beta 1]]' });
+    expect(withLock(() => fileIssues())).toEqual([]);
+    expect(listItems().map((i) => i.name)).toEqual([ITEM]);
+  });
+
+  it('links the note there is when another item noticed the same thing, and leaves a finished item alone', () => {
+    const file = note({ signed_off: true, repo: '[[server_components]]' });
+    fs.mkdirSync(path.join(w.vault, 'Filed'), { recursive: true });
+    const there = filed("Free events can't be booked");
+    fs.writeFileSync(there, '---\nfileClass: Filed issue\nready: false\n---\n# As it was\n');
+    withLock(() => fileIssues());
+    expect(fs.readFileSync(there, 'utf8')).toContain('# As it was');
+    expect(getItem(ITEM).text).toContain("  - Filed: [[Free events can't be booked]]");
+    expect(fs.existsSync(filed("Free events can't be booked 2"))).toBe(false);
+    fs.rmSync(file);
+    note({ signed_off: true, repo: '[[server_components]]', status: 'completed' });
+    expect(withLock(() => fileIssues())).toEqual([]);
+  });
+
+  it("files what a library item's review saw outside the change, once", () => {
+    const file = writeItemNote(w, ITEM, { status: 'for-you', stage: 'review', stage_state: 'done', signed_off: true, repo: '[[server_components]]' }, 'For you');
+    const seen = 'Outside this change: `stripe_client.cpp:468`: A payment that gets a 429 last is not seen as unanswered. More.';
+    fs.writeFileSync(file, setSection(fs.readFileSync(file, 'utf8'), 'Review findings', ['- **Finding 1.** Fixed.', '', seen]));
+    expect(outsideLines(['## Review findings', seen, '## Next', seen])).toEqual([{ line: 1, text: seen.slice(21) }]);
+    const title = 'A payment that gets a 429 last is not seen as unanswered';
+    expect(withLock(() => fileIssues())).toEqual([`filed from Beta 1: ${title}`]);
+    expect(readNote(filed(title)).text).toContain('stripe_client.cpp:468');
+    expect(getItem(ITEM).text).toContain(`More. Filed: [[${title}]]`);
+    expect(withLock(() => fileIssues())).toEqual([]);
   });
 
   it('queues it once he ticks ready, with that note as its plan, after the item it was noticed in', () => {
