@@ -253,6 +253,8 @@ export function ruleFor(prompt: string, id: string, criterion = ''): string {
  * is held to the phase's whole Done when by its own C11, so a criterion only its repo can meet is still checked.
  * Helpdesk 3's honuware item was blocked on a criterion that runs the app's tests, which the app's item was
  * queued to meet (12/23). An item nothing comes after gets none, and must meet every criterion itself.
+ *
+ * An item split off with a plan of its own counts too (ownPlanFor).
  */
 export function laterPhaseItems(item: Item, items: Item[] = listItems()): Item[] {
   const doc = prop(item, 'doc').toLowerCase();
@@ -263,11 +265,36 @@ export function laterPhaseItems(item: Item, items: Item[] = listItems()): Item[]
     size = after.size;
     for (const i of items) if (list(i, 'depends_on').some((d) => after.has(linkTarget(d)))) after.add(i.name);
   }
-  return items.filter((i) => i.name !== item.name && after.has(i.name) && !isFinished(i) && prop(i, 'doc').toLowerCase() === doc && prop(i, 'phase') === phase && linkTarget(i.props.repo) !== linkTarget(item.props.repo));
+  return items.filter((i) => i.name !== item.name && after.has(i.name) && !isFinished(i) && linkTarget(i.props.repo) !== linkTarget(item.props.repo)
+    && ((prop(i, 'doc').toLowerCase() === doc && prop(i, 'phase') === phase) || !!ownPlanFor(i, item)));
 }
 
-/** laterPhaseItems, a line each: the build's {later_items}, and the judge's phase-items.md. */
-export const laterItemsText = (items: Item[]): string => items.map((i) => `- **${i.name}**, in ${linkTarget(i.props.repo)}`).join('\n');
+/**
+ * The later item's own phase, when it was split off `item` with a plan of its own (`createTask --plan-file --depends-on`):
+ * it depends on `item` directly, and its phase links to it. The watch routes' honuware half was blocked over the half
+ * the checkup had just split off for Knotty Yoga (12/23). A note a stage filed (`filed_from`) never counts, though it
+ * too links to its item: a build could otherwise file away what it didn't do. '' when it isn't one.
+ */
+function ownPlanFor(later: Item, item: Item): string {
+  if (!list(later, 'depends_on').some((d) => linkTarget(d) === item.name)) return '';
+  const doc = prop(later, 'doc');
+  if (!doc || !fs.existsSync(doc)) return '';
+  try {
+    const text = readText(doc);
+    const plan = parseProperties(text);
+    if (linkTarget(plan.work_item) !== later.name || linkTarget(plan.filed_from)) return '';
+    const lines = text.split(/\r?\n/);
+    const s = phaseSection(lines, prop(later, 'phase'));
+    const phase = lines.slice(s.start, s.end).join('\n');
+    return [...phase.matchAll(/\[\[[^\]]+\]\]/g)].some((m) => linkTarget(m[0]) === item.name) ? phase : '';
+  } catch {
+    return '';
+  }
+}
+
+/** laterPhaseItems, a line each: the build's {later_items}, and the judge's phase-items.md. One with a plan of its own names it: only what that plan's Done when asks is left to it. */
+export const laterItemsText = (items: Item[], item?: Item): string => items
+  .map((i) => `- **${i.name}**, in ${linkTarget(i.props.repo)}${item && prop(i, 'doc').toLowerCase() !== prop(item, 'doc').toLowerCase() ? `, with a plan of its own: phase ${prop(i, 'phase')} of \`${prop(i, 'doc')}\`` : ''}`).join('\n');
 
 /** Writes the evidence a judge reads: the diff, the note, the phase, the session's tool calls. */
 /** The Markdown files a session wrote at the top of its run folder; not the kernel's (prompts, snapshots, placeholders). */
@@ -300,7 +327,8 @@ function evidence(ctx: StageContext, calls: ToolCall[], judgedBy = ''): string[]
     }
   }
   const later = ctx.item ? laterPhaseItems(ctx.item) : [];
-  if (later.length) write('phase-items.md', `The kernel's list of the items that build the rest of this phase after this one, each in its own repo and held to the phase's Done when itself:\n\n${laterItemsText(later)}\n`);
+  if (later.length) write('phase-items.md', `The kernel's list of the items that build the rest of this phase after this one, each in its own repo and held to the phase's Done when itself, or to its own plan's where one is named:\n\n${laterItemsText(later, ctx.item!)}\n${later
+    .map((i) => ({ name: i.name, phase: ownPlanFor(i, ctx.item!) })).filter((p) => p.phase).map((p) => `\n---\n\nThe plan of ${p.name}, whole:\n\n${p.phase}\n`).join('')}`);
   // What the session was told to do, whole. With only the rules its criterion names, a judge refused a dispatcher
   // for recording the kernel's refusal, as another part of the prompt says to (scenario 12, 12/15).
   if (ctx.promptFile && fs.existsSync(ctx.promptFile)) write('instructions.md', readText(ctx.promptFile));

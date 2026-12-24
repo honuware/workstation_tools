@@ -111,6 +111,9 @@ describe('createTask', () => {
     const one = task('Beta 1');
     const two = task('Beta 2', '--depends-on', one);
     const make = (...a: string[]): string => withLock(() => createTask(args('--name', 'Beta hw', '--repo', 'app', '--plan-file', plan, ...a)));
+    process.env.WST_ITEM = one;
+    expect(() => make('--needed-by', two)).toThrow(/A stage can't split an item/);
+    delete process.env.WST_ITEM;
     expect(() => make('--needed-by', 'Nobody')).toThrow(/isn't a work item/);
     expect(() => make('--needed-by', one, '--depends-on', two)).toThrow(/make a loop/);
     withLock(() => writeItem(item(one), { status: 'active', stage: 'review', stage_state: 'pending' }));

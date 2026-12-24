@@ -145,6 +145,8 @@ export function createTask(args: Args): string {
 
   const planFile = flag(args, 'plan-file');
   if (planFile && (flag(args, 'doc') || finding || kind)) throw new Refusal('--plan-file is the plan: it goes with none of --doc, --finding and --kind.');
+  // Such an item can take over a criterion of the one it was split from (validator.ts, ownPlanFor), so a stage can't make it for itself.
+  if (planFile && process.env.WST_ITEM) throw new Refusal("A stage can't split an item: the hourly checkup does, or Mason. wst escalateToHuman says what the other part is.");
   if (planFile && !fs.existsSync(planFile)) throw new Refusal(`--plan-file ${planFile} doesn't exist.`);
   const doc = planFile ? path.join(workVault(), 'Started', `${name} plan.md`) : flag(args, 'doc');
   if (planFile && fs.existsSync(doc)) throw new Refusal(`${doc} exists already.`);

@@ -66,7 +66,7 @@ export function promptValues(item: Item | null, run: string, extra: Record<strin
       const baseItem = base && base !== repo.main ? listItems().find((i) => prop(i, 'branch') === base) : undefined;
       v.stack_line = baseItem ? `, which is **${baseItem.name}**'s branch: it isn't merged yet, so build on it as it is` : '';
     }
-    v.later_items = laterItemsText(laterPhaseItems(item)) || 'none';
+    v.later_items = laterItemsText(laterPhaseItems(item), item) || 'none';
     const doc = prop(item, 'doc');
     const phase = prop(item, 'phase');
     if (doc && phase && fs.existsSync(doc)) {

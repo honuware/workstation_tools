@@ -300,6 +300,7 @@ What the break-it and explore sessions, and the design stage, produce (D18 §3).
 
 - **A finding in the item that is small** isn't a work item: it's fixed on the item's branch (`breakit-fix`), reviewed (`breakit-review`) and recorded in `## Break it` (OQ-29). A security finding in the item is fixed there too, and Mason is told at once, as for any security finding.
 - **A finding whose fix belongs in a library** (the app only links the code in; its build stops, as it may not change the library): `wst createTask --name "<item> hw" --repo server_components --plan-file <file> --needed-by "<item>[,<item>]"` makes the library's item, keeps the plan as a note in `Started\`, and makes each named item, not built yet, depend on it. It's refused if one of them already waits for an unfinished item in that library, which may be the same work, unless the new one depends on that item (`--depends-on`). The hourly checkup does it, then puts the items back (12/23, two limits on honuware's email change). An item made from a finding isn't built until the library item has merged, so that comes to Mason on its own: the proof is the replay failing on the item's base and passing once its build has moved the pin.
+- **An item whose rest belongs in another repo** (a library's part is built, and an app still has to use it): `wst createTask --name "<the rest>" --repo <app> --plan-file <file> --depends-on "<item>"`. The plan's phase links to the item (`[[<item>]]`) and its **Done when** asks for the rest. The item's build may then leave that part to it (`{later_items}`, build.md step 5a), and C11's judge reads the new plan. The hourly checkup does it, never a stage (12/23, the video watch routes).
 - **A friction fix that is really a design choice** goes through D10 when its work item is built (its note says so), so Mason sees the options first.
 - **The night cap** applies to work items made from findings: 10 a night (**Budgets**).
 
@@ -578,7 +579,7 @@ What `sessions` fills into a prompt. A placeholder with no value is an error, so
 | `{gates}` | the repo note's group (`gates`), or "none: its own tests" |
 | `{gate_runs_limit}` | the `gate_runs` budget (**Budgets**), so a prompt never names a limit of its own |
 | `{stack_line}` | the build stage: empty when `{base}` is `{main}`; otherwise ", which is **{base item}**'s branch: it isn't merged yet, so build on it as it is" |
-| `{later_items}` | the build stage: the items that build the rest of the same phase in another repo after this one (same `doc` and `phase`, not finished, depending on this item), a line each, or `none` |
+| `{later_items}` | the build stage: the items that build the rest of the same phase in another repo after this one (same `doc` and `phase`, or split off this item with a plan of its own; not finished, depending on this item), a line each, or `none` |
 | `{migrations}` | the repo note's `migrations` file (`none: the repo has no migrations` when it names none) |
 | `{database}`, `{server_port}`, `{ng_serve_port}` | the slot's walkthrough database and ports (**Slots and ports**) |
 | `{server_program}`, `{database_helper}`, `{scheduler_program}`, `{ui_folder}` | the repo note's |

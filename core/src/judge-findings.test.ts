@@ -101,6 +101,44 @@ describe('a phase split between repos (Helpdesk 3, 12/23)', () => {
     }
   });
 
+  it('leaves it to an item split off with a plan of its own, and shows the judge that plan (12/23, the video watch routes)', () => {
+    const doc = path.join(root, 'vault', 'Started', 'App half plan.md');
+    fs.mkdirSync(path.dirname(doc), { recursive: true });
+    const plan = (more = '', link = '[[Engine hw]]'): void =>
+      fs.writeFileSync(doc, `---\nfileClass: Filed issue\n${more}work_item: "[[App half]]"\n---\n# App half\n\n## Phase 1 — App half\n\nThe library half is ${link}.\n\n**Done when**\n- C1 *(judge)* The app uses it.\n\n## Phase 2 — Later\n\n[[Engine hw]]\n`);
+    const half = (more: Record<string, unknown> = {}): Item => work('App half', 'knottyyoga', { doc, phase: '1', depends_on: ['[[Engine hw]]'], ...more });
+    plan();
+    expect(names(laterPhaseItems(hw, [hw, half()]))).toEqual(['App half']);
+    expect(laterItemsText([half()], hw)).toBe(`- **App half**, in knottyyoga, with a plan of its own: phase 1 of \`${doc}\``);
+    for (const more of [{ depends_on: [] }, { status: 'completed' }, { repo: '[[server_components]]' }]) expect(laterPhaseItems(hw, [hw, half(more)]), JSON.stringify(more)).toEqual([]);
+    // Not through another item, as an ordinary later item would be.
+    const between = work('Between', 'other', { phase: 'Phase 2', depends_on: ['[[Engine hw]]'] });
+    expect(laterPhaseItems(hw, [hw, between, half({ depends_on: ['[[Between]]'] })])).toEqual([]);
+
+    fs.mkdirSync(path.join(root, 'vault', 'Active'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'vault', 'Queued'), { recursive: true });
+    const file = path.join(root, 'vault', 'Active', 'Engine hw.md');
+    fs.writeFileSync(file, '---\nfileClass: Work item\n---\n# Engine hw\n');
+    fs.writeFileSync(path.join(root, 'vault', 'Queued', 'App half.md'), `---\nfileClass: Work item\nrepo: "[[knottyyoga]]"\ndoc: ${JSON.stringify(doc)}\nphase: "1"\nstatus: queued\ndepends_on:\n  - "[[Engine hw]]"\n---\n# App half\n`);
+    const fake = path.join(root, 'fake-claude.mjs');
+    fs.writeFileSync(fake, "process.stdout.write('VERDICT: pass\\n');\n");
+    process.env.WST_CLAUDE = fake;
+    const prompt = path.join(workflowDir(), 'prompts', 'build.md');
+    const c = parseDoneWhen(fs.readFileSync(prompt, 'utf8')).find((x) => x.id === 'C11')!;
+    const run = path.join(root, 'run-split');
+    fs.mkdirSync(run);
+    expect(runJudge(c, { item: { ...hw, path: file }, stage: 'build', closer: 'requestReview', promptFile: prompt, run, folder: '', values: {}, conditions: new Set() }, []).ok).toBe(true);
+    const seen = fs.readFileSync(path.join(run, 'evidence', 'phase-items.md'), 'utf8');
+    expect(seen).toContain('- C1 *(judge)* The app uses it.');
+    expect(seen).not.toContain('Phase 2');
+
+    // A note a stage filed while building the item, and a plan that doesn't name the item.
+    plan('filed_from: "[[Engine hw]]"\n');
+    expect(laterPhaseItems(hw, [hw, half()])).toEqual([]);
+    plan('', 'elsewhere');
+    expect(laterPhaseItems(hw, [hw, half()])).toEqual([]);
+  });
+
   it("is in the judge's evidence, and C11 and the build's step 5a go by it", () => {
     const vault = path.join(root, 'vault');
     const note = (folder: string, name: string, repo: string, depends: string): string => {
