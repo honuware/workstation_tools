@@ -1179,6 +1179,12 @@ describe('findings (C6)', () => {
       JSON.stringify({ hook: 'stop', allow: false, unmet: ['C6 (command): run-5 started before the last commit.'] }),
       JSON.stringify({ hook: 'guard', tool: 'Bash', allow: true }),
     ].join('\n') + '\n');
+    fs.writeFileSync(path.join(first, 'verdicts.jsonl'), [
+      { at: '2026-12-23T18:12:44', id: 'C9', kind: 'judge', ok: false, why: 'the hand-over has no date' },
+      { at: '2026-12-23T18:40:31', id: 'C1', kind: 'command', ok: true, why: '' },
+      { at: '2026-12-23T18:40:31', id: 'C7', kind: 'judge', ok: false, why: '`showUp` has no test' },
+      { at: '2026-12-23T18:40:31', id: 'C9', kind: 'judge', ok: true, why: '' },
+    ].map((v) => JSON.stringify(v)).join('\n') + '\n');
     Object.assign(process.env, { WST_ITEM: '', WST_STAGE: '' });
     const file = item(name).path;
     const set = (v: Record<string, unknown>): void => fs.writeFileSync(file, setProperties(fs.readFileSync(file, 'utf8'), v as never));
@@ -1192,6 +1198,9 @@ describe('findings (C6)', () => {
     expect(told).toContain(`${started.slice(0, 9)}..HEAD`);
     expect(told).toContain('C6 (command): run-5 started before the last commit.');
     expect(told).not.toContain('C1 (command)');
+    // What its judge failed last, which the Stop hook's list never has (Video W15, 12/23); not what an earlier round failed.
+    expect(told).toContain('C7: `showUp` has no test');
+    expect(told).not.toContain('the hand-over has no date');
     // Its run folder is new: a file wanted before a command (explore's plan) is written again before that command (12/20).
     expect(told).toContain(`Its run folder was \`${first}\`; yours is new.`);
     expect(told).toContain('write that file before any such command, even one that only checks what the last attempt left');

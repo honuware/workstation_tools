@@ -545,7 +545,23 @@ function resumeStage(item: Item, args: Args): string[] {
   return [`resumed ${item.name}'s ${prop(item, 'stage')} (resume ${resumes} of ${limit})`, `run folder: ${run}`];
 }
 
-interface LastAttempt { run: string; head: string; ended: string; unmet: string[]; note?: string }
+interface LastAttempt { run: string; head: string; ended: string; unmet: string[]; judged: string[]; note?: string }
+
+/** What the judges failed the last time a run's closer asked them: only the closer runs them, so the Stop hook's list never has it. */
+function lastJudged(run: string): string[] {
+  const file = path.join(run, 'verdicts.jsonl');
+  const verdicts: { at?: string; id?: string; kind?: string; ok?: boolean; why?: string; lost?: boolean }[] = [];
+  for (const line of fs.existsSync(file) ? readText(file).split(/\r?\n/).filter(Boolean) : []) {
+    try {
+      verdicts.push(JSON.parse(line));
+    } catch {
+      /* half a line: the runner was stopped while writing it */
+    }
+  }
+  const judged = verdicts.filter((v) => v.kind === 'judge');
+  const at = judged.at(-1)?.at;
+  return judged.filter((v) => v.at === at && !v.ok && !v.lost).map((v) => `${v.id}: ${v.why ?? ''}`);
+}
 
 /**
  * The attempt before this one, when it was at the same stage: where the stage started, why it ended, and what its
@@ -572,7 +588,7 @@ export function lastAttempt(run: string, stage: string, folder: string, head: st
     /* half a line: the runner was stopped while writing it */
   }
   // A branch that was rebased since no longer holds the old start.
-  return { run, head: started && isAncestor(folder, started, head) ? started : '', ended: String(json('end.json').reason ?? ''), unmet, note: String(json('put-back.json').note ?? '') };
+  return { run, head: started && isAncestor(folder, started, head) ? started : '', ended: String(json('end.json').reason ?? ''), unmet, judged: lastJudged(run), note: String(json('put-back.json').note ?? '') };
 }
 
 /** What a new attempt is told first, so it carries on and doesn't do the stage over. */
@@ -590,6 +606,8 @@ function lastAttemptText(item: Item, last: LastAttempt, head: string): string {
     `- **Its run folder was \`${last.run}\`; yours is new.** A file your criteria want in your run folder isn't in it yet: write it again there (from the last one's, if that helps). A criterion that wants a file written before a command counts in this session only: write that file before any such command, even one that only checks what the last attempt left.`,
     ...(last.note ? [`- **Why it was put back:** ${last.note.replace(/\s+/g, ' ').slice(0, 1500)}`] : []),
     ...(last.unmet.length ? ['- **Unmet when it last tried to finish** (some may be done since; check each):', ...last.unmet.map((u) => `  - ${u.replace(/\s+/g, ' ').slice(0, 700)}`)] : []),
+    // Video W15's second build (12/23) was told of a missing gate only, not the tests its judge had named, and was blocked for them.
+    ...(last.judged.length ? ['- **What the judge last sent back** (some may be done since; check every part, as the judge will read it all again):', ...last.judged.map((u) => `  - ${u.replace(/\s+/g, ' ').slice(0, 4000)}`)] : []),
     '',
   ].join('\n');
 }
