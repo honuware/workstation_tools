@@ -114,6 +114,20 @@ describe('the screenshots go over the line once', () => {
 });
 
 describe('down to the host and back', () => {
+  it("sends the reports in the item's media folder with its note, without the screenshots, and never to a hostile stage (12/23)", () => {
+    const media = path.join(w.vault, 'media', 'Cloud 1');
+    const report = path.join(media, 'live-run-2.md');
+    const shot = path.join(media, 'run-1', 'a.png');
+    fs.mkdirSync(path.dirname(shot), { recursive: true });
+    fs.writeFileSync(report, '# Live run 2\n');
+    fs.writeFileSync(shot, 'png');
+    pushDown(target('review'));
+    expect(fs.existsSync(there(report))).toBe(false);
+    pushDown(target('build'));
+    expect(fs.readFileSync(there(report), 'utf8')).toBe('# Live run 2\n');
+    expect(fs.existsSync(there(shot))).toBe(false);
+  });
+
   it('brings the finished recording back while the session runs, and its raw videos only at the end (12/22)', () => {
     pushDown(target('walkthrough'));
     const media = path.join(w.vault, 'media', 'Cloud 1', 'run-1');

@@ -36,7 +36,7 @@ export interface StageFiles {
   note: boolean;
   /** The plan doc: every stage (the Knotty Yoga vault is readable by all of them). */
   doc: boolean;
-  /** `media\<item>` and `media\Baselines-linux\<repo>` with its seen.md: the stages that walk the site. */
+  /** `media\<item>` and `media\Baselines-linux\<repo>` with its seen.md: the stages that walk the site. The others that get the note get the folder's own `.md` reports. */
   media: boolean;
   /** The note of the item an option is of. */
   parent: boolean;
@@ -225,6 +225,10 @@ export function filesDown(t: SyncTarget, item: Item): string[] {
     out.push(...filesUnder(baselinesDir(repo)));
     const seen = path.join(workVault(), 'media', 'Baselines-linux', 'seen.md');
     if (fs.existsSync(seen)) out.push(seen);
+  } else if (f.note) {
+    // The reports filed beside the item, which its note names: Helpdesk 7's build was told to read live-run-2.md,
+    // didn't have it, and had to guess at the answers in it (12/23). Not the screenshots.
+    out.push(...filesUnder(mediaDir(t.item)).filter((l) => path.dirname(l) === mediaDir(t.item) && l.endsWith('.md')));
   }
   return out;
 }
