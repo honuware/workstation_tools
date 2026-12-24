@@ -4,7 +4,7 @@
 // axe looks inside every frame, so a page showing YouTube's player gets the player's own faults
 // (Video W3, 12/23), which the site can't change. A finding inside a frame from another site is
 // listed as info, naming that site, and doesn't count. Frames from the site itself still count, and
-// so does the frame element (its title), which is in the site's own page.
+// so does the frame element (its title, its tabindex), which is in the site's own page.
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import type { Finding, Severity } from './findings.mts';
@@ -33,7 +33,7 @@ const MAX_PER_RULE = 5;
  * elements of a rule are listed, counted apart for the site's own and other sites', so a frame's
  * faults never push the site's own off the list.
  */
-export function axeFindings(violations: any[], otherSite: (target: any[]) => string | null = () => null): Finding[] {
+export function axeFindings(violations: any[], otherSite: (target: any[], rule: string) => string | null = () => null): Finding[] {
   const out: Finding[] = [];
   for (const v of violations) {
     const nodes: any[] = v.nodes?.length ? v.nodes : [{ target: [] }];
@@ -41,7 +41,7 @@ export function axeFindings(violations: any[], otherSite: (target: any[]) => str
     let others = 0;
     for (const node of nodes) {
       const target: any[] = node.target ?? [];
-      const site = otherSite(target);
+      const site = otherSite(target, v.id);
       if ((site ? ++others : ++own) > MAX_PER_RULE) continue;
       const detail = `${v.help} (${v.impact ?? 'minor'})`;
       out.push({
@@ -89,18 +89,44 @@ async function frameAt(page: any, selectors: any[]): Promise<any> {
   return frame;
 }
 
-/** Which other site each frame with a violation in it is from. A frame that can't be found again (it has gone) counts as the site's own. */
-async function otherSites(page: any, violations: any[]): Promise<(target: any[]) => string | null> {
+/** axe's rule about a frame element's tabindex="-1", which it reports on the page inside the frame, not on the element. */
+const FRAME_TABINDEX_RULE = 'frame-focusable-content';
+
+/**
+ * The other site whose page holds the tabindex="-1" that keeps the keyboard out of a frame, or null
+ * when the site's own page has one. It takes in every frame further in, so it can be on any frame
+ * element on the way out; the site's own goes first, as removing it is up to the site.
+ */
+async function tabindexFromAnotherSite(frame: any, page: any): Promise<string | null> {
+  let site: string | null = null;
+  for (let f = frame; f.parentFrame(); f = f.parentFrame()) {
+    const element = await f.frameElement();
+    if (!(parseInt(await element.getAttribute('tabindex'), 10) < 0)) continue;
+    const holder = frameFromAnotherSite(f.parentFrame(), page);
+    if (!holder) return null;
+    site ??= holder;
+  }
+  return site;
+}
+
+/** Which other site each violation in a frame belongs to. A frame that can't be found again (it has gone) counts as the site's own. */
+async function otherSites(page: any, violations: any[]): Promise<(target: any[], rule: string) => string | null> {
   const sites = new Map<string, string | null>();
   // axe's target is a selector per frame on the way in, then the element's own.
-  const key = (target: any[]) => JSON.stringify(target.slice(0, -1));
-  for (const node of violations.flatMap((v) => v.nodes ?? [])) {
-    const target: any[] = node.target ?? [];
-    if (target.length < 2 || sites.has(key(target))) continue;
-    const frame = await frameAt(page, target.slice(0, -1)).catch(() => null);
-    sites.set(key(target), frame ? frameFromAnotherSite(frame, page) : null);
+  const key = (target: any[], rule: string) => JSON.stringify([rule === FRAME_TABINDEX_RULE, target.slice(0, -1)]);
+  for (const v of violations) {
+    const siteOf = v.id === FRAME_TABINDEX_RULE ? tabindexFromAnotherSite : frameFromAnotherSite;
+    for (const node of v.nodes ?? []) {
+      const target: any[] = node.target ?? [];
+      if (target.length < 2 || sites.has(key(target, v.id))) continue;
+      const find = async () => {
+        const frame = await frameAt(page, target.slice(0, -1));
+        return frame ? siteOf(frame, page) : null;
+      };
+      sites.set(key(target, v.id), await find().catch(() => null));
+    }
   }
-  return (target) => sites.get(key(target)) ?? null;
+  return (target, rule) => sites.get(key(target, rule)) ?? null;
 }
 
 export async function runAxe(page: any, uiFolder: string): Promise<Finding[]> {
