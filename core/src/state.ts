@@ -19,7 +19,7 @@ import {
 } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { knownIssues } from './filed.ts';
-import { batchItemsText, leadOf, leadsBatch, pickBatch, releaseCompanion } from './merge-batch.ts';
+import { batchItemsText, leadOf, leadsBatch, unpushedMerges, pickBatch, releaseCompanion } from './merge-batch.ts';
 import { decideFinding } from './tasks.ts';
 import { LIBRARY, strayBranches } from './carry.ts';
 import { displayTime, dryRunOnCopy, localStamp, now, stateDir, workVault } from './paths.ts';
@@ -815,6 +815,8 @@ export function dispatchAgent(args: Args): string[] {
     // By its merge the library half is merged, and the merge stage moves the app's pin to it.
     if (plan.stage === 'merge') values.honuware_branch = '';
     // A merge batch (OQ-45): the other items of the repo that may merge now join this one's session, up to the setting.
+    const merged = plan.stage === 'merge' ? unpushedMerges(repo, items)[0] : undefined;
+    if (merged && merged.name !== item.name) throw new Refusal(`${item.name} merges after ${merged.name}, whose merge is on ${repo.main} already and hasn't been pushed.`);
     const batch = plan.stage === 'merge' ? pickBatch(item, items) : [item];
     const companions = batch.slice(1);
     const batchNames = batch.map((b) => b.name);

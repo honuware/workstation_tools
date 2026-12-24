@@ -194,6 +194,37 @@ describe("a batch's other items", () => {
   });
 });
 
+describe('a batch whose session ended after it reached the main branch, before the push (12/23)', () => {
+  it('is picked again as it was, whatever has been signed off since, and nothing merges before it', () => {
+    batchSize(2);
+    signed('Beta 1', { priority: '3 Normal' });
+    signed('Beta 2', { priority: '3 Normal' });
+    signed('Beta 3', { priority: '3 Normal' });
+    for (const name of ['Beta 1', 'Beta 2', 'Beta 3']) {
+      const branch = prop(item(name), 'branch');
+      w.git(w.repo, 'merge', '--quiet', '--no-ff', '-m', `Merge ${branch}: ${name}`, branch);
+    }
+    // Signed off meanwhile, and first in the line.
+    signed('Urgent', { priority: '1 Urgent' });
+    expect(() => dispatchAgent(args('Urgent', '--no-start'))).toThrow(/Urgent merges after Beta 1, whose merge is on master already and hasn't been pushed/);
+    expect(() => dispatchAgent(args('Beta 2', '--no-start'))).toThrow(/Beta 2 merges after Beta 1/);
+    dispatchAgent(args('Beta 1', '--no-start'));
+    // All three, past the setting, in the order they were merged.
+    expect(list(item('Beta 1'), 'merge_batch')).toEqual(['Beta 1', 'Beta 2', 'Beta 3']);
+    expect(item('Urgent').props).toMatchObject({ status: 'for-you' });
+  });
+
+  it('is left to the line once it is pushed', () => {
+    signed('Beta 1');
+    signed('Urgent', { priority: '1 Urgent' });
+    const branch = prop(item('Beta 1'), 'branch');
+    w.git(w.repo, 'merge', '--quiet', '--no-ff', '-m', `Merge ${branch}: Beta 1`, branch);
+    w.git(w.repo, 'push', '--quiet', 'origin', 'master');
+    dispatchAgent(args('Urgent', '--no-start'));
+    expect(list(item('Urgent'), 'merge_batch')[0]).toBe('Urgent');
+  });
+});
+
 describe('dropBatch', () => {
   it('is refused outside the session that leads a batch', () => {
     signed('Beta 1');

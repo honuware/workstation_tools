@@ -22,7 +22,7 @@ Each stage of a work item is a new `claude -p` session (D13), started by `wst di
 | design-fix | claude-opus-5-6 | low | walkthrough | design-fix | submitDesignFixes | 150 | 5 | yes | plan |
 | tweaks | claude-sonnet-5-6 | medium | walkthrough | tweaks | submitTweaks | 100 | 5 | yes | plan |
 | restack | claude-sonnet-5-6 | high | build | restack | submitRestack | 150 | 5 | yes | plan |
-| merge | claude-sonnet-5-6 | medium | merge | merge | submitMerge | 60 | 5 | yes | plan |
+| merge | claude-sonnet-5-6 | medium | merge | merge | submitMerge | 120 | 10 | yes | plan |
 | ci | claude-haiku-5-5 | low | observer | ci | submitCi | 30 | 1 | no | plan |
 | compare | claude-opus-5-6 | high | observer | compare | submitComparison | 60 | 5 | no | plan |
 | choose | claude-sonnet-5-6 | low | merge | choose | submitChoice | 30 | 1 | no | plan |
@@ -210,7 +210,7 @@ One merge session merges several signed-off items of a repo, one after another, 
 
 **When a batch can't be merged together**, the session calls `wst dropBatch --reason "…"`. When it's clear which item breaks it, it takes out only that one first (`--only "<item>"`; an item of the batch stacked on it goes out with it), and merges the rest again. Otherwise the whole batch goes back: the slot is reset to `{main}`, detached; every item is at `active / merge`, pending, with `merge_alone: true` and no `merge_batch`; nothing counts as an attempt or a put-back; and the line merges them one at a time, in its order. `merge_alone` is cleared once the item has merged. `dropBatch` is refused outside a batch's merge session.
 
-**When the lead's merge stops before the push** (its session ended, it was blocked or escalated, the push was held), the tick sends the others back to Mason as they were: `for-you`, signed off, out of the batch. The line takes them again; once Mason puts the lead back, its merge picks its batch again, and merges already in his checkout count, as one item's do.
+**When the lead's merge stops before the push** (its session ended, it was blocked or escalated, the push was held), the tick sends the others back to Mason as they were: `for-you`, signed off, out of the batch. The line takes them again; once Mason puts the lead back, its merge picks its batch again. **Merges already in his checkout and not pushed** *(12/23: a session that ran out of turns after its fast-forward was followed by one with another ten items, which could push neither)*: the next merge is exactly those items, in the order they were merged, past the setting if they are more, and every other merge in the repo waits for it (`unpushedMerges`).
 
 ## Budgets
 

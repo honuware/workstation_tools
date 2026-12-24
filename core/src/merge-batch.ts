@@ -5,9 +5,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { budget, loadWorkflow } from './definitions.ts';
-import { isAncestor } from './git.ts';
+import { git, isAncestor, revParse } from './git.ts';
 import { getProject, getRepo, list, listItems, listRepos, num, openTweaks, prop, walkthroughOf } from './items.ts';
-import type { Item } from './items.ts';
+import type { Item, Repo } from './items.ts';
 import { dependenciesOf, holds, writeItem } from './kernel.ts';
 import { localStamp, now, workVault } from './paths.ts';
 import { asBool, linkTarget, readNote, readText, withLock } from './vault.ts';
@@ -111,12 +111,30 @@ export function joinRefusal(c: Item, batch: Item[], items: Item[]): string {
 }
 
 /**
+ * The items whose merges are in the main branch here but not on the remote, in the order they were merged: a merge
+ * session fast-forwards it when the gates have passed, and one that ended before its push left them there. The next
+ * session pushes exactly these. On 12/23 one that was given another ten could push neither, and 17 items stood still.
+ */
+export function unpushedMerges(repo: Repo, items: Item[]): Item[] {
+  const remote = `refs/remotes/origin/${repo.main}`;
+  if (!revParse(repo.folder, remote)) return [];
+  const tips = git(repo.folder, 'log', '--first-parent', '--merges', '--reverse', '--format=%P', `${remote}..refs/heads/${repo.main}`).stdout.split(/\r?\n/).map((l) => l.split(' ')[1]).filter(Boolean);
+  if (!tips.length) return [];
+  const open = items.filter((i) => linkTarget(i.props.repo) === repo.name && prop(i, 'branch') && asBool(i.props.signed_off)
+    && (prop(i, 'status') === 'for-you' || (['active', 'blocked'].includes(prop(i, 'status')) && prop(i, 'stage') === 'merge')));
+  const byTip = new Map(open.map((i) => [revParse(repo.folder, `refs/heads/${prop(i, 'branch')}`), i]));
+  return tips.map((t) => byTip.get(t)).filter((i): i is Item => !!i);
+}
+
+/**
  * The batch the line picks (Workflow.md § Pushing, *Picking a batch*): the lead, then, up to `merge_batch_size` in
  * all, every other item of its repo that may merge now by the same test, in the order the line would take them.
  * Each pass takes the first that may join and starts again, so an item stacked on one just taken joins after it.
  * None when the lead merges alone, or the setting is 1.
  */
 export function pickBatch(lead: Item, items: Item[]): Item[] {
+  const merged = unpushedMerges(getRepo(linkTarget(lead.props.repo)), items);
+  if (merged[0]?.name === lead.name) return [lead, ...merged.slice(1).filter((i) => prop(i, 'status') === 'for-you')];
   const limit = budget(loadWorkflow(), 'merge_batch_size');
   if (limit <= 1 || mergesAlone(lead)) return [lead];
   const batch = [lead];
