@@ -1789,6 +1789,32 @@ describe('the next stage at once (Mason, 12/18)', () => {
     expect(chainable(listItems())).toEqual([]);
   });
 
+  it('takes the slot of one that waits for the branch under it, for one that has none (12/23, Helpdesk 7, 10 and 11)', async () => {
+    const { releaseIdleSlots } = await import('./tick.ts');
+    const on = (name: string, props: Record<string, unknown>): void => {
+      writeItemNote(w, name, { status: 'active', stage_state: 'pending', base: 'master', ...props }, 'Active');
+    };
+    // Under waits for nobody but has no slot; Upper's branch stands on Under's, which has a restack to do first.
+    on('Under', { stage: 'build', branch: 'claude/app/under', base: 'claude/app/gone', base_commit: 'abc' });
+    on('Upper', { stage: 'review', branch: 'claude/app/upper', base: 'claude/app/under', base_commit: 'abc', depends_on: ['[[Under]]'], slot: 'a', holds: ['slot:a'] });
+    on('Busy', { stage: 'build', stage_state: 'running', slot: 'b', holds: ['slot:b'] });
+    expect(releaseIdleSlots(true)).toEqual(['Upper would give slot a back for Under: it waits for the branch under it']);
+    expect(prop(item('Upper'), 'slot')).toBe('a');
+    // A restack running somewhere is minutes from letting it go on: it keeps the slot.
+    on('Busy', { stage: 'restack', stage_state: 'running', slot: 'b', holds: ['slot:b'] });
+    expect(releaseIdleSlots()).toEqual([]);
+    // A slot free already: nothing is taken.
+    on('Busy', { stage: 'build', stage_state: 'pending' , not_before: '2099-01-01T00:00:00' });
+    expect(releaseIdleSlots()).toEqual([]);
+    on('Busy', { stage: 'build', stage_state: 'running', slot: 'b', holds: ['slot:b'] });
+    expect(releaseIdleSlots()).toHaveLength(1);
+    expect(item('Upper').props).toMatchObject({ status: 'active', stage: 'review', stage_state: 'pending' });
+    expect(prop(item('Upper'), 'slot')).toBe('');
+    // One that can go on in its slot keeps it, whatever waits.
+    on('Upper', { stage: 'review', slot: 'a', holds: ['slot:a'] });
+    expect(releaseIdleSlots()).toEqual([]);
+  });
+
   it('puts waiting items in the free slots itself, the best first, and stops when they are full (12/22)', async () => {
     const { fillable, fillSlots } = await import('./tick.ts');
     writeItemNote(w, 'Someday', { priority: '5 Someday' });

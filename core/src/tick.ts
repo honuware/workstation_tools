@@ -647,6 +647,41 @@ export function fillable(items: Item[], at: Date = now()): Item[] {
   }).sort(compare);
 }
 
+/**
+ * Gives back the slot of an item that can't go on until the branch under it has, when something that could start has
+ * no slot. An item keeps its slot until For you (Mason, 12/22) to save a move between machines, not to stand still:
+ * on 12/23 Helpdesk 10 and 11 held two slots for hours, waiting for Helpdesk 7, which waited for a slot. One slot
+ * for each item without one; a restack running under the holder is minutes away, so that one keeps it.
+ */
+export function releaseIdleSlots(dry = false, at: Date = now()): string[] {
+  const out: string[] = [];
+  if (budget(loadWorkflow(), 'kernel_fills_slots') !== 1) return out;
+  const items = listItems();
+  const hosts = loadHosts();
+  const restacking = items.some((i) => prop(i, 'stage') === 'restack' && prop(i, 'stage_state') === 'running');
+  const idle = restacking ? [] : items.filter((i) => prop(i, 'status') === 'active' && prop(i, 'stage_state') === 'pending' && prop(i, 'slot') && baseNeeds(i, items) === 'waits');
+  if (!idle.length) return out;
+  const due = (i: Item): boolean => !prop(i, 'not_before') || new Date(prop(i, 'not_before')) <= at;
+  const moved = items.filter((i) => prop(i, 'status') === 'active' && prop(i, 'stage_state') === 'pending' && !prop(i, 'slot') && !leadOf(i) && prop(i, 'branch') && due(i) && typeof baseNeeds(i, items) === 'object');
+  for (const o of [...moved, ...fillable(items, at)]) {
+    if (freeSlotsFor(o, items, hosts).length) continue;
+    const at = idle.findIndex((i) => couldUseSlot(o, prop(i, 'slot'), hosts));
+    if (at < 0) continue;
+    const [holder] = idle.splice(at, 1);
+    const slot = prop(holder, 'slot');
+    if (!dry) {
+      const r = releaseSlot(holder);
+      if (r.problem) {
+        out.push(`${holder.name} keeps slot ${slot}: ${r.problem}`);
+        continue;
+      }
+      writeItem(holder, r.values);
+    }
+    out.push(`${holder.name} ${dry ? 'would give' : 'gave'} slot ${slot} back for ${o.name}: it waits for the branch under it`);
+  }
+  return out;
+}
+
 /** Puts waiting items in the free slots. A refusal is the kernel's own (a hot file, a turn): the dispatcher records it. */
 export function fillSlots(dry = false): string[] {
   const out: string[] = [];
@@ -1006,7 +1041,7 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
       if (settled.length) out.push(`merge batches settled: ${settled.join(', ')}`);
     }
     // The next stage of an item in its own slot, at once (Workflow.md § The next stage at once).
-    if (!limited && String(readStatus().paused ?? '') !== 'true' && !safetyHold(claudeVersion(), { dry: true }).hold) out.push(...startCiChecks(dry), ...startRestacks(dry), ...chainStages(dry), ...startMerges(dry), ...fillSlots(dry));
+    if (!limited && String(readStatus().paused ?? '') !== 'true' && !safetyHold(claudeVersion(), { dry: true }).hold) out.push(...startCiChecks(dry), ...(dry ? releaseIdleSlots(true) : withLock(() => releaseIdleSlots())), ...startRestacks(dry), ...chainStages(dry), ...startMerges(dry), ...fillSlots(dry));
 
     // 1 and 2: the dispatcher, when something changed.
     const fingerprint = tickFingerprint(at);
