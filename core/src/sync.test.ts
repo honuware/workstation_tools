@@ -353,6 +353,31 @@ describe('down to the host and back', () => {
     expect(() => pushDown(target('fix'))).toThrow(/hasn't got/);
   });
 
+  it("sends the notes of the items it waits for as they are now, over what their own stages left on the host (12/24)", () => {
+    const old = path.join(w.vault, 'Active', 'The fix.md');
+    fs.mkdirSync(path.dirname(there(old)), { recursive: true });
+    fs.writeFileSync(there(old), 'stage: review\n');
+    const fix = writeItemNote(w, 'The fix', { status: 'completed', completed_on: '2026-12-24', pushed_commit: '00fbd27' }, 'Completed/2026/12/24');
+    // Another one's session is writing its note on this host now: its copy there is newer than the one here.
+    const busyRun = path.join(w.state, 'runs', '2026-12-21', 'busy-build-1');
+    fs.mkdirSync(busyRun, { recursive: true });
+    fs.writeFileSync(path.join(busyRun, 'session.json'), JSON.stringify({ item: 'Busy', stage: 'build', host: cloud.host().name }));
+    const busy = writeItemNote(w, 'Busy', { status: 'active', stage: 'build', stage_state: 'running', run: busyRun }, 'Active');
+    fs.writeFileSync(there(busy), 'written there\n');
+    note = writeItemNote(w, 'Cloud 1', { status: 'active', stage: 'build', stage_state: 'running', slot: 'f', holds: ['slot:f'], branch: BRANCH, depends_on: ['[[The fix]]', '[[Busy]]'], run }, 'Active');
+    pushDown(target('review'));
+    expect(fs.existsSync(there(old))).toBe(true);
+    expect(fs.existsSync(there(fix))).toBe(false);
+    pushDown(target());
+    expect(fs.readFileSync(there(fix), 'utf8')).toBe(fs.readFileSync(fix, 'utf8'));
+    expect(fs.existsSync(there(old))).toBe(false);
+    expect(fs.readFileSync(there(busy), 'utf8')).toBe('written there\n');
+    // Once that session has ended, its note goes down like any other.
+    fs.writeFileSync(path.join(busyRun, 'end.json'), '{}');
+    pushDown(target());
+    expect(fs.readFileSync(there(busy), 'utf8')).toBe(fs.readFileSync(busy, 'utf8'));
+  });
+
   it("sends a stacked item's base commit, and a finding item's finding and replay script, to the host (12/22)", () => {
     // The base: another item's branch, ahead of master, that this machine has but the host has never seen.
     const BASE = 'claude/ky/the-base';

@@ -18,7 +18,7 @@ import { spawnSync } from 'node:child_process';
 import { git, isAncestor, revParse } from './git.ts';
 import { HostUnreachable, gitSshCommand, lostConnection, mapText, runHost, runToFiles, ssh, toLocal, toRemote, withSessionManagerPlugin } from './hosts.ts';
 import type { Host } from './hosts.ts';
-import { getFinding, getItem, getProject, getRepo, itemSlug, listItems, prop, slotPlace } from './items.ts';
+import { getFinding, getItem, getProject, getRepo, itemSlug, list, listItems, prop, slotPlace } from './items.ts';
 import { LIBRARY } from './carry.ts';
 import type { Item } from './items.ts';
 import { stateDir, toolsDir, workVault } from './paths.ts';
@@ -192,6 +192,30 @@ function docInUse(t: SyncTarget, doc: string): boolean {
     return i.name !== t.item && !!run && !!prop(i, 'doc') && path.resolve(prop(i, 'doc')).toLowerCase() === same
       && !fs.existsSync(path.join(run, 'end.json')) && runHost(run)?.name === t.host.name;
   });
+}
+
+/** The folders an unfinished item's note moves through: where an older copy of it can be left on a host. */
+const NOTE_FOLDERS = ['Queued', 'Active', 'For you'];
+
+/**
+ * The notes of the items this one waits for, as they are now, and the host's copies to remove. A host otherwise has
+ * only what those items' own stages left there: a build read that a fix "waits for its review" there 16 minutes after
+ * it had merged, and stopped for it (12/24: Video W22). One whose own session may be writing there is left alone.
+ */
+function neededNotes(t: SyncTarget, item: Item): { send: string[]; stale: string[] } {
+  const send: string[] = [];
+  const stale: string[] = [];
+  if (!stageFiles(t.stage).note) return { send, stale };
+  const needed = new Set(list(item, 'depends_on').map(linkTarget));
+  for (const i of listItems()) {
+    if (!needed.has(i.name) || i.name === t.item) continue;
+    const run = prop(i, 'run');
+    const running = !!run && fs.existsSync(run) && !fs.existsSync(path.join(run, 'end.json'));
+    if (running && (!fs.existsSync(path.join(run, 'session.json')) || runHost(run)?.name === t.host.name)) continue;
+    send.push(i.path);
+    stale.push(...NOTE_FOLDERS.map((f) => path.join(workVault(), f, path.basename(i.path))).filter((p) => path.resolve(p) !== path.resolve(i.path)));
+  }
+  return { send, stale };
 }
 
 /** The files that go down at dispatch (design 4.6.1), by their paths here. */
@@ -436,7 +460,9 @@ export function pushDown(t: SyncTarget): { tools: string; files: number } {
   const list = texts(t, item);
   // A doc another session there is writing in is merged, not sent over what it wrote since its last sync.
   const beside = list.find((x) => x.kind === 'doc' && fs.existsSync(hostDocBase(t.host, x.local)) && docInUse(t, x.local));
-  const files = sendFiles(t.host, filesDown(t, item).filter((l) => l !== beside?.local));
+  const needed = neededNotes(t, item);
+  const files = sendFiles(t.host, [...new Set([...filesDown(t, item), ...needed.send])].filter((l) => l !== beside?.local));
+  remotePut(t.host, needed.stale.map((l) => ({ path: toRemote(t.host, l), data: null })));
   for (const x of list) if (x !== beside) writeBase(t, x, readText(x.local));
   if (beside) {
     const base = readBase(t, beside);
