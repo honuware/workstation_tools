@@ -287,24 +287,37 @@ test('a bare picture the step opens gets one info finding and none of the page c
   }
 });
 
-test("the checks load a page again when the machine's network changed under it: a lost script is no finding, and a network that keeps changing still is", { skip: missing, timeout: 180000 }, async () => {
+test("the checks load a page again when the machine's network changed under it: each capture, the keyboard and text-size copies, the slow phone and an email's page; a network that keeps changing still shows", { skip: missing, timeout: 300000 }, async () => {
   const { chromium } = await import(pathToFileURL(playwrightFile).href);
+  // A page that is only right once its script has run: the heading says so, a spinner goes, and a block too wide for a phone goes.
+  const pageHtml = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Page</title><link rel="icon" href="data:,">'
+    + '<style>.busy { width: 40px; height: 40px; border: 4px solid #0b3d91; } .wide { width: 1500px; height: 20px; background: #0b3d91; }</style></head>'
+    + '<body><main><h1>Blank</h1><p>Words to read.</p><div id="busy" class="busy" role="progressbar" aria-label="Loading"></div><div id="wide" class="wide"></div></main><script src="/app.js"></script></body></html>';
+  const mail = { ID: 'm1', Subject: 'Welcome', HTML: '<!doctype html><html lang="en"><head><title>Welcome</title></head><body><p>Welcome to the studio.</p></body></html>', Text: 'Welcome to the studio.' };
   const server = createServer((req, res) => {
-    if (req.url === '/app.js') { res.writeHead(200, { 'content-type': 'text/javascript' }); res.end('document.querySelector("h1").textContent = "Loaded";'); return; }
-    res.writeHead(200, { 'content-type': 'text/html' });
-    res.end('<!doctype html><html lang="en"><head><title>Page</title><link rel="icon" href="data:,"></head><body><main><h1>Blank</h1><p>Words to read.</p></main><script src="/app.js"></script></body></html>');
+    const send = (type: string, body: string) => { res.writeHead(200, { 'content-type': type }); res.end(body); };
+    const path = (req.url ?? '').split('?')[0];
+    if (path === '/app.js') return send('text/javascript', 'document.querySelector("h1").textContent = "Loaded"; document.getElementById("busy").remove(); document.getElementById("wide").remove();');
+    if (path === '/mail/api/v1/messages') return send('application/json', req.method === 'DELETE' ? '{}' : JSON.stringify({ total: 1, messages: [{ ID: mail.ID, Subject: mail.Subject }] }));
+    if (path === '/mail/api/v1/message/m1') return send('application/json', JSON.stringify(mail));
+    if (path === '/mail/view/m1.html') return send('text/html; charset=utf-8', mail.HTML);
+    return send('text/html; charset=utf-8', pageHtml);
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   const origin = `http://127.0.0.1:${(server.address() as any).port}`;
   const sizes = (await loadSizes(ui)).filter((s) => s.name === 'desktop' || s.isPhone).slice(0, 2).map((s) => ({ ...s, webkit: false }));
-  const walkthrough = async (lose: (url: string) => boolean) => {
+  const walkthrough = async (lose: (url: string) => boolean, withMail: boolean) => {
     const out = mkdtempSync(join(tmpdir(), 'checks-network-'));
     const lossy = losingRequests(chromium, lose);
     let open: { finish(): Promise<number> } | null = null;
     try {
       const walk = await startWalkthrough({
         chromium: lossy, out, pause: 0, slowMo: 0, clock: fromNoon(), networkWait: async () => undefined,
-        checks: { uiFolder: ui, sizes, layoutlens: false, networkWait: async () => undefined, platform: { keyboard: true, text200: true } },
+        checks: {
+          // A short wait, not none: a page whose own load failed is still on its way to the browser's error page.
+          uiFolder: ui, sizes, layoutlens: false, networkWait: () => new Promise((done) => setTimeout(done, 300)), platform: { keyboard: true, text200: true },
+          ...(withMail ? { mailpit: { web: `${origin}/mail` } } : {}),
+        },
       });
       open = walk;
       const page = await walk.newWindow('you');
@@ -317,38 +330,55 @@ test("the checks load a page again when the machine's network changed under it: 
       const code = await walk.finish();
       const record = JSON.parse(readFileSync(join(out, 'walkthrough.json'), 'utf8'));
       const checks = record.steps[0].checks;
-      const lostFindings = [...checks.live, ...checks.slowPhone, ...checks.captures.flatMap((c: any) => c.findings)].filter((f: any) => /ERR_NETWORK_CHANGED/.test(f.detail));
-      return { code, record, checks, lostFindings, lost: lossy.lost.length };
+      return {
+        code, record, checks, lost: lossy.lost.map((url: string) => url.slice(origin.length)),
+        aria: readFileSync(join(out, checks.aria[0].file), 'utf8'),
+        text200: (checks.platform ?? []).filter((f: any) => f.source === 'text200'),
+        slowPhone: checks.slowPhone.map((f: any) => f.kind),
+        emailShot: checks.emails[0]?.screenshot ? existsSync(join(out, checks.emails[0].screenshot)) : null,
+        failedRequests: checks.captures.map((c: any) => c.findings.filter((f: any) => f.kind === 'request-failed').map((f: any) => f.detail)),
+        everything: JSON.stringify([checks.live, checks.slowPhone, checks.platform, checks.captures.map((c: any) => c.findings)]),
+      };
     } finally {
       await open?.finish().catch(() => undefined);
       rmSync(out, { recursive: true, force: true });
     }
   };
   try {
-    // Every load of the page loses its script the first time: the window's own, each capture's, each check's copy and the slow phone's.
+    // Every load of the page loses its script the first time: the window's own, each capture's, the keyboard and text-size copies' and
+    // the slow phone's (they come one after another here, so every odd load is a first). The email's own page is lost once too.
     let loads = 0;
-    const firstOfEach = (url: string): boolean => {
+    let mailViews = 0;
+    const again = await walkthrough((url) => {
       if (url === `${origin}/`) loads++;
-      if (!url.endsWith('/app.js')) return false;
-      return loads % 2 === 1;
-    };
-    const again = await walkthrough(firstOfEach);
-    assert.ok(again.lost >= 1 + sizes.length, `${again.lost} scripts lost`);
-    assert.deepEqual(again.lostFindings, []);
+      if (url.endsWith('/mail/view/m1.html')) return ++mailViews === 1;
+      return url.endsWith('/app.js') && loads % 2 === 1;
+    }, true);
+    // The window, two captures, two copies and the slow phone: six pages, each loaded twice; and the email's.
+    assert.deepEqual(again.lost, ['/app.js', '/app.js', '/app.js', '/app.js', '/app.js', '/mail/view/m1.html', '/app.js']);
     assert.deepEqual([again.code, again.record.networkChanged], [0, []]);
-    assert.equal(again.checks.captures.length, sizes.length);
-    assert.ok(!again.checks.captures.flatMap((c: any) => c.findings).some((f: any) => f.kind === 'request-failed'), JSON.stringify(again.checks.captures));
+    assert.doesNotMatch(again.everything, /ERR_NETWORK_CHANGED/);
+    assert.deepEqual(again.failedRequests, sizes.map(() => []));
+    // Each was judged on the page with its script: what a screen reader is told, the text at 200%, the spinner, the email's picture.
+    assert.match(again.aria, /Loaded/);
+    assert.doesNotMatch(again.aria, /Blank|progressbar/);
+    assert.deepEqual(again.text200, []);
+    assert.deepEqual(again.slowPhone, ['settled-after']);
+    assert.equal(again.emailShot, true);
 
-    // The script is lost every time after the window's own page has it: each capture gives up after three loads and says what it lost, and whose doing it was.
+    // The script is lost every time after the window's own page has it: each gives up after three loads and is judged on what it got,
+    // which is how every one of them was judged before (a blank heading, a spinner that never ends, a block off the phone's edge).
     let scripts = 0;
-    const always = await walkthrough((url) => url.endsWith('/app.js') && ++scripts > 1);
-    assert.equal(always.checks.captures.length, sizes.length);
-    for (const capture of always.checks.captures) {
-      const failed = capture.findings.filter((f: any) => f.kind === 'request-failed');
-      assert.equal(failed.length, 1, JSON.stringify(capture.findings));
-      assert.match(failed[0].detail, /app\.js net::ERR_NETWORK_CHANGED \(the machine's network changed under the browser: not the page's doing\)/);
+    const always = await walkthrough((url) => url.endsWith('/app.js') && ++scripts > 1, false);
+    // Three loads each: the captures, the keyboard copy, the text-size copy (which has nothing to say of this page either way) and the slow phone.
+    assert.equal(always.lost.length, 3 * (sizes.length + 3));
+    assert.equal(always.failedRequests.length, sizes.length);
+    for (const failed of always.failedRequests) {
+      assert.equal(failed.length, 1, always.everything);
+      assert.match(failed[0], /app\.js net::ERR_NETWORK_CHANGED \(the machine's network changed under the browser: not the page's doing\)/);
     }
-    assert.ok(always.lost >= 3 * sizes.length, `${always.lost} scripts lost`);
+    assert.match(always.aria, /Blank/);
+    assert.ok(always.slowPhone.includes('spinner-never-ends'), always.slowPhone.join());
     assert.deepEqual(always.record.networkChanged, []);   // the window's own page lost nothing
   } finally {
     server.close();

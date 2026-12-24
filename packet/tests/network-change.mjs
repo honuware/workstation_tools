@@ -33,6 +33,12 @@ export function losingRequests(chromium, lose) {
             if (/ERR_CONNECTION_RESET/.test(request.failure()?.errorText ?? '')) request.failure = () => ({ errorText: NETWORK_CHANGED_TEXT });
             return handler(request);
           });
+          // A page whose own address was the request lost: goto throws it, under the same name.
+          const goto = page.goto.bind(page);
+          page.goto = (url, gotoOptions) => goto(url, gotoOptions).catch((error) => {
+            if (/ERR_CONNECTION_RESET/.test(error.message)) error.message = error.message.replace('net::ERR_CONNECTION_RESET', NETWORK_CHANGED_TEXT);
+            throw error;
+          });
           return page;
         };
         return context;
