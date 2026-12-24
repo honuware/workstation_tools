@@ -35,6 +35,12 @@ describe('the checkbox', () => {
     for (const other of ['- [ ] File work item: not nested', '  - [ ] Something else', '  - File work item']) expect(fileWorkItemLine(other)).toBeNull();
   });
 
+  it("goes to the UI library for a shared page control, as its instructions say (12/23: two were filed in repos whose builds couldn't change the control)", () => {
+    const format = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'templates', 'sections', 'what-i-did-and-why.md'), 'utf8');
+    expect(format).toMatch(/an element starting `hw-`, from `@honuware\/ui`\) is `honuware-web-components`'s/);
+    expect(fileWorkItemLine('  - [x] File work item in honuware-web-components: Faint text')).toEqual({ ticked: true, repo: 'honuware-web-components', title: 'Faint text' });
+  });
+
   it('is added under a thing noticed that has none, once, with a title from its words', () => {
     const text = `## What I did and why\n${NOTICED.join('\n')}\n\n## Walkthrough\n- not this\n`;
     const boxed = addFileBoxes(text);
