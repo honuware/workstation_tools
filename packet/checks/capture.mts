@@ -327,14 +327,15 @@ export async function createChecks(options: ChecksOptions) {
       if (webPage && p?.keyboard) {
         // A desktop-sized copy: the Tab-through and the ARIA snapshot (what a screen reader is told).
         const desktop = sizes.find((s) => s.name === 'desktop') ?? { width: 1280, height: 800 };
-        await withCopy(request, storageState, url, { viewport: { width: desktop.width, height: desktop.height } }, async (page) => {
+        // The copy answers with what it found and the step gets it here: a load done again for a network change leaves nothing behind.
+        const { aria, found } = await withCopy(request, storageState, url, { viewport: { width: desktop.width, height: desktop.height } }, async (page) => {
           const folder = join(options.out, 'captures', request.stepKey);
           const baselinePath = baselines ? ariaBaselinePath(baselines.root, baselines.repo, baselines.walkthrough, request.stepKey) : undefined;
           const aria = await runAriaCheck(page, join(folder, 'aria.yml'), baselinePath);
-          (into.aria ??= []).push({ file: `captures/${request.stepKey}/aria.yml`, baseline: aria.baseline });
-          const found = [...(aria.finding ? [aria.finding] : []), ...await runKeyboardCheck(page)];
-          (into.platform ??= []).push(...applyExpected(found, request.expected).findings);
+          return { aria, found: [...(aria.finding ? [aria.finding] : []), ...await runKeyboardCheck(page)] };
         });
+        (into.aria ??= []).push({ file: `captures/${request.stepKey}/aria.yml`, baseline: aria.baseline });
+        (into.platform ??= []).push(...applyExpected(found, request.expected).findings);
       }
       if (webPage && p?.text200) {
         const found = await withCopy(request, storageState, url, { viewport: { width: TEXT_ZOOM_WIDTH, height: TEXT_ZOOM_HEIGHT }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, (page) => runTextZoomCheck(page, { layoutSource }));
