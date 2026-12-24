@@ -19,16 +19,39 @@ export interface GateRow {
   commit: string;
 }
 
+/** An item's gate results. Part of the tests passing says nothing about the rest: never an item's result. */
 export function readGateRows(item: string, file = resultsLog()): GateRow[] {
+  return allRows(item, file).filter((r) => !r.filter);
+}
+
+/** An item's runs, those of part of the tests (`filter`) too. */
+function allRows(item: string, file: string): (GateRow & { filter: string })[] {
   if (!fs.existsSync(file)) return [];
-  const rows: GateRow[] = [];
+  const rows: (GateRow & { filter: string })[] = [];
   for (const text of readText(file).split(/\r?\n/)) {
     const f = text.split('\t');
-    // Part of the tests passing says nothing about the rest: never an item's result.
-    if (f.length < 10 || f[7] !== item || f[10]) continue;
-    rows.push({ started: f[0], stream: f[1], gate: f[2], passed: f[3] === '0', line: f[5], log: f[6], item: f[7], branch: f[8], commit: f[9] });
+    if (f.length < 10 || f[7] !== item) continue;
+    rows.push({ started: f[0], stream: f[1], gate: f[2], passed: f[3] === '0', line: f[5], log: f[6], item: f[7], branch: f[8], commit: f[9], filter: f[10] ?? '' });
   }
   return rows;
+}
+
+/**
+ * The runs of part of the tests that a restack's check reads (restack step 3 asks for those, not the full gates;
+ * 12/23: 90 of 102 restacks were refused for doing so, and two blocked on a full gate that failed on master's own
+ * tests). Only those on `commit` itself, not on uncommitted changes. The latest of each gate and filter, so a
+ * narrower run doesn't hide a failure; a full pass on `commit` since then does clear it. One that passed no test
+ * proves nothing, and is left out.
+ */
+export function filteredRows(item: string, commit: string, since: (r: GateRow) => boolean, same: SameCode, file = resultsLog()): GateRow[] {
+  const latest = new Map<string, GateRow>();
+  for (const r of allRows(item, file)) {
+    if (!since(r) || !same(r.gate, r.commit, commit)) continue;
+    if (r.passed && !/(^|\D)[1-9]\d* passed/.test(r.line)) continue;
+    if (r.filter) latest.set(`${r.gate}\t${r.filter}`, r);
+    else if (r.passed) for (const k of [...latest.keys()]) if (k.startsWith(`${r.gate}\t`)) latest.delete(k);
+  }
+  return [...latest.values()];
 }
 
 /** The latest row per gate, oldest gate first (Get-GateResultRow). */

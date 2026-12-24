@@ -944,6 +944,35 @@ describe('getGateResults --since-stage-start', () => {
     fs.writeFileSync(log, `${row('2026-12-12 01:59', true)}\n`);
     expect(getGateResults(args('--item', name, '--since-stage-start', '--passed')).out).toEqual(['No gate has run since the stage started.']);
   });
+
+  it('counts part of the tests for `wst check tests` only, when it ran on HEAD and passed a test', () => {
+    const name = task('Beta 1');
+    const it = item(name);
+    withLock(() => writeText(it.path, setProperties(fs.readFileSync(it.path, 'utf8'), { session_started: '2026-12-12T02:00:03' })));
+    const log = path.join(w.state, 'queue', 'results.log');
+    fs.mkdirSync(path.dirname(log), { recursive: true });
+    const head = w.git(w.repo, 'rev-parse', 'HEAD');
+    const run = (line: string, o: { code?: number; commit?: string; filter?: string; at?: string } = {}): string =>
+      [`2026-12-12 ${o.at ?? '02:01'}`, 'a', 'app-win', String(o.code ?? 0), '1', `app: ${line}`, 'log.txt', name, 'claude/ky/x', o.commit ?? head, ...(o.filter === '' ? [] : [o.filter ?? 'one.spec.ts'])].join('\t');
+    const tests = (...rows: string[]): number => {
+      fs.writeFileSync(log, rows.join('\n') + '\n');
+      return getGateResults(args('--item', name, '--since-stage-start', '--passed', '--filtered')).code;
+    };
+    expect(tests(run('14 passed'))).toBe(0);
+    expect(getGateResults(args('--item', name, '--since-stage-start', '--passed')).code).toBe(1);
+
+    expect(tests(run('0 passed'))).toBe(1);
+    expect(tests(run('14 passed', { at: '01:59' }))).toBe(1);
+    expect(tests(run('14 passed', { commit: `uncommitted changes on ${head}` }))).toBe(1);
+    expect(tests(run('14 passed', { commit: 'abc1234' }))).toBe(1);
+    // A failure stands until the same tests, or all of them, pass; a full gate's until a full one does.
+    const failed = run('FAILED: 1 of 14 failed', { code: 1 });
+    expect(tests(failed, run('3 passed', { filter: 'two.spec.ts' }))).toBe(1);
+    expect(tests(failed, run('0 passed'))).toBe(1);
+    expect(tests(failed, run('14 passed'))).toBe(0);
+    expect(tests(failed, run('90 passed', { filter: '' }))).toBe(0);
+    expect(tests(run('FAILED: 1 of 90 failed', { code: 1, filter: '' }), run('14 passed'))).toBe(1);
+  });
 });
 
 describe('sessionEnded', () => {

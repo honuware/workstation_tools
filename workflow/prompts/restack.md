@@ -6,7 +6,7 @@ What this item is built on, `{base}`, has moved to `{base_now}` since `{branch}`
 
 1. In `{folder}`: `git status --porcelain --untracked-files=no` prints nothing; `git checkout {branch}`.
 2. `git rebase --onto {base_now} {base_commit} {branch}`. Resolve each conflict in favour of **both** sides' intent. If a conflict was in one of the item's hot files, have the `wst-workflow:hot-file-merge-check` agent compare the rebased commits with the old ones (`git range-diff {base_commit}..<old tip> {base_now}..HEAD`), and fix what it finds.
-3. **Rebuild, and run only the tests for the code that changed:** a `--gtest_filter` for the affected suites and the affected spec files, not the full gates. Full gates run when the item reaches Mason and on the merged tree.
+3. **Rebuild, and run only the tests for the code that changed:** `wst gate <gate> --filter` with the affected suites or spec files, on the rebased branch with everything committed, not the full gates. Full gates run when the item reaches Mason and on the merged tree.
 4. **Did this item's own code change?** Yes if you had to change what the item's commits do, not only resolve a conflict mechanically. Write a dated part in `## Hand-over` saying which (`hand-over.md`).
 5. **The stack notice** at the top of the note (`templates\sections\stack-notice.md`): built on `{base}` at `{base_now}`; and if the item's packet was recorded on an older base, whether its code changed.
 6. **Close:** `wst submitRestack --code-changed true` or `--code-changed false`. The kernel records the new `base_commit`. If the code changed, the item goes back through review (or on with its build, if that wasn't finished) and, if Mason had signed it off, his sign-off is cleared and he's told.

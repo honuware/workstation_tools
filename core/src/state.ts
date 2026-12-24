@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { budget, loadWorkflow } from './definitions.ts';
 import { mayStart, shareFor } from './credit.ts';
-import { gatesPassedOn, groupGates, latestPerGate, readGateRows, sameCode, sameCommit } from './gates.ts';
+import { filteredRows, type GateRow, gatesPassedOn, groupGates, latestPerGate, readGateRows, sameCode, sameCommit } from './gates.ts';
 import { git, gitOut, isAncestor, revParse } from './git.ts';
 import { itemHistory } from './history.ts';
 import {
@@ -1414,19 +1414,23 @@ export function getGateResults(args: Args): { code: number; out: string[] } {
     commit = /^[0-9a-f]{7,40}$/.test(commitArg) ? commitArg : revParse(process.env.WST_ITEM ? process.cwd() : itemFolder(item), commitArg);
     if (!commit) return { code: 1, out: [`${commitArg} doesn't resolve.`] };
   }
+  let since = (_r: GateRow): boolean => true;
   if (args['since-stage-start']) {
     // To the minute, as the queue's results.log writes them (`2026-12-12 02:01`, against the stage's
     // `2026-12-12T02:00:03`): compared as written, the space sorts before the T, and no gate is ever since.
     const minute = (s: string): string => s.trim().replace(' ', 'T').slice(0, 16);
     const started = minute(prop(item, 'session_started'));
-    rows = rows.filter((r) => !started || minute(r.started) >= started);
+    since = (r) => !started || minute(r.started) >= started;
+    rows = rows.filter(since);
   }
   if (args.passed) {
     if (!commit && !args['since-stage-start']) return { code: 2, out: ['--passed needs --commit <commit>, --since-last-commit or --since-stage-start.'] };
     if (!commit) {
-      const latest = latestPerGate(rows);
+      // `--filtered` (`wst check tests`): the runs of part of the tests on HEAD count too.
+      const folder = process.env.WST_ITEM ? process.cwd() : itemFolder(item);
+      const latest = [...latestPerGate(rows), ...(args.filtered ? filteredRows(item.name, revParse(folder, 'HEAD'), since, same) : [])];
       const failed = latest.filter((r) => !r.passed);
-      if (!latest.length) return { code: 1, out: ['No gate has run since the stage started.'] };
+      if (!latest.length) return { code: 1, out: [`No gate has run since the stage started${args.filtered ? ", and no filtered run on HEAD, with nothing uncommitted, that passed a test" : ''}.`] };
       return failed.length ? { code: 1, out: [`Failed since the stage started: ${failed.map((r) => r.gate).join(', ')}`] } : { code: 0, out: latest.map((r) => `${r.gate}: ${r.line}`) };
     }
     const verdict = gatesPassedOn(rows, commit, groupGates(repo.name, repo.gates), same);

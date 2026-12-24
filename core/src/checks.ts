@@ -757,9 +757,9 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
     },
   },
   tests: {
-    what: 'the gates run since the stage started passed, each on its latest run',
+    what: 'the gates run since the stage started passed, each on its latest run; runs of part of the tests (`--filter`) count when they ran on HEAD',
     run(args) {
-      const r = getGateResults({ _: [], item: itemName(args), 'since-stage-start': true, passed: true });
+      const r = getGateResults({ _: [], item: itemName(args), 'since-stage-start': true, passed: true, filtered: true });
       return r.code === 0 ? met(...r.out) : unmet(...r.out);
     },
   },
