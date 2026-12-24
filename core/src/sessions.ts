@@ -360,9 +360,13 @@ export function writeStreamJson(item: Item, repo: Repo, slot: string): string {
     current = {};
   }
   const props = repoNoteProps(repo);
-  const volumes: Record<string, string> = {};
-  for (const key of asList(props.linux_volumes)) volumes[key] = `${DEFAULT_VOLUMES[key] ?? key}-${slot}`;
   const coDev = !!prop(item, 'honuware_branch');
+  // The library's own gate runs from this slot too: in the volume every slot shares, it linked another branch's
+  // libraries (12/23, VAMP 25's hw-linux).
+  const volumes: Record<string, string> = {};
+  for (const p of coDev ? [props, repoNoteProps(getRepo('server_components'))] : [props]) {
+    for (const key of asList(p.linux_volumes)) volumes[key] = `${DEFAULT_VOLUMES[key] ?? key}-${slot}`;
+  }
   const repos: Record<string, string> = { ...(current.repos ?? {}), [repo.name]: place.folder };
   if (coDev) repos.server_components = slotPlace(getRepo('server_components'), slot).folder;
   const priority = Number((prop(item, 'priority') || (() => {

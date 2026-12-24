@@ -250,6 +250,16 @@ describe('a host with slots of two apps', () => {
     expect(fs.existsSync(`${cloud.root}/wt/ky/f`)).toBe(false);
   });
 
+  it("gives an item that builds on a library branch the slot's own volume for the library's gate too, and another item none (12/23: VAMP 25's hw-linux linked another branch's libraries)", () => {
+    const lib = path.join(w.vault, 'Repos', 'server_components.md');
+    fs.writeFileSync(lib, fs.readFileSync(lib, 'utf8').replace(/^slots: (.*)$/m, 'slots: $1\nlinux_volumes:\n  - honuware'));
+    cfItem('Codev', { honuware_branch: 'claude/hw/lib' });
+    const codev = streamSettings(writeStreamJson(getItem('Codev'), getRepo('communityfinder'), 'f'));
+    expect(codev.volumes).toMatchObject({ honuware: 'honuware-linux-build-f', 'communityfinder-codev': 'communityfinder-linux-build-f' });
+    cfItem('Alone');
+    expect(JSON.parse(fs.readFileSync(writeStreamJson(getItem('Alone'), getRepo('communityfinder'), 'b'), 'utf8')).linuxVolumes).not.toHaveProperty('honuware');
+  });
+
   it("gives the other app's item the same slot when it's free, and never both at once, so they can't share its server_components clone", () => {
     cfItem('Events', { honuware_branch: 'claude/hw/lib' });
     writeItemNote(w, 'Payroll', { honuware_branch: 'claude/hw/lib' });
