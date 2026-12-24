@@ -60,7 +60,7 @@ export function isFinished(item: Item): boolean {
 
 /**
  * Mason has signed it off: he ticked its `signed_off`, or it carries an app item's honuware commits (the kernel made
- * it, `signed_off_with`, carry.ts) and he ticked the app item's, which covers them. The kernel never ticks his box.
+ * it, `signed_off_with`, carry.ts) and he ticked the app item's, which covers them. The kernel ticks his box only by the rule he gave it (signoff.ts).
  */
 export function signedOff(item: { props: Properties }, items: Item[] = listItems()): boolean {
   if (asBool(item.props.signed_off)) return true;

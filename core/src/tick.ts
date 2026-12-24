@@ -34,6 +34,7 @@ import { safetyHold } from './safetygate.ts';
 import type { SafetyHold } from './safetygate.ts';
 import { fileIssues } from './filed.ts';
 import { carryStrayBranches } from './carry.ts';
+import { coveredByRule, signOffByRule, straightToMerge } from './signoff.ts';
 import { replayingIn } from './replays.ts';
 import { cantUseSlotSoon, clearPutBack, CO_DEV_REPO, dispatchAgent, machineStatus, mergeSlot, sessionEnded, couldUseSlot, freeSlotsFor, hotClaims, listTasksJson, waitsForMerge, waitsToBeBuiltOn } from './state.ts';
 import { createTask } from './tasks.ts';
@@ -187,6 +188,7 @@ export function waitsForItsApp(item: Item, all?: Item[]): boolean {
 /** When Mason hears that a library half is ready (with its app half), or that an item is blocked: once the checkup has looked and left it, and not at all if it's going again. */
 export function blockNotice(n: Notice, at: Date): 'now' | 'later' | 'never' {
   const item = listItems().find((i) => i.name === n.item);
+  if (item && /^(nextCheckForYou|noWebsite|designDone)/.test(n.key) && coveredByRule(item)) return straightToMerge(item) || prop(item, 'status') !== 'for-you' ? 'never' : 'now';
   if (item && n.key.startsWith('noWebsite')) return waitsForItsApp(item) ? 'later' : 'now';
   if (!item || !n.key.startsWith('escalateBlocked:')) return 'now';
   return prop(item, 'status') !== 'blocked' ? 'never' : checkupsTurn(item, at) ? 'later' : 'now';
@@ -207,7 +209,7 @@ export function folderFor(item: Item, at: Date = now()): string {
     const have = path.relative(workVault(), path.dirname(item.path));
     return /^Completed[\\/]\d{4}[\\/]\d{2}[\\/]\d{2}$/.test(have) ? have : completedFolder(at);
   }
-  if (waitsForItsApp(item)) return 'Active';
+  if (waitsForItsApp(item) || straightToMerge(item)) return 'Active';
   if (['for-you', 'waiting-decision', 'waiting-choice'].includes(status)) return 'For you';
   if (status === 'blocked' && !checkupsTurn(item, at)) return 'For you';
   if (status === 'queued' || (status === 'blocked' && !prop(item, 'branch'))) return 'Queued';
@@ -994,6 +996,8 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
     // What Mason ticked to file, and the filed issues he marked ready: before the fingerprint, as a new item is news.
     out.push(...withLock(() => fileIssues(dry)));
     out.push(...withLock(() => settleMergedBases(dry)));
+    // What merges without Mason's look (Workflow.md § Sign-off by rule), before the merges are started.
+    out.push(...withLock(() => signOffByRule(dry)));
     // An app item's own honuware commits, once it's signed off: an item of the library that merges them first.
     out.push(...withLock(() => carryStrayBranches(dry)));
     // A merge batch whose lead's merge stopped before its push: the others go back to the line (OQ-45).

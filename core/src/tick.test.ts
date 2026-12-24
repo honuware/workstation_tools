@@ -8,7 +8,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getItem, listItems, prop, readStatus, writeStatus } from './items.ts';
 import { parseArgs } from './kernel.ts';
-import { addLibrary, creditWorld, makeWorld, writeItemNote } from './testing/world.ts';
+import { addLibrary, creditWorld, makeWorld, writeItemNote, settingOff } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 import { stateDir } from './paths.ts';
 import { budget, loadWorkflow } from './definitions.ts';
@@ -329,6 +329,7 @@ describe('the idle check', () => {
 describe('a reviewed library half', () => {
   it("waits for its app half, but comes to Mason on its own when that builds on two still to merge, as it can't start before (12/22)", () => {
     const w = makeWorld();
+    settingOff(w, 'sign_off_by_rule');
     addLibrary(w);
     const half = { repo: '[[server_components]]', project: '[[Honuware]]', status: 'for-you', stage: 'review', stage_state: 'done', branch: 'claude/hw/x', skipped_checks: ['walkthrough'] };
     writeItemNote(w, 'One hw', half, 'Active');
@@ -345,6 +346,7 @@ describe('a reviewed library half', () => {
 
   it("comes to Mason on its own from a library an app can't build on before it merges (12/23)", () => {
     const w = makeWorld();
+    settingOff(w, 'sign_off_by_rule');
     const half = { repo: '[[honuware-web-components]]', status: 'for-you', stage: 'review', stage_state: 'done', branch: 'claude/hwui/x', skipped_checks: ['walkthrough'] };
     writeItemNote(w, 'One hwui', half, 'Active');
     writeItemNote(w, 'App', { depends_on: ['[[One hwui]]'] });

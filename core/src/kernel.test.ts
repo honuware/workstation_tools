@@ -1300,7 +1300,7 @@ describe('findings (C6)', () => {
     expect(() => dispatchAgent(args(app))).toThrow(/waits for Beta 1 hw to merge: it's in lib/);
   });
 
-  it('builds an app on the reviewed branch of its server_components half, and brings Mason both together (12/16, VAMP 2)', () => {
+  it('builds an app on the reviewed branch of its server_components half, and brings Mason both together (12/16, VAMP 2)', () => withSettingOff('sign_off_by_rule', () => {
     const library = path.join(w.root, 'library');
     w.git(w.root, 'clone', '--quiet', w.repo, library);
     const note = fs.readFileSync(path.join(w.vault, 'Repos', 'app.md'), 'utf8');
@@ -1338,7 +1338,7 @@ describe('findings (C6)', () => {
     dispatchAgent(args(app, '--no-start'));
     expect(prop(item(app), 'stage')).toBe('merge');
     expect(prop(item(app), 'honuware_branch')).toBe('');
-  });
+  }));
 
   it("waits to build an app on a library half that lacks what the app's main branch pins (12/22, the email-change fix)", () => {
     const library = path.join(w.root, 'library');

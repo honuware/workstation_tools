@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { workflowDir } from '../paths.ts';
 
 export interface World {
   root: string;
@@ -247,4 +248,15 @@ export function writeItemNote(world: World, name: string, props: Record<string, 
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, ['---', ...front, '---', body].join('\n'));
   return file;
+}
+
+/** One of Workflow.md's 1-or-0 settings at 0, in a copy of the workflow folder. The caller deletes WST_WORKFLOW_DIR afterwards. */
+export function settingOff(w: World, name: string): void {
+  const dir = path.join(w.root, 'workflow-off');
+  fs.cpSync(workflowDir(), dir, { recursive: true });
+  const file = path.join(dir, 'Workflow.md');
+  const text = fs.readFileSync(file, 'utf8');
+  if (!text.includes(`| \`${name}\` | 1 |`)) throw new Error(`Workflow.md has no setting ${name} at 1.`);
+  fs.writeFileSync(file, text.replace(`| \`${name}\` | 1 |`, `| \`${name}\` | 0 |`));
+  process.env.WST_WORKFLOW_DIR = dir;
 }

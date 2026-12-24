@@ -3,7 +3,7 @@
 Everything the workflow keeps, where it lives, and who may write it (plan D17, *State*). The notes are the only store (OQ-23): no database, no journal.
 
 **Owners:**
-- **Mason:** written by you in Obsidian. The kernel reads these and never writes them, except `signed_off`, which it clears when a restack changes signed-off code (D15) and says so.
+- **Mason:** written by you in Obsidian. The kernel reads these and never writes them, except `signed_off`, which it ticks by rule (`Workflow.md` § Sign-off by rule) and clears when a restack changes signed-off code (D15) and says so.
 - **kernel:** written only by `wst` commands, under the lock, one note per change, through a temporary file and a rename. A session asks for these through a `wst` command; it never edits them itself (`validator` checks: the note's properties at the closer differ from the stage's start only where a `wst` command changed them).
 - **stage:** a section of the item note, written by the stage this file names (`Workflow.md` § Stages). The validator checks each stage changed only its own sections.
 - **createTask:** set once when the note is made, from the Touches line or the command's arguments; Mason may change them afterwards.
@@ -28,7 +28,8 @@ The kernel checks every write against this file's tables: a property not listed,
 | `append_only` | createTask | a subset of `hot_files` | The ones it only adds to |
 | `walkthrough` | Mason | empty, `website`, `app` or `none` | What the item's walkthrough is of (`Workflow.md` § Stages); empty means its repo note's. createTask sets it from `--walkthrough` or a filed note |
 | `needs_migration` | createTask | `true`, `false` | |
-| `signed_off` | Mason | `true`, `false` | Merge after this (D6) |
+| `signed_off` | Mason | `true`, `false` | Merge after this (D6). The kernel ticks it on what `Workflow.md` § Sign-off by rule covers, and nothing else |
+| `signed_off_by` | kernel | `rule`, or empty | Who signed it off: `rule` is `Workflow.md` § Sign-off by rule, empty is Mason. Still `rule` with `signed_off` unticked: Mason took the rule's tick away, so the item waits for him |
 | `signed_off_with` | kernel (from the tick, on an item it makes for an app item's honuware commits) | a link to a work item, or empty | Its sign-off is that item's: Mason's tick on the app item covers the honuware commits its later stages made (`Workflow.md` § Pushing, *An app item's own honuware commits*) |
 | `kind` | createTask | empty (a phase's work) or `explore` | An `explore` item is made by the tick, not a person: it plays one persona against `master` (D18 §3) |
 | `persona`, `start_data` | createTask (an `explore` item) | `1` to `8`; `blank` or `lived-in` | Which persona, and what database it starts from |

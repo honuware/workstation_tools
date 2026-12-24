@@ -198,6 +198,16 @@ Then: `git push origin <commit>:refs/heads/{main}`, never with `--force`, never 
 
 An app item's library half can merge before its break it. Then a break-it fix, a design fix or a tweak that changes honuware commits on a library branch of the item's own (`claude/hw/<item>-breakit-fix`, or any `claude/hw/<item>` and `-` and more). No item merges that branch, so the app's merge would pin a honuware without them and fail its Linux gate. **Once Mason signs the app item off** (and it has no open tweaks), the tick (`carry.ts`) makes an item of `server_components` for each such branch that holds commits not in its main branch, here or on its remote: `<item> hw <rest of the branch name>`, on that branch, already `active / merge` (pending). It's **signed off with** the app item (`signed_off_with`): the commits were in the app item's packet and reviews, so his tick there covers them. The kernel never ticks the box itself, and it merges only while the app item is signed off. The app item depends on it, so the app's merge waits for it to complete and then pins the commit it was pushed as (`prompts\merge.md` step 2a). Until the tick has made it, `dispatchAgent` refuses the app's merge and names the branch. A branch another unfinished item has as its `branch` (a library half) is that item's, and a branch named by a longer item name is that item's.
 
+### Sign-off by rule (Mason, 12/23)
+
+*"Items queued from a document" come to him; "not the things that were noticed", nor the hw and hwui items: he had been ticking all of those unread, and they waited for it.* Each tick, the kernel ticks `signed_off` itself, with `signed_off_by: rule` (`signOffByRule`), on an item that is `for-you`, has no open tweak, and is one of these:
+
+- made from a note in the Agent Work vault (something noticed, or a bug he filed), but not from one whose `kind` is `Feature`;
+- in a library, `server_components` or `honuware-web-components`;
+- a Windows nightly fix.
+
+Its review, its gates and every other check have run as before, and its merge is the same as any other. Its note stays in `Active`, and he isn't told it's ready, only that it merged. **Still his:** everything queued from a plan document in an app or in workstation_tools; anything `blocked` or `waiting-decision`; an explore run and an option. **To hold one back,** he unticks `signed_off`, or writes a tweak: then the rule leaves it alone. A restack that changes its code sends it through review again, and the rule signs it off again after. `sign_off_by_rule` 0 turns the rule off.
+
 ### Merge batches (OQ-45, Mason 12/22)
 
 One merge session merges several signed-off items of a repo, one after another, runs the gates once on top, and the kernel pushes them once: the gates, and the merge slot, are spent once for the lot. **The setting** is `merge_batch_size` in **Budgets**: the most items in one batch, 10. At 1 every merge is one item, exactly as above.
@@ -242,6 +252,7 @@ One merge session merges several signed-off items of a repo, one after another, 
 | The turn rule's count *(OQ-43, Mason 12/21)*: 1 counts only started items that hold one of the repo's slots or whose next stage needs one and is pending; 0 counts every started item | `turn_counts_only_slot_users` | 1 | not a budget: the setting for **Finish before starting** (**Priority**) |
 | An item keeps its slot until For you *(Mason, 12/22: "why not just hold a machine until completion?")*: 1 keeps it from its build on, also while it waits for break it's triage or the design answer, whatever else waits; 0 gives it back at each batch, and to higher-priority work | `hold_slot_until_for_you` | 1 | not a budget: the setting for **Priority**'s *An item keeps its slot* |
 | The kernel puts waiting items in free slots itself, each tick *(12/22)*: 1 does (§ Free slots at once); 0 leaves it to the dispatcher | `kernel_fills_slots` | 1 | nothing: a setting |
+| Fixes and library halves merge without Mason's look *(Mason, 12/23)*: 1 signs them off by rule (§ Sign-off by rule); 0 leaves every sign-off to him | `sign_off_by_rule` | 1 | nothing: a setting |
 | This machine's slots run their Linux gates on the cloud hosts *(Mason, 12/22: "Why should my computer be the bottleneck?")*: 1 sends them there, 0 keeps them here | `local_gates_on_hosts` | 1 | not a budget: the setting for **Cloud slots**' *They lend their CPUs* |
 | The most items in one merge batch *(OQ-45, Mason 12/22; 8 from 12/22, "merge as many as possible together"; 10 from 12/23, "batch a lot of merges")*: one merge session merges up to this many signed-off items of a repo, runs the gates once, and pushes once; 1 merges every item alone | `merge_batch_size` | 10 | not a budget: the setting for **Merge batches** (**Pushing**) |
 
