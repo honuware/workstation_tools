@@ -494,13 +494,31 @@ function mergedHalf(item: Item, dep: Item, items: Item[], app: Repo): string {
   return half ? prop(half, 'branch') : '';
 }
 
-/** Puts the library's slot on the branch an app is built on, detached: the app's stages read it and never change it. */
-export function placeLibrary(library: Repo, slot: string, branch: string): void {
+/**
+ * Once the library half on `branch` has merged and its branch is gone: the library commit that `rev`, the app's code
+ * the stage works on, pins, when that has every half the item builds on. The library's main branch may have moved on
+ * past what that code compiles with (12/23, the cart's pay bar: honuware had gained a request_fields.h, a name
+ * knottyyoga's older master still had itself, and no gate could pass). Empty, and the main branch is used as before,
+ * when the pin lacks a half, can't be told, or the item has library commits of its own still to merge.
+ */
+function mergedPin(item: Item, items: Item[], app: Repo, library: Repo, branch: string, rev: string): string {
+  if (!rev || revParse(library.folder, `refs/heads/${branch}`)) return '';
+  const halves = [...dependenciesOf(item.name, items)].map((d) => items.find((i) => i.name === d)).filter((d): d is Item => !!d && linkTarget(d.props.repo) === library.name);
+  if (!halves.some((h) => prop(h, 'branch') === branch) || strayBranches(item, items).length) return '';
+  const r = git(app.folder, 'grep', '-h', '-E', '(GIT_TAG|_PIN)', rev, '--', '*CMakeLists.txt');
+  const pins = [...new Set(r.stdout.match(/\b[0-9a-f]{40}\b/g) ?? [])].filter((p) => !!revParse(library.folder, p));
+  if (r.code !== 0 || pins.length !== 1) return '';
+  const has = (h: Item): boolean => !!prop(h, 'merge_commit') && !!revParse(library.folder, prop(h, 'merge_commit')) && isAncestor(library.folder, prop(h, 'merge_commit'), pins[0]);
+  return halves.every(has) ? pins[0] : '';
+}
+
+/** Puts the library's slot on the branch an app is built on, detached: the app's stages read it and never change it. `pin`: where, once that branch has merged (mergedPin). */
+export function placeLibrary(library: Repo, slot: string, branch: string, pin = ''): void {
   const { folder } = slotPlace(library, slot);
   makeSlot(library, folder);
   settleLineEndings(folder);
-  // Merged and deleted since: the main branch has it.
-  const tip = revParse(folder, `refs/heads/${branch}`) || revParse(folder, `refs/heads/${library.main}`);
+  // Merged and deleted since: the app's pin has it, or the main branch.
+  const tip = revParse(folder, `refs/heads/${branch}`) || pin || revParse(folder, `refs/heads/${library.main}`);
   if (revParse(folder, 'HEAD') === tip && git(folder, 'symbolic-ref', '-q', 'HEAD').code !== 0) return;
   if (git(folder, 'status', '--porcelain', '--untracked-files=no').stdout.trim()) throw new Refusal(`The slot ${folder} has uncommitted changes, so it can't be put on ${branch}.`);
   const r = git(folder, 'checkout', '--quiet', '--detach', tip);
@@ -895,7 +913,12 @@ export function dispatchAgent(args: Args): string[] {
     const leftBehind = slot ? takeLeftBehind(prop(item, 'run'), repo.folder, prop(item, 'branch'), repo.main) : '';
     if (slot) placeSlot(folder, String(values.branch ?? prop(item, 'branch')), plan.stage, repo.main);
     const honuware = String(values.honuware_branch ?? prop(item, 'honuware_branch'));
-    if (slot && honuware) placeLibrary(getRepo(CO_DEV_REPO), slot, honuware);
+    if (slot && honuware) {
+      const library = getRepo(CO_DEV_REPO);
+      // A restack's code is its new base's; a first build's, the base it starts from.
+      const code = placeholders.base_now || revParse(repo.folder, `refs/heads/${String(values.branch ?? prop(item, 'branch'))}`) || String(values.base_commit ?? '');
+      placeLibrary(library, slot, honuware, mergedPin(item, items, repo, library, honuware, code));
+    }
     const run = newRunFolder(item.name, plan.stage);
     values.run = run;
     values.session = '';

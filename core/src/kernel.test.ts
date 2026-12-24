@@ -1424,6 +1424,38 @@ describe('findings (C6)', () => {
     expect(prop(item(pinned), 'honuware_branch')).toBe('');
   });
 
+  it("puts the library's slot on the app's own pin once the half has merged, unless that lacks a half (12/23, the cart's pay bar)", () => {
+    const library = path.join(w.root, 'library');
+    w.git(w.root, 'clone', '--quiet', w.repo, library);
+    const note = fs.readFileSync(path.join(w.vault, 'Repos', 'app.md'), 'utf8');
+    fs.writeFileSync(path.join(w.vault, 'Repos', 'server_components.md'), note.replace(/^folder: .*$/m, `folder: ${JSON.stringify(library)}`).replace('short_name: ky', 'short_name: hw').replace(/^# app$/m, '# server_components'));
+    const first = w.commit(library, 'one.h', 'one\n', 'The first half, merged');
+    const second = w.commit(library, 'two.h', 'two\n', 'The second half, merged');
+    const newest = w.commit(library, 'request_fields.h', 'later\n', 'What the app on the older pin does not compile with');
+    w.git(w.repo, 'checkout', '--quiet', '-b', 'claude/ky/beta-1');
+    w.commit(w.repo, 'CMakeLists.txt', `set(APP_HONUWARE_PIN ${first})\n`, 'On the pin with the first half');
+    w.git(w.repo, 'checkout', '--quiet', 'master');
+    const base = w.git(w.repo, 'rev-parse', 'HEAD').trim();
+    const one = task('Beta 1 hw');
+    const two = task('Beta 2 hw');
+    const app = task('Beta 1', '--depends-on', one);
+    const set = (n: string, v: Record<string, unknown>): void => withLock(() => writeText(item(n).path, setProperties(fs.readFileSync(item(n).path, 'utf8'), v as never)));
+    set(one, { repo: '[[server_components]]', status: 'completed', branch: 'claude/hw/beta-1-hw', merge_commit: first });
+    set(two, { repo: '[[server_components]]', status: 'completed', branch: 'claude/hw/beta-2-hw', merge_commit: second });
+    const placed = (...how: string[]): string => {
+      set(app, { status: 'active', stage: 'fix', stage_state: 'pending', branch: 'claude/ky/beta-1', base: 'master', base_commit: base, honuware_branch: 'claude/hw/beta-1-hw', slot: '', holds: [], run: '', restacks_today: 0 });
+      dispatchAgent(args(app, ...how, '--no-start'));
+      return w.git(slotPlace(getRepo('server_components'), prop(item(app), 'slot')).folder, 'rev-parse', 'HEAD').trim();
+    };
+    expect(placed()).toBe(first);
+    // It also builds on a half its pin hasn't got: the library's main branch, as before.
+    set(app, { depends_on: [`[[${one}]]`, `[[${two}]]`] });
+    expect(placed()).toBe(newest);
+    // A restack is built on what its new base pins, not on what its branch still does.
+    w.commit(w.repo, 'CMakeLists.txt', `set(APP_HONUWARE_PIN ${second})\n`, 'The pin moves on');
+    expect(placed('--stage', 'restack')).toBe(second);
+  });
+
   it("refuses a base other than the unmerged same-repo item's branch it builds on (12/21, VAMP 26)", () => {
     w.git(w.repo, 'checkout', '--quiet', '-b', 'claude/ky/beta-1');
     w.commit(w.repo, 'lower.txt', 'lower\n', 'The lower item');
