@@ -3,7 +3,7 @@ fileClass: Filed issue
 ---
 # {{title}}
 
-*You ticked this in the list of the item it was noticed in, so it's in the work queue already. `work_item` above is its work item; to drop it, set that item's `status` to `dropped`.*
+*You ticked this in the list of the item it was noticed in. It waits here until you tick `ready` above; then it's in the work queue within a minute or so. To drop it, delete this note.*
 
 ## Phase 1 — {{title}}
 
