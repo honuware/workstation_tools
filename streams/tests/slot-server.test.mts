@@ -7,7 +7,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildCommand } from '../../dev/docker.mts';
-import { databaseCommands, helperArguments, readSlot, schedulerArguments, serverArguments, slotEnvironment, assertStreamDatabase } from '../slot-server.mts';
+import { databaseCommands, helperArguments, readSlot, schedulerArguments, serverArguments, slotEnvironment, assertStreamDatabase, SCRATCH_SETTINGS } from '../slot-server.mts';
 import { containerMailSecrets, runArguments } from '../slot-mail.mts';
 
 function slotFolder(extra: Record<string, unknown> = {}): string {
@@ -74,7 +74,7 @@ test('the database: dropped and made again by name (stream_* only), --install_sc
   assert.deepEqual(commands[2].slice(-2), ['knottyyoga_database_helper', '--install_schema']);
   assert.ok(!commands.flat().includes('--recreate_database'), 'never: it drops "knottyyoga", yours');
   const secrets = commands.slice(3).map((c) => c.slice(-3));
-  assert.deepEqual(secrets.map((s) => s[1]), Object.entries(containerMailSecrets('a')).filter(([, v]) => v !== '').map(([k]) => `--key=${k}`), 'an empty value is left out: the helper refuses one');
+  assert.deepEqual(secrets.map((s) => s[1]), Object.entries({ ...containerMailSecrets('a'), ...SCRATCH_SETTINGS }).filter(([, v]) => v !== '').map(([k]) => `--key=${k}`), 'an empty value is left out: the helper refuses one');
   assert.ok(!secrets.some((s) => s[2] === '--value='));
   assert.ok(secrets.some((s) => s[2] === '--value=mailpit-a') && secrets.some((s) => s[2] === '--value=1025'));
   for (const c of commands.slice(2)) assert.ok(after(c, '-e').includes('HONUWARE_DB_NAME=stream_ky_a'));
@@ -113,4 +113,13 @@ test("the creator app's demo site: its own image and volume names, its made-up a
   // The image its server gate uses on a cloud host. A host has CommunityFinder's only with a slot of its (12/23: W6's replays found none).
   assert.equal(build[build.indexOf('bash') - 1], 'knottyyoga_build:latest');
   assert.deepEqual(build.slice(-5), ['cs_build', 'creator_server_tests', 'creator_database_helper', 'creator_test_helper', 'creator_server']);
+});
+
+test('a slot\'s blank database takes the short passwords walkthroughs sign up with (12/24)', () => {
+  const commands = databaseCommands(readSlot(slotFolder()), {});
+  const set = commands.filter((c) => c.includes('--command=set_secret')).map((c) => c.slice(-2));
+  assert.ok(set.some(([k, v]) => k === '--key=auth_password_min_length' && v === '--value=1'));
+  assert.ok(set.some(([k, v]) => k === '--key=auth_password_check_leaked' && v === '--value=false'));
+  // After the schema: there is no table for them before it.
+  assert.ok(commands.findIndex((c) => c.includes('--install_schema')) < commands.findIndex((c) => c.includes('--key=auth_password_min_length')));
 });

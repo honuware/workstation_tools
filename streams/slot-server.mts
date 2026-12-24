@@ -29,6 +29,13 @@ export const POSTGRES_CONTAINER = 'knotty-postgres-docker';
 /** Seeding needs these; scratch values, never real ones (a walkthrough's mail goes to Mailpit). */
 export const SCRATCH_ENV = { HONUWARE_MAIL_APP_PASSWORD: 'scratch-not-a-real-password', SCHEDULER_SERVICE_ACCOUNT_PASSWORD: 'scratch-only' };
 /** Settings a caller may hand on to the slot's programs from its own environment (a night check's test clock, 6b.2). */
+/**
+ * A walkthrough's people sign up with passwords like `kit`, and a slot never asks the internet whether one has leaked.
+ * honuware's password rules (Mindbody plan, A4a) read these; before them the rows do nothing. A walkthrough of the
+ * rules sets its own.
+ */
+export const SCRATCH_SETTINGS = { auth_password_min_length: '1', auth_password_check_leaked: 'false' };
+
 export const PASSED_THROUGH = ['HONUWARE_TEST_CLOCK'];
 
 export interface Slot {
@@ -92,7 +99,7 @@ export function databaseCommands(slot: Slot, from: NodeJS.ProcessEnv = process.e
     programRun({ app: slot.app, volume: slot.volume, name: `wst-db-${slotName(slot)}`, database: DATABASE, program: slot.app.databaseHelper, args: ['--install_schema'], plain: env }),
     ...(slot.app.slotSteps ?? []).map((args) => programRun({ app: slot.app, volume: slot.volume, name: `wst-db-${slotName(slot)}`, database: DATABASE, program: slot.app.databaseHelper, args, plain: env })),
     // The test helper refuses an empty value; Mailpit takes any login, so an empty one is left as it is.
-    ...Object.entries(containerMailSecrets(slot.slot)).filter(([, value]) => value !== '').map(([key, value]) =>
+    ...Object.entries({ ...containerMailSecrets(slot.slot), ...SCRATCH_SETTINGS }).filter(([, value]) => value !== '').map(([key, value]) =>
       helper(['--command=set_secret', `--key=${key}`, `--value=${value}`], `wst-helper-${slotName(slot)}`)),
   ];
 }
