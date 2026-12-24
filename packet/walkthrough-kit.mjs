@@ -12,7 +12,9 @@
 //   - takes a screenshot per step, named by step, tied to the step's Expect lines;
 //   - writes walkthrough.json, from which the walkthrough stage writes the note's Walkthrough section;
 //   - refuses to start within 15 minutes of midnight, and fails a run that crosses it (the
-//     day's money figures change halfway through).
+//     day's money figures change halfway through);
+//   - opens a page again when the machine's network changed while it loaded, and fails a run in
+//     which a page lost a request to such a change anywhere else (throughNetworkChanges).
 //
 // It imports nothing: the script passes in Playwright's chromium, from its own repo.
 //
@@ -42,6 +44,47 @@ import { join, relative } from 'node:path';
 
 export const DEFAULT_VIEWPORT = Object.freeze({ width: 1440, height: 1000 });
 export const MIDNIGHT_MARGIN_MINUTES = 15;
+// Chromium's error for a request it dropped because the machine's network changed (the checks have the same, in checks/watch.mts).
+export const NETWORK_CHANGED = /ERR_NETWORK_CHANGED/;
+export const NETWORK_CHANGE_TRIES = 3;
+
+/**
+ * Chromium drops every request in flight when the machine's network changes, and a container starting or stopping
+ * for another slot's work changes it: the page is left without a script or an answer, blank or half there, through
+ * no fault of its own (12/23: several items' runs were done again for it). This tells `seen` of each request `page`
+ * loses that way, and has page.goto open the address again, up to `tries` times, when one was lost while it loaded:
+ * `mark` is asked before each try and `forget` given its answer when the try is done again, so what that load saw
+ * can be taken back. A request lost anywhere else (after a click) can't be done again from here; `seen` has it.
+ */
+export function throughNetworkChanges(page, {
+  seen = () => {}, mark = () => null, forget = () => {}, tries = NETWORK_CHANGE_TRIES,
+  wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+} = {}) {
+  let changes = 0;
+  page.on('requestfailed', (request) => {
+    if (!NETWORK_CHANGED.test(request.failure?.()?.errorText ?? '')) return;
+    changes += 1;
+    seen();
+  });
+  const goto = page.goto.bind(page);
+  page.goto = async (url, options) => {
+    for (let n = 1; ; n += 1) {
+      const before = changes;
+      const at = mark();
+      let response;
+      let error = null;
+      try { response = await goto(url, options); } catch (e) { error = e; }
+      const changed = changes > before || (error !== null && NETWORK_CHANGED.test(String(error?.message ?? error)));
+      if (!changed || n >= tries) {
+        if (error !== null) throw error;
+        return response;
+      }
+      // After the wait: the page left open through it is thrown away too, with whatever it loses meanwhile.
+      await wait(1000 * n);
+      forget(at);
+    }
+  };
+}
 
 /** Throws when `now` is within the margin before midnight: the run must start and end on one day. */
 export function checkClock(now = new Date(), marginMinutes = MIDNIGHT_MARGIN_MINUTES) {
@@ -50,6 +93,13 @@ export function checkClock(now = new Date(), marginMinutes = MIDNIGHT_MARGIN_MIN
     throw new Error(`It's ${now.toTimeString().slice(0, 5)}: a walkthrough doesn't start within ${marginMinutes} minutes of midnight, `
       + 'since a run that crosses it changes the day\'s figures halfway through. Start it after midnight.');
   }
+}
+
+/** "The machine's network changed under the browser at A3 and B1, so the page lost requests": the steps as walkthrough.json's networkChanged has them. */
+export function networkChangedWords(steps) {
+  const names = steps.map((s) => s || 'before the first step');
+  const where = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+  return `The machine's network changed under the browser ${/^before/.test(where) ? '' : 'at '}${where}, so the page lost requests`;
 }
 
 /** The same calendar day, in local time. */
@@ -89,6 +139,7 @@ export class WalkthroughRecord {
     this.clicks = [];         // { window, step, seconds }: where each click is in its window's video
     this.activity = {};       // window -> [seconds]: when something happened on its page, for record.mjs
     this.skips = [];          // { window, start, end }: the checks ran here, over a page standing still
+    this.networkChanges = []; // { window, step }: a request the page lost because the machine's network changed
     this.openPart = null;
     this.shotCount = 0;
   }
@@ -151,6 +202,21 @@ export class WalkthroughRecord {
     this.clicks.push({ window: windowName, step, seconds: Math.round(this.at(windowName) * 100) / 100 });
   }
 
+  /** `windowName`'s page lost a request because the machine's network changed, during the current step. */
+  networkChange(windowName) {
+    this.networkChanges.push({ window: windowName, step: this.steps.length ? this.steps[this.steps.length - 1].id : '' });
+  }
+
+  /** How many such losses `windowName` has so far, and taking back those after that many (its page was opened again). */
+  networkChangesOf(windowName) { return this.networkChanges.filter((c) => c.window === windowName).length; }
+  forgetNetworkChanges(windowName, after) {
+    let kept = 0;
+    this.networkChanges = this.networkChanges.filter((c) => c.window !== windowName || (kept += 1) <= after);
+  }
+
+  /** The steps in which a page lost a request to a change of the machine's network ('' is before the first step). */
+  get networkChanged() { return [...new Set(this.networkChanges.map((c) => c.step))]; }
+
   /** Something happened on `windowName`'s page: a tenth of a second apart is close enough. */
   active(windowName) {
     const at = round(this.at(windowName));
@@ -187,6 +253,7 @@ export class WalkthroughRecord {
       platform: process.platform,
       finished: this.finished ? this.finished.toISOString() : null,
       crossedMidnight: Boolean(this.crossedMidnight),
+      networkChanged: this.networkChanged,
       windows: Object.fromEntries(Object.entries(this.windows).map(([k, v]) => [k, v.video])),
       parts: this.parts.map((p) => ({ ...p, start: round(p.start), end: round(p.end) })),
       steps: this.steps,
@@ -274,6 +341,8 @@ export async function startWalkthrough({
   // A rehearsal (WALK_REHEARSAL=1) finds the script's own mistakes in a minute or two: the same clicks, Expects and
   // screenshots, without the checks at every size and without the pauses for a viewer. It's never the item's run.
   rehearsal = process.env.WALK_REHEARSAL === '1',
+  // The wait before a page is opened again after the machine's network changed under it (tests).
+  networkWait = undefined,
 } = {}) {
   if (rehearsal) {
     checks = null;
@@ -355,9 +424,17 @@ export async function startWalkthrough({
       await context.addInitScript(watchActivity);
       const page = await context.newPage();
       page.on('console', (m) => { if (m.text() === '__walkactive' && record.windows[name]) record.active(name); });
+      // Errors and slow requests while the script clicks.
+      const watch = engine ? new PageWatch(page, { currentStep: () => (record.steps.length ? record.currentStep().id : undefined), clock }) : null;
+      throughNetworkChanges(page, {
+        seen: () => record.networkChange(name),
+        mark: () => ({ lost: record.networkChangesOf(name), watch: watch?.checkpoint() }),
+        forget: (at) => { record.forgetNetworkChanges(name, at.lost); watch?.rewind(at.watch); },
+        wait: networkWait,
+      });
       if (engine) {
-        // Errors and slow requests while the script clicks, and where each click is in the video.
-        watches.push(new PageWatch(page, { currentStep: () => (record.steps.length ? record.currentStep().id : undefined), clock }));
+        watches.push(watch);
+        // Where each click is in the video.
         await context.addInitScript('addEventListener("click", () => console.debug("__walkclick"), true);');
         page.on('console', (m) => { if (m.text() === '__walkclick') record.click(name); });
       }
@@ -430,7 +507,9 @@ export async function startWalkthrough({
       if (rehearsal) console.log('A rehearsal: no checks ran, and it doesn\'t count as the item\'s run.');
       console.log(`\n${record.expectCount - failed}/${record.expectCount} Expects held; ${failed} didn't.`);
       if (record.crossedMidnight) console.log('The run crossed midnight: run it again.');
-      return failed || record.crossedMidnight ? 1 : 0;
+      const lost = record.networkChanged;
+      if (lost.length) console.log(`${networkChangedWords(lost)}: run it again.`);
+      return failed || record.crossedMidnight || lost.length ? 1 : 0;
     },
   };
   return walk;

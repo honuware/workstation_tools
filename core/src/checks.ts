@@ -148,6 +148,8 @@ interface WalkthroughJson {
   recordingSeconds?: number;
   recording?: string;
   crossedMidnight?: boolean;
+  /** The steps in which a page lost a request because the machine's network changed ('' is before the first). */
+  networkChanged?: string[];
   spelling?: { files: number | string[]; words: { word: string; file: string }[] } | null;
 }
 
@@ -206,6 +208,13 @@ function runTime(iso: string): string {
   return `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()} ${h}:${pad(d.getMinutes())} ${d.getHours() < 12 ? 'AM' : 'PM'}`;
 }
 
+/** As the kit says it at the end of the run (packet\walkthrough-kit.mjs, networkChangedWords). */
+export function networkChangedWords(steps: string[]): string {
+  const names = steps.map((s) => s || 'before the first step');
+  const where = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+  return `The machine's network changed under the browser ${/^before/.test(where) ? '' : 'at '}${where}, so the page lost requests`;
+}
+
 /** The note's Walkthrough section from a run (templates\sections\walkthrough.md; Get-WalkthroughLines). */
 export function walkthroughLines(run: Run): string[] {
   const d = run.data;
@@ -215,6 +224,7 @@ export function walkthroughLines(run: Run): string[] {
   const lines = [`*Run ${run.number}, ${runTime(d.started ?? new Date().toISOString())}: ${steps.length} steps, ${d.expectCount ?? 0} Expects${length}.*`, ''];
   if (d.failed) lines.push(`> [!warning] ${d.failed} of ${d.expectCount ?? 0} Expects didn't hold in this run (marked below).`, '');
   if (d.crossedMidnight) lines.push("> [!warning] This run crossed midnight, so the day's figures changed partway through: run it again.", '');
+  if (d.networkChanged?.length) lines.push(`> [!warning] ${networkChangedWords(d.networkChanged)}: run it again.`, '');
   if (d.recording) lines.push(`![[${run.embed}/${d.recording}]]`, '');
   if (d.spelling) {
     const files = Array.isArray(d.spelling.files) ? d.spelling.files.length : d.spelling.files;
@@ -501,6 +511,8 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
       const problems: string[] = [];
       if (args.files) for (const f of ['walkthrough.json', 'walkthrough.mp4', 'contact-sheet.jpg']) if (!fs.existsSync(path.join(run.folder, f))) problems.push(`run-${run.number} has no ${f}.`);
       if (args['all-held'] && run.data.failed) problems.push(`${run.data.failed} Expects didn't hold in run-${run.number}.`);
+      // Its pages weren't whole, so neither its Expects nor its screenshots are the site's: the run after it is the item's.
+      if (args['all-held'] && run.data.networkChanged?.length) problems.push(`${networkChangedWords(run.data.networkChanged)} in run-${run.number}: run it again.`);
       if (args.newer) {
         const started = new Date(run.data.started ?? 0).getTime();
         const commit = Number(git(c.folder, 'log', '-1', '--format=%ct').stdout.trim()) * 1000;

@@ -14,7 +14,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { applyExpected } from './findings.mts';
 import type { Expected, Finding } from './findings.mts';
-import { PageWatch } from './watch.mts';
+import { againOnNetworkChange } from './watch.mts';
+import type { PageWatch } from './watch.mts';
 import { captureMatrix } from './sizes.mts';
 import type { Capture, CaptureSize } from './sizes.mts';
 import { loadLayoutChecksSource, loadSizes, runLayoutChecks } from './repo-modules.mts';
@@ -82,6 +83,8 @@ export interface ChecksOptions {
   parallel?: number;
   /** Called with each capture's id as it finishes (progress). */
   onCapture?: (id: string) => void;
+  /** The wait before a page is loaded again after the machine's network changed under it (tests). */
+  networkWait?: (ms: number) => Promise<unknown>;
   /** The site-wide checks (6d.3, 6d.4). */
   platform?: PlatformOptions;
   /** Playwright context options for every copy of a page: `{ timezoneId, locale }` for the time zone and language run. */
@@ -177,18 +180,26 @@ export async function createChecks(options: ChecksOptions) {
   /** A copy of the page in its own context (same sign-in), for the checks that need their own size or keys. */
   async function withCopy<T>(request: ShotRequest, storageState: any, url: string, view: Record<string, unknown>, use: (page: any) => Promise<T>): Promise<T> {
     const browser = await browserFor('chromium');
-    const context = await browser.newContext({ ...view, storageState, ...options.contextOptions });
-    try {
-      const page = await context.newPage();
-      await page.goto(url, { waitUntil: 'load' });
-      await settle(page);
-      return await use(page);
-    } finally {
-      await context.close();
-    }
+    return againOnNetworkChange(async (watching) => {
+      const context = await browser.newContext({ ...view, storageState, ...options.contextOptions });
+      try {
+        const page = await context.newPage();
+        watching(page);
+        await page.goto(url, { waitUntil: 'load' });
+        await settle(page);
+        return await use(page);
+      } finally {
+        await context.close();
+      }
+    }, { wait: options.networkWait });
   }
 
-  async function runCapture(capture: Capture, request: ShotRequest, storageState: any, url: string, desktopLabels: { value: string[] | null }): Promise<{ result: CaptureResult; labels: string[]; page?: any; text?: string; platform?: Finding[] }> {
+  /** One capture; taken again when the machine's network changed under its page, so only a load that got its files is judged. */
+  function runCapture(capture: Capture, request: ShotRequest, storageState: any, url: string, desktopLabels: { value: string[] | null }): Promise<{ result: CaptureResult; labels: string[]; page?: any; text?: string; platform?: Finding[] }> {
+    return againOnNetworkChange((watching) => captureOnce(capture, request, storageState, url, desktopLabels, watching), { wait: options.networkWait });
+  }
+
+  async function captureOnce(capture: Capture, request: ShotRequest, storageState: any, url: string, desktopLabels: { value: string[] | null }, watching: (page: any) => PageWatch): Promise<{ result: CaptureResult; labels: string[]; page?: any; text?: string; platform?: Finding[] }> {
     const { size, engine } = capture;
     const browser = await browserFor(engine);
     const context = await browser.newContext({
@@ -198,7 +209,7 @@ export async function createChecks(options: ChecksOptions) {
     try {
       await context.addInitScript(LAYOUT_SHIFT_SCRIPT);
       const page = await context.newPage();
-      const watch = new PageWatch(page);
+      const watch = watching(page);
       await page.goto(url, { waitUntil: 'load' });
       await settle(page);
 
@@ -274,7 +285,8 @@ export async function createChecks(options: ChecksOptions) {
     helperContext ??= await browser.newContext({ viewport: { width: 320, height: 640 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     mailBrowserPage ??= await helperContext.newPage();
     await mailBrowserPage.setViewportSize({ width: 320, height: 640 });
-    await mailBrowserPage.goto(url, { waitUntil: 'load' });
+    // No watch here: the page is kept between emails, so only a load that failed outright is done again.
+    await againOnNetworkChange(() => mailBrowserPage.goto(url, { waitUntil: 'load' }), { wait: options.networkWait });
     await mailBrowserPage.waitForTimeout(300);
     await mailBrowserPage.screenshot({ path: file, fullPage: true });
   }
@@ -315,14 +327,15 @@ export async function createChecks(options: ChecksOptions) {
       if (webPage && p?.keyboard) {
         // A desktop-sized copy: the Tab-through and the ARIA snapshot (what a screen reader is told).
         const desktop = sizes.find((s) => s.name === 'desktop') ?? { width: 1280, height: 800 };
-        await withCopy(request, storageState, url, { viewport: { width: desktop.width, height: desktop.height } }, async (page) => {
+        // The copy answers with what it found and the step gets it here: a load done again for a network change leaves nothing behind.
+        const { aria, found } = await withCopy(request, storageState, url, { viewport: { width: desktop.width, height: desktop.height } }, async (page) => {
           const folder = join(options.out, 'captures', request.stepKey);
           const baselinePath = baselines ? ariaBaselinePath(baselines.root, baselines.repo, baselines.walkthrough, request.stepKey) : undefined;
           const aria = await runAriaCheck(page, join(folder, 'aria.yml'), baselinePath);
-          (into.aria ??= []).push({ file: `captures/${request.stepKey}/aria.yml`, baseline: aria.baseline });
-          const found = [...(aria.finding ? [aria.finding] : []), ...await runKeyboardCheck(page)];
-          (into.platform ??= []).push(...applyExpected(found, request.expected).findings);
+          return { aria, found: [...(aria.finding ? [aria.finding] : []), ...await runKeyboardCheck(page)] };
         });
+        (into.aria ??= []).push({ file: `captures/${request.stepKey}/aria.yml`, baseline: aria.baseline });
+        (into.platform ??= []).push(...applyExpected(found, request.expected).findings);
       }
       if (webPage && p?.text200) {
         const found = await withCopy(request, storageState, url, { viewport: { width: TEXT_ZOOM_WIDTH, height: TEXT_ZOOM_HEIGHT }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, (page) => runTextZoomCheck(page, { layoutSource }));

@@ -180,6 +180,8 @@ item's note, written by the walkthrough stage (`workflow\prompts\walkthrough.md`
   records a video per window, with a caption box and a mouse dot drawn over the page, marks
   each Part, takes a screenshot per step tied to its Expects, and writes `walkthrough.json`.
   It won't start within 15 minutes of midnight, and fails a run that crosses it.
+  When the machine's network changes under the browser (another slot's containers starting), it opens
+  the page again, its checks load theirs again, and a run that still lost a request fails: run it again.
 - `packet\record.mjs`: cuts a clip per Part from its window's video, joins them in order into
   `walkthrough.mp4` (H.264, which Obsidian plays inline), and makes `contact-sheet.jpg`
   (24 frames across the recording). Needs ffmpeg (`winget install yt-dlp.FFmpeg`).

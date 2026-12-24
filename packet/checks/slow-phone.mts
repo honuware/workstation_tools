@@ -4,7 +4,8 @@
 // It never presses anything: a second press of Pay would charge twice. What it can see
 // without pressing is whether a spinner never ends, whether the main action can already be
 // pressed while the page is still loading its data, and whether the content jumps.
-import { PageWatch } from './watch.mts';
+import { againOnNetworkChange } from './watch.mts';
+import type { PageWatch } from './watch.mts';
 import { LAYOUT_SHIFT_SCRIPT, layoutShiftFinding } from './page-checks.mts';
 import type { Finding } from './findings.mts';
 
@@ -63,44 +64,49 @@ export async function runSlowPhone(chromium: any, sourcePage: any, url: string, 
   const storageState = await sourcePage.context().storageState();
   const browser = await chromium.launch();
   try {
-    const context = await browser.newContext({
-      viewport: { width: SLOW_PHONE.width, height: SLOW_PHONE.height }, deviceScaleFactor: SLOW_PHONE.deviceScaleFactor, isMobile: true, hasTouch: true, storageState,
-    });
-    await context.addInitScript(LAYOUT_SHIFT_SCRIPT);
-    const page = await context.newPage();
-    const watch = new PageWatch(page);
-    const cdp = await context.newCDPSession(page);
-    await cdp.send('Network.enable');
-    await cdp.send('Network.emulateNetworkConditions', SLOW_PHONE.network);
-    await cdp.send('Emulation.setCPUThrottlingRate', { rate: SLOW_PHONE.cpuSlowdown });
-    const started = Date.now();
-    const samples: SlowPhoneSample[] = [];
-    const navigation = page.goto(url, { waitUntil: 'load', timeout: SLOW_PHONE.maxMs }).catch(() => undefined);
-    let settledAt: number | null = null;
-    let quietSince: number | null = null;
-    while (Date.now() - started < SLOW_PHONE.maxMs) {
-      await page.waitForTimeout(SLOW_PHONE.sampleMs);
-      const t = Date.now() - started;
-      const now = await page.evaluate(sampleLoading, { spinners: SPINNERS, actions: ACTIONS }).catch(() => ({ spinners: 0, actionEnabled: false }));
-      samples.push({ t, spinners: now.spinners, actionEnabled: now.actionEnabled, pending: watch.pending });
-      const loaded = await page.evaluate(() => document.readyState === 'complete').catch(() => false);
-      if (loaded && watch.pending === 0 && now.spinners === 0) {
-        quietSince ??= t;
-        if (t - quietSince >= 1000) { settledAt = quietSince; break; }
-      } else {
-        quietSince = null;
-      }
-      // A spinner that outlives the limit is judged without waiting out the full time.
-      if (t >= SLOW_PHONE.stuckAfterMs + 2000 && now.spinners > 0) break;
-    }
-    await navigation;
-    const findings = judgeSamples(samples, settledAt);
-    if (options.settle) await options.settle(page);
-    const shift = await layoutShiftFinding(page);
-    if (shift) findings.push({ ...shift, source: 'slow-phone', detail: `${shift.detail} (slow 4G)` });
-    await context.close();
-    return findings;
+    // Loaded again when the machine's network changed under it: a request it dropped would read as a page that never settles.
+    return await againOnNetworkChange((watching) => slowPhoneOnce(browser, storageState, url, options, watching));
   } finally {
     await browser.close();
   }
+}
+
+async function slowPhoneOnce(browser: any, storageState: any, url: string, options: { settle?: (page: any) => Promise<void> }, watching: (page: any) => PageWatch): Promise<Finding[]> {
+  const context = await browser.newContext({
+    viewport: { width: SLOW_PHONE.width, height: SLOW_PHONE.height }, deviceScaleFactor: SLOW_PHONE.deviceScaleFactor, isMobile: true, hasTouch: true, storageState,
+  });
+  await context.addInitScript(LAYOUT_SHIFT_SCRIPT);
+  const page = await context.newPage();
+  const watch = watching(page);
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Network.enable');
+  await cdp.send('Network.emulateNetworkConditions', SLOW_PHONE.network);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: SLOW_PHONE.cpuSlowdown });
+  const started = Date.now();
+  const samples: SlowPhoneSample[] = [];
+  const navigation = page.goto(url, { waitUntil: 'load', timeout: SLOW_PHONE.maxMs }).catch(() => undefined);
+  let settledAt: number | null = null;
+  let quietSince: number | null = null;
+  while (Date.now() - started < SLOW_PHONE.maxMs) {
+    await page.waitForTimeout(SLOW_PHONE.sampleMs);
+    const t = Date.now() - started;
+    const now = await page.evaluate(sampleLoading, { spinners: SPINNERS, actions: ACTIONS }).catch(() => ({ spinners: 0, actionEnabled: false }));
+    samples.push({ t, spinners: now.spinners, actionEnabled: now.actionEnabled, pending: watch.pending });
+    const loaded = await page.evaluate(() => document.readyState === 'complete').catch(() => false);
+    if (loaded && watch.pending === 0 && now.spinners === 0) {
+      quietSince ??= t;
+      if (t - quietSince >= 1000) { settledAt = quietSince; break; }
+    } else {
+      quietSince = null;
+    }
+    // A spinner that outlives the limit is judged without waiting out the full time.
+    if (t >= SLOW_PHONE.stuckAfterMs + 2000 && now.spinners > 0) break;
+  }
+  await navigation;
+  const findings = judgeSamples(samples, settledAt);
+  if (options.settle) await options.settle(page);
+  const shift = await layoutShiftFinding(page);
+  if (shift) findings.push({ ...shift, source: 'slow-phone', detail: `${shift.detail} (slow 4G)` });
+  await context.close();
+  return findings;
 }

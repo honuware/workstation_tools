@@ -5,7 +5,10 @@ import { mkdtempSync, existsSync, readFileSync, statSync, rmSync } from 'node:fs
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { captionText, checkClock, sameDay, slug, shotName, WalkthroughRecord, startWalkthrough } from '../walkthrough-kit.mjs';
+import { EventEmitter } from 'node:events';
+import { createServer } from 'node:http';
+import { captionText, checkClock, networkChangedWords, sameDay, slug, shotName, throughNetworkChanges, WalkthroughRecord, startWalkthrough } from '../walkthrough-kit.mjs';
+import { losingRequests, NETWORK_CHANGED_TEXT } from './network-change.mjs';
 import { clipsFor, cutArgs, concatList, contactSheetArgs, findFfmpeg, makeRecording, spansToShow, RECORDING, CONTACT_SHEET } from '../record.mjs';
 
 const at = (h, m) => new Date(2026, 11, 8, h, m, 0);
@@ -30,6 +33,91 @@ test('a run that ends on another day crossed midnight', () => {
   now = new Date(2026, 11, 9, 0, 5).getTime();
   r.close();
   assert.equal(r.crossedMidnight, true);
+});
+
+test("a page that lost a request to a change of the machine's network while it opened is opened again, three times at most", async () => {
+  const lostRequest = () => ({ failure: () => ({ errorText: NETWORK_CHANGED_TEXT }) });
+  // A page whose nth goto does what `loads[n]` says: 'lost' (a script of it is dropped), 'thrown' (the page itself is), 'refused' or 'ok'.
+  const fakePage = (loads) => {
+    const page = new EventEmitter();
+    page.gotos = [];
+    page.goto = async (url, options) => {
+      page.gotos.push([url, options]);
+      const what = loads[page.gotos.length - 1] ?? 'ok';
+      if (what === 'lost') page.emit('requestfailed', lostRequest());
+      if (what === 'thrown') { page.emit('requestfailed', lostRequest()); throw new Error(`page.goto: ${NETWORK_CHANGED_TEXT} at ${url}`); }
+      if (what === 'refused') { page.emit('requestfailed', { failure: () => ({ errorText: 'net::ERR_CONNECTION_REFUSED' }) }); throw new Error('page.goto: net::ERR_CONNECTION_REFUSED'); }
+      return `answer ${page.gotos.length}`;
+    };
+    return page;
+  };
+  const watched = (loads) => {
+    const page = fakePage(loads);
+    const log = { seen: 0, forgotten: [], waits: [] };
+    throughNetworkChanges(page, { seen: () => { log.seen += 1; }, mark: () => log.seen, forget: (at) => { log.forgotten.push(at); log.seen = at; }, wait: async (ms) => { log.waits.push(ms); } });
+    return { page, log };
+  };
+
+  let { page, log } = watched(['lost', 'thrown', 'ok']);
+  assert.equal(await page.goto('http://x/', { waitUntil: 'load' }), 'answer 3');
+  assert.deepEqual(page.gotos, [['http://x/', { waitUntil: 'load' }], ['http://x/', { waitUntil: 'load' }], ['http://x/', { waitUntil: 'load' }]]);
+  assert.deepEqual(log, { seen: 0, forgotten: [0, 0], waits: [1000, 2000] });   // what the first two loads saw is taken back
+
+  // The network changes once more while the kit waits to open the page again, and the page still open loses a request of its own:
+  // that page is thrown away whole, so this is taken back with the rest.
+  page = fakePage(['lost', 'ok']);
+  log = { seen: 0, forgotten: [], waits: [] };
+  throughNetworkChanges(page, {
+    seen: () => { log.seen += 1; }, mark: () => log.seen, forget: (at) => { log.forgotten.push(at); log.seen = at; },
+    wait: async (ms) => { log.waits.push(ms); page.emit('requestfailed', lostRequest()); },
+  });
+  assert.equal(await page.goto('http://x/'), 'answer 2');
+  assert.deepEqual(log, { seen: 0, forgotten: [0], waits: [1000] });
+
+  // A network that keeps changing: the third load stands, and what it lost is still told.
+  ({ page, log } = watched(['lost', 'lost', 'lost', 'ok']));
+  assert.equal(await page.goto('http://x/'), 'answer 3');
+  assert.equal(log.seen, 1);
+  ({ page, log } = watched(['thrown', 'thrown', 'thrown']));
+  await assert.rejects(page.goto('http://x/'), /ERR_NETWORK_CHANGED/);
+  assert.equal(page.gotos.length, 3);
+
+  // Any other failure is the page's own, and a request lost after the page opened (a click's) is told and nothing is opened again.
+  ({ page, log } = watched(['refused']));
+  await assert.rejects(page.goto('http://x/'), /ERR_CONNECTION_REFUSED/);
+  assert.deepEqual([page.gotos.length, log.seen], [1, 0]);
+  ({ page, log } = watched(['ok']));
+  await page.goto('http://x/');
+  page.emit('requestfailed', lostRequest());
+  page.emit('requestfailed', { failure: () => null });
+  assert.deepEqual([page.gotos.length, log.seen, log.forgotten.length], [1, 1, 0]);
+});
+
+test("the record names the steps in which a page lost a request to a change of the machine's network, once each", () => {
+  const r = new WalkthroughRecord({ clock: () => 0 });
+  r.addWindow('you');
+  r.addWindow('kit');
+  assert.deepEqual(r.networkChanged, []);
+  r.networkChange('you');
+  r.step('A1', 'Open the site.');
+  r.networkChange('you');
+  r.networkChange('kit');
+  r.networkChange('you');
+  assert.deepEqual([r.networkChangesOf('you'), r.networkChangesOf('kit')], [3, 1]);
+  assert.deepEqual(r.networkChanged, ['', 'A1']);
+  // Your page was opened again: what it lost since is taken back, and Kit's stays.
+  r.forgetNetworkChanges('you', 1);
+  assert.deepEqual(r.networkChanges, [{ window: 'you', step: '' }, { window: 'kit', step: 'A1' }]);
+  r.forgetNetworkChanges('you', 0);
+  r.step('A2', 'Click Get Started.');
+  r.networkChange('you');
+  r.close();
+  assert.deepEqual(r.toJSON().networkChanged, ['A1', 'A2']);
+  assert.equal(networkChangedWords(['A3']), "The machine's network changed under the browser at A3, so the page lost requests");
+  assert.match(networkChangedWords(['A1', 'A2']), /browser at A1 and A2, so/);
+  assert.match(networkChangedWords(['A1', 'A2', 'B1']), /browser at A1, A2 and B1, so/);
+  assert.match(networkChangedWords(['']), /browser before the first step, so/);
+  assert.match(networkChangedWords(['', 'A1']), /browser before the first step and A1, so/);
 });
 
 test('names screenshots by order, step and what they show', () => {
@@ -157,6 +245,7 @@ test('records two windows into one recording, with a screenshot per step and its
       assert.equal(caption, 'Part A, step 1\nOpen the page.');
       const json = JSON.parse(readFileSync(join(out, 'walkthrough.json'), 'utf8'));
       assert.deepEqual(json.steps.map((s) => [s.id, s.shots]), [['A1', ['01-a1-one.png']], ['B1', ['02-b1-two.png']]]);
+      assert.deepEqual(json.networkChanged, []);
       assert.ok(existsSync(join(out, '01-a1-one.png')) && existsSync(join(out, '02-b1-two.png')));
       assert.ok(json.windows.you.startsWith('raw/') && json.windows.kit.startsWith('raw/'));
 
@@ -220,6 +309,68 @@ test('the recording leaves out the checks\' time and a long wait, and keeps ever
       assert.ok(seconds >= 5 && seconds <= 8, `about 20 seconds of run make 6 of recording, not ${seconds}`);
     } finally {
       rmSync(out, { recursive: true, force: true });
+    }
+  });
+
+test("in a real browser: a page that lost its script while it opened is opened again and the run is good; a request lost after a click fails the run, naming the step",
+  { skip: !havePlaywright ? `no Playwright at ${playwrightModule}` : false, timeout: 60000 }, async () => {
+    const { chromium } = await import(playwrightModule);
+    const server = createServer((req, res) => {
+      if (req.url === '/app.js') { res.writeHead(200, { 'content-type': 'text/javascript' }); res.end('document.querySelector("h1").textContent = "Loaded";'); return; }
+      if (req.url === '/api') { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{}'); return; }
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end('<!doctype html><html lang="en"><head><title>Page</title><link rel="icon" href="data:,"></head><body><h1>Blank</h1><script src="/app.js"></script></body></html>');
+    });
+    await new Promise((done) => server.listen(0, '127.0.0.1', done));
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    const walkthrough = async (lose, script, whileWaiting = async () => {}) => {
+      const out = mkdtempSync(join(tmpdir(), 'walk-network-'));
+      const lossy = losingRequests(chromium, lose);
+      const said = [];
+      const log = console.log;
+      try {
+        let you = null;
+        const walk = await startWalkthrough({ chromium: lossy, out, pause: 0, slowMo: 0, clock: fromNoon(), networkWait: () => whileWaiting(you) });
+        you = await walk.newWindow('you');
+        walk.part(you, 'A');
+        await walk.step(you, 'A1', 'Open the page.');
+        await you.goto(`${origin}/`);
+        walk.expect('The heading reads "Loaded"', (await you.locator('h1').innerText()) === 'Loaded', await you.locator('h1').innerText());
+        await script(walk, you);
+        console.log = (line) => said.push(String(line));
+        const code = await walk.finish();
+        return { code, lost: lossy.lost.map((url) => url.slice(origin.length)), said: said.join('\n'), json: JSON.parse(readFileSync(join(out, 'walkthrough.json'), 'utf8')) };
+      } finally {
+        console.log = log;
+        rmSync(out, { recursive: true, force: true });
+      }
+    };
+    try {
+      // The script is lost on the page's first two loads: without the kit opening it again, the heading stays "Blank".
+      let scriptLoads = 0;
+      const opened = await walkthrough((url) => url.endsWith('/app.js') && ++scriptLoads <= 2, async () => {});
+      assert.deepEqual(opened.lost, ['/app.js', '/app.js']);
+      assert.deepEqual([opened.code, opened.json.failed, opened.json.networkChanged], [0, 0, []]);
+      assert.doesNotMatch(opened.said, /network/);
+
+      // The script is lost on the first load, and while the kit waits to open the page again the network changes once more:
+      // the half-loaded page, still open, loses a request of its own. That page is thrown away, and so is what it lost.
+      scriptLoads = 0;
+      const between = await walkthrough((url) => (url.endsWith('/app.js') && ++scriptLoads === 1) || url.endsWith('/api'), async () => {},
+        async (you) => { await you.evaluate(() => fetch('/api').catch(() => undefined)); await you.waitForTimeout(100); });
+      assert.deepEqual(between.lost, ['/app.js', '/api']);
+      assert.deepEqual([between.code, between.json.failed, between.json.networkChanged], [0, 0, []]);
+      assert.doesNotMatch(between.said, /network/);
+
+      const clicked = await walkthrough((url) => url.endsWith('/api'), async (walk, you) => {
+        await walk.step(you, 'A2', 'Click Save.');
+        await you.evaluate(() => fetch('/api').catch(() => undefined));
+      });
+      assert.deepEqual(clicked.lost, ['/api']);
+      assert.deepEqual([clicked.code, clicked.json.failed, clicked.json.networkChanged], [1, 0, ['A2']]);
+      assert.match(clicked.said, /The machine's network changed under the browser at A2, so the page lost requests: run it again\./);
+    } finally {
+      server.close();
     }
   });
 
