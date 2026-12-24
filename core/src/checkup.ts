@@ -101,16 +101,24 @@ export function checkupsTurn(item: Item, at: Date = now()): boolean {
   return !!state.run && !!state.keys?.includes(key) && sessionState(state.run, at).state === 'alive';
 }
 
-/** How long after its session started a blocked item may wait for the main session before it's Mason's. */
-const MAIN_SESSION_MS = 6 * 3600_000;
+/** How long a blocked item is the checkup's and the main session's to clear before it's Mason's. */
+const OURS_MS = 6 * 3600_000;
 
 /**
- * A blocked item whose reason asks for the main session (the Claude session Mason talks to), not for him: Helpdesk 7's
- * live evals. He found it in `For you` three times on 12/23 with nothing to do. After six hours it's his, as nobody came.
+ * A blocked item isn't Mason's, whatever its reason says: the checkup or the main session (the Claude session he talks
+ * to) clears it, and what needs his answer asks with `waiting-decision`. He found blocked items in `For you` with nothing
+ * to do four times on 12/23. First only a reason with the words "main session" was kept from him, and Helpdesk 12 put it
+ * another way. After six hours it's his, as nobody could. Red CI is his at once: it holds up every merge in its repo.
  */
-export function waitsForMainSession(item: Item, at: Date = now()): boolean {
-  if (prop(item, 'status') !== 'blocked' || !/\bmain session\b/i.test(prop(item, 'blocked_reason'))) return false;
-  return at.getTime() - new Date(prop(item, 'session_started')).getTime() < MAIN_SESSION_MS;
+export function oursToClear(item: Item, at: Date = now()): boolean {
+  if (prop(item, 'status') !== 'blocked' || prop(item, 'stage') === 'ci') return false;
+  let since = prop(item, 'session_started');
+  try {
+    since = String(JSON.parse(readText(path.join(prop(item, 'run'), 'end.json'))).at ?? since);
+  } catch {
+    /* its session is still ending, or it never had one */
+  }
+  return !!since && at.getTime() - new Date(since).getTime() < OURS_MS;
 }
 
 /** The trouble nobody is on, now. Each has a key, so the same trouble isn't looked at as if it were new. */

@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { addMasterListLine } from '../../nightly/work-item.mts';
 import { collectBatches, releaseHeld, sendDue } from './batch.ts';
-import { checkupsTurn, waitsForMainSession, maybeCheckup } from './checkup.ts';
+import { checkupsTurn, oursToClear, maybeCheckup } from './checkup.ts';
 import { creditSettings, mayStart, writeCreditStatus } from './credit.ts';
 import { budget, loadWorkflow, workflowSetting } from './definitions.ts';
 import { loadGates } from './gatedefs.ts';
@@ -191,7 +191,7 @@ export function blockNotice(n: Notice, at: Date): 'now' | 'later' | 'never' {
   if (item && /^(nextCheckForYou|noWebsite|designDone)/.test(n.key) && coveredByRule(item)) return straightToMerge(item) || prop(item, 'status') !== 'for-you' ? 'never' : 'now';
   if (item && n.key.startsWith('noWebsite')) return waitsForItsApp(item) ? 'later' : 'now';
   if (!item || !n.key.startsWith('escalateBlocked:')) return 'now';
-  return prop(item, 'status') !== 'blocked' ? 'never' : checkupsTurn(item, at) || waitsForMainSession(item, at) ? 'later' : 'now';
+  return prop(item, 'status') !== 'blocked' ? 'never' : checkupsTurn(item, at) || oursToClear(item, at) ? 'later' : 'now';
 }
 
 /** Completed\\{yyyy}\\{MM}\\{dd}, from the vault's top: a folder a day, so each shows what was finished (Mason, 12/22: 267 notes in one month's). */
@@ -211,7 +211,7 @@ export function folderFor(item: Item, at: Date = now()): string {
   }
   if (waitsForItsApp(item) || straightToMerge(item)) return 'Active';
   if (['for-you', 'waiting-decision', 'waiting-choice'].includes(status)) return 'For you';
-  if (status === 'blocked' && !checkupsTurn(item, at) && !waitsForMainSession(item, at)) return 'For you';
+  if (status === 'blocked' && !checkupsTurn(item, at) && !oursToClear(item, at)) return 'For you';
   if (status === 'queued' || (status === 'blocked' && !prop(item, 'branch'))) return 'Queued';
   return 'Active';
 }

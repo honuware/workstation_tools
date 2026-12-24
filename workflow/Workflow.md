@@ -505,8 +505,7 @@ The tick keeps each item note in the folder its properties say, and its line in 
 | queued | `Queued\` |
 | active, waiting-options, waiting-batch, option-ready; blocked with a branch, until the checkup has looked at it | `Active\` |
 | blocked without a branch, until then | `Queued\` |
-| blocked, once the checkup has looked and left it to Mason | `For you\` |
-| blocked with a reason that asks for the main session (a live eval, say) | `Active\`, until six hours after its session started, then `For you\` |
+| blocked, whatever its reason: the checkup's or the main session's to clear (Mason, 12/24) | as above for six hours after it blocked, then `For you\`; red CI at once |
 | for-you, waiting-decision, waiting-choice | `For you\` |
 | completed, rejected, dropped | `Completed\{yyyy}\{MM}\{dd}\`, by `completed_on`; without one (a dropped item), the day it was filed |
 | chosen, not-chosen (an item's options, once one is picked) | `Options\` |

@@ -208,13 +208,24 @@ describe('when a checkup starts', () => {
     expect(checkupsTurn(getItem('A'), later(0.6))).toBe(false);
   });
 
-  it('keeps one that waits for the main session out of For you, for six hours (12/23, Helpdesk 7)', () => {
+  it('keeps every blocked item out of For you for six hours after it blocked, whatever its reason says (12/23, Helpdesk 12)', () => {
     const iso = (d: Date): string => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
     const where = (hours: number): string[] => [folderFor(getItem('A'), later(hours)), blockNotice({ at: '', item: 'A', key: 'escalateBlocked:run', text: '' }, later(hours))];
     blocked('A', "C3 isn't met. Needed: the main session's live run 3", { branch: 'claude/ky/a', session_started: iso(AT) });
     expect(where(1)).toEqual(['Active', 'later']);
     expect(where(7)).toEqual(['For you', 'now']);
-    blocked('A', 'C3 refused', { branch: 'claude/ky/a', session_started: iso(AT) });
+    blocked('A', "To meet C4, on Mason's PC: run the evals", { branch: 'claude/ky/a', session_started: iso(AT) });
+    expect(where(1)).toEqual(['Active', 'later']);
+    expect(where(7)).toEqual(['For you', 'now']);
+    // Six hours from when its session ended, not from when a long build began.
+    const run = path.join(w.root, 'a-long-build');
+    fs.mkdirSync(run, { recursive: true });
+    fs.writeFileSync(path.join(run, 'end.json'), JSON.stringify({ at: iso(later(5)) }));
+    blocked('A', 'C3 refused', { branch: 'claude/ky/a', session_started: iso(AT), run });
+    expect(where(10)).toEqual(['Active', 'later']);
+    expect(where(12)).toEqual(['For you', 'now']);
+    // Red CI stops every merge in its repo: his at once.
+    blocked('A', 'CI is red', { branch: 'claude/ky/a', session_started: iso(AT), stage: 'ci' });
     expect(where(1)).toEqual(['For you', 'now']);
   });
 
