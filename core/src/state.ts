@@ -1135,6 +1135,9 @@ function retryLater(name: string, reason: string, time: string): string[] {
  * escalateToHuman --already-done <commit>: a build that finds its work on the main branch already completes the item.
  * On 12/22 two such fixes sat in For you as blocked, though Mason had nothing to do in either. The kernel checks what
  * it can: the commit is on the main branch, and the item's branch has none of its own.
+ * The commit may be on workstation_tools' main branch instead: the workflow's own files (the spelling check's word
+ * list, 12/24) are no other repo's to change, so an item there can only find them already changed. And a branch built
+ * on an unmerged item has that item's commits, which aren't its own: it's compared with its base too.
  */
 function alreadyDone(name: string, reason: string, commit: string): string[] {
   return withLock(() => {
@@ -1142,15 +1145,23 @@ function alreadyDone(name: string, reason: string, commit: string): string[] {
     if (prop(item, 'stage') !== 'build' || prop(item, 'stage_state') !== 'running') throw new Refusal(`--already-done is a running build's: ${name} is ${prop(item, 'status')}, at ${prop(item, 'stage') || 'no stage'} (${prop(item, 'stage_state') || 'not started'}).`);
     const repo = getRepo(linkTarget(item.props.repo));
     const main = `refs/heads/${repo.main}`;
-    const sha = revParse(repo.folder, commit);
-    if (!sha || !isAncestor(repo.folder, sha, main)) throw new Refusal(`--already-done takes the commit on ${repo.main} that did it: ${commit} isn't on ${repo.main}.`);
+    const tools = listRepos().find((r) => r.name === 'workstation_tools' && r.name !== repo.name);
+    const at = [repo, ...(tools ? [tools] : [])].find((r) => {
+      const found = revParse(r.folder, commit);
+      return !!found && isAncestor(r.folder, found, `refs/heads/${r.main}`);
+    });
+    if (!at) throw new Refusal(`--already-done takes the commit on ${repo.main} that did it: ${commit} isn't on ${repo.main}${tools ? `, nor on ${tools.name}'s ${tools.main}` : ''}.`);
+    const sha = revParse(at.folder, commit);
+    const where = at === repo ? repo.main : `${at.name}'s ${at.main}`;
     const branch = `refs/heads/${prop(item, 'branch')}`;
-    if (prop(item, 'branch') && revParse(repo.folder, branch) && !isAncestor(repo.folder, branch, main)) throw new Refusal(`${prop(item, 'branch')} has commits ${repo.main} doesn't: there is something to merge, so close the build (wst requestReview).`);
+    const base = prop(item, 'base_commit');
+    const own = !isAncestor(repo.folder, branch, main) && !(base && isAncestor(repo.folder, branch, base));
+    if (prop(item, 'branch') && revParse(repo.folder, branch) && own) throw new Refusal(`${prop(item, 'branch')} has commits ${repo.main} doesn't: there is something to merge, so close the build (wst requestReview).`);
     const released = releaseSlot(item);
     if (released.problem) throw new Refusal(`${name} can't be completed: ${released.problem}.`);
     writeItem(item, { ...released.values, status: 'completed', stage_state: 'done', completed_on: today(), blocked_reason: '', waiting: '', waiting_since: '' });
-    writeNoteBody(getItem(name), (text) => withStopped(text, 'build', `${reason} (${sha.slice(0, 8)} on ${repo.main})`, 'Already done'));
-    return [`${name} is complete: ${repo.main} had it already, in ${sha.slice(0, 8)}.`];
+    writeNoteBody(getItem(name), (text) => withStopped(text, 'build', `${reason} (${sha.slice(0, 8)} on ${where})`, 'Already done'));
+    return [`${name} is complete: ${where} had it already, in ${sha.slice(0, 8)}.`];
   });
 }
 

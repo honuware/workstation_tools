@@ -1024,6 +1024,27 @@ describe('escalateToHuman', () => {
     expect(() => done(did, '--item', 'Beta 1')).toThrow(/a running build's: Beta 1 is completed/);
   });
 
+  it("completes a build on an unmerged base whose work is in workstation_tools (the spelling word list, 12/24)", () => {
+    const tools = path.join(w.root, 'tools');
+    fs.mkdirSync(tools);
+    w.git(tools, 'init', '--quiet', '--initial-branch=master');
+    const did = w.commit(tools, 'words.txt', 'waitlisted\n', 'the word');
+    const stray = w.git(tools, 'commit-tree', '-m', 'on no branch', `${did}^{tree}`);
+    fs.writeFileSync(path.join(w.vault, 'Repos', 'workstation_tools.md'), ['---', 'fileClass: Repo', 'project: "[[Knotty]]"', 'short_name: tools', `folder: ${JSON.stringify(tools)}`, 'main_branch: master', 'gates:', 'slots: 1', '---', '# workstation_tools', ''].join('\n'));
+    task('Beta 1');
+    startBuild('Beta 1');
+    const slot = slotPlace(getRepo('app'), prop(item('Beta 1'), 'slot')).folder;
+    const base = w.commit(slot, 'base.txt', 'base\n', "the unmerged item's work");
+    withLock(() => writeItem(item('Beta 1'), { base_commit: base }));
+    const done = (commit: string): string[] => escalateToHuman(args('--already-done', commit, '--reason', 'the list has the word'));
+    expect(() => done(stray)).toThrow(/isn't on master, nor on workstation_tools's master/);
+    w.commit(slot, 'mine.txt', 'mine\n', 'work of its own');
+    expect(() => done(did)).toThrow(/there is something to merge/);
+    w.git(slot, 'reset', '--quiet', '--hard', 'HEAD~1');
+    expect(done(did).join(' ')).toMatch(/Beta 1 is complete: workstation_tools's master had it already/);
+    expect(item('Beta 1').props).toMatchObject({ status: 'completed', stage_state: 'done', slot: null });
+  });
+
   it('writes why a stage stopped into the Hand-over, after what is there (scenario 10, 12/14: only blocked_reason had it)', () => {
     task('Beta 1');
     startBuild('Beta 1');
