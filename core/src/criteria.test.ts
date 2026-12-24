@@ -4,6 +4,8 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CriterionError, fillCommand, fillPlaceholders, isDoneWhenLine, parseCommand, parseDoneWhen, parseTrace, partHappened, splitCommand, toolCalls } from './criteria.ts';
 import type { ToolCall } from './criteria.ts';
+import { loadGuardRules } from './definitions.ts';
+import { guardCommand } from './guard.ts';
 import type { StageContext } from './validator.ts';
 import { checkCommand, checkTrace, clauseTimeoutMs, docProblems, judgeVerdict, restoreLineEndings, runFilesWritten, runJudge, ruleFor, DISPATCHER_OUTPUT, REFUSED_MARK, toolCallEvidence, whatItSaid } from './validator.ts';
 
@@ -109,6 +111,17 @@ describe("the judge's tool-calls.txt", () => {
     const c2 = parseDoneWhen(ci).find((c) => c.id === 'C2')!;
     expect(c2.text).toMatch(/first error as the log shows it, except that an email address in it is written `\[email\]` \(common\.R12\)/);
     expect('`"[email]"`').not.toMatch(/\S+@\S+\.\w+/);
+  });
+
+  it("has ci and choose write the branch they delete as guard G5 reads it: no quotes, no variable (the helpdesk's answer at sign-in on 12/24)", () => {
+    const rules = loadGuardRules();
+    for (const [stage, flag] of [['ci', '-d'], ['choose', '-D']]) {
+      const prompt = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', `${stage}.md`), 'utf8');
+      const step = prompt.split(/\r?\n/).find((l) => l.includes(`branch ${flag} `))!;
+      expect(step, stage).toMatch(/with no quotes and no shell variable: guard G5/);
+      const command = /`(git -C [^`]*branch -[dD] [^`]*)`/.exec(step)![1].replace('{repo_folder}', 'C:/repo').replace(/\{branch\}|<option branch>/, 'claude/ky/x');
+      expect(guardCommand({ command, stage, item: 'X', check: '', cwd: '.' }, rules), command).toMatchObject({ allow: true });
+    }
   });
 
   it("lets design-fix keep what a gate needs to pass, as its step 4 says (The waiver's lint fix on 12/17)", () => {

@@ -15,7 +15,7 @@ The kernel pushed `{pushed_commit}` to `{main}` of `{repo}` ({host}). Check its 
    - any still queued or running: `running`;
    - any failed, or was cancelled other than by a later push (above): `red`. Read the failing job's log (`gh run view <id> --log-failed`, or `glab ci trace <job id>`) and find its first error. Have `wst-workflow:gate-log-reader` read it if it's long.
 3. **Write a line** under `## CI` in the note: the time, the pipeline's link, the state, and for `red` the failing job and its first error, quoted as the log shows it. An email address in it (a test fixture's, say) is written `[email]` in its place, as common.R12 keeps addresses out of the note; the rest stays word for word.
-4. **Once green:** delete the merged branch, `git -C {repo_folder} branch -d {branch}` (only `-d`: git refuses if it isn't merged).
+4. **Once green:** delete the merged branch, `git -C {repo_folder} branch -d {branch}` (only `-d`: git refuses if it isn't merged). Write the branch's name out in full, with no quotes and no shell variable: guard G5 can't see that a quoted name or a `$b` starts `claude/`, and refuses it.
 5. **Close:** `wst submitCi --state green`, `running` or `red`.
 
 ## Rules

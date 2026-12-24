@@ -8,7 +8,7 @@ None of these branches is checked out in a slot now (the item and its options al
 
 1. **Check the choice:** exactly one box is ticked in the comparison note, and it's a letter in its front matter's `options`. If not, `wst escalateToHuman --reason "…"`.
 2. **Move the item's branch:** let `old` = `git -C {repo_folder} rev-parse --verify refs/heads/{branch}` and `new` = the chosen option's branch tip. `git -C {repo_folder} merge-base --is-ancestor <old> <new>` must succeed (the option was built on the item as it is now); if it fails, escalate with git's message. Then `git -C {repo_folder} update-ref refs/heads/{branch} <new> <old>`: it only moves forward, and only from the value you checked.
-3. **Delete every option's branch,** chosen and not: `git -C {repo_folder} branch -D <option branch>`, each starting `claude/`.
+3. **Delete every option's branch,** chosen and not: `git -C {repo_folder} branch -D <option branch>`, each starting `claude/`. Write the branch's name out in full, with no quotes and no shell variable: guard G5 can't see that a quoted name or a `$b` starts `claude/`, and refuses it.
 4. **Write the line** at the end of the item's `## Options`, exactly as `templates\sections\options.md` gives it: ``**You chose option {chosen}** on <M/d/yyyy> ([[{item} option {chosen}]]): its code is now on `{branch}`, and the build carries on from there.``
 5. **Close:** `wst submitChoice --chosen {chosen}`. The kernel files the options as chosen and not chosen, moves the comparison note to `Completed\`, and sets the item's build to start again.
 
