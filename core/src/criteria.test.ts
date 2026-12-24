@@ -64,6 +64,16 @@ describe("the judge's tool-calls.txt", () => {
     for (const r of ['R4 What each item needs', 'R6 Priority', 'R7 Filling']) expect(ruleFor(dispatcher, 'C4', c4.text)).toContain(`dispatcher.${r}`);
   });
 
+  it('has the dispatcher leave every item that isn\'t due alone, a queued one too, as the kernel refuses them all (58 held fixes on 12/24)', () => {
+    const dispatcher = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', 'dispatcher.md'), 'utf8');
+    const r4 = dispatcher.split('**dispatcher.R4 ')[1].split('**dispatcher.R5 ')[0];
+    const held = r4.split('\n').filter((l) => l.startsWith('- ') && /`not_before` hasn't passed waits/.test(l));
+    expect(held).toHaveLength(1);
+    expect(held[0]).toMatch(/whatever its status or stage, a `queued` one and one that needs a restack too: .*don't try it/);
+    // The judge of C4 is told the same, or it would ask for the try that R4 forbids.
+    expect(parseDoneWhen(dispatcher).find((c) => c.id === 'C4')!.text).toMatch(/one R4 says waits \(for its `not_before`,/);
+  });
+
   it('tells every stage that a nearly spent session goes on, as a new one takes over, and only a criterion it can\'t meet is escalated (Video W11 on 12/23)', () => {
     const common = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', 'common.md'), 'utf8');
     const rule = common.split('\n').find((l) => l.startsWith('- **common.R14 '))!;
