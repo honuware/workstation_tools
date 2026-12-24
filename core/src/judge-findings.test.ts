@@ -114,6 +114,10 @@ describe('a phase split between repos (Helpdesk 3, 12/23)', () => {
     const build = fs.readFileSync(path.join(workflowDir(), 'prompts', 'build.md'), 'utf8');
     const ids = (text: string): string[] => parseDoneWhen(text).map((x) => x.id);
     expect(ids(build)).toContain('C11');
+    // A new feature is in the AI helpdesk too (Mason, 12/23): asked of a finished feature build, never of a fix or an unfinished one, and the hand-over has a place for it.
+    expect(parseDoneWhen(build).find((x) => x.id === 'C13')!.text).toContain('**Helpdesk:**');
+    expect(build).toMatch(/- C13 \*\(judge; not: options-path, finding\)\*/);
+    expect(fs.readFileSync(path.join(workflowDir(), 'templates', 'sections', 'hand-over.md'), 'utf8')).toContain('`**Helpdesk:**`');
     expect(ids(build.replace('{later_items}', () => laterItemsText([half()], hw)))).toEqual(ids(build));
     for (const more of [{ depends_on: [] }, { status: 'completed' }, { repo: '[[server_components]]' }]) expect(laterPhaseItems(hw, [hw, half(more)]), JSON.stringify(more)).toEqual([]);
     // Not through another item, as an ordinary later item would be.
