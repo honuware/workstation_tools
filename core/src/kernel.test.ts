@@ -390,7 +390,10 @@ describe('dispatchAgent and claims', () => {
     expect(() => dispatchAgent(args('Moves 1', '--slot', 'b', '--no-start'))).toThrow(/claude\/ky\/moves-1 has uncommitted changes in the slot .*a, so it can't move to/);
     expect(w.git(folder, 'symbolic-ref', '--short', 'HEAD').trim()).toBe('claude/ky/moves-1');
     w.git(folder, 'reset', '--quiet', '--hard');
+    // The build's last check passed a small gap: the review gets it in its own run folder (12/23).
+    fs.appendFileSync(path.join(prop(item('Moves 1'), 'run'), 'verdicts.jsonl'), `${JSON.stringify({ id: 'C7', kind: 'judge', ok: true, why: '', seen: 'no test of a tooltip' })}\n`);
     dispatchAgent(args('Moves 1', '--slot', 'b', '--no-start'));
+    expect(fs.readFileSync(path.join(prop(item('Moves 1'), 'run'), 'seen-gaps.md'), 'utf8')).toBe('- no test of a tooltip');
     const b = path.join(path.dirname(folder), 'b');
     expect(w.git(b, 'symbolic-ref', '--short', 'HEAD').trim()).toBe('claude/ky/moves-1');
     expect(fs.existsSync(path.join(b, 'built.txt'))).toBe(true);

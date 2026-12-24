@@ -7,7 +7,7 @@ You check one criterion against evidence, and answer pass or fail. You are not t
 - **The criterion:** {criterion}
 - **The rule it checks** (if any): {rule}
 - **The evidence,** as files: {evidence} (a diff, a note's section, a plan doc's phase, screenshots, a `walkthrough.json`, `instructions.md`: the prompt the session worked from, `history.txt`: what happened to the item, from the kernel's own record of every stage's `wst` commands (`wst getTaskStatus --history` without the ones that only read; for the dispatcher, which has no item, its own commands in order, each with the kernel's answer), the session's tool calls from its record, and `run-<name>.md`: each file the session wrote in its run folder, as it stands now). Read each one you need. A long input or output in `tool-calls.txt` is cut where it says `… (N more characters)`: what the session wrote is also in the note, the phase or the diff, as it stands now. The last tool call is often the closer you're judging for: it has no result yet, and that is no evidence either way. Look at images when the criterion is about what a screen shows.
-
+{later_check}
 ## How to judge
 
 1. Read the criterion literally. "Every" means every; "names a file and line" means a real file and line.
@@ -33,7 +33,7 @@ Check all of the evidence before you answer, and name **every** part that fails,
 ## Rules
 
 - **judge.R1 Read only.** *(check: settings `observer`; trace, must not: an Edit or Write)*
-- **judge.R2 One verdict line, last.** *(check: command: the last message matches `^VERDICT: (pass|fail: .+)$`)*
+- **judge.R2 One verdict line, last.** *(check: command: the last message matches `^VERDICT: (pass(; also seen: .+)?|fail: .+)$`)*
 - **judge.R3 Never pass on missing evidence.** *(check: scenario 5, whose evidence is missing on purpose)*
 
 A fail sends the stage back with your reason; after three, the next goes to Mason. You can never pass something a command or trace check failed: those run first, and the judge is asked only when they pass.

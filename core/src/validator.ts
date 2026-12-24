@@ -16,7 +16,7 @@ import { getProject, getRepo, getItem, isFinished, list, listFindings, listItems
 import type { Item } from './items.ts';
 import { markdownProblems } from './markdown.ts';
 import { batchOf, leadsBatch, promptOf } from './merge-batch.ts';
-import { displayTime, toolsDir, workflowDir, workVault } from './paths.ts';
+import { displayTime, runsDir, toolsDir, workflowDir, workVault } from './paths.ts';
 import { bodyParts, fileWorkItemLine, linkTarget, parseProperties, phaseSection, readText, writeText } from './vault.ts';
 
 export interface Verdict {
@@ -26,6 +26,10 @@ export interface Verdict {
   why: string;
   /** The host didn't answer, so the check never ran: refused, but no attempt counts (closers.ts, refuse). */
   lost?: boolean;
+  /** A judge's: the commit it judged, which the next check of the criterion compares with (earlierChecks). */
+  head?: string;
+  /** Gaps a later check saw outside what it was asked to look at: the review reads them (seenGaps). */
+  seen?: string;
 }
 
 export interface StageContext {
@@ -435,6 +439,97 @@ export function toolCallEvidence(c: ToolCall, n: number, run: string, outputLimi
   return `${n}. ${c.name}${c.refused ? ` ${REFUSED_MARK}` : ''}: ${input}${out ? `\n   → ${out.replace(/\n/g, '\n     ')}` : ''}`;
 }
 
+/** How many times a judge searches the whole diff for one criterion. After that, only what was named and what changed since. */
+export const FULL_CHECKS = 2;
+
+/**
+ * What the judges said of one criterion in this item's stage so far, oldest first, over all of the stage's runs. A check in
+ * which every judge passed closed the stage, so what came before it was about other work and doesn't count.
+ */
+export function earlierChecks(itemName: string, stage: string, id: string): Verdict[] {
+  const runs: { at: string; folder: string }[] = [];
+  for (const day of fs.existsSync(runsDir()) ? fs.readdirSync(runsDir()) : []) {
+    const dir = path.join(runsDir(), day);
+    if (!fs.statSync(dir).isDirectory()) continue;
+    for (const name of fs.readdirSync(dir)) {
+      const folder = path.join(dir, name);
+      if (!fs.existsSync(path.join(folder, 'verdicts.jsonl'))) continue;
+      try {
+        const start = JSON.parse(readText(path.join(folder, 'start.json')));
+        if (start.item === itemName && start.stage === stage) runs.push({ at: String(start.at ?? ''), folder });
+      } catch {
+        /* no start.json, or half of one */
+      }
+    }
+  }
+  runs.sort((a, b) => a.at.localeCompare(b.at));
+  let checks: Verdict[] = [];
+  for (const run of runs) {
+    // One closer's verdicts are written together: a judge's id seen again begins the next check.
+    let round: Verdict[] = [];
+    const end = (): void => {
+      if (round.length && round.every((v) => v.ok)) checks = [];
+      else checks.push(...round.filter((v) => v.id === id && !v.why.startsWith(NO_VERDICT)));
+      round = [];
+    };
+    for (const line of readText(path.join(run.folder, 'verdicts.jsonl')).split(/\r?\n/).filter(Boolean)) {
+      try {
+        const v = JSON.parse(line);
+        if (v.kind !== 'judge') continue;
+        if (round.some((r) => r.id === v.id)) end();
+        round.push({ ...v, why: v.why ?? '' });
+      } catch {
+        /* half a line: the runner was stopped while writing it */
+      }
+    }
+    end();
+  }
+  return checks;
+}
+
+/** The gaps a finished run's later checks saw and passed, for the review's run folder (`seen-gaps.md`); '' when there are none. */
+export function seenGaps(run: string): string {
+  const file = run ? path.join(run, 'verdicts.jsonl') : '';
+  if (!file || !fs.existsSync(file)) return '';
+  const gaps = new Set<string>();
+  for (const line of readText(file).split(/\r?\n/).filter(Boolean)) {
+    try {
+      const v = JSON.parse(line);
+      if (v.seen) gaps.add(`- ${v.seen}`);
+    } catch {
+      /* half a line: the runner was stopped while writing it */
+    }
+  }
+  return [...gaps].join('\n');
+}
+
+/**
+ * The third and later checks of a criterion in one stage (Mason, 12/23): each used to search the whole diff again, and on
+ * Video W11 each found other small gaps, so finished work went back six times. Now a later check holds the stage to what the
+ * earlier ones named and to what changed since the last. '' (the whole search) for the first two, and whenever it can't be
+ * told what changed since: no commit recorded, or one that a rebase left behind.
+ */
+function laterCheck(c: Criterion, ctx: StageContext): string {
+  if (!ctx.item || !ctx.run || !ctx.values.base_commit || !ctx.folder || !fs.existsSync(ctx.folder)) return '';
+  const earlier = earlierChecks(ctx.item.name, ctx.stage, c.id);
+  const last = earlier.at(-1)?.head;
+  if (earlier.length < FULL_CHECKS || !last || git(ctx.folder, 'merge-base', '--is-ancestor', last, 'HEAD').code !== 0) return '';
+  const dir = path.join(ctx.run, 'evidence');
+  fs.mkdirSync(dir, { recursive: true });
+  const since = path.join(dir, 'since.patch');
+  fs.writeFileSync(since, git(ctx.folder, 'diff', `${last}..HEAD`).stdout, 'utf8');
+  const named = path.join(dir, `earlier-${c.id}.md`);
+  fs.writeFileSync(named, earlier.filter((v) => !v.ok).map((v, i) => `${i + 1}. ${v.why}`).join('\n') || 'Nothing: the earlier checks passed it.', 'utf8');
+  return [
+    '', '## A later check', '',
+    `This criterion has been checked ${earlier.length} times in this stage, and the whole diff was searched for it. This time, search the diff only in these two places:`, '',
+    `1. **What the earlier checks named:** \`${named}\`. Each part has to be met now, or be answered in the note.`,
+    `2. **What changed since the last one:** \`${since}\`. Check all of it, as strictly as a first check would. \`diff.patch\` still has the whole diff, for reading these in place.`, '',
+    "The note, the phase and the session's other files are judged whole, as they stand now.", '',
+    'Another gap in the diff, which was there at the earlier checks and which they missed, is no fail now, unless it can lose data or let someone see or do what they mustn\'t. If you notice one, pass, and name it on the same line, for the code review: `VERDICT: pass; also seen: <each gap, with its file>`.', '',
+  ].join('\n');
+}
+
 /** Asks the judge (prompts\judge.md). WST_JUDGE=pass or fail answers without a model (tests, dry runs). */
 export function runJudge(c: Criterion, ctx: StageContext, calls: ToolCall[]): Verdict {
   const forced = process.env.WST_JUDGE;
@@ -449,7 +544,8 @@ export function runJudge(c: Criterion, ctx: StageContext, calls: ToolCall[]): Ve
   const text = template
     .replace('{criterion}', () => criterion)
     .replace('{rule}', () => rule)
-    .replace('{evidence}', () => evidence(ctx, calls, `${criterion}\n${rule}`).map((f) => `\`${f}\``).join(', '));
+    .replace('{evidence}', () => evidence(ctx, calls, `${criterion}\n${rule}`).map((f) => `\`${f}\``).join(', '))
+    .replace('{later_check}', () => laterCheck(c, ctx));
   const env = { ...process.env };
   delete env.ANTHROPIC_API_KEY;
   // `--setting-sources local`, as every stage session: Mason's own ~\.claude\settings.json (its hooks, its
@@ -460,8 +556,12 @@ export function runJudge(c: Criterion, ctx: StageContext, calls: ToolCall[]): Ve
   // Found the way the stage sessions are (claudeProgram), not through cmd.exe's own search of the path.
   const c2 = claudeProgram();
   const r = spawnSync(c2.program, [...c2.prefix, ...args], { input: text, encoding: 'utf8', env, windowsHide: true, timeout: 600_000, shell: process.platform === 'win32' && c2.program === 'claude' });
-  return judgeVerdict(c, r.stdout ?? '', r.stderr ?? '');
+  const head = ctx.folder && fs.existsSync(ctx.folder) ? revParse(ctx.folder, 'HEAD') : '';
+  return { ...judgeVerdict(c, r.stdout ?? '', r.stderr ?? ''), ...(head ? { head } : {}) };
 }
+
+/** How a verdict that isn't one begins: no judge answered, so it's no check of the criterion. */
+const NO_VERDICT = "the judge didn't answer with a verdict line";
 
 /**
  * The verdict in a judge's answer: its last line, `VERDICT: pass` or `VERDICT: fail: <why>`, also
@@ -474,12 +574,12 @@ export function judgeVerdict(c: Criterion, stdout: string, stderr: string): Verd
   // last sentence ends (`…before giving the verdict.VERDICT: pass`) is still its verdict line.
   const tail = last.match(/^(?:.*?[.!?)]\s*)?((?:\*\*|__)?VERDICT: .*)$/)?.[1] ?? last;
   const bare = tail.replace(/^(\*\*|__)(.*)\1$/, '$2').trim();
-  const m = bare.match(/^VERDICT: (pass|fail: (.+))$/);
+  const m = bare.match(/^VERDICT: (pass(?:; also seen: (.+))?|fail: (.+))$/);
   if (!m) {
     const said = [last && `its last line: ${last.slice(0, 200)}`, stderr.trim() && `stderr: ${stderr.trim().slice(0, 200)}`].filter(Boolean).join('; ');
-    return { id: c.id, kind: c.kind, ok: false, why: `the judge didn't answer with a verdict line (${said || 'no output'})` };
+    return { id: c.id, kind: c.kind, ok: false, why: `${NO_VERDICT} (${said || 'no output'})` };
   }
-  return { id: c.id, kind: c.kind, ok: m[1] === 'pass', why: m[2] ?? '' };
+  return { id: c.id, kind: c.kind, ok: m[3] === undefined, why: m[3] ?? '', ...(m[2] ? { seen: m[2] } : {}) };
 }
 
 // ---------------------------------------------------------------- the stage's own changes

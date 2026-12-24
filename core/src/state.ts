@@ -31,6 +31,7 @@ import type { Host } from './hosts.ts';
 import { pushDown, sendMediaAhead, takeLeftBehind } from './sync.ts';
 import { assertTransitionsMatch } from './transitions.ts';
 import type { TransitionKey } from './transitions.ts';
+import { seenGaps } from './validator.ts';
 import { asBool, getSection, linkTarget, readNote, readText, withLock, setSection } from './vault.ts';
 import type { PropertyValue } from './vault.ts';
 
@@ -936,6 +937,12 @@ export function dispatchAgent(args: Args): string[] {
     snapshot(run, written, plan.stage, last?.head || head, revParse(repo.folder, `refs/heads/${repo.main}`));
     const told = last ? lastAttemptText(item, last, head) : again ? putBackText(prop(item, 'run')) : '';
     if (told) fs.writeFileSync(path.join(run, 'last-attempt.md'), told);
+    // The build's (or fix's) last checks passed these small gaps for the review to judge (validator.ts, laterCheck). A review
+    // that starts again gets the list its last attempt had.
+    const lastRun = prop(item, 'run');
+    const had = path.join(lastRun || run, 'seen-gaps.md');
+    const gaps = plan.stage === 'review' ? seenGaps(lastRun) || (fs.existsSync(had) ? readText(had) : '') : '';
+    if (gaps) fs.writeFileSync(path.join(run, 'seen-gaps.md'), gaps);
     if (plan.stage === 'breakit-review') {
       placeholders.finding_file = path.join(run, 'finding.md');
       fs.writeFileSync(placeholders.finding_file, reviewFindings);

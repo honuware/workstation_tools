@@ -13,6 +13,7 @@ You can't read the work vault (nor its copy of the item's note, `start-note.md`)
    - a changed behaviour with no test;
    - something the phase asked for that isn't there, or is there but different.
    No style preferences, and nothing you'd merely have done differently.
+   If `{run}\seen-gaps.md` is there, it lists small gaps (missing tests, mostly) that the build's last check noticed and passed. Look at each in the code: one that's a real problem by this list is a finding, the others you leave out.
 3. Write them to `{run}\findings.md` in the format of `templates\sections\review-findings.md`: one `- **Finding N.**` bullet per finding, with the file and line in backticks, what goes wrong, and the inputs that show it. If you find nothing, the file is the one line `Nothing found.`, with any line from step 4 under it. In a second round, number on from the first round's findings (the kernel adds the `**Round 2, …:**` line).
 4. **A bug that was there before this branch, in a file the diff neither changes nor is called from,** isn't a finding, even when it's the same fault as the one fixed here: this item doesn't fix it, and it's no reason to stop. Give it one plain line (no bullet) at the end of the file, after `Nothing found.` or the findings, with a blank line before it: ``Outside this change: `path:line`: `` then what goes wrong and with which inputs. The walkthrough puts it on Mason's list to file as its own item.
 5. **Close:** `wst submitReview --findings-file {run}\findings.md`. The kernel copies it into the note and counts the findings.
