@@ -20,6 +20,7 @@ npm ci --no-audit --no-fund > /tmp/npm_ci.log 2>&1
 code=$?
 echo "STEP npm-ci exit=$code"
 if [ $code -ne 0 ]; then tail -n 40 /tmp/npm_ci.log; exit 1; fi
+bash "$(dirname "$0")/karma_patience.sh" /work
 
 failed=0
 i=1
