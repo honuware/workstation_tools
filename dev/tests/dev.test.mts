@@ -60,8 +60,14 @@ test('build: every program in one container, from your checkout, in <app>-linux-
     assert.ok(args.includes('wst-ccache:/ccache'));
     assert.ok(!args.some((a) => a.includes(':/honuware')), 'the pinned honuware, like your Windows tree');
     assert.deepEqual(args.slice(args.indexOf(app.image)), [app.image, 'bash', '/tools/build.sh', app.buildFunction, ...programs(app)]);
-    assert.deepEqual(programs(app).slice().sort(), [app.databaseHelper, app.scheduler, app.server, app.testHelper, app.tests].sort());
+    // An app with no scheduler (creator_studio's is '') builds the other four, and never a program with no name.
+    const named = [app.databaseHelper, app.scheduler, app.server, app.testHelper, app.tests].filter((name) => name !== '');
+    assert.deepEqual(programs(app).slice().sort(), named.sort());
+    assert.ok(!args.includes(''), `${app.name}: no empty program name reaches build.sh`);
   }
+  assert.equal(APPS.creator_studio.scheduler, '');
+  assert.equal(programs(APPS.creator_studio).length, 4);
+  assert.equal(programs(APPS.knottyyoga).length, 5);
 });
 
 test('db: knottyyoga runs --recreate_database; CommunityFinder runs --recreate_database, then --populate_sample_data', () => {
