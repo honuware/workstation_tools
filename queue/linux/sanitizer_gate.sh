@@ -74,7 +74,9 @@ cd "$(dirname "$test_bin")"
 [ "$project" = knottyyoga ] && cd "$build"
 export ASAN_OPTIONS=detect_leaks=0:abort_on_error=0:halt_on_error=0:symbolize=1
 export UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=0
-"$test_bin" --gtest_brief=1 "$@" 2>&1 | tee /tmp/tests.log
+# The gate's own Postgres (wait_for_database.sh) has had the whole build to start.
+. /tools/wait_for_database.sh
+wait_for_database && "$test_bin" --gtest_brief=1 "$@" 2>&1 | tee /tmp/tests.log
 code=${PIPESTATUS[0]}
 echo "STEP tests exit=$code"
 [ $code -ne 0 ] && failed=1

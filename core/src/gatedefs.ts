@@ -1,7 +1,8 @@
 // The gates, read from every repo note's `## Gates` (8.3): each gate's table row (its result label),
 // its `#### <gate>` script, the note's count patterns and groups; and a stream's settings from its
 // stream.json. Filling a script in is the Placeholders tables' vocabulary, one rule per word, plus
-// the two rules that depend on the machine at the moment (knottyyoga.md § Gates explains both).
+// the two rules that depend on the machine at the moment (knottyyoga.md § Gates explains both),
+// plus the queue's own: no gate tests in the Postgres every gate can reach (ownTestDatabase).
 import fs from 'node:fs';
 import path from 'node:path';
 import { listRepos } from './items.ts';
@@ -271,7 +272,36 @@ export function settingsOnHost(s: StreamSettings, map: (p: string) => string): S
 /** A shell expression for the host's CPU count, at most `cpus`. */
 export const hostCpus = (cpus: number): string => `$(( $(nproc) < ${cpus} ? $(nproc) : ${cpus} ))`;
 
-/** The script with its placeholders filled in and the machine's two rules applied; a placeholder with no value is an error. */
+/** The network the Postgres that is always running is on: a container on it can reach the database every gate would share. */
+const SHARED_DATABASE_NETWORK = /--network knotty-net\b/;
+
+/**
+ * Its own test database for every gate that could reach the shared one (12/23: creator_studio's server gate
+ * stopped twice with "database test_creator_studio_linux is being accessed by other users", another slot's gate
+ * having it open). A test program drops and makes its database by a fixed name, so two gates in one Postgres
+ * stop each other. Each `docker run` on the shared network gets a throwaway Postgres beside it (test_databases.sh,
+ * in memory, named for the gate's own container, so for its slot), is told to use it (HONUWARE_DB_HOST), and the
+ * script goes on with that run's exit code once the database is removed. A script that already starts its own
+ * (`wst-scratch-`, ky-linux's eight) or names its host is left as written. This is a rule of the queue and not a
+ * line of each repo note so that a gate written tomorrow can't leave it out.
+ */
+export function ownTestDatabase(lines: string[], lang: 'bat' | 'sh'): string[] {
+  if (lines.some((l) => /wst-scratch-|HONUWARE_DB_HOST|GATE_TEST_DATABASES/.test(l))) return lines;
+  const name = 'wst-scratch-{container}';
+  const quiet = lang === 'bat' ? '>nul' : '> /dev/null';
+  const start = `docker run -d --rm --name ${name} --network knotty-net --tmpfs /data:mode=777 -e POSTGRES_USER=docker -e POSTGRES_PASSWORD=docker -e GATE_SHARDS=1 -v "{tools_folder_docker}/queue/linux:/tools:ro" postgres:13.1 bash /tools/test_databases.sh ${quiet}`;
+  const remove = `docker rm -f ${name} ${quiet} 2>&1`;
+  return lines.flatMap((line) => {
+    if (!/^docker run (?!-d\b)/.test(line) || !SHARED_DATABASE_NETWORK.test(line)) return [line];
+    const run = line.replace(SHARED_DATABASE_NETWORK, (network) => `${network} -e HONUWARE_DB_HOST=${name}`);
+    // The last line of each gives what follows (or the script's caller) the gate's own exit code back.
+    return lang === 'bat'
+      ? [remove, start, run, 'set WST_SCRATCH_CODE=%ERRORLEVEL%', remove, 'cmd /c exit %WST_SCRATCH_CODE%']
+      : [remove, start, run, 'wst_scratch_code=$?', remove, '(exit $wst_scratch_code)'];
+  });
+}
+
+/** The script with its placeholders filled in and the machine's rules applied; a placeholder with no value is an error. */
 export function fillScript(catalog: Catalog, gate: GateDef, s: StreamSettings, o: FillOptions = {}): string {
   const note = catalog.notes.get(gate.repo)!;
   const tools = o.tools ?? toolsDir();
@@ -345,7 +375,7 @@ export function fillScript(catalog: Catalog, gate: GateDef, s: StreamSettings, o
       lines = out;
     }
   }
-  const text = fill(lines.join('\n'));
+  const text = fill(ownTestDatabase(lines, gate.lang).join('\n'));
   if (missing.size) throw new VaultError(`${gate.repo}.md: ${gate.name}'s script uses ${[...missing].map((m) => `{${m}}`).join(', ')}, which nothing fills in.`);
   return text;
 }

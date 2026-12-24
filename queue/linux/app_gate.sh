@@ -5,7 +5,10 @@
 #   GATE_TESTS           the test program's name
 #   GATE_PROGRAMS        the programs to build after the tests
 #   GATE_TEST_DATABASES  optional: the container running test_databases.sh. With it, a full run
-#                        is split over GATE_SHARDS test programs at once (split_tests.sh)
+#                        is split over GATE_SHARDS test programs at once (split_tests.sh),
+#                        and a filtered one uses the first of its databases
+#   HONUWARE_DB_HOST     optional: this gate's own Postgres. The queue starts one for a gate
+#                        that names none (gatedefs.ts), so no two gates share a test database
 # Each step prints "STEP <name> exit=<code>", and every step runs even when one before it
 # failed, so a failing test never hides a program that doesn't build. A filtered run (arguments
 # for the test program) is a quick look at a few tests and passes nothing: it builds no programs.
@@ -23,10 +26,15 @@ touch /build/.gate_running
 # What another slot on this machine has compiled is copied, not compiled again.
 if [ -f /tools/compile_cache.sh ]; then . /tools/compile_cache.sh; use_compile_cache; fi
 
+# The test program drops and makes its database by a fixed name, so it never runs in the
+# Postgres every gate can reach: a filtered run uses the gate's own too (12/23: two slots'
+# gates stopped each other with "database is being accessed by other users").
+[ -n "$GATE_TEST_DATABASES" ] && export HONUWARE_DB_HOST="$GATE_TEST_DATABASES"
+. "$(dirname "$0")/wait_for_database.sh"
 if [ -n "$GATE_TEST_DATABASES" ] && [ $# -eq 0 ]; then
   bash /tools/split_tests.sh
 else
-  bash docker/build_and_test.sh "$@"
+  wait_for_database && bash docker/build_and_test.sh "$@"
 fi
 code=$?
 echo "STEP tests exit=$code"
