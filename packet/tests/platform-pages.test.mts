@@ -20,6 +20,8 @@ import { compareLocaleText, scanDateText } from '../checks/locale.mts';
 import { startWalkthrough } from '../walkthrough-kit.mjs';
 import { captureMatrix } from '../checks/sizes.mts';
 import { createChecks, inParallel } from '../checks/capture.mts';
+import { runAxe } from '../checks/axe.mts';
+import { unexpectedFindings } from '../checks/findings.mts';
 import { createServer } from 'node:http';
 
 // A clock that starts at noon and runs on, so these tests pass at any hour (a walkthrough won't start near midnight).
@@ -281,5 +283,91 @@ test('a bare picture the step opens gets one info finding and none of the page c
     await browser.close();
     server.close();
     rmSync(out, { recursive: true, force: true });
+  }
+});
+
+const html = (body: string) => `<!doctype html><html lang="en"><head><title>Page</title></head><body><main><h1>Page</h1>${body}</main></body></html>`;
+
+/** A site on its own port: another port is another origin, as YouTube's is. */
+async function servePages(pages: Record<string, () => string>) {
+  const server = createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end(html(pages[req.url ?? '']?.() ?? ''));
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  return { server, origin: `http://127.0.0.1:${(server.address() as any).port}` };
+}
+
+const noAxe = missing || (existsSync(join(ui, 'node_modules', '@axe-core', 'playwright')) ? false : 'no @axe-core/playwright in the ui');
+
+test('axe: a fault in another site\'s frame is information, at any depth; the same fault in the site\'s own frames, and a frame with no title, count', { skip: noAxe, timeout: 120000 }, async () => {
+  const { chromium, webkit } = await import(pathToFileURL(playwrightFile).href);
+  const player = await servePages({ '/embed': () => '<button id="play"></button><iframe id="ad" title="Ad" srcdoc="<button id=skip></button>"></iframe>' });
+  const site = await servePages({
+    '/own-form': () => '<button id="send"></button>',
+    '/': () => `<button id="save"></button>
+      <iframe id="player" title="Video" src="${player.origin}/embed"></iframe>
+      <iframe id="untitled" src="${player.origin}/plain"></iframe>
+      <iframe id="form" title="Form" src="/own-form"></iframe>
+      <iframe id="note" title="Note" srcdoc="<button id=close></button>"></iframe>
+      <div id="host"></div>
+      <script>
+        document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<iframe id="shadowed" title="Second video" src="${player.origin}/embed"></iframe>';
+      </script>`,
+  });
+  try {
+    for (const engine of [chromium, webkit]) {
+      const browser = await engine.launch();
+      try {
+        const page = await open(browser, `${site.origin}/`);
+        const findings = await runAxe(page, ui);
+        const names = findings.filter((f) => f.kind === 'button-name');
+        const at = (info: boolean) => names.filter((f) => (f.severity === 'info') === info).map((f) => f.selector!.split(/[ ,]/).at(-1)).sort();
+        assert.deepEqual(at(true), ['#play', '#play', '#skip', '#skip'], JSON.stringify(findings, null, 1));
+        assert.deepEqual(at(false), ['#close', '#save', '#send'], JSON.stringify(findings, null, 1));
+        assert.ok(names.filter((f) => f.severity === 'info').every((f) => f.detail.includes(player.origin)));
+        assert.deepEqual(unexpectedFindings(findings).filter((f) => f.kind === 'frame-title').map((f) => f.selector), ['#untitled']);
+      } finally {
+        await browser.close();
+      }
+    }
+  } finally {
+    site.server.close();
+    player.server.close();
+  }
+});
+
+test('axe: tabindex="-1" on the site\'s own frame element counts, whatever site the frame shows; one inside another site\'s page is information', { skip: noAxe, timeout: 120000 }, async () => {
+  const { chromium, webkit } = await import(pathToFileURL(playwrightFile).href);
+  const frame = (id: string, src: string, more = '') => `<iframe id="${id}" title="${id}" width="400" height="300" src="${src}" ${more}></iframe>`;
+  const player = await servePages({
+    '/embed': () => '<button>Play</button>',
+    '/around': () => frame('inner', '/embed'),
+    '/theirs': () => frame('ad', '/embed', 'tabindex="-1"'),
+  });
+  const site = await servePages({
+    '/own-form': () => '<button>Send</button>',
+    '/': () => frame('player', `${player.origin}/embed`, 'tabindex="-1"')
+      + frame('outer', `${player.origin}/around`, 'tabindex="-1"')
+      + frame('form', '/own-form', 'tabindex="-1"')
+      + frame('reachable', `${player.origin}/embed`)
+      + frame('hasTheirs', `${player.origin}/theirs`),
+  });
+  try {
+    for (const engine of [chromium, webkit]) {
+      const browser = await engine.launch();
+      try {
+        const page = await open(browser, `${site.origin}/`);
+        const findings = (await runAxe(page, ui)).filter((f) => f.kind === 'frame-focusable-content');
+        const at = (severity: string) => findings.filter((f) => f.severity === severity).map((f) => f.selector).sort();
+        assert.deepEqual(at('error'), ['#form html', '#outer #inner html', '#player html'], JSON.stringify(findings, null, 1));
+        assert.deepEqual(at('info'), ['#hasTheirs #ad html'], JSON.stringify(findings, null, 1));
+      } finally {
+        await browser.close();
+      }
+    }
+  } finally {
+    site.server.close();
+    player.server.close();
   }
 });
