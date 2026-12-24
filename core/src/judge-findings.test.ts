@@ -117,6 +117,9 @@ describe('a phase split between repos (Helpdesk 3, 12/23)', () => {
     // A new feature is in the AI helpdesk too (Mason, 12/23): asked of a finished feature build, never of a fix or an unfinished one, and the hand-over has a place for it.
     expect(parseDoneWhen(build).find((x) => x.id === 'C13')!.text).toContain('**Helpdesk:**');
     expect(build).toMatch(/- C13 \*\(judge; not: options-path, finding\)\*/);
+    // Helpdesk 13's build was sent back four times on 12/24, the last for suspensions, merging accounts and signing for others: 4.14 of the approved plan leaves them out.
+    expect(parseDoneWhen(build).find((x) => x.id === 'C13')!.text).toMatch(/\*Deliberately not tools\* \(4\.14\) is such a reason.*never ask for what it leaves out/s);
+    expect(build).toMatch(/3a\. \*\*The AI helpdesk\*\*.*\*Deliberately not tools\*, section 4\.14/);
     expect(fs.readFileSync(path.join(workflowDir(), 'templates', 'sections', 'hand-over.md'), 'utf8')).toContain('`**Helpdesk:**`');
     expect(ids(build.replace('{later_items}', () => laterItemsText([half()], hw)))).toEqual(ids(build));
     for (const more of [{ depends_on: [] }, { status: 'completed' }, { repo: '[[server_components]]' }]) expect(laterPhaseItems(hw, [hw, half(more)]), JSON.stringify(more)).toEqual([]);
