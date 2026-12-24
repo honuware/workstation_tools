@@ -109,7 +109,12 @@ describe('a phase split between repos (Helpdesk 3, 12/23)', () => {
     const half = (more: Record<string, unknown> = {}): Item => work('App half', 'knottyyoga', { doc, phase: '1', depends_on: ['[[Engine hw]]'], ...more });
     plan();
     expect(names(laterPhaseItems(hw, [hw, half()]))).toEqual(['App half']);
-    expect(laterItemsText([half()], hw)).toBe(`- **App half**, in knottyyoga, with a plan of its own: phase 1 of \`${doc}\``);
+    expect(laterItemsText([half()], hw)).toBe(`- **App half**, in knottyyoga, with a plan of its own, whose Done when asks:\n  > - C1 *(judge)* The app uses it.`);
+    // Filled into the build's prompt, it leaves the stage's own criteria as they are: the closer reads them from there.
+    const build = fs.readFileSync(path.join(workflowDir(), 'prompts', 'build.md'), 'utf8');
+    const ids = (text: string): string[] => parseDoneWhen(text).map((x) => x.id);
+    expect(ids(build)).toContain('C11');
+    expect(ids(build.replace('{later_items}', () => laterItemsText([half()], hw)))).toEqual(ids(build));
     for (const more of [{ depends_on: [] }, { status: 'completed' }, { repo: '[[server_components]]' }]) expect(laterPhaseItems(hw, [hw, half(more)]), JSON.stringify(more)).toEqual([]);
     // Not through another item, as an ordinary later item would be.
     const between = work('Between', 'other', { phase: 'Phase 2', depends_on: ['[[Engine hw]]'] });

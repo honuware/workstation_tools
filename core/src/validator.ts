@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { claudeProgram } from './sessions.ts';
-import { CriterionError, fillCommand, fillPlaceholders, parseCommand, parseDoneWhen, parseTrace, partHappened, splitCommand, toolCalls } from './criteria.ts';
+import { CriterionError, fillCommand, fillPlaceholders, isDoneWhenLine, parseCommand, parseDoneWhen, parseTrace, partHappened, splitCommand, toolCalls } from './criteria.ts';
 import type { Criterion, Kind, ToolCall } from './criteria.ts';
 import { budget, loadState, loadWorkflow } from './definitions.ts';
 import { git, revParse } from './git.ts';
@@ -292,9 +292,17 @@ function ownPlanFor(later: Item, item: Item): string {
   }
 }
 
-/** laterPhaseItems, a line each: the build's {later_items}, and the judge's phase-items.md. One with a plan of its own names it: only what that plan's Done when asks is left to it. */
-export const laterItemsText = (items: Item[], item?: Item): string => items
-  .map((i) => `- **${i.name}**, in ${linkTarget(i.props.repo)}${item && prop(i, 'doc').toLowerCase() !== prop(item, 'doc').toLowerCase() ? `, with a plan of its own: phase ${prop(i, 'phase')} of \`${prop(i, 'doc')}\`` : ''}`).join('\n');
+/**
+ * laterPhaseItems, a line each: the build's {later_items}, and the judge's phase-items.md. One with a plan of its own
+ * has that plan's Done when under it: only what it asks for is left to it, and a cloud session doesn't get the plan's file.
+ * Quoted, without its **Done when** line: the closer reads the stage's own criteria from the first one in the filled prompt.
+ */
+export const laterItemsText = (items: Item[], item?: Item): string => items.map((i) => {
+  const line = `- **${i.name}**, in ${linkTarget(i.props.repo)}`;
+  const phase = item && prop(i, 'doc').toLowerCase() !== prop(item, 'doc').toLowerCase() ? ownPlanFor(i, item).split('\n') : [];
+  const from = phase.findIndex(isDoneWhenLine);
+  return from < 0 ? line : `${line}, with a plan of its own, whose Done when asks:\n${phase.slice(from + 1).join('\n').trim().replace(/^/gm, '  > ')}`;
+}).join('\n');
 
 /** Writes the evidence a judge reads: the diff, the note, the phase, the session's tool calls. */
 /** The Markdown files a session wrote at the top of its run folder; not the kernel's (prompts, snapshots, placeholders). */
