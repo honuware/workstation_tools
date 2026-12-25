@@ -3,6 +3,8 @@
 //      note in Filed\, which waits there for his `ready` (Mason, 12/24; for a day they were ready already).
 //      An item the sign-off rule covers he doesn't read, so all of its list is filed, ticked or not (Mason, 12/24:
 //      some 490 things noticed in such items had been left in notes nobody opened).
+//      A comment he ticked under "Anything you'd like different?" goes to the tweaks stage, or once he has signed the
+//      item off, into a note here too (12/24).
 //   2. A note with `ready` ticked: the kernel makes a queued work item whose plan is that note, and moves the note to
 //      Started\, so Filed\ holds only what still waits for his `ready` (Mason, 12/22).
 // He also makes one himself, with QuickAdd from the vault's Templates\Bug.md or Feature.md: step 2 is the same.
@@ -133,6 +135,63 @@ export function outsideLines(lines: string[]): { line: number; text: string }[] 
   });
 }
 
+/**
+ * Mason's own comments under `## Anything you'd like different?` that he ticked and nobody answered: no `Done in`, `Not
+ * done:` or `Filed:` line under them.
+ */
+export function tickedComments(lines: string[]): { line: number; end: number; text: string }[] {
+  const start = lines.findIndex((l) => l.trim() === "## Anything you'd like different?");
+  if (start < 0) return [];
+  const found: { line: number; end: number; text: string }[] = [];
+  for (let n = start + 1; n < lines.length && !lines[n].startsWith('## '); n++) {
+    const text = lines[n].match(/^- \[[xX]\]\s+(\S.*)$/)?.[1];
+    if (!text) continue;
+    let end = n;
+    while (/^\s+\S/.test(lines[end + 1] ?? '')) end += 1;
+    if (!lines.slice(n + 1, end + 1).some((l) => /^\s+- (Done in `|Not done:|Filed: \[\[)/.test(l))) found.push({ line: n, end, text: text.trim() });
+  }
+  return found;
+}
+
+/** How long a note is left alone after Mason's last change, before a box he ticked is read as an ask: he may be about to sign it off. */
+const SETTLED_MS = 5 * 60_000;
+
+/**
+ * Mason ticks a comment to say "I mean this", where the tweaks stage read a tick as answered. 12/24: six follow-ups he had
+ * asked for that way were never filed, and MB A3's rework would have been skipped. On an item he hasn't signed off, his
+ * ticked comment is unticked, so the tweaks stage takes it. On one he has, it's filed as a follow-up and the merge goes on.
+ */
+function readTickedComments(dry: boolean): string[] {
+  const out: string[] = [];
+  for (const item of listItems()) {
+    const signedOff = asBool(item.props.signed_off);
+    const waits = prop(item, 'status') === 'for-you' && prop(item, 'stage_state') === 'done';
+    if (ENDED.has(prop(item, 'status')) || !(signedOff || waits)) continue;
+    const nl = item.text.includes('\r\n') ? '\r\n' : '\n';
+    const lines = item.text.split(/\r?\n/);
+    const comments = tickedComments(lines);
+    if (!comments.length || (!signedOff && Date.now() - fs.statSync(item.path).mtimeMs < SETTLED_MS)) continue;
+    for (const c of comments.reverse()) {
+      const title = titleFrom(c.text.replace(/^(please\s+)/i, ''));
+      if (dry) { out.push(`${signedOff ? 'would file' : 'would make'} his comment on ${item.name}: ${title}`); continue; }
+      if (!signedOff) {
+        lines[c.line] = lines[c.line].replace(/^- \[[xX]\]\s+/, '- [ ] ');
+        out.push(`his comment on ${item.name} goes to the tweaks stage: ${title}`);
+        continue;
+      }
+      // One the main session or he has filed already quotes his words.
+      const quoted = (text: string): string => text.replace(/\\(.)/g, '$1').replace(/\s+/g, ' ');
+      const known = filedNotes().find((f) => { const note = readNote(f); return linkTarget(note.props.filed_from) === item.name && quoted(note.text).includes(quoted(c.text)); });
+      const name = known ? path.basename(known, '.md') : fileIssue(item, `Mason asked, under "Anything you'd like different?": "${c.text}"`, title, '');
+      lines.splice(c.end + 1, 0, `  - Filed: [[${name}]]`);
+      out.push(`filed his comment on ${item.name}: ${name}`);
+    }
+    const text = lines.join(nl);
+    if (!dry && text !== item.text) writeNoteBody(item, () => text);
+  }
+  return out;
+}
+
 /** The plan note for one thing noticed, from templates\Filed issue.md. Returns its name. */
 function fileIssue(item: Item, noticed: string, title: string, repo: string): string {
   const base = cleanTitle(title) || titleFrom(noticed);
@@ -154,7 +213,7 @@ const sameFiled = (title: string): string => (filedNotes().some((f) => path.base
 
 /** The tick's step: checkboxes for what's waiting, plan notes for what's ticked, work items for what's ready. Under the caller's lock. */
 export function fileIssues(dry = false): string[] {
-  const out: string[] = [];
+  const out: string[] = readTickedComments(dry);
   for (const item of listItems()) {
     const signedOff = asBool(item.props.signed_off);
     if (!signedOff && prop(item, 'status') !== 'for-you') continue;

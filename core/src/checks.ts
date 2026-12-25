@@ -693,7 +693,7 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
     run(args) {
       const c = context(args);
       const problems: string[] = [];
-      const tweaks = entries(getSection(c.item.text, "Anything you'd like different?") ?? [], /^- \[[ x]\] \S/);
+      const tweaks = entries(getSection(c.item.text, "Anything you'd like different?") ?? [], /^- \[[ x]\]\s+\S/);
       for (const t of tweaks) if (t.line.startsWith('- [ ]') && !t.nested.some((n) => /^\s+- Not done:/.test(n))) problems.push(`Unticked, with no "Not done:": ${t.line}`);
       for (const s of entries(getSection(c.item.text, 'Design') ?? [], /^- \[x\] /)) if (!s.nested.some((n) => /^\s+- (Done in `|Not done:)/.test(n))) problems.push(`Ticked suggestion with no "Done in" or "Not done:": ${s.line}`);
       return problems.length ? unmet(...problems) : met(`${tweaks.length} tweaks answered.`);

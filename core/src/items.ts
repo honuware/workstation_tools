@@ -250,9 +250,9 @@ export function findingCounts(finding: Item): boolean {
   return true;
 }
 
-/** Unticked lines Mason wrote under `## Anything you'd like different?`. */
+/** Unticked lines Mason wrote under `## Anything you'd like different?`, however many spaces he left after the box. */
 export function openTweaks(item: Item): string[] {
-  return (getSection(item.text, "Anything you'd like different?") ?? []).filter((l) => /^\s*- \[ \] \S/.test(l));
+  return (getSection(item.text, "Anything you'd like different?") ?? []).filter((l) => /^\s*- \[ \]\s+\S/.test(l));
 }
 
 /** The comparison note in For you\ for an item's options, and the letter Mason ticked in it (or ''). */

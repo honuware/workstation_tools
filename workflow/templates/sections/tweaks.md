@@ -14,8 +14,9 @@ Written by the tweaks stage under `## Anything you'd like different?` in the wor
    - when the step isn't in the run before (a new step), or there's no run before: `  - <step>, after (run <n>):` and the after screenshots only.
 5. "Before" is the run just before the latest, "after" the latest. So the tweaks stage runs the walkthrough **once**, after all its tweaks; a second run would make "before" a run that already has the tweak.
 6. Width is always `|360`. Embeds are vault-relative (`media/…`), never `C:\` paths.
-7. Mason's blank `- [ ] ` placeholder line (nothing after the box) is left alone; it isn't a tweak.
-8. Never anyone's email address; never a raw `<` outside a code span (`\<`). Commits 7 characters in backticks.
+7. He may tick a line himself to say he means it. The kernel unticks it for you when he hasn't signed off, and files it as a follow-up when he has (`Filed: [[…]]` under it; leave that line).
+8. Mason's blank `- [ ] ` placeholder line (nothing after the box) is left alone; it isn't a tweak.
+9. Never anyone's email address; never a raw `<` outside a code span (`\<`). Commits 7 characters in backticks.
 
 ## Example
 

@@ -2,8 +2,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { addFileBoxes, fileIssues, knownIssues, noticedBullets, outsideLines, titleFrom } from './filed.ts';
-import { getItem, list, listItems, prop } from './items.ts';
+import { addFileBoxes, fileIssues, knownIssues, noticedBullets, outsideLines, tickedComments, titleFrom } from './filed.ts';
+import { getItem, list, listItems, openTweaks, prop } from './items.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 import { ownershipProblems } from './validator.ts';
@@ -51,6 +51,64 @@ describe('the checkbox', () => {
     expect(titleFrom('A very long thing that goes on and on until nobody could want it as the name of a file at all')).toBe('A very long thing that goes on and on until nobody could');
     // Not left hanging on a small word.
     expect(titleFrom("The slot's key is written with lots of padding at its end, which the server rejects")).toBe("The slot's key is written with lots of padding at its end");
+  });
+});
+
+describe("a comment Mason ticked under Anything you'd like different", () => {
+  const ASK = 'Manage data should not be needed. Add this to Manage Products.';
+  const commented = (props: Record<string, unknown>, lines: string[], minutesAgo = 10): string => {
+    const file = writeItemNote(w, ITEM, { status: 'for-you', stage: 'walkthrough', stage_state: 'done', ...props }, 'For you');
+    fs.writeFileSync(file, setSection(fs.readFileSync(file, 'utf8'), "Anything you'd like different?", lines));
+    const at = new Date(Date.now() - minutesAgo * 60_000);
+    fs.utimesSync(file, at, at);
+    return file;
+  };
+
+  it('is one the tweaks stage takes, not one already answered (12/24: MB A3 would have skipped it)', () => {
+    commented({}, [`- [x]  ${ASK}`, '- [x] The button is red.', '  - Done in `abc1234`: it is.', '- [ ] ']);
+    expect(openTweaks(getItem(ITEM))).toEqual([]);
+    expect(withLock(() => fileIssues(true)).filter((l) => l.includes('comment'))).toHaveLength(1);
+    expect(openTweaks(getItem(ITEM))).toEqual([]);
+    withLock(() => fileIssues());
+    expect(openTweaks(getItem(ITEM))).toEqual([`- [ ] ${ASK}`]);
+    expect(getItem(ITEM).text).toContain('- [x] The button is red.');
+    expect(fs.existsSync(path.join(w.vault, 'Filed'))).toBe(false);
+  });
+
+  it('waits while he may still be writing, or about to sign off', () => {
+    commented({}, [`- [x] ${ASK}`], 1);
+    withLock(() => fileIssues());
+    expect(openTweaks(getItem(ITEM))).toEqual([]);
+  });
+
+  it('is filed as a follow-up once he has signed off, once, and the merge goes on', () => {
+    commented({ signed_off: true }, [`- [x] ${ASK}`, '- [ ] '], 0);
+    const out = withLock(() => fileIssues());
+    expect(out).toEqual([`filed his comment on Beta 1: ${titleFrom(ASK)}`]);
+    expect(getItem(ITEM).text).toContain(`- [x] ${ASK}\n  - Filed: [[${titleFrom(ASK)}]]`);
+    expect(openTweaks(getItem(ITEM))).toEqual([]);
+    const plan = readNote(filed(titleFrom(ASK)));
+    expect(plan.props).toMatchObject({ ready: false, filed_from: '[[Beta 1]]' });
+    expect(plan.text).toContain(ASK);
+    expect(withLock(() => fileIssues())).toEqual([]);
+  });
+
+  it('is not filed twice when a note already quotes it, nor from an item that has ended', () => {
+    const file = commented({ signed_off: true }, [`- [x] ${ASK}`]);
+    fs.mkdirSync(path.join(w.vault, 'Filed'), { recursive: true });
+    fs.writeFileSync(filed('By hand'), setProperties(`---\n---\n# By hand\n\n**Mason's words:** "${ASK}"\n`, { fileClass: 'Filed issue', ready: false, filed_from: '[[Beta 1]]', work_item: '' }));
+    withLock(() => fileIssues());
+    expect(getItem(ITEM).text).toContain('  - Filed: [[By hand]]');
+    expect(fs.readdirSync(path.join(w.vault, 'Filed'))).toEqual(['By hand.md']);
+    fs.writeFileSync(file, setProperties(fs.readFileSync(file, 'utf8').replace('  - Filed: [[By hand]]', ''), { status: 'completed' }));
+    withLock(() => fileIssues());
+    expect(getItem(ITEM).text).not.toContain('Filed: [[');
+  });
+
+  it('is read however many spaces follow the box', () => {
+    expect(tickedComments(["## Anything you'd like different?", '- [x]   Two things', '  and more', '- [x] ', '## Next', '- [x] not this'])).toEqual([{ line: 1, end: 2, text: 'Two things' }]);
+    commented({}, [`- [ ]  ${ASK}`]);
+    expect(openTweaks(getItem(ITEM))).toHaveLength(1);
   });
 });
 

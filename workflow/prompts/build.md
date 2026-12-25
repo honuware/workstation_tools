@@ -56,7 +56,7 @@ A layout, a flow, which page something lives on (D10's third kind). **Unless the
 
 - **build.R7 A new feature is in the AI helpdesk too** (step 3a), and `## Hand-over` has a line starting `**Helpdesk:**` that names the tools, guides and eval cases added, what was left and why, or says that nothing changes for anyone who'd ask. *(check: judge C13)*
 
-- **build.R8 Every task has a real page.** Nobody needs Manage Data (`/admin`, the raw table editor) for any part of the phase: not to set it up, use it or change it later. That holds also when the phase counts on a page that turns out not to do its part: build the missing part on that page, or on one under Manage Products, with its own checked route, and say so in the as-built note. Never write a walkthrough step, a guide or a page's text that sends someone to Manage Data. *(Mason, 12/24, on MB A3, whose walkthrough made a role there; check: judge C8)*
+- **build.R8 Every task has a real page.** Nobody needs Manage Data (`/admin`, the raw table editor) for any part of the phase: not to set it up, use it or change it later. That holds also when the phase counts on a page that turns out not to do its part: build the missing part on that page, or on one under Manage Products, with its own checked route, and say so in the as-built note. Never write a walkthrough step, a guide or a page's text that sends someone to Manage Data. (Mason, 12/24, on MB A3, whose walkthrough made a role there.) *(check: judge C8)*
 
 Plus `common.md`'s rules.
 
