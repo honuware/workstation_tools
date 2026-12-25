@@ -868,6 +868,10 @@ export function dispatchAgent(args: Args): string[] {
       const base = baseFlag || prop(item, 'base');
       const tip = flag(args, 'base-now') || revParse(repo.folder, base);
       if (!tip || revParse(repo.folder, base) !== tip) throw new Refusal(`--base-now ${tip || '(none)'} isn't ${base}'s tip in ${repo.folder}.`);
+      // Its base's own stage is still adding commits: one restack once that's done (12/24: MB B1 was restacked onto a
+      // commit from the middle of MB A3's tweaks, whose own gate then failed). The tick's restacks wait too (baseNeeds).
+      const under = base === repo.main ? undefined : items.find((i) => i.name !== item.name && prop(i, 'branch') === base && linkTarget(i.props.repo) === repo.name);
+      if (under && prop(under, 'status') === 'active' && prop(under, 'stage_state') === 'running') throw new Refusal(`${item.name} waits for ${under.name}'s ${prop(under, 'stage')} to finish: its branch is still changing, and one restack then is enough.`);
       values.base = base;
       placeholders.base_now = tip;
     }

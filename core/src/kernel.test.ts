@@ -1980,6 +1980,8 @@ describe('the next stage at once (Mason, 12/18)', () => {
     // Not while the base's own stage is still adding to it.
     writeItem(item('Beta 1'), { status: 'active', stage: 'fix', stage_state: 'running' });
     expect([names(), startRestacks(true)]).toEqual([[], []]);
+    // Nor when the dispatcher asks for it (12/24, MB B1 onto a commit from the middle of MB A3's tweaks).
+    expect(() => dispatchAgent(args('Beta 2', '--stage', 'restack', '--base', under, '--base-now', tip(under), '--no-start'))).toThrow(/waits for Beta 1's fix to finish/);
     // The base has merged: onto the main branch.
     w.git(w.repo, 'merge', '--quiet', '--no-edit', under);
     writeItem(item('Beta 1'), { status: 'completed', stage: 'ci', stage_state: 'done' });
