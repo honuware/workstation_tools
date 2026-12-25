@@ -97,9 +97,9 @@ export const SHARED_DATABASE: DatabaseTarget = { host: 'postgresql', port: '5432
  * Postgres for pg_stat_statements, Toxiproxy for network faults).
  */
 export async function slotProgram(slot: SlotInfo, which: 'testHelper' | 'databaseHelper' | 'server', database: DatabaseTarget, options: { args?: string[]; name: string; detached?: boolean; extra?: Record<string, string> }): Promise<string> {
-  const { readSlot: readFull, SCRATCH_ENV, slotEnvironment } = await import(pathToFileURL(join(TOOLS, 'streams', 'slot-server.mts')).href) as typeof import('../../streams/slot-server.mts');
+  const { readSlotWithOneSite, SCRATCH_ENV, slotEnvironment } = await import(pathToFileURL(join(TOOLS, 'streams', 'slot-server.mts')).href) as typeof import('../../streams/slot-server.mts');
   const { programRun } = await import(pathToFileURL(join(TOOLS, 'dev', 'docker.mts')).href) as typeof import('../../dev/docker.mts');
-  const full = readFull(slot.folder);
+  const full = readSlotWithOneSite(slot.folder);
   const plain = { ...slotEnvironment(full), ...SCRATCH_ENV, ...options.extra };
   if (which === 'server') { delete plain.PORT; Object.assign(plain, { PORT: String(slot.port), HONUWARE_BIND_ADDRESS: '0.0.0.0' }); }
   const args = programRun({

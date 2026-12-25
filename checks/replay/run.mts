@@ -202,7 +202,7 @@ export async function main(argv: string[]): Promise<number> {
   const log = (line: string): void => console.log(line);
   const gone = scripts.filter((s) => !existsSync(s));
   if (gone.length || !scripts.length) { console.log(`REPLAY error: no script ${gone.join(', ')}`); return 2; }
-  const slot = server.readSlot(folder);
+  const slot = server.readSlotWithOneSite(folder);
   const back = commit ? position(folder) : '';
   let ui: ReturnType<typeof spawn> | null = null;
   const serveLog = join(mkdtempSync(join(tmpdir(), 'wst-serve-')), 'ng-serve.log');

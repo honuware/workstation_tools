@@ -12,3 +12,6 @@ the whole log in `karma_windows_fail.log`), copied byte for byte, colour codes i
 | `karma_windows_fail.log` | a Karma run with 9 failures (Beta feedback Phase 10, mid-work) |
 | `vitest_windows_pass.log` | CommunityFinder Angular (Vitest) on Windows, 713 passed |
 | `vitest_linux_pass.log` | CommunityFinder Angular (Vitest) on Linux, 733 passed |
+
+`slot-server-one-site.json` isn't a log: it's every docker command of a slot with one site, written by the code of
+`3efce36`, before a slot could have several. `streams\tests\slot-sites.test.mts` compares today's with it.

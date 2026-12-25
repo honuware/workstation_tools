@@ -8,22 +8,36 @@
 //   node --experimental-strip-types streams/slot-server.mts database  <slot folder>   builds the programs, then a blank stream_* database, mail to Mailpit
 //   node --experimental-strip-types streams/slot-server.mts start     <slot folder>   Mailpit, then the server; waits for /api/health
 //   node --experimental-strip-types streams/slot-server.mts scheduler <slot folder>   the scheduler program, signed in to the slot's server
-//   node --experimental-strip-types streams/slot-server.mts stop      <slot folder>   the server, the scheduler and Mailpit
+//   node --experimental-strip-types streams/slot-server.mts stop      <slot folder>   the server, the scheduler, the site worker and Mailpit
 //   node --experimental-strip-types streams/slot-server.mts helper    <slot folder> <args...>   the test helper on the slot's database
 //   node --experimental-strip-types streams/slot-server.mts logs      <slot folder>   the server's output
+//
+// Several sites on one server (multi-tenant plan, Phase 9): `database <slot folder> --sites=platform,acme,birch`
+// (`acme="Acme Yoga"` to name one). The slot remembers them, so `start`, `scheduler` and `helper` need nothing more,
+// until `database` runs without --sites. Two more with sites only:
+//   ... helper <slot folder> --site=acme <args...>   the test helper on that site's database
+//   ... worker <slot folder>                         the app's site worker, on a made-up AWS
 //
 // The database is made with CREATE DATABASE and --install_schema, never --recreate_database
 // (which drops "knottyyoga", your own). Only databases named stream_* are ever dropped (D8).
 import { execFileSync, spawnSync } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolve } from 'node:path';
-import { DB_HOST, DB_PORT, NETWORK, appByRepo, schedulerContainer, serverContainer } from '../dev/apps.mts';
+import { DB_HOST, DB_PORT, NETWORK, appByRepo, schedulerContainer, serverContainer, workerContainer } from '../dev/apps.mts';
 import type { App } from '../dev/apps.mts';
 import { buildCommand, formatCommand, programRun } from '../dev/docker.mts';
 import type { Database } from '../dev/docker.mts';
 import { enterQueue } from '../dev/queue.mts';
 import { runToTheEnd } from './keep-alive.mts';
 import { containerMailSecrets, readStreamFile, startMailpit, stopMailpit } from './slot-mail.mts';
+import {
+  DATABASE_PREFIX_VARIABLE, assertStreamDatabase, controlDatabase, forgetSites, hasSitesFile, parseSites, readSites, rememberSites,
+  siteDatabase, siteDatabasesFrom, siteDatabasesSql, siteDomain, siteDomainSql, sitesEnvironment,
+} from './slot-sites.mts';
+import type { Site } from './slot-sites.mts';
+
+export { assertStreamDatabase };
 
 export const POSTGRES_CONTAINER = 'knotty-postgres-docker';
 /** Seeding needs these; scratch values, never real ones (a walkthrough's mail goes to Mailpit). */
@@ -45,11 +59,16 @@ export interface Slot {
   priority: number;
   /** Co-dev: the library checkout its programs build with. */
   honuware?: string;
+  /** The port its pages are served on (`npm run serve:stream`). */
+  uiPort: number;
+  /** Empty for a slot with one site, as nearly all have. */
+  sites: Site[];
 }
 
 export function readSlot(folder: string): Slot {
   const stream = readStreamFile(folder) as ReturnType<typeof readStreamFile> & {
     server?: { port: number; database: string }; linuxVolumes?: Record<string, string>; honuwareCoDev?: boolean; priority?: number; repos?: Record<string, string>;
+    ui?: { port?: number };
   };
   const app = appByRepo(stream.repo ?? '');
   if (!app) throw new Error(`${folder}: stream.json's repo '${stream.repo}' has no server.`);
@@ -61,12 +80,16 @@ export function readSlot(folder: string): Slot {
   const honuware = stream.honuwareCoDev ? stream.repos?.server_components : undefined;
   if (stream.honuwareCoDev && !honuware) throw new Error(`${folder}: stream.json says co-dev, and has no repos.server_components.`);
   const priority = [1, 2, 3, 4, 5].includes(stream.priority ?? 0) ? stream.priority! : 3;
-  return { priority, honuware, folder, slot: stream.slot, repo: app.name, app, short: app.short, port: stream.server.port, database: stream.server.database, volume, env: stream.env ?? {} };
+  return { priority, honuware, folder, slot: stream.slot, repo: app.name, app, short: app.short, port: stream.server.port, database: stream.server.database, volume, env: stream.env ?? {},
+    uiPort: stream.ui?.port ?? stream.server.port, sites: readSites(folder, stream.server.database) };
 }
 
-/** A slot may only use, and drop, its own stream_* database (D8). */
-export function assertStreamDatabase(name: string): void {
-  if (!/^stream_[a-z0-9_]+$/.test(name)) throw new Error(`Refusing '${name}': a slot may only use its own stream_* database (D8).`);
+/**
+ * The same slot as one site, for a check that makes its own blank database (a replay, a night check): whatever sites
+ * the slot's last walkthrough had, its requests name none, and a server with several would refuse them.
+ */
+export function readSlotWithOneSite(folder: string): Slot {
+  return { ...readSlot(folder), sites: [] };
 }
 
 export function slotName(slot: Slot): string {
@@ -75,33 +98,63 @@ export function slotName(slot: Slot): string {
 
 const DATABASE: Database = { host: DB_HOST, port: DB_PORT, network: NETWORK };
 
-/** The environment every program of the slot gets: stream.json's env, its database, and what the caller passes through. */
+/** The environment every program of the slot gets: stream.json's env, its database, its sites, and what the caller passes through. */
 export function slotEnvironment(slot: Slot, from: NodeJS.ProcessEnv = process.env): Record<string, string> {
-  const env: Record<string, string> = { ...slot.env, HONUWARE_DB_NAME: slot.database };
+  const env: Record<string, string> = { ...slot.env, HONUWARE_DB_NAME: slot.database, ...sitesEnvironment(slot.database, slot.sites) };
   delete env.HONUWARE_BIND_ADDRESS; // the container listens on every address; Docker publishes 127.0.0.1 only
   delete env.PORT;
   for (const key of PASSED_THROUGH) if (from[key]) env[key] = from[key]!;
   return env;
 }
 
-export function psqlArguments(sql: string): string[] {
-  return ['exec', POSTGRES_CONTAINER, 'psql', '-U', 'docker', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c', sql];
+/** Runs SQL as the administrator (`postgres`, to make and drop databases), or in one of the slot's own. */
+export function psqlArguments(sql: string, database?: string): string[] {
+  if (database !== undefined) assertStreamDatabase(database);
+  return ['exec', POSTGRES_CONTAINER, 'psql', '-U', 'docker', '-d', database ?? 'postgres', '-v', 'ON_ERROR_STOP=1', '-c', sql];
 }
 
-/** docker's arguments, in order, that give the slot a blank database whose mail goes to its Mailpit. */
-export function databaseCommands(slot: Slot, from: NodeJS.ProcessEnv = process.env): string[][] {
+/** The same, answering one bare value a line. */
+export function psqlListArguments(sql: string): string[] {
+  return [...psqlArguments(sql).slice(0, -2), '-Atc', sql];
+}
+
+/**
+ * docker's arguments, in order, that give the slot a blank database whose mail goes to its Mailpit; then its list of
+ * sites and a database each, when it has them. `leftovers`: databases earlier sites had, dropped first.
+ */
+export function databaseCommands(slot: Slot, from: NodeJS.ProcessEnv = process.env, leftovers: string[] = []): string[][] {
   assertStreamDatabase(slot.database);
+  leftovers.forEach(assertStreamDatabase);
   const env = { ...slotEnvironment(slot, from), ...SCRATCH_ENV };
-  const helper = (args: string[], name: string) => programRun({ app: slot.app, volume: slot.volume, name, database: DATABASE, program: slot.app.testHelper, args, plain: env });
+  const helper = (args: string[], database: string) => programRun({ app: slot.app, volume: slot.volume, name: `wst-helper-${slotName(slot)}`, database: DATABASE, program: slot.app.testHelper, args, plain: { ...env, HONUWARE_DB_NAME: database } });
+  const databaseHelper = (args: string[]) => programRun({ app: slot.app, volume: slot.volume, name: `wst-db-${slotName(slot)}`, database: DATABASE, program: slot.app.databaseHelper, args, plain: env });
+  // The test helper refuses an empty value; Mailpit takes any login, so an empty one is left as it is.
+  const settings = (values: Record<string, string>, database: string) => Object.entries(values).filter(([, value]) => value !== '').map(([key, value]) =>
+    helper(['--command=set_secret', `--key=${key}`, `--value=${value}`], database));
+  const scratch = { ...containerMailSecrets(slot.slot), ...SCRATCH_SETTINGS };
   return [
+    ...leftovers.map((name) => psqlArguments(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`)),
     psqlArguments(`DROP DATABASE IF EXISTS ${slot.database} WITH (FORCE)`),
     psqlArguments(`CREATE DATABASE ${slot.database}`),
-    programRun({ app: slot.app, volume: slot.volume, name: `wst-db-${slotName(slot)}`, database: DATABASE, program: slot.app.databaseHelper, args: ['--install_schema'], plain: env }),
-    ...(slot.app.slotSteps ?? []).map((args) => programRun({ app: slot.app, volume: slot.volume, name: `wst-db-${slotName(slot)}`, database: DATABASE, program: slot.app.databaseHelper, args, plain: env })),
-    // The test helper refuses an empty value; Mailpit takes any login, so an empty one is left as it is.
-    ...Object.entries({ ...containerMailSecrets(slot.slot), ...SCRATCH_SETTINGS }).filter(([, value]) => value !== '').map(([key, value]) =>
-      helper(['--command=set_secret', `--key=${key}`, `--value=${value}`], `wst-helper-${slotName(slot)}`)),
+    databaseHelper(['--install_schema']),
+    ...(slot.app.slotSteps ?? []).map(databaseHelper),
+    ...settings(scratch, slot.database),
+    // One site whole before the next: a new studio may take its mailbox from the platform's, which has to be Mailpit by then.
+    ...slot.sites.flatMap(({ key, name }) => {
+      const database = siteDatabase(slot.database, key);
+      return [
+        databaseHelper(['--create_tenant', `--site_key=${key}`, `--db_name=${database}`, `--display_name=${name}`]),
+        psqlArguments(siteDomainSql(key), controlDatabase(slot.database)),
+        // A site's settings name its primary address (honuware's SetPrimaryDomain), here as a browser on this machine reaches it: links in its emails open.
+        ...settings({ ...scratch, website_address: siteDomain(key), website_address_login: `${siteUrl(slot, key)}/` }, database),
+      ];
+    }),
   ];
+}
+
+/** Where a site's pages open, once `npm run serve:stream` runs. */
+export function siteUrl(slot: Slot, key: string): string {
+  return `http://${siteDomain(key)}:${slot.uiPort}`;
 }
 
 export function serverArguments(slot: Slot, from: NodeJS.ProcessEnv = process.env): string[] {
@@ -121,8 +174,52 @@ export function schedulerArguments(slot: Slot, from: NodeJS.ProcessEnv = process
   });
 }
 
+/** The test helper on the slot's database, or with `--site=<key>` on that site's. */
 export function helperArguments(slot: Slot, args: string[], from: NodeJS.ProcessEnv = process.env): string[] {
-  return programRun({ app: slot.app, volume: slot.volume, name: `wst-helper-${slotName(slot)}`, database: DATABASE, program: slot.app.testHelper, args, plain: slotEnvironment(slot, from) });
+  const keys = args.filter((a) => a.startsWith('--site=')).map((a) => a.slice('--site='.length));
+  const missing = keys.find((key) => !slot.sites.some((s) => s.key === key));
+  if (missing !== undefined) throw new Error(`Slot ${slotName(slot)} has no site '${missing}': ${slot.sites.map((s) => s.key).join(', ') || 'its database was made without --sites'}.`);
+  if (keys.length > 1) throw new Error('One --site at a time.');
+  const plain = slotEnvironment(slot, from);
+  if (keys.length) plain.HONUWARE_DB_NAME = siteDatabase(slot.database, keys[0]);
+  return programRun({ app: slot.app, volume: slot.volume, name: `wst-helper-${slotName(slot)}`, database: DATABASE, program: slot.app.testHelper, args: args.filter((a) => !a.startsWith('--site=')), plain });
+}
+
+/** Whether a source file of the app's server that `named` picks says `pattern`; its tests don't count. */
+function serverSays(slot: Slot, named: RegExp, pattern: RegExp): boolean {
+  const root = join(slot.folder, 'server', slot.app.serverFolder, 'src');
+  let files: string[];
+  try { files = readdirSync(root, { recursive: true, encoding: 'utf8' }); } catch { return false; }
+  return files.some((f) => named.test(f) && !/_test\.\w+$/.test(f) && pattern.test(readFileSync(join(root, f), 'utf8')));
+}
+
+/** The app's site worker, when this checkout has the program. */
+export function siteWorker(slot: Slot): string | undefined {
+  const { worker } = slot.app;
+  return worker && serverSays(slot, /(^|[\\/])CMakeLists\.txt$/, new RegExp(`add_executable\\s*\\(\\s*${worker}\\b`)) ? worker : undefined;
+}
+
+/**
+ * The site worker, with a made-up AWS whose state is a file in its container, so a walkthrough can change it (`docker exec`).
+ * It makes databases itself, for the sites a person adds. In honuware they're called `tenant_<site>` unless the app
+ * says otherwise, so it only starts for an app that reads the slot's prefix: anything else would leave the stream_* names (D8).
+ */
+export function workerArguments(slot: Slot, from: NodeJS.ProcessEnv = process.env): string[] {
+  if (!slot.sites.length) throw new Error(`Slot ${slotName(slot)} has one site: make its database with --sites first.`);
+  const program = siteWorker(slot);
+  if (!program) throw new Error(`${slot.app.name} has no site worker in ${slot.folder}.`);
+  if (!serverSays(slot, /\.(cpp|h)$/, new RegExp(`\\b${DATABASE_PREFIX_VARIABLE}\\b`))) {
+    throw new Error(`Refusing to start ${program}: nothing in ${slot.app.name}'s server reads ${DATABASE_PREFIX_VARIABLE}, so a site it adds would get a database that isn't a stream_* one (D8). Start a new site's database name with that variable when it's set.`);
+  }
+  const plain = Object.fromEntries(Object.entries(slotEnvironment(slot, from)).filter(([key]) => !key.startsWith('AWS_')));
+  return programRun({
+    app: slot.app, volume: slot.volume, name: workerContainer(slotName(slot)), database: DATABASE, program, detached: true, memory: '1g',
+    plain: {
+      ...plain, ...SCRATCH_ENV, HONUWARE_AWS_STAND_IN: '1', HONUWARE_AWS_STAND_IN_FILE: '/tmp/aws-stand-in.json',
+      // It won't start without these two; the made-up AWS takes any.
+      HONUWARE_CLOUDFRONT_TEMPLATE_ID: 'stand-in-template', HONUWARE_CLOUDFRONT_CONNECTION_GROUP_ID: 'stand-in-group',
+    },
+  });
 }
 
 function docker(args: string[], log: (line: string) => void, quiet = false): string {
@@ -145,9 +242,26 @@ export async function waitForHealth(url: string, seconds = 90): Promise<boolean>
   return false;
 }
 
-export function makeDatabase(slot: Slot, log: (line: string) => void = console.log): void {
-  for (const args of databaseCommands(slot)) docker(args, log);
+/** `run` is docker, except in a test. */
+export function makeDatabase(slot: Slot, log: (line: string) => void = console.log, run: typeof docker = docker): void {
+  // Only a slot that has sites, or had them, does anything more than a slot always did.
+  const several = slot.sites.length > 0 || hasSitesFile(slot.folder);
+  let leftovers: string[] = [];
+  if (several) {
+    try { run(['rm', '-f', workerContainer(slotName(slot))], log, true); } catch { /* none was running */ }
+    leftovers = siteDatabasesFrom(run(psqlListArguments(siteDatabasesSql(slot.database)), log), slot.database);
+  }
+  // Before the first one is made, so a run that stops part-way is still known to have some.
+  if (slot.sites.length) rememberSites(slot.folder, slot.sites);
+  for (const args of databaseCommands(slot, process.env, leftovers)) {
+    try { run(args, log); } catch (error) {
+      if (/relation "tenant(s|_domains)" does not exist/.test((error as Error).message)) throw new Error(`This build of ${slot.app.name} can't run several sites: its honuware is from before site addresses (multi-tenant plan, Phase 8). Move its pin, and run this again.\n${(error as Error).message}`);
+      throw error;
+    }
+  }
+  if (!slot.sites.length) forgetSites(slot.folder);
   log(`${slot.database}: blank, with its schema; its mail goes to ${containerMailSecrets(slot.slot).mail_server_name}.`);
+  for (const { key, name } of slot.sites) log(`  ${name}: ${siteDatabase(slot.database, key)}, at ${siteUrl(slot, key)}`);
 }
 
 /**
@@ -155,7 +269,8 @@ export function makeDatabase(slot: Slot, log: (line: string) => void = console.l
  * was built last: a replay's older commit, or another item's code. About 20 seconds when nothing changed.
  */
 export async function buildPrograms(slot: Slot, log: (line: string) => void = console.log): Promise<void> {
-  const command = buildCommand(slot.app, slot.folder, slot.volume, slot.honuware);
+  const worker = slot.sites.length ? siteWorker(slot) : undefined;
+  const command = buildCommand(slot.app, slot.folder, slot.volume, slot.honuware, worker ? [worker] : []);
   const hold = await enterQueue(`${slot.short}-build`, slot.priority, log);
   try {
     log(`> ${command.what}`);
@@ -190,21 +305,43 @@ export function startScheduler(slot: Slot, log: (line: string) => void = console
   log(`Scheduler ${schedulerContainer(slotName(slot))}, signed in to http://${serverContainer(slotName(slot))}:${slot.port}`);
 }
 
+export function startWorker(slot: Slot, log: (line: string) => void = console.log): void {
+  const args = workerArguments(slot);
+  const name = workerContainer(slotName(slot));
+  removeContainer(name);
+  docker(args, log);
+  log(`Site worker ${name}, on a made-up AWS (docker logs ${name})`);
+}
+
+/** The slot's containers that stop with it, the ones that use the server first. */
+export function runningContainers(slot: Slot): string[] {
+  const name = slotName(slot);
+  return [...(slot.sites.length ? [workerContainer(name)] : []), schedulerContainer(name), serverContainer(name)];
+}
+
 export function stopAll(slot: Slot, log: (line: string) => void = console.log): void {
-  for (const name of [schedulerContainer(slotName(slot)), serverContainer(slotName(slot))]) {
+  for (const name of runningContainers(slot)) {
     const result = spawnSync('docker', ['rm', '-f', name], { encoding: 'utf8' });
     log(result.status === 0 && !/No such container/.test(result.stderr) ? `Stopped ${name}.` : `Not running: ${name}`);
   }
   stopMailpit(slot.slot, log);
 }
 
+/** The slot as `database` should make it: with the sites asked for, or one site when none are. */
+export function askedFor(slot: Slot, args: string[]): Slot {
+  const wrong = args.find((a) => !a.startsWith('--sites='));
+  if (wrong !== undefined || args.length > 1) throw new Error(`database takes only --sites=<site>,<site>, not '${wrong ?? args.join(' ')}'.`);
+  return { ...slot, sites: args.length ? parseSites(args[0].slice('--sites='.length), slot.database) : [] };
+}
+
 export async function main(argv: string[]): Promise<number> {
   const [command, folder, ...rest] = argv;
-  if (!command || !folder) { console.error('Usage: slot-server.mts database|start|scheduler|stop|logs <slot folder>, or helper <slot folder> <args...>'); return 2; }
+  if (!command || !folder) { console.error('Usage: slot-server.mts database|start|scheduler|worker|stop|logs <slot folder>, database <slot folder> --sites=<site>,<site>, or helper <slot folder> [--site=<site>] <args...>'); return 2; }
   const slot = readSlot(folder);
-  if (command === 'database') { await buildPrograms(slot); makeDatabase(slot); }
+  if (command === 'database') { const asked = askedFor(slot, rest); await buildPrograms(asked); makeDatabase(asked); }
   else if (command === 'start') await startServer(slot);
   else if (command === 'scheduler') startScheduler(slot);
+  else if (command === 'worker') startWorker(slot);
   else if (command === 'stop') stopAll(slot);
   else if (command === 'helper') process.stdout.write(docker(helperArguments(slot, rest), () => undefined, true));
   else if (command === 'logs') process.stdout.write(execFileSync('docker', ['logs', '--tail', '200', serverContainer(slotName(slot))], { encoding: 'utf8' }));
