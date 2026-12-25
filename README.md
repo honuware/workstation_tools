@@ -169,6 +169,19 @@ walkthrough database (`stream_<short>_<slot>`), all from the repo's note.
   ```
 - The walkthrough database is made with `CREATE DATABASE` and `--install_schema`, never
   `--recreate_database` (which drops `knottyyoga`). Only `stream_*` databases are dropped.
+- **Several sites on one server** (multi-tenant plan, Phase 9): a Knotty Yoga slot can run a platform site and
+  client sites, each with its own database, once its honuware has site addresses (that plan's Phase 8):
+  ```powershell
+  node --experimental-strip-types streams\slot-server.mts database C:\Users\mason\wt\ky\a "--sites=platform,acme,birch"
+  node --experimental-strip-types streams\slot-server.mts helper C:\Users\mason\wt\ky\a --site=acme <arguments>
+  node --experimental-strip-types streams\slot-server.mts worker C:\Users\mason\wt\ky\a    # the app's site worker, on a made-up AWS
+  ```
+  A site is lower-case letters and digits (`acme`), or `acme=Acme Yoga` to give the studio a name. Its database is
+  `stream_ky_a_acme`, its mail goes to the slot's Mailpit, and it opens at `http://acme.localhost:<the slot's
+  ng serve port>`. The slot remembers its sites in `stream-sites.json`, kept out of git, so `start` and `scheduler`
+  need nothing more; `database` without `--sites` goes back to one site and removes the others' databases.
+  A site the worker adds needs a `stream_*` database too: PostgreSQL refuses any other in the slot's list of sites
+  (a check constraint), so the app has to start the name with `HONUWARE_SITE_DATABASE_PREFIX` when it's set. A replay and the night checks always run on one site.
 
 ## The review packet: `packet\`
 

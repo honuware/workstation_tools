@@ -364,6 +364,10 @@ describe('two jobs at once (Mason, 12/19)', () => {
     expect(r.queueContainers).toEqual(['wq-*', 'wst-build-*', 'wst-dev-*', 'wst-db-*', 'wst-helper-*']);
   });
 
+  it("doesn't wait for a slot's programs that stay up: its server, scheduler, site worker and Mailpit", () => {
+    expect(heavyWork([], ['wst-server-ky-a', 'wst-scheduler-ky-a', 'wst-worker-ky-a', 'mailpit-a'], quietRules())).toEqual([]);
+  });
+
   it("doesn't count the queue's own containers as outside work beside a running job, but still counts CI's and Mason's", () => {
     const containers = ['wq-ky-linux-a', 'wst-build-knottyyoga-linux-build-pinned-c', 'runner-abc-build', 'knotty-postgres-docker'];
     expect(heavyWork([], containers, quietRules())).toEqual(['container wq-ky-linux-a', 'container wst-build-knottyyoga-linux-build-pinned-c', 'container runner-abc-build']);

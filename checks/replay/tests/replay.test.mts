@@ -5,10 +5,14 @@ import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { doesNotCompile, onSlotDatabase, onSlotFolder, replayBuild, replayLine, stopListener, uiPortTaken, usesUi, withLocalImports } from '../run.mts';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { moduleUrl, withFakeDocker, withHealth } from '../../../streams/tests/fake-docker.mts';
+import { slotFolder } from '../../../streams/tests/slot-commands.mts';
+import { mailPorts } from '../../../streams/slot-mail.mts';
+import { parseSites, rememberSites } from '../../../streams/slot-sites.mts';
 
 test('a replay waiting only on an unreferenced timer is held open until the wait ends (12/18: exit 0, no REPLAY line)', () => {
   const dir = mkdtempSync(join(tmpdir(), 'keepalive-'));
@@ -106,4 +110,19 @@ test('a script whose helper reads REPLAY_UI_URL gets the site (12/19: lib.mjs he
   assert.equal(usesUi(withLocalImports(script), 4230), true);
   writeFileSync(join(dir, 'api.mjs'), "import { execFileSync } from 'node:child_process';\nawait fetch(`${process.env.REPLAY_SERVER_URL}/api/me`);\n");
   assert.equal(usesUi(withLocalImports(join(dir, 'api.mjs')), 4230), false);
+});
+
+test("a replay runs on one site, though the slot's last walkthrough had several", async () => {
+  const run = await withHealth(() => withHealth(async (port) => {
+    const folder = slotFolder('knottyyoga', port);
+    rememberSites(folder, parseSites('platform,acme', 'stream_ky_z'));
+    mkdirSync(join(folder, 'ui'));
+    const script = join(folder, 'finding.mjs');
+    writeFileSync(script, 'process.exit(0);\n');
+    return withFakeDocker(`const { main } = await import(${JSON.stringify(moduleUrl(import.meta.dirname, '..', 'run.mts'))}); process.exitCode = await main(process.argv.slice(2));`, ['--slot', folder, '--script', script]);
+  }), mailPorts('z').web);
+  assert.match(run.output, /REPLAY not reproduced/);
+  const started = run.commands.filter((c) => c.includes('knottyyoga_the_server') && c.includes('-d'));
+  assert.equal(started.length, 1);
+  assert.ok(!run.commands.flat().some((a) => a.startsWith('HONUWARE_TENANT_MODE') || a === '--create_tenant'), run.output);
 });

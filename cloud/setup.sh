@@ -37,7 +37,7 @@ SUDO="${WST_SETUP_SUDO-sudo}"
 TOOLS_REMOTE="${WST_TOOLS_REMOTE:-https://github.com/honuware/workstation_tools.git}"
 TOOLS="$HOME/workstation_tools"
 # The containers that stay up between stages; anything else running is work.
-IDLE_IGNORE='^(knotty-postgres-docker|mailpit-.*|wst-server-.*|wst-scheduler-.*)$'
+IDLE_IGNORE='^(knotty-postgres-docker|mailpit-.*|wst-server-.*|wst-scheduler-.*|wst-worker-.*)$'
 
 say() { echo "== $*" >&2; }
 

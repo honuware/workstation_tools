@@ -33,9 +33,11 @@ plan is `Better using Claude for Agentic development.md` in
   per-step checks are `packet\checks\*.mts`; a run's folder is `media\<item>\run-<n>`, and every
   embed is vault-relative (`![[media/<item>/run-<n>/<file>]]`). Mailpit per slot is
   `streams\slot-mail.mts`; a slot's server, scheduler and helper run in containers from its
-  Linux volume through `streams\slot-server.mts` (`database`, `start`, `scheduler`, `stop`,
-  `logs`, `helper`). npm packages (axe, cspell) come from the repo under test; LayoutLens is
-  pinned in `checks\python\` (third-party Python, its keyless scan only).
+  Linux volume through `streams\slot-server.mts` (`database`, `start`, `scheduler`, `worker`,
+  `stop`, `logs`, `helper`); `database ... --sites=platform,acme` gives the slot several sites
+  (`streams\slot-sites.mts`), and without it every command stays as it was. npm
+  packages (axe, cspell) come from the repo under test; LayoutLens is pinned in
+  `checks\python\` (third-party Python, its keyless scan only).
 - `checks\` holds the checks that need no model (plan 6b, 6d): `house-rules\` (each rule names
   its CLAUDE.md line or memory note, and has a planted-example test; semgrep runs from its Docker
   image), `untested-lines\`, `docs-drift\`, `dependency-rehearsal\`, `workflow-rules\`, and the
@@ -46,7 +48,7 @@ plan is `Better using Claude for Agentic development.md` in
   `nightly-win`, priority 5, started by the tick from 1 AM; a failure is a `2 High` work item and
   a notice in the 9 AM summary). An item's gates are the `*-item` groups, Linux only. The names,
   images and volumes live once, in `dev\apps.mts`. The containers that stay up (`mailpit-*`,
-  `wst-server-*`, `wst-scheduler-*`) aren't heavy work to the queue (the list in
+  `wst-server-*`, `wst-scheduler-*`, `wst-worker-*`) aren't heavy work to the queue (the list in
   `workflow\Workflow.md` § Build queue, read by `core\src\queue.ts`).
 
 ## Git

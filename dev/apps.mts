@@ -33,6 +33,8 @@ export interface App {
   testHelper: string;
   server: string;
   scheduler: string; // '' when it has none
+  /** Sets up new sites (multi-tenant plan, Phase 13). Not one of `programs`: a checkout from before it has no such target. */
+  worker?: string;
   /** What its build volumes' keys in stream.json start with, when that isn't its name. */
   volumeKey?: string;
   /** The database helper's runs after `--install_schema` on a slot's blank database: made-up accounts to walk through with. */
@@ -48,6 +50,7 @@ export const APPS: Record<AppName, App> = {
     name: 'knottyyoga', short: 'ky', serverFolder: 'knottyyoga_server', image: 'knottyyoga_build:latest',
     buildFunction: 'knotty_yoga_build', tests: 'knottyyoga_tests', databaseHelper: 'knottyyoga_database_helper',
     testHelper: 'knottyyoga_test_helper', server: 'knottyyoga_the_server', scheduler: 'knottyyoga_helper',
+    worker: 'knottyyoga_site_worker',
     port: 18080, database: 'knottyyoga',
     dbSteps: [['--recreate_database']],
   },
@@ -112,4 +115,7 @@ export function serverContainer(name: string): string {
 }
 export function schedulerContainer(name: string): string {
   return `wst-scheduler-${name}`;
+}
+export function workerContainer(name: string): string {
+  return `wst-worker-${name}`;
 }
