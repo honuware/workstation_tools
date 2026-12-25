@@ -84,16 +84,39 @@ export function readGateOutput(gate: string, stdout: string, exitCode: number, s
 
 const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
 
-/** What failed, from a gate's log: the compiler's and linker's errors (MSVC), else the failing tests' names. At most `max` lines, no repeats. */
+const GTEST_FAILED = /^\[  FAILED  \] ([A-Za-z_][\w/.]*)(?:, where .*?)?(?: \(\d+ ms\))?\r?$/;
+
+/** The lines GoogleTest printed for each failed test, from its first error to its FAILED line: the item's stage may not have the log. */
+function gtestMessages(text: string, max = 40): string[] {
+  const lines = text.split(/\r?\n/);
+  const out: string[] = [];
+  lines.forEach((line, i) => {
+    if (!GTEST_FAILED.test(line) || !line.endsWith(' ms)')) return;
+    let from = i;
+    let first = i;
+    while (from > 0 && i - from < 30 && !/^\[ *[A-Z=-]+ *\] /.test(lines[from - 1])) {
+      from -= 1;
+      if (/: error: |: Failure$/.test(lines[from])) first = from;
+    }
+    out.push(...lines.slice(first, i).filter((l) => l.trim()).slice(0, 12).map((l) => l.slice(0, 300)));
+  });
+  return out.slice(0, max);
+}
+
+/**
+ * What failed, from a gate's log: the compiler's and linker's errors (MSVC), else the failing tests' names, at most
+ * `max` lines with no repeats, then what GoogleTest said of them.
+ */
 export function failureDetails(log: string, max = 12): string[] {
   const text = log.replace(ANSI, '');
   const compiler = [...new Set(text.split(/\r?\n/).map((l) => l.trim()).filter((l) => /\berror (C|LNK)\d{4}\b|: fatal error\b|\berror MSB\d+\b/.test(l)))];
   if (compiler.length) return compiler.slice(0, max);
-  const gtest = [...new Set([...text.matchAll(/^\[  FAILED  \] ([A-Za-z_][\w/.]*)(?:, where .*)?\r?$/gm)].map((m) => `test ${m[1]}`))];
+  const gtest = [...new Set(text.split('\n').map((l) => GTEST_FAILED.exec(l)).filter((m) => m !== null).map((m) => `test ${m[1]}`))];
   const karma = [...new Set([...text.matchAll(/^\S.*?\) (.+?) FAILED\r?$/gm)].map((m) => m[1].trim()).filter((n) => !n.startsWith('Executed ')).map((n) => `spec ${n}`))];
   const vitest = [...new Set([...text.matchAll(/^\s*(?:FAIL|×)\s+(.+)$/gm)].map((m) => `test ${m[1].trim()}`))];
-  const failed = [...gtest, ...karma, ...vitest];
-  if (failed.length) return failed.slice(0, max);
+  const node = [...new Set([...text.matchAll(/^\s*not ok \d+ - (.+?)\r?$/gm)].map((m) => `test ${m[1]}`))];
+  const failed = [...gtest, ...karma, ...vitest, ...node];
+  if (failed.length) return [...failed.slice(0, max), ...gtestMessages(text)];
   const steps = [...text.matchAll(/^STEP (\S+) exit=(-?\d+)\r?$/gm)].filter((m) => m[2] !== '0').map((m) => `step ${m[1]} exited ${m[2]}`);
   return steps.slice(0, max);
 }
@@ -106,7 +129,7 @@ export function itemName(repo: string, date: Date): string {
 /** The section a failure's work item starts with: what failed, where its logs are, and the commits that could have caused it. */
 export function failureSection(repo: string, commit: string, runs: GateRun[], details: Record<string, string[]>, commits: string[], lastGreen?: string): string {
   const lines = ['## What failed on Windows', '',
-    `The nightly Windows run (plan 6e.2) on \`master\` at \`${commit.slice(0, 7)}\` failed. An item's gates run on Linux only, so this is the first time these commits were built and tested on Windows. Fix it on this item's branch; it's done when ${runs.filter((r) => r.started).map((r) => `\`wst gate ${r.gate}\``).join(' and ')} pass${runs.filter((r) => r.started).length === 1 ? 'es' : ''} again.`, ''];
+    `The nightly Windows run (plan 6e.2) on \`master\` at \`${commit.slice(0, 7)}\` failed. An item's gates run on Linux only, so this is the first time these commits were built and tested on Windows. Fix it on this item's branch, with its Linux gates green. An item can't run the Windows gates: the next nightly run after the merge does.`, ''];
   for (const run of runs) {
     lines.push(`- \`${run.gate}\`: ${run.result}`);
     if (run.log) lines.push(`  - log: \`${run.log}\``);

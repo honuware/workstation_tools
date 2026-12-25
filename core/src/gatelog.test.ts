@@ -16,6 +16,17 @@ describe('readGateLog on real logs', () => {
   it('reads a failing gtest run and names the test', () => {
     expect(read('gtest_windows_fail.log')).toMatchObject({ total: 2732, passed: 2731, failed: 1, failedTests: ['ListingTargetTest.OnlyAHealthServiceListingIsHealth'] });
   });
+  it('names the test that failed in a --gtest_brief=1 run, which lists none at its end (12/25)', () => {
+    const log = "a_test.cpp(63): error: Expected equality of these values:\r\n\r\n[  FAILED  ] ATest.IsRight (2 ms)\r\n"
+      + '[  FAILED  ] Each/BTest.IsRight/0, where GetParam() = 4 (0 ms)\r\n'
+      + '[==========] 4407 tests from 466 test suites ran. (588008 ms total)\r\n[  PASSED  ] 4405 tests.\r\nSTEP tests exit=1\r\n';
+    const s = readGateLog(log);
+    expect(s).toMatchObject({ total: 4407, passed: 4405, failed: 2, failedTests: ['ATest.IsRight', 'Each/BTest.IsRight/0'] });
+    expect(formatGateResult('CommunityFinder Windows', s, 1)).toBe('CommunityFinder Windows: FAILED: 2 of 4407 failed (ATest.IsRight, Each/BTest.IsRight/0)');
+  });
+  it('counts no failure in a --gtest_brief=1 run that only skipped tests', () => {
+    expect(readGateLog('[==========] 3 tests from 1 test suite ran. (1 ms total)\n[  PASSED  ] 2 tests.\n[  SKIPPED ] 1 test.\n').failed).toBe(0);
+  });
   it("reads the Linux app gate and its honuware 'pinned' line", () => {
     expect(read('app_linux_pass.log')).toMatchObject({ passed: 6194, honuware: 'pinned' });
   });

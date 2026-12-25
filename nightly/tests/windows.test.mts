@@ -41,6 +41,14 @@ test('what failed: MSVC\'s errors first, once each; else the failing tests; else
   assert.deepEqual(failureDetails('STEP npm-ci exit=1\nSTEP test exit=0'), ['step npm-ci exited 1']);
 });
 
+test('a failed test in a --gtest_brief=1 log is named, with what it said: the item\'s stage may not have the log (12/25)', () => {
+  const log = ['[feedback_queue] event=worker_mail_failed', 'C:\\a_test.cpp(63): error: Expected equality of these values:', '  Find("good")', '    Which is: "good"', '',
+    '[  FAILED  ] ATest.IsRight (2 ms)', 'CsrfGuard rejected request', '[  FAILED  ] BTest.IsRight/0, where GetParam() = 4 (0 ms)',
+    '[==========] 9 tests from 2 test suites ran. (5 ms total)', '[  PASSED  ] 7 tests.', 'STEP tests exit=1'].join('\r\n');
+  assert.deepEqual(failureDetails(log), ['test ATest.IsRight', 'test BTest.IsRight/0', 'C:\\a_test.cpp(63): error: Expected equality of these values:', '  Find("good")', '    Which is: "good"']);
+  assert.deepEqual(failureDetails('ok 1 - fine\nnot ok 2 - a port is refused\nSTEP tools exit=1\n'), ['test a port is refused']);
+});
+
 test('reads gate.ps1\'s output: the log path and the result line', () => {
   const run = readGateOutput('ky-win', '  ky-win: queued\r\n  log: C:\\logs\\ky-win.log (12.3 min)\r\nky-win: knottyyoga Windows [pinned b4da168]: FAILED: no test count in the log\r\n', 1);
   assert.equal(run.log, 'C:\\logs\\ky-win.log');

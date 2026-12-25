@@ -13,6 +13,7 @@ export const DEFAULT_PATTERNS: Patterns = {
   gtest_failed: '(?m)^\\[  FAILED  \\] (\\d+) tests?, listed below',
   gtest_skipped: '(?m)^\\[  SKIPPED \\] (\\d+) tests?,',
   gtest_failed_names: '(?m)^\\[  FAILED  \\] ([A-Za-z_][\\w/.]*)(?:, where .*)?\\r?$',
+  gtest_failed_lines: '\\[  FAILED  \\] ([A-Za-z_][\\w/.]*)(?:, where .*)? \\(\\d+ ms\\)',
   karma_total: 'TOTAL: (?:(\\d+) FAILED, )?(\\d+) SUCCESS',
   karma_executed: 'Executed (\\d+) of (\\d+)(?: \\((\\d+) FAILED\\))?(?: \\(skipped (\\d+)\\))?',
   karma_failed_names: '(?m)^\\S.*?\\) (.+?) FAILED\\r?$',
@@ -100,6 +101,11 @@ export function readGateLog(raw: string, notePatterns: Patterns = {}): GateSumma
     if (failed) r.failed = n(failed[1]);
     if (skipped) r.skipped = n(skipped[1]);
     r.failedTests = unique(all(t, p.gtest_failed_names).map((m) => m[1]));
+    // --gtest_brief=1 ends without the "listed below" list: each failure is only on its own line, with its time (12/25).
+    if (!failed && r.passed < r.total) {
+      r.failedTests = unique(all(t, p.gtest_failed_lines).map((m) => m[1]));
+      r.failed = r.failedTests.length;
+    }
   } else if (karmaTotal) {
     r.kind = 'karma';
     r.failed = karmaTotal[1] !== undefined ? n(karmaTotal[1]) : 0;
