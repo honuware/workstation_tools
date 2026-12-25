@@ -86,11 +86,23 @@ export function throughNetworkChanges(page, {
   };
 }
 
+/** The zone a studio's day changes in. The machine's own won't do: a cloud slot's clock is UTC, where midnight is 4 PM here (12/24: two walkthroughs waited eight hours for it). */
+const STUDIO_TIME_ZONE = 'America/Los_Angeles';
+
+/** The studio's day, hour and minute at a moment, whatever zone this machine keeps. */
+export function studioClock(date) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone: STUDIO_TIME_ZONE, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  }).formatToParts(date).map((p) => [p.type, p.value]));
+  return { day: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour), minute: Number(parts.minute) };
+}
+
 /** Throws when `now` is within the margin before midnight: the run must start and end on one day. */
 export function checkClock(now = new Date(), marginMinutes = MIDNIGHT_MARGIN_MINUTES) {
-  const minutesLeft = 24 * 60 - (now.getHours() * 60 + now.getMinutes());
+  const { hour, minute } = studioClock(now);
+  const minutesLeft = 24 * 60 - (hour * 60 + minute);
   if (minutesLeft <= marginMinutes) {
-    throw new Error(`It's ${now.toTimeString().slice(0, 5)}: a walkthrough doesn't start within ${marginMinutes} minutes of midnight, `
+    throw new Error(`It's ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')} at the studio: a walkthrough doesn't start within ${marginMinutes} minutes of midnight, `
       + 'since a run that crosses it changes the day\'s figures halfway through. Start it after midnight.');
   }
 }
@@ -104,7 +116,7 @@ export function networkChangedWords(steps) {
 
 /** The same calendar day, in local time. */
 export function sameDay(a, b) {
-  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  return studioClock(a).day === studioClock(b).day;
 }
 
 /** "Get Started!" -> "get-started": safe in a file name and an Obsidian embed. */

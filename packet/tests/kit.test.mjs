@@ -11,7 +11,8 @@ import { captionText, checkClock, networkChangedWords, sameDay, slug, shotName, 
 import { losingRequests, NETWORK_CHANGED_TEXT } from './network-change.mjs';
 import { clipsFor, cutArgs, concatList, contactSheetArgs, findFfmpeg, makeRecording, spansToShow, RECORDING, CONTACT_SHEET } from '../record.mjs';
 
-const at = (h, m) => new Date(2026, 11, 8, h, m, 0);
+// A time at the studio, whatever zone this machine keeps.
+const at = (h, m, day = 8) => new Date(Date.UTC(2026, 11, day, h + 8, m, 0));
 // A clock that starts at noon and runs on, so these tests pass at any hour (a walkthrough won't start near midnight).
 const fromNoon = () => { const started = Date.now(); return () => at(12, 0).getTime() + Date.now() - started; };
 
@@ -21,16 +22,20 @@ test('refuses to start within 15 minutes of midnight, and starts at any other ti
   assert.doesNotThrow(() => checkClock(at(23, 44)));
   assert.doesNotThrow(() => checkClock(at(0, 0)));
   assert.doesNotThrow(() => checkClock(at(12, 30)));
+  // Midnight in UTC, which a cloud slot's clock keeps, is 4 PM at the studio.
+  assert.doesNotThrow(() => checkClock(new Date('2026-12-24T23:50:00Z')));
+  assert.throws(() => checkClock(new Date('2026-12-25T07:50:00Z')), /It's 23:50 at the studio/);
 });
 
 test('a run that ends on another day crossed midnight', () => {
   assert.equal(sameDay(at(23, 50), at(23, 59)), true);
-  assert.equal(sameDay(at(23, 50), new Date(2026, 11, 9, 0, 1)), false);
+  assert.equal(sameDay(at(23, 50), at(0, 1, 9)), false);
+  assert.equal(sameDay(new Date('2026-12-24T23:50:00Z'), new Date('2026-12-25T00:10:00Z')), true);
   let now = at(23, 40).getTime();
   const r = new WalkthroughRecord({ clock: () => now });
   r.addWindow('you');
   r.part('you', 'A');
-  now = new Date(2026, 11, 9, 0, 5).getTime();
+  now = at(0, 5, 9).getTime();
   r.close();
   assert.equal(r.crossedMidnight, true);
 });
