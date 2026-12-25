@@ -44,12 +44,17 @@ interface Plan {
   values: Record<string, PropertyValue>;
 }
 
-/** Built: its branch has been through the build (or it's finished), so an item can be built on it. */
+/**
+ * Built: its branch has been through the build (or it's finished), so an item can be built on it. One restacked in the
+ * middle of its build isn't: it goes back to the build after (12/24: a fix was built on MB F5 there, on tests F5's
+ * build had still to correct, so its own gates couldn't pass and it blocked).
+ */
 function isBuilt(dep: Item): boolean {
   if (prop(dep, 'status') === 'completed') return true;
   if (!prop(dep, 'branch')) return false;
   if (['queued', 'waiting-options', 'waiting-choice'].includes(prop(dep, 'status'))) return false;
-  return !['', 'build', 'option'].includes(prop(dep, 'stage'));
+  const stage = prop(dep, 'stage') === 'restack' ? prop(dep, 'resume_stage') || 'review' : prop(dep, 'stage');
+  return !['', 'build', 'option'].includes(stage);
 }
 
 /** The stage dispatchAgent starts for the item, by Workflow.md § Transitions; refuses when none may start. */

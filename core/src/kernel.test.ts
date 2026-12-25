@@ -1951,6 +1951,22 @@ describe('the next stage at once (Mason, 12/18)', () => {
     expect(fillSlots()).toEqual([]);
   });
 
+  it("doesn't build on an item restacked in the middle of its build (12/24, a fix on MB F5)", async () => {
+    const { fillable } = await import('./tick.ts');
+    const names = (): string[] => fillable(listItems()).map((i) => i.name);
+    w.git(w.repo, 'branch', 'claude/ky/beta-1', 'master');
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'restack', stage_state: 'running', resume_stage: 'build', slot: 'a', holds: ['slot:a'], branch: 'claude/ky/beta-1', base: 'master', base_commit: w.git(w.repo, 'rev-parse', 'master') }, 'Active');
+    writeItemNote(w, 'Beta 2', { depends_on: ['[[Beta 1]]'] });
+    for (const stage_state of ['running', 'pending']) {
+      writeItem(item('Beta 1'), { stage_state });
+      expect(names()).not.toContain('Beta 2');
+      expect(() => dispatchAgent(args('Beta 2', '--stage', 'build', '--no-start'))).toThrow(/built on Beta 1, which hasn't been built yet/);
+    }
+    // Restacked later than its build, it is built.
+    writeItem(item('Beta 1'), { resume_stage: 'review' });
+    expect(names()).toContain('Beta 2');
+  });
+
   /** A signed-off item with a commit of its own on its branch. */
   function signed(name: string, props: Record<string, unknown> = {}): void {
     const branch = `claude/ky/${name.toLowerCase().replaceAll(' ', '-')}`;
