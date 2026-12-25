@@ -386,6 +386,12 @@ function assertNotMovedOn(fresh: Item, was: { stage: string; run: string }): voi
 }
 
 /**
+ * A refusal's last line, which a session that shortens its output (`| tail -5 | cut -c1-700`) still reads. MB C1 (12/24) cut
+ * its judge's seven gaps after the second, fixed those two, and was blocked for one it had never seen.
+ */
+const MEET_ALL = 'Meet every part of them, then call it again. If you shortened this output (tail, head, cut), read it in full first: `wst getTaskStatus --history`.';
+
+/**
  * A failed closer counts an attempt (a judge's fail, a send-back); past the budget, the item is blocked. When all that
  * failed is checks the host never answered, nothing counts: that's never the stage's fault.
  */
@@ -416,7 +422,7 @@ export function refuse(name: string, closer: string, v: Validation, was: { stage
     writeItem(item, { attempts });
     return `attempt ${attempts} of ${budget(workflow, 'attempts')}`;
   });
-  throw new Refusal([`${closer} refused (${outcome}). Unmet:`, ...unmet.map((u) => `- ${u}`), outcome === 'blocked' ? `${name} is blocked; Mason has been told.` : onlyLost ? 'The connection to the host dropped; nothing is wrong with the work. Call it again in a minute.' : 'Meet them, then call it again.'].join('\n'));
+  throw new Refusal([`${closer} refused (${outcome}). Unmet:`, ...unmet.map((u) => `- ${u}`), outcome === 'blocked' ? `${name} is blocked; Mason has been told.` : onlyLost ? 'The connection to the host dropped; nothing is wrong with the work. Call it again in a minute.' : MEET_ALL].join('\n'));
 }
 
 /**

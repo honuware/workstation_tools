@@ -604,7 +604,8 @@ describe('a closer', () => {
     process.env.WST_JUDGE = 'fail';
     try {
       for (const n of [1, 2, 3]) {
-        expect(() => close('requestReview', args())).toThrow(/sent back \(judge_sendbacks/);
+        // Its last line says where the whole of it is: a session that cut it short fixed only what it saw (12/24).
+        expect(() => close('requestReview', args())).toThrow(/sent back \(judge_sendbacks[\s\S]*\nMeet every part of them.*`wst getTaskStatus --history`\.$/);
         expect(num(item('Beta 1'), 'judge_sendbacks')).toBe(n);
       }
       expect(num(item('Beta 1'), 'attempts')).toBe(0);

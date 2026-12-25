@@ -589,7 +589,7 @@ What `sessions` fills into a prompt. A placeholder with no value is an error, so
 | `{host}` | the repo note's `host` (`GitHub` or `GitLab`) |
 | `{troubles}`, `{fix_folder}`, `{fix_branch}`, `{put_backs}` | the checkup: what the tick found wrong, its worktree and branch of `workstation_tools`, and how often it may put one item back |
 | `{name}`, `{priority}` | the planner: the work item name and priority Mason gave |
-| `{later_check}` | the judge: from a criterion's third check in a stage, where to look; else nothing |
+| `{later_check}` | the judge: at a criterion's second check in a stage, what the first named; from the third, where to look; else nothing |
 | `{criterion}`, `{rule}`, `{evidence}` | the judge: the criterion's text, the rule it checks (or "none"), and the evidence files' paths |
 | `{vault}` | the work vault's folder |
 | `{workflow}` | the workflow folder (`workstation_tools\workflow`): where a prompt's `templates\…`, `prompts\…`, `settings\…`, `guard.md` and `Workflow.md` are |

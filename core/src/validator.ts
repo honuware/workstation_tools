@@ -513,6 +513,15 @@ function laterCheck(c: Criterion, ctx: StageContext): string {
   if (!ctx.item || !ctx.run || !ctx.values.base_commit || !ctx.folder || !fs.existsSync(ctx.folder)) return '';
   const earlier = earlierChecks(ctx.item.name, ctx.stage, c.id);
   const last = earlier.at(-1)?.head;
+  // The second check still searches everything, but knows what the first named: MB C1's (12/24) left out four gaps that were
+  // still open, so the stage took them as settled, and the third and fourth checks sent it back for them.
+  if (earlier.length === 1 && !earlier[0].ok) {
+    return [
+      '', '## What the first check named', '',
+      'This criterion was checked once before in this stage, and failed for this:', '', `> ${earlier[0].why}`, '',
+      'Check every part of that again, as well as everything else the criterion asks. Name each part that is still open and that the note doesn\'t answer, beside anything new: one you leave out reads as met.', '',
+    ].join('\n');
+  }
   if (earlier.length < FULL_CHECKS || !last || git(ctx.folder, 'merge-base', '--is-ancestor', last, 'HEAD').code !== 0) return '';
   const dir = path.join(ctx.run, 'evidence');
   fs.mkdirSync(dir, { recursive: true });

@@ -73,8 +73,16 @@ describe('a later check of a criterion', () => {
     const second = commit('two.txt');
     const run = runFolder(1, []);
     expect(ask(run, base).asked).not.toContain('A later check');
+    expect(ask(run, base).asked).not.toContain('What the first check named');
     runFolder(1, [judged(false, 'no test of one', first)]);
-    expect(ask(run, base).asked).not.toContain('A later check');
+    const again = ask(run, base).asked;
+    expect(again).not.toContain('A later check');
+    // MB C1, 12/24: the second check left out gaps the first had named, and the later ones sent the stage back for them.
+    expect(again).toContain('## What the first check named');
+    expect(again).toContain('> no test of one');
+    runFolder(1, [judged(true, '', first), judged(false, 'y', '', 'C8')]);
+    expect(ask(run, base).asked).not.toContain('What the first check named');
+    runFolder(1, [judged(false, 'no test of one', first)]);
 
     // The second check was in the stage's next run: its rounds count together.
     const next = runFolder(2, [judged(false, 'no test of two', second)]);
