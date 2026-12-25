@@ -113,6 +113,25 @@ describe('filing', () => {
     expect(withLock(() => fileIssues())).toEqual([]);
   });
 
+  it("isn't held against the merge that was running when it filed what the review saw (12/24)", () => {
+    const run = path.join(w.root, 'run');
+    fs.mkdirSync(run);
+    const file = writeItemNote(w, ITEM, { status: 'active', stage: 'merge', stage_state: 'running', signed_off: true, repo: '[[server_components]]' });
+    fs.writeFileSync(file, setSection(fs.readFileSync(file, 'utf8'), 'Review findings', ['- **Finding 1.** Fixed.', '', 'Outside this change: `square_client.cpp:456`: A lookup answered with a page throws. More.']));
+    fs.copyFileSync(file, path.join(run, 'start-note.md'));
+    const problems = (): string[] => ownershipProblems({ item: getItem(ITEM), run, stage: 'merge', values: {} } as never);
+    withLock(() => fileIssues());
+    expect(getItem(ITEM).text).toContain('More. Filed: [[A lookup answered with a page throws]]');
+    expect(problems()).toEqual([]);
+    // Only the link: the line's own words, and a link on a finding, are still the review's.
+    change(file, 'with a page throws. More.', 'with a page is fine. More.');
+    expect(problems().join()).toMatch(/Review findings/);
+    change(file, 'with a page is fine. More.', 'with a page throws. More.');
+    expect(problems()).toEqual([]);
+    change(file, '- **Finding 1.** Fixed.', '- **Finding 1.** Fixed. Filed: [[Something]]');
+    expect(problems().join()).toMatch(/Review findings/);
+  });
+
   it('queues it once he ticks ready, with that note as its plan, after the item it was noticed in', () => {
     const file = note({ signed_off: true });
     change(file, '- [ ] File work item: Free', '- [x] File work item: Free');

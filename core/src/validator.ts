@@ -642,7 +642,10 @@ function noteProblems(item: Item, run: string, stage: string, doc: string, phase
 
   // Sections: each changed one must be this stage's (state.md § Work item: sections).
   // Mason may tick a File work item box, and the kernel file it, while any stage runs: those lines aren't a stage's.
-  const withoutFiled = (text: string): string => text.split(/\r?\n/).filter((l) => !fileWorkItemLine(l) && !/^\s+- Filed: \[\[/.test(l)).join('\n');
+  // Nor is the link it puts at the end of a review's `Outside this change:` line (filed.ts, outsideLines): a library fix's
+  // merge was refused for one filed while it ran (12/24). The rest of that line still counts.
+  const withoutFiled = (text: string): string => text.split(/\r?\n/).filter((l) => !fileWorkItemLine(l) && !/^\s+- Filed: \[\[/.test(l))
+    .map((l) => l.replace(/^((?:- )?\**Outside this change:.*) Filed: \[\[[^\]]+\]\]$/, '$1')).join('\n');
   const partsBefore = bodyParts(withoutFiled(before));
   const partsNow = bodyParts(withoutFiled(now));
   for (const section of new Set([...partsBefore.keys(), ...partsNow.keys()])) {
