@@ -63,6 +63,11 @@ function addGates(w: World): void {
   const replay = WIN
     ? ['node "{replay_script}"', 'if errorlevel 1 (echo REPLAY reproduced) else (echo REPLAY not reproduced)']
     : ['if node "{replay_script}"; then echo "REPLAY not reproduced"; else echo "REPLAY reproduced"; fi'];
+  // Hangs in a program it started, which writes for as long as it runs. It ends by itself after a minute, so a
+  // test that fails to stop it leaves nothing behind.
+  const beat = path.join(w.root, 'beat.mjs');
+  fs.writeFileSync(beat, `import fs from 'node:fs';\nsetInterval(() => fs.appendFileSync(${JSON.stringify(path.join(w.root, 'beats.txt'))}, '.'), 100);\nsetTimeout(() => process.exit(), 60_000);\n`);
+  const hang = [`echo start>>"${order}"`, `"${process.execPath}" "${beat}"`, `echo end>>"${order}"`, ...(WIN ? PASSED : slow.slice(3))];
   const block = (name: string, lines: string[]): string[] => [`#### ${name}`, '', '```' + lang, ...lines, '```', ''];
   const note = path.join(w.vault, 'Repos', 'app.md');
   fs.appendFileSync(note, [
@@ -74,6 +79,7 @@ function addGates(w: World): void {
     '| `app-win` | `app Windows` | |',
     '| `app-linux` | `app Linux` | |',
     '| `app-slow` | `app slow` | |',
+    '| `app-hang` | `app hang` | |',
     '| `ky-replay` | `app replay` | |',
     '',
     '| Group | Gates, in order |',
@@ -91,6 +97,7 @@ function addGates(w: World): void {
     ...block('app-win', quick),
     ...block('app-linux', [...quick, 'echo {repo_folder}']),
     ...block('app-slow', slow),
+    ...block('app-hang', hang),
     ...block('ky-replay', replay),
     ...block('app-crawl', ['echo NIGHT passed: 0 findings']),
     ...block('app-fuzz', ['echo NIGHT passed: 0 findings']),
@@ -464,18 +471,25 @@ describe('wst gate', () => {
   it('stops a gate that hangs, with what it started, and lets the next one in (12/14: one hung for 8 hours)', async () => {
     const w = makeWorld();
     addGates(w);
-    process.env.WST_GATE_MINUTES = '0.02';
+    // Six seconds: time for the script and its program to start on a busy machine.
+    process.env.WST_GATE_MINUTES = '0.1';
     let r;
     try {
-      r = await wst(['gate', 'app-slow'], w.root);
+      r = await wst(['gate', 'app-hang'], w.root);
     } finally {
       delete process.env.WST_GATE_MINUTES;
     }
     expect(r.code).not.toBe(0);
-    expect(r.out).toContain('app slow: FAILED: stopped after 0.02 minutes');
+    expect(r.out).toContain('app hang: FAILED: stopped after 0.1 minutes');
     expect(fs.existsSync(path.join(w.state, 'queue', 'running.json'))).toBe(false);
-    // The script itself was stopped: it never reached its last line.
-    await new Promise((done) => setTimeout(done, 3000));
+    // The program it had started was running, and was stopped too: it writes nothing more.
+    const beats = (): number => fs.statSync(path.join(w.root, 'beats.txt')).size;
+    const stopped = beats();
+    expect(stopped).toBeGreaterThan(0);
+    await new Promise((done) => setTimeout(done, 2000));
+    expect(beats()).toBe(stopped);
+    // The script itself was stopped: it never reached its last line. (It hangs for a minute, not 2 seconds as it did: on
+    // 12/25 Windows took nearly a second to stop it, and it had finished by then.)
     expect(fs.readFileSync(path.join(w.root, 'order.txt'), 'utf8').trim()).toBe('start');
     const next = await wst(['gate', 'app-win'], w.root);
     expect(next.out, next.out).toContain('app Windows: 3 passed');

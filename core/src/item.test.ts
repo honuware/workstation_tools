@@ -13,6 +13,7 @@ import { latestRun, walkthroughLines } from './checks.ts';
 import { gateLines, readGateRows } from './gates.ts';
 import { getFinding, getItem, num, prop } from './items.ts';
 import { parseArgs } from './kernel.ts';
+import { letWorkerRead } from './testing/pause.ts';
 import { makeWorld } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 import { decideFinding, recordFinding, writeFinding } from './tasks.ts';
@@ -33,7 +34,7 @@ afterEach(() => {
 });
 
 describe("one item's whole way (Phase 8, Done when C2)", () => {
-  it('goes from queued to completed with every stage played by wst calls and git', () => {
+  it('goes from queued to completed with every stage played by wst calls and git', async () => {
     const w: World = makeWorld({ gates: 'app-item' });
     // Ports nothing real uses (slot a: 28181 and 24210), so the slot-idle check can't see Mason's own server.
     const repoNote = path.join(w.vault, 'Repos', 'app.md');
@@ -57,8 +58,12 @@ describe("one item's whole way (Phase 8, Done when C2)", () => {
       expect(r.code, `wst ${argv.join(' ')}: ${r.err}${r.out}`).toBe(0);
       return r.out;
     };
-    /** The dispatcher starts the item's next stage. */
-    const dispatch = (stage: string): void => {
+    /**
+     * The dispatcher starts the item's next stage. The worker reads its messages first: this one test ran for 62 seconds
+     * without a pause on 12/25, and Vitest failed the nightly Windows run for it (testing/pause.ts).
+     */
+    const dispatch = async (stage: string): Promise<void> => {
+      await letWorkerRead();
       expect(ok(w.repo, {}, 'dispatchAgent', ITEM)).toMatch(new RegExp(`dispatched ${ITEM}: ${stage}\\b`));
       expect(item().props).toMatchObject({ stage, stage_state: 'running' });
     };
@@ -101,7 +106,7 @@ describe("one item's whole way (Phase 8, Done when C2)", () => {
     expect(sync()).toBe('Queued');
 
     // ---- build: on its branch, a commit, the phase ticked, the hand-over; a closer refused while a gate fails.
-    dispatch('build');
+    await dispatch('build');
     expect(sync()).toBe('Active');
     const branch = prop(item(), 'branch');
     expect(branch).toBe('claude/ky/greeting-1');
@@ -120,7 +125,7 @@ describe("one item's whole way (Phase 8, Done when C2)", () => {
     expect(item().props).toMatchObject({ status: 'active', stage: 'review', stage_state: 'pending', slot: 'a', attempts: 0 });
 
     // ---- review: one finding, written to the run's findings file; the kernel copies it into the note.
-    dispatch('review');
+    await dispatch('review');
     const finding = '- **Finding 1.** `greeting.txt:1`: "hi" starts with a small letter, so the page reads "hi" where the phase asks for a greeting; no test checks the capital.';
     const findingsFile = path.join(run(), 'findings.md');
     fs.writeFileSync(findingsFile, `${finding}\n`);
@@ -129,7 +134,7 @@ describe("one item's whole way (Phase 8, Done when C2)", () => {
     expect(getSection(item().text, 'Review findings')).toEqual([finding]);
 
     // ---- fix: a commit for the finding, the gates, and the answer under it.
-    dispatch('fix');
+    await dispatch('fix');
     fs.writeFileSync(path.join(folder, 'greeting.test.txt'), 'says Hi\n');
     w.git(folder, 'add', 'greeting.test.txt');
     const fixed = w.commit(folder, 'greeting.txt', 'Hi\n', 'Capitalise the greeting');
@@ -140,7 +145,7 @@ describe("one item's whole way (Phase 8, Done when C2)", () => {
     expect(item().props).toMatchObject({ stage: 'breakit', stage_state: 'pending' });
 
     // ---- break it: nothing a user can reach changed, so it closes at once; the walkthrough comes after it.
-    dispatch('breakit');
+    await dispatch('breakit');
     fs.writeFileSync(path.join(run(), 'surface.md'), 'none\nnone\nnone\n');
     fs.writeFileSync(path.join(run(), 'breakit.md'), 'Nothing a user can reach changed.\n');
     fs.writeFileSync(path.join(run(), 'session.jsonl'), `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Write', input: { file_path: path.join(run(), 'breakit.md'), content: '**Plan**' } }] } })}\n`);
@@ -148,7 +153,7 @@ describe("one item's whole way (Phase 8, Done when C2)", () => {
     expect(item().props).toMatchObject({ stage: 'walkthrough', stage_state: 'pending', slot: 'a', user_surface: 0 });
 
     // ---- walkthrough: a run after the last commit, the packet, the two reports, the slot left detached.
-    dispatch('walkthrough');
+    await dispatch('walkthrough');
     walkthroughRun(1);
     writePacket();
     editNote((t) => setSection(setSection(t, 'What I did and why', ['- The greeting says Hi (7.9 "Change it"). No choices made without asking.']), 'Try it yourself', ['Nothing: the recording shows it all.']));
@@ -160,7 +165,7 @@ describe("one item's whole way (Phase 8, Done when C2)", () => {
 
     // ---- Mason writes a tweak; the dispatcher starts the tweaks stage.
     editNote((t) => setSection(t, "Anything you'd like different?", [`- [ ] ${TWEAK}`, '- [ ] ']));
-    dispatch('tweaks');
+    await dispatch('tweaks');
     expect(sync()).toBe('Active');
     w.git(folder, 'checkout', branch);
     const tweaked = w.commit(folder, 'greeting.txt', 'Hello\n', 'Say hello');
@@ -185,7 +190,7 @@ describe("one item's whole way (Phase 8, Done when C2)", () => {
 
     // ---- Mason signs it off; the dispatcher starts the merge.
     editNote((t) => setProperties(t, { signed_off: true }));
-    dispatch('merge');
+    await dispatch('merge');
     expect(sync()).toBe('Active');
     // A merge has a slot of its own, after the repo's two.
     expect(item().props.slot).toBe('c');
@@ -227,7 +232,7 @@ describe("one item's whole way (Phase 8, Done when C2)", () => {
     expect(sync()).toBe('Active');
 
     // ---- ci: the pipeline looked up for exactly the pushed commit (the session's record), green, the branch deleted.
-    dispatch('ci');
+    await dispatch('ci');
     fs.writeFileSync(path.join(run(), 'session.jsonl'), `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: `gh run list --commit ${merge} --json databaseId,name,status,conclusion,url` } }] } })}\n`);
     editNote((t) => setSection(t, 'CI', ['- 12/11/2026 3:10 PM · [pipeline 1](https://ci.invalid/runs/1) · green']));
     w.git(w.repo, 'branch', '-d', branch);
