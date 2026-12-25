@@ -81,6 +81,8 @@ describe("the judge's tool-calls.txt", () => {
     const rule = common.split('\n').find((l) => l.startsWith('- **common.R14 '))!;
     expect(rule).toMatch(/nearly out of turns or money isn't a reason to escalate[^*]*a new session then carries on from there/);
     expect(rule).toMatch(/can't meet a criterion[^*]*don't loop[^*]*`wst escalateToHuman --reason/);
+    // Video W22's merge (12/24) looked for a way to wait for a time, found none, and was blocked.
+    expect(rule).toMatch(/only the time is in the way[^*]*also fails on the main branch[^*]*`--retry-after <HH:mm>`/);
   });
 
   it("gives the CI judge the rule for a manual job nobody started (VAMP 3's image:builder on 12/17)", () => {

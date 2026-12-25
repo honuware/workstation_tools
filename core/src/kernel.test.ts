@@ -692,6 +692,15 @@ describe('a closer', () => {
       fs.writeFileSync(file, setProperties(fs.readFileSync(file, 'utf8'), { status: 'active', stage: 'merge', stage_state: state }));
       expect(() => planStage(item('Second'), listItems(), '')).toThrow(/First is being merged into app/);
     }
+    // One waiting for a time holds up nobody until that time has come (12/24, Video W22), unless it's running.
+    const waits = (values: Record<string, string>): void => fs.writeFileSync(file, setProperties(fs.readFileSync(file, 'utf8'), values));
+    waits({ not_before: localStamp(new Date(Date.now() + 3600_000)) });
+    expect(planStage(item('Second'), listItems(), '').stage).toBe('merge');
+    waits({ stage_state: 'running' });
+    expect(() => planStage(item('Second'), listItems(), '')).toThrow(/First is being merged into app/);
+    waits({ stage_state: 'pending', not_before: localStamp(new Date(Date.now() - 60_000)) });
+    expect(() => planStage(item('Second'), listItems(), '')).toThrow(/First is being merged into app/);
+    waits({ not_before: '' });
     // A blocked merge doesn't hold up the others.
     fs.writeFileSync(file, setProperties(fs.readFileSync(file, 'utf8'), { status: 'blocked' }));
     expect(planStage(item('Second'), listItems(), '').stage).toBe('merge');

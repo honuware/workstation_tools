@@ -109,7 +109,8 @@ export function planStage(item: Item, items: Item[], requested: string): Plan {
 /**
  * The merge line (Workflow.md § Pushing): what it's built on has completed, nothing else in the repo is merging, and
  * the repo's last push isn't red, blocked or held. `pending`: the item is itself at the merge, waiting to start
- * again; then only a merge that is running holds it up, not one pending beside it.
+ * again; then only a merge that is running holds it up, not one pending beside it. One waiting for a time that hasn't
+ * come (`--retry-after`) holds up nobody: on 12/24 Video W22's was to wait a day for tests that fail on Fridays.
  */
 function checkMergeLine(item: Item, items: Item[], pending: boolean): void {
   const repo = linkTarget(item.props.repo);
@@ -124,7 +125,7 @@ function checkMergeLine(item: Item, items: Item[], pending: boolean): void {
   if (with_ && !signedOff(item, items)) throw new Refusal(`${item.name} merges once ${with_} is signed off: its sign-off is that item's.`);
   // The claim is taken by the push. Before it, a second merge would be made on the same commit, and the slower of
   // the two refused at its push (12/17: two fixes came free while VAMP 1 was merging).
-  const under = items.find((i) => i.name !== item.name && linkTarget(i.props.repo) === repo && prop(i, 'status') === 'active' && prop(i, 'stage') === 'merge' && (!pending || prop(i, 'stage_state') === 'running'));
+  const under = items.find((i) => i.name !== item.name && linkTarget(i.props.repo) === repo && prop(i, 'status') === 'active' && prop(i, 'stage') === 'merge' && (prop(i, 'stage_state') === 'running' || (!pending && !(new Date(prop(i, 'not_before')) > now()))));
   if (under) throw new Refusal(`${under.name} is being merged into ${repo}; merges in ${repo} go one at a time.`);
   const held = items.find((i) => i.name !== item.name && linkTarget(i.props.repo) === repo && mergedUnpushed(i));
   if (held) throw new Refusal(`${held.name} is merged into ${repo} but not pushed (${prop(held, 'blocked_reason')}); a merge on top of it couldn't be pushed either.`);
