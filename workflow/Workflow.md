@@ -422,7 +422,7 @@ At most **2** heavy jobs at once on this machine, for every session and every re
 - **A quiet machine first.** Before a job starts, it waits until none of this runs outside the queue, and says what it's waiting for. It waits first in line, without taking the queue, so a higher-priority job that comes meanwhile still goes first:
   - programs: `cl`, `link`, `ninja`, `knottyyoga_tests`, `honuware_test_runner`, `communityfinder_tests`, `obs_probe_tests`, `creator_tests`;
   - `node` running `ng test`, `ng build`, `ng lint`, Karma, vitest or `playwright test` (not `ng serve`);
-  - any Docker container except the ones always running: `gitlab-runner`, `knotty-postgres-docker`, `mailpit-*`, `wst-server-*`, `wst-scheduler-*`, `wst-scratch-*` (a slot's or `wst dev`'s servers and Mailpit, and a test's throwaway database);
+  - any Docker container except the ones always running: `gitlab-runner`, `knotty-postgres-docker`, `mailpit-*`, `wst-server-*`, `wst-scheduler-*`, `wst-worker-*`, `wst-scratch-*` (a slot's or `wst dev`'s servers, its site worker and Mailpit, and a test's throwaway database);
   - a program inside a container isn't counted by itself, only its container is: a cloud host's process list shows both (12/24: a gate's own `creator_tests` kept the second job from starting there);
   - and at least **10 GB** of memory free.
   - **A second job beside a running one:** the queue's own containers don't count as work outside it:

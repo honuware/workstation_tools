@@ -335,8 +335,8 @@ describe.skipIf(!onLinux)('setup.sh idle-check', () => {
     expect(fs.existsSync(state())).toBe(true);
   });
 
-  it('powers off after the idle minutes, not counting Postgres, Mailpit or the slot server', () => {
-    fs.writeFileSync(path.join(box.docker, 'ps'), 'knotty-postgres-docker\nmailpit-f\nwst-server-f\nwst-scheduler-f\n');
+  it('powers off after the idle minutes, not counting Postgres, Mailpit or the slot\'s own programs', () => {
+    fs.writeFileSync(path.join(box.docker, 'ps'), 'knotty-postgres-docker\nmailpit-f\nwst-server-f\nwst-scheduler-f\nwst-worker-f\n');
     aged(40);
     expect(poweredOff(setup('idle-check', '30'))).toBe(true);
     aged(20);
