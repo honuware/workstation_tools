@@ -506,7 +506,12 @@ export function recordFinding(args: Args): string {
   const replaced = flag(args, 'replaces') ? getFinding(flag(args, 'replaces')) : null;
   if (replaced && (prop(replaced, 'source') !== source || linkTarget(replaced.props.related_item) !== item)) throw new Refusal(`--replaces is for a finding this stage recorded; ${replaced.name} isn't.`);
   if (replaced && (prop(replaced, 'status') !== 'open' || prop(replaced, 'decision'))) throw new Refusal(`${replaced.name} is already decided (${prop(replaced, 'decision') || prop(replaced, 'status')}): it can't be replaced.`);
-  const same = listFindings().find((f) => f.name !== replaced?.name && prop(f, 'fingerprint') === fingerprint && blocksFingerprint(f));
+  // Nor do the ones it replaced in its turn stand in the way: each was dropped as a duplicate of the next, so a finding
+  // could be corrected only once, and Video AI A10's break-it was blocked over words it couldn't correct (12/25).
+  const findings = listFindings();
+  const own = new Set(replaced ? [replaced.name] : []);
+  for (const later of own) for (const f of findings) if (prop(f, 'status') === 'dropped' && prop(f, 'decision') === `duplicate of ${later}`) own.add(f.name);
+  const same = findings.find((f) => !own.has(f.name) && prop(f, 'fingerprint') === fingerprint && blocksFingerprint(f));
   if (same) throw new Refusal(`Already recorded: [[${same.name}]] has the fingerprint ${fingerprint} and is ${prop(same, 'status')}. Not recorded again.`);
 
   const bodyFile = flag(args, 'body-file');

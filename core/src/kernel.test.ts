@@ -1339,6 +1339,26 @@ describe('findings (C6)', () => {
     expect(effect.due).toEqual([{ purpose: 'triage', findings: [right] }]);
   });
 
+  it("corrects a finding's words more than once, and still refuses one that corrects nothing (Video AI A10, 12/25)", () => {
+    const name = task('Beta 1');
+    startBuild(name);
+    const body = path.join(w.root, 'leave.md');
+    fs.writeFileSync(body, 'Leaving drops what was typed.');
+    process.env.WST_STAGE = 'breakit';
+    const record = (element: string, ...more: string[]): string => withLock(() => recordFinding(args('--kind', 'friction', '--source', 'breakit', '--page', '/staff/plans', '--element', element, '--title', 'Leaving drops changes', '--body-file', body, ...more)));
+    const first = record('link:back');
+    const second = record('link:back', '--replaces', first);
+    const third = record('link:back', '--replaces', second);
+    const fourth = record('link:back', '--replaces', third);
+    expect([first, second, third].map((f) => prop(getFinding(f), 'decision'))).toEqual([second, third, fourth].map((f) => `duplicate of ${f}`));
+    expect(prop(getFinding(fourth), 'status')).toBe('open');
+    expect(num(item(name), 'breakit_open')).toBe(1);
+    expect(() => record('link:back')).toThrow(/Already recorded/);
+    // Replacing another finding doesn't get past one that isn't in its line.
+    const other = record('button:save');
+    expect(() => record('link:back', '--replaces', other)).toThrow(/Already recorded/);
+  });
+
   it('withdraws a finding the break-it stage recorded that is not one, so it goes to no triage (the booking page, 12/18)', () => {
     const name = task('Beta 1');
     const { run } = startBuild(name);
