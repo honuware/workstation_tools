@@ -136,7 +136,7 @@ export function flag(args: string[], name: string): boolean {
 
 /** The slot's server container, as slot-server.mts names it (so a check can swap it for one on another database). */
 export async function slotServerContainer(slot: SlotInfo): Promise<string> {
-  const { readSlot: readFull, slotName } = await import(pathToFileURL(join(TOOLS, 'streams', 'slot-server.mts')).href) as typeof import('../../streams/slot-server.mts');
+  const { readSlotWithOneSite, slotName } = await import(pathToFileURL(join(TOOLS, 'streams', 'slot-server.mts')).href) as typeof import('../../streams/slot-server.mts');
   const { serverContainer } = await import(pathToFileURL(join(TOOLS, 'dev', 'apps.mts')).href) as typeof import('../../dev/apps.mts');
-  return serverContainer(slotName(readFull(slot.folder)));
+  return serverContainer(slotName(readSlotWithOneSite(slot.folder)));
 }
