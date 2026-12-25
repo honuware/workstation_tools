@@ -100,6 +100,7 @@ export function siteDatabasesFrom(output: string, database: string): string[] {
   return names;
 }
 
+/** Whether the slot has sites, or had them: true too for a file that can't be read. */
 export function hasSitesFile(folder: string): boolean {
   return existsSync(join(folder, SITES_FILE));
 }
@@ -111,7 +112,7 @@ export function readSites(folder: string, database: string): Site[] {
     const { sites } = JSON.parse(readFileSync(file, 'utf8')) as { sites: Site[] };
     return checkSites(sites, database);
   } catch (error) {
-    throw new Error(`${file} can't be read (${(error as Error).message}). Delete it, and make the database again.`);
+    throw new Error(`${file} can't be read (${(error as Error).message}). Make the slot's database again: \`database <slot folder>\`, with --sites for several sites or without --sites for one. Leave the file there until then: it's how the slot's earlier sites are known to need clearing up.`);
   }
 }
 

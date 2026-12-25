@@ -66,6 +66,16 @@ export interface Slot {
 }
 
 export function readSlot(folder: string): Slot {
+  const slot = readSlotWithOneSite(folder);
+  return { ...slot, sites: readSites(folder, slot.database) };
+}
+
+/**
+ * The same slot as one site, for a check that makes its own blank database (a replay, a night check): whatever sites
+ * the slot's last walkthrough had, its requests name none, and a server with several would refuse them. It never opens
+ * the sites file, so it works when that can't be read.
+ */
+export function readSlotWithOneSite(folder: string): Slot {
   const stream = readStreamFile(folder) as ReturnType<typeof readStreamFile> & {
     server?: { port: number; database: string }; linuxVolumes?: Record<string, string>; honuwareCoDev?: boolean; priority?: number; repos?: Record<string, string>;
     ui?: { port?: number };
@@ -81,15 +91,7 @@ export function readSlot(folder: string): Slot {
   if (stream.honuwareCoDev && !honuware) throw new Error(`${folder}: stream.json says co-dev, and has no repos.server_components.`);
   const priority = [1, 2, 3, 4, 5].includes(stream.priority ?? 0) ? stream.priority! : 3;
   return { priority, honuware, folder, slot: stream.slot, repo: app.name, app, short: app.short, port: stream.server.port, database: stream.server.database, volume, env: stream.env ?? {},
-    uiPort: stream.ui?.port ?? stream.server.port, sites: readSites(folder, stream.server.database) };
-}
-
-/**
- * The same slot as one site, for a check that makes its own blank database (a replay, a night check): whatever sites
- * the slot's last walkthrough had, its requests name none, and a server with several would refuse them.
- */
-export function readSlotWithOneSite(folder: string): Slot {
-  return { ...readSlot(folder), sites: [] };
+    uiPort: stream.ui?.port ?? stream.server.port, sites: [] };
 }
 
 export function slotName(slot: Slot): string {
@@ -317,10 +319,10 @@ export function startWorker(slot: Slot, log: (line: string) => void = console.lo
   log(`Site worker ${name}, on a made-up AWS (docker logs ${name})`);
 }
 
-/** The slot's containers that stop with it, the ones that use the server first. */
+/** The slot's containers that stop with it, the ones that use the server first. A sites file, even one that can't be read, means a site worker may be running. */
 export function runningContainers(slot: Slot): string[] {
   const name = slotName(slot);
-  return [...(slot.sites.length ? [workerContainer(name)] : []), schedulerContainer(name), serverContainer(name)];
+  return [...(slot.sites.length || hasSitesFile(slot.folder) ? [workerContainer(name)] : []), schedulerContainer(name), serverContainer(name)];
 }
 
 export function stopAll(slot: Slot, log: (line: string) => void = console.log): void {
@@ -338,11 +340,20 @@ export function askedFor(slot: Slot, args: string[]): Slot {
   return { ...slot, sites: args.length ? parseSites(args[0].slice('--sites='.length), slot.database) : [] };
 }
 
+/**
+ * The slot a command works on. Only those that run a program on the slot's sites read which it has: `database` is told,
+ * and `stop` and `logs` don't need to know, so a sites file that can't be read never stops the slot being cleared up.
+ */
+export function slotFor(command: string, folder: string, args: string[]): Slot {
+  if (command === 'database') return askedFor(readSlotWithOneSite(folder), args);
+  return command === 'stop' || command === 'logs' ? readSlotWithOneSite(folder) : readSlot(folder);
+}
+
 export async function main(argv: string[]): Promise<number> {
   const [command, folder, ...rest] = argv;
   if (!command || !folder) { console.error('Usage: slot-server.mts database|start|scheduler|worker|stop|logs <slot folder>, database <slot folder> --sites=<site>,<site>, or helper <slot folder> [--site=<site>] <args...>'); return 2; }
-  const slot = readSlot(folder);
-  if (command === 'database') { const asked = askedFor(slot, rest); await buildPrograms(asked); makeDatabase(asked); }
+  const slot = slotFor(command, folder, rest);
+  if (command === 'database') { await buildPrograms(slot); makeDatabase(slot); }
   else if (command === 'start') await startServer(slot);
   else if (command === 'scheduler') startScheduler(slot);
   else if (command === 'worker') startWorker(slot);

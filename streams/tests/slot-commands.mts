@@ -36,7 +36,7 @@ export async function commandsOf(tools: string, commands: string[][], app = 'kno
   const script = `
     const [streams, docker, folder, ...command] = process.argv.slice(2);
     const server = await import(streams);
-    const slot = server.readSlot(folder);
+    const slot = ['database', 'build'].includes(command[0]) ? server.readSlot(folder) : undefined;
     if (command[0] === 'database') server.makeDatabase(slot, () => {});
     else if (command[0] === 'build') console.log(JSON.stringify(server.slotBuildCommand ? server.slotBuildCommand(slot).args : (await import(docker)).buildCommand(slot.app, slot.folder, slot.volume, slot.honuware).args));
     else process.exitCode = await server.main([command[0], folder, ...command.slice(1)]);

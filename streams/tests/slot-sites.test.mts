@@ -10,7 +10,7 @@ import { TOOLS } from '../../dev/apps.mts';
 import { containerMailSecrets } from '../slot-mail.mts';
 import {
   SCRATCH_SETTINGS, askedFor, databaseCommands, helperArguments, makeDatabase, psqlArguments, readSlot, readSlotWithOneSite,
-  runningContainers, schedulerArguments, serverArguments, siteWorker, slotBuildCommand, slotEnvironment, workerCommands,
+  runningContainers, schedulerArguments, serverArguments, siteWorker, slotBuildCommand, slotEnvironment, slotFor, workerCommands,
 } from '../slot-server.mts';
 import type { Slot } from '../slot-server.mts';
 import { SITES_FILE, parseSites, readSites, rememberSites } from '../slot-sites.mts';
@@ -194,7 +194,33 @@ test("only the slot's own databases are dropped, whatever the server answers, an
   const folder = slotFolder();
   assert.deepEqual(dropped(made(threeSites(folder), ['stream_ky_zb', 'stream_ky_b_acme', 'postgres'])), ['stream_ky_z']);
   writeFileSync(join(folder, SITES_FILE), JSON.stringify({ sites: [{ key: "x' OR 1", name: 'X' }] }));
-  assert.throws(() => readSites(folder, 'stream_ky_z'), /Delete it, and make the database again/);
+  assert.throws(() => readSites(folder, 'stream_ky_z'), /`database .*without --sites.*Leave the file/);
+});
+
+test("a sites file that can't be read still says the slot had sites: stop stops the worker, and database clears them all up", async () => {
+  // Empty: a write cut off. The others: not JSON, no list, and a site no slot can have.
+  for (const text of ['', '{"sites":[{"key":', '{}', '{"sites":[{"key":"A_b","name":"X"}]}']) {
+    const folder = slotFolder();
+    const cutOff = (): void => writeFileSync(join(folder, SITES_FILE), text);
+    cutOff();
+    // These would need to know which sites.
+    for (const command of ['start', 'scheduler', 'worker', 'helper']) assert.throws(() => slotFor(command, folder, []), /can't be read .*Leave the file/, command);
+
+    const there = ['stream_ky_z_acme', 'stream_ky_z_control'];
+    const several = made(slotFor('database', folder, ['--sites=birch']), there);
+    assert.deepEqual(several[0], ['rm', '-f', 'wst-worker-ky-z'], text);
+    assert.deepEqual(dropped(several), [...there, 'stream_ky_z'], text);
+    assert.deepEqual(readSlot(folder).sites.map((s) => s.key), ['birch']);
+
+    cutOff();
+    const one = made(slotFor('database', folder, []), there);
+    assert.deepEqual(one[0], ['rm', '-f', 'wst-worker-ky-z'], text);
+    assert.deepEqual(dropped(one), [...there, 'stream_ky_z'], text);
+    assert.ok(!existsSync(join(folder, SITES_FILE)));
+    assert.deepEqual(readSlot(folder).sites, []);
+  }
+  const { stop } = await commandsOf(TOOLS, [['stop']], 'knottyyoga', (folder) => writeFileSync(join(folder, SITES_FILE), ''));
+  assert.deepEqual(stop, ['wst-worker-ky-z', 'wst-scheduler-ky-z', 'wst-server-ky-z', 'mailpit-z'].map((name) => ['rm', '-f', name]));
 });
 
 test('an app whose honuware has no site addresses is told to move its pin', () => {
