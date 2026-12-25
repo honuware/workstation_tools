@@ -117,6 +117,9 @@ describe('a phase split between repos (Helpdesk 3, 12/23)', () => {
     // A new feature is in the AI helpdesk too (Mason, 12/23): asked of a finished feature build, never of a fix or an unfinished one, and the hand-over has a place for it.
     expect(parseDoneWhen(build).find((x) => x.id === 'C13')!.text).toContain('**Helpdesk:**');
     expect(build).toMatch(/- C13 \*\(judge; not: options-path, finding\)\*/);
+    // Mason, 12/24: "Manage data should NOT be required for any feature." The rule was only in Design rules.md, which no build reads.
+    expect(build).toContain('**build.R8 Every task has a real page.**');
+    expect(parseDoneWhen(build).find((x) => x.id === 'C8')!.text).toMatch(/sends anyone to Manage Data \(build\.R8\)/);
     // Helpdesk 13's build was sent back four times on 12/24, the last for suspensions, merging accounts and signing for others: 4.14 of the approved plan leaves them out.
     expect(parseDoneWhen(build).find((x) => x.id === 'C13')!.text).toMatch(/\*Deliberately not tools\* \(4\.14\) is such a reason.*never ask for what it leaves out/s);
     expect(build).toMatch(/3a\. \*\*The AI helpdesk\*\*.*\*Deliberately not tools\*, section 4\.14/);

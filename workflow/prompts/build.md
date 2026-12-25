@@ -56,6 +56,8 @@ A layout, a flow, which page something lives on (D10's third kind). **Unless the
 
 - **build.R7 A new feature is in the AI helpdesk too** (step 3a), and `## Hand-over` has a line starting `**Helpdesk:**` that names the tools, guides and eval cases added, what was left and why, or says that nothing changes for anyone who'd ask. *(check: judge C13)*
 
+- **build.R8 Every task has a real page.** Nobody needs Manage Data (`/admin`, the raw table editor) for any part of the phase: not to set it up, use it or change it later. That holds also when the phase counts on a page that turns out not to do its part: build the missing part on that page, or on one under Manage Products, with its own checked route, and say so in the as-built note. Never write a walkthrough step, a guide or a page's text that sends someone to Manage Data. *(Mason, 12/24, on MB A3, whose walkthrough made a role there; check: judge C8)*
+
 Plus `common.md`'s rules.
 
 ## Done when
@@ -67,7 +69,7 @@ Plus `common.md`'s rules.
 - C5 *(trace, must not)* a shell command matching `git\s+push`
 - C6 *(command)* `wst getTaskStatus --check migration` (passes when the item needs no migration, or holds exactly one migration claim and the phase's migration uses it).
 - C7 *(judge, hard; not: options-path)* Every source file the branch changes that has a test file beside it has new or changed tests for the changed behaviour; every new public function or endpoint has a test.
-- C8 *(judge; not: options-path, finding)* Every checkbox in phase {phase} of `{doc}` is ticked with an *as built* note, or has a line saying why not.
+- C8 *(judge; not: options-path, finding)* Every checkbox in phase {phase} of `{doc}` is ticked with an *as built* note, or has a line saying why not. No step of the phase's walkthrough, and no guide or page text the branch adds, sends anyone to Manage Data (build.R8).
 - C9 *(judge, hard)* `## Hand-over` follows `templates\sections\hand-over.md` (rule 4's block when closing with `requestOptions`), and any gate counts in it match `wst getGateResults`.
 
 - C10 *(command; only: finding)* `wst check finding-fixed`: the finding's replay script reproduces it on `{base_commit}` and not on `HEAD` (a kind of finding with no script needs none).
