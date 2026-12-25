@@ -12,7 +12,7 @@ import { budget, loadState, loadWorkflow } from './definitions.ts';
 import { git, revParse } from './git.ts';
 import { lostConnection, mapText, mapValues, runHost, ssh, toRemote } from './hosts.ts';
 import { itemHistory, runHistory } from './history.ts';
-import { getProject, getRepo, getItem, isFinished, list, listFindings, listItems, prop, slotPlace } from './items.ts';
+import { docKey, getProject, getRepo, getItem, isFinished, list, listFindings, listItems, prop, slotPlace } from './items.ts';
 import type { Item } from './items.ts';
 import { markdownProblems } from './markdown.ts';
 import { batchOf, leadsBatch, promptOf } from './merge-batch.ts';
@@ -261,7 +261,7 @@ export function ruleFor(prompt: string, id: string, criterion = ''): string {
  * An item split off with a plan of its own counts too (ownPlanFor).
  */
 export function laterPhaseItems(item: Item, items: Item[] = listItems()): Item[] {
-  const doc = prop(item, 'doc').toLowerCase();
+  const doc = docKey(item);
   const phase = prop(item, 'phase');
   if (!doc || !phase) return [];
   const after = new Set([item.name]);
@@ -270,7 +270,7 @@ export function laterPhaseItems(item: Item, items: Item[] = listItems()): Item[]
     for (const i of items) if (list(i, 'depends_on').some((d) => after.has(linkTarget(d)))) after.add(i.name);
   }
   return items.filter((i) => i.name !== item.name && after.has(i.name) && !isFinished(i) && linkTarget(i.props.repo) !== linkTarget(item.props.repo)
-    && ((prop(i, 'doc').toLowerCase() === doc && prop(i, 'phase') === phase) || !!ownPlanFor(i, item)));
+    && ((docKey(i) === doc && prop(i, 'phase') === phase) || !!ownPlanFor(i, item)));
 }
 
 /**
@@ -303,7 +303,7 @@ function ownPlanFor(later: Item, item: Item): string {
  */
 export const laterItemsText = (items: Item[], item?: Item): string => items.map((i) => {
   const line = `- **${i.name}**, in ${linkTarget(i.props.repo)}`;
-  const phase = item && prop(i, 'doc').toLowerCase() !== prop(item, 'doc').toLowerCase() ? ownPlanFor(i, item).split('\n') : [];
+  const phase = item && docKey(i) !== docKey(item) ? ownPlanFor(i, item).split('\n') : [];
   const from = phase.findIndex(isDoneWhenLine);
   return from < 0 ? line : `${line}, with a plan of its own, whose Done when asks:\n${phase.slice(from + 1).join('\n').trim().replace(/^/gm, '  > ')}`;
 }).join('\n');
@@ -606,7 +606,7 @@ export function ownershipProblems(ctx: StageContext): string[] {
       } catch {
         continue;
       }
-      const theirs = prop(other, 'doc') && prop(other, 'doc').toLowerCase() !== (ctx.values.doc ?? '').toLowerCase() ? prop(other, 'doc') : '';
+      const theirs = prop(other, 'doc') && docKey(other) !== docKey(ctx.item) ? prop(other, 'doc') : '';
       problems.push(...noteProblems(other, prop(other, 'run'), ctx.stage, theirs, prop(other, 'phase')).map((p) => `${name}: ${p}`));
     }
   }
@@ -747,7 +747,7 @@ export function onlyReads(command: string): boolean {
  * it must not undo them; each is held to its own phase by its own closer.
  */
 export function phasesBuiltMeanwhile(item: Item, run: string): string[] {
-  const doc = prop(item, 'doc').toLowerCase();
+  const doc = docKey(item);
   let since = 0;
   try {
     since = fs.statSync(path.join(run, 'start.json')).mtimeMs;
@@ -755,7 +755,7 @@ export function phasesBuiltMeanwhile(item: Item, run: string): string[] {
     return [];
   }
   return listItems().filter((o) => {
-    if (o.name === item.name || prop(o, 'doc').toLowerCase() !== doc || !prop(o, 'phase') || prop(o, 'phase') === prop(item, 'phase') || !prop(o, 'run')) return false;
+    if (o.name === item.name || docKey(o) !== doc || !prop(o, 'phase') || prop(o, 'phase') === prop(item, 'phase') || !prop(o, 'run')) return false;
     if (!fs.existsSync(path.join(prop(o, 'run'), 'start.json'))) return false;
     const end = path.join(prop(o, 'run'), 'end.json');
     return !fs.existsSync(end) || fs.statSync(end).mtimeMs >= since;

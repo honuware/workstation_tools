@@ -51,6 +51,11 @@ export function getItem(name: string, vault = workVault()): Item {
 }
 
 export const prop = (item: { props: Properties }, key: string): string => asString(item.props[key]);
+/**
+ * An item's plan doc, to compare with another's: a note may spell the path with `/` or with `\\`. MB D1's said `\\` and
+ * MB A2's `/`, so each one's closer took the other's phase for its own stage's change (12/24).
+ */
+export const docKey = (item: { props: Properties }): string => prop(item, 'doc').replace(/\\/g, '/').toLowerCase();
 export const num = (item: { props: Properties }, key: string): number => asNumber(item.props[key]);
 export const list = (item: { props: Properties }, key: string): string[] => asList(item.props[key]);
 

@@ -791,6 +791,13 @@ describe('two items in one plan doc (12.4a and 12.4f)', () => {
     process.env.WST_RUN = run;
     const doc = (): string[] => ownershipProblems(stageContext('Beta 1', 'build')).filter((p) => p.includes('plan doc'));
     expect(doc()).toEqual([]);
+    // Also when the two notes spell the doc's path differently, `\\` in one and `/` in the other (MB A2 and D1, 12/24).
+    const spell = (from: RegExp, to: string): void => fs.writeFileSync(item('Beta 2').path, setProperties(item('Beta 2').text, { doc: w.doc.replace(from, to) }));
+    for (const [from, to] of [[/\\/g, '/'], [/\//g, '\\']] as const) {
+      spell(from, to);
+      expect(phasesBuiltMeanwhile(item('Beta 1'), run)).toEqual(['7.10']);
+      expect(doc()).toEqual([]);
+    }
     fs.utimesSync(end, started - 5, started - 5);
     expect(doc()[0]).toMatch(/outside phase 7\.9/);
   });
