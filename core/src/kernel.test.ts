@@ -931,7 +931,7 @@ describe("the review's findings in the note", () => {
     w.gate('Beta 1', fixed, 'app-win', true);
     const answer = `  - **Fixed** in \`${fixed.slice(0, 7)}\`: a capital. Test: greeting.`;
     const file = item('Beta 1').path;
-    fs.writeFileSync(file, setSection(fs.readFileSync(file, 'utf8'), 'Review findings', [first, answer]));
+    fs.writeFileSync(file, setSection(setSection(fs.readFileSync(file, 'utf8'), 'Review findings', [first, answer]), 'Hand-over', ['**Fix, 12/11/2026:**', '- **Changed:** a capital.']));
     close('submitFixes', args('--beyond-findings'));
 
     const second = '- **Finding 2.** `greeting.txt:1`: still short.';

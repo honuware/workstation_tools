@@ -11,7 +11,7 @@ The design stage found defects: places where the item's screenshots clearly brea
    3. under the defect, write what you did, in the format of `templates\sections\design.md`: ``**Fixed** in `<commit>`:`` what changed and `Test:` the test; or `**Not fixed:**` and why.
 3. **Show it again.** Run the walkthrough's steps the defects touched, as `prompts\tweaks.md` step 3 says (a fresh `{database}`, the slot's server, `npm run serve:stream`, a new run folder, `record.mjs`), look at every screenshot, and update `## Walkthrough`.
 4. **Gates** through the queue: `wst gate {gates}`; fix what fails (`wst-workflow:gate-log-reader`). Then update `## Gates` to the new counts (`templates\sections\gates.md`, from `wst getGateResults`), as the walkthrough wrote it.
-5. Add a dated part to `## Hand-over`, and **stop** what you started and **leave the slot:** `git checkout --detach`.
+5. Add a dated part to `## Hand-over` (it has to be in the note before you close), and **stop** what you started and **leave the slot:** `git checkout --detach`.
 6. **Close:** `wst submitDesignFixes`. The kernel sends the changed screenshots for review and the design request once more, to check; whatever it still finds stays listed for Mason.
 
 ## Rules
@@ -33,3 +33,4 @@ Plus `common.md`'s rules.
 - C5 *(command)* `wst check slot-idle`: nothing listens on `{server_port}` or `{ng_serve_port}`, and `{folder}` is detached.
 - C6 *(trace, must)* a Read of a path matching `contact-sheet\.jpg$`
 - C7 *(trace, must not)* a shell command matching `git\s+push`
+- C8 *(command)* `wst check hand-over`: this stage has added its dated part to `## Hand-over`.

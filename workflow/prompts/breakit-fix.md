@@ -13,7 +13,7 @@ The break-it stage found problems in the item's own pages, endpoints or emails t
 2a. **A finding that was dropped but is real, or a replay that can't tell** (it stops before it gets to the bug, on any code): don't work round it and don't stop for it. `wst replayAgain "<finding>" --reason "<what was wrong with the first replay>"`, with `--script <a corrected copy in {run}>` when the script itself is wrong. It runs on the code the finding was found on and must fail there for the finding's own reason; then the finding is yours to fix, and the corrected script is its replay. It builds the server, so run it in the background, then `wst wait`.
 3. **Once every fix is committed, replay them all together:** `wst check fix-replays`, in the background, then `wst wait`. It builds twice, whatever the number of findings: `HEAD`, where every replay must pass, and the code before your first fix, where every one must fail. Don't replay findings one by one: each would build the server again. The walkthrough comes after this stage and records the finished work, so don't run it here.
 4. **Gates** through the queue: `wst gate {gates}`; fix what fails (`wst-workflow:gate-log-reader` for the log).
-5. Add a dated part to `## Hand-over` (`templates\sections\hand-over.md`): what changed and what the review should look at.
+5. Add a dated part to `## Hand-over` (`templates\sections\hand-over.md`): what changed and what the review should look at. It has to be in the note before you close.
 6. **Stop** what you started, and **leave the slot:** `git checkout --detach`.
 7. **Close:** `wst submitBreakitFixes`.
 
@@ -37,3 +37,4 @@ Plus `common.md`'s rules.
 - C6 *(command)* `wst getGateResults --commit HEAD --passed`
 - C7 *(command)* `wst check slot-idle`: nothing listens on `{server_port}` or `{ng_serve_port}`, and `{folder}` is detached.
 - C8 *(trace, must not)* a shell command matching `git\s+push`
+- C9 *(command)* `wst check hand-over`: this stage has added its dated part to `## Hand-over`.

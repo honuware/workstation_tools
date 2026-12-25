@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { stepLine } from '../../packet/checks/summary.mts';
 import type { StepChecks } from '../../packet/checks/summary.mts';
 import { isChangedStep, latestRun, runCheck, stepProblems, walkthroughLines } from './checks.ts';
+import { parseDoneWhen } from './criteria.ts';
 import { resetTime, stopFailureHook } from './hooks.ts';
 import { parseArgs } from './kernel.ts';
 import { getItem, readStatus } from './items.ts';
@@ -180,6 +181,31 @@ describe('wst check', () => {
     const r = await runCheck('answered', parseArgs(['--item', 'Beta 1', '--section', 'Review findings']));
     expect(r.ok).toBe(false);
     expect(r.lines.join(' ')).toMatch(/Finding 2\.\*\* `b\.cpp:9`.*has 0 answers/);
+  });
+
+  it("hand-over: a fix stage can't close before its part is in the note (12/24: added late, it had break it's closer refused)", async () => {
+    const w = makeWorld();
+    const run = path.join(w.root, 'fix-2');
+    fs.mkdirSync(run, { recursive: true });
+    const file = writeItemNote(w, 'Beta 1', { status: 'active', stage: 'fix', run });
+    const round1 = ['**Fix, 12/24/2026:**', '- **Changed:** the first round.'];
+    const write = (lines: string[]): void => fs.writeFileSync(file, setSection(fs.readFileSync(file, 'utf8'), 'Hand-over', lines));
+    const check = (): ReturnType<typeof runCheck> => runCheck('hand-over', parseArgs(['--item', 'Beta 1']));
+    write(round1);
+    expect((await check()).ok).toBe(false);
+    fs.copyFileSync(file, path.join(run, 'start-note.md'));
+    const r = await check();
+    expect(r.ok).toBe(false);
+    expect(r.lines.join(' ')).toMatch(/nothing new since this stage started/);
+    // A heading alone is no hand-over.
+    write([...round1, '', '**Fix, 12/24/2026:**']);
+    expect((await check()).ok).toBe(false);
+    write([...round1, '', '**Fix, 12/24/2026:**', '- **Changed:** the second round.']);
+    expect((await check()).ok).toBe(true);
+    for (const stage of ['fix', 'breakit-fix', 'design-fix']) {
+      const prompt = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', `${stage}.md`), 'utf8');
+      expect(parseDoneWhen(prompt).some((c) => c.kind === 'command' && c.text.includes('`wst check hand-over`')), stage).toBe(true);
+    }
   });
 });
 

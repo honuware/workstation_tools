@@ -454,6 +454,19 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
       return problems.length ? unmet(...problems) : met(`${now.length} answered.`);
     },
   },
+  'hand-over': {
+    what: 'this stage has added its part to `## Hand-over`',
+    run(args) {
+      const c = context(args);
+      // 12/24: a fix's script that wrote its hand-over failed, submitFixes closed all the same, and the part it then
+      // added while break it ran had break it's own closer refused (ownershipProblems).
+      const startFile = path.join(c.run, 'start-note.md');
+      if (!c.run || !fs.existsSync(startFile)) return unmet("The run has no start-note.md, so what this stage added can't be told.");
+      const before = new Set(getSection(readText(startFile), 'Hand-over') ?? []);
+      const added = (getSection(c.item.text, 'Hand-over') ?? []).filter((l) => /^\s*- \S/.test(l) && !before.has(l));
+      return added.length ? met('The hand-over has a new part.') : unmet('`## Hand-over` has nothing new since this stage started: add your dated part before you close. After the close the note is the next stage\'s.');
+    },
+  },
   'breakit-file': {
     what: 'the break-it file has its personas\' plans and results (all three; one for a small item), or says nothing a user can reach changed',
     run(args) {

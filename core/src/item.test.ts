@@ -135,6 +135,7 @@ describe("one item's whole way (Phase 8, Done when C2)", () => {
     const fixed = w.commit(folder, 'greeting.txt', 'Hi\n', 'Capitalise the greeting');
     gates(fixed);
     editNote((t) => setSection(t, 'Review findings', [finding, `  - **Fixed** in \`${fixed.slice(0, 7)}\`: the greeting starts with a capital. Test: \`greeting.test.txt\`, "says Hi".`]));
+    editNote((t) => setSection(t, 'Hand-over', [...(getSection(t, 'Hand-over') ?? []), '', '**Fix, 12/11/2026:**', '- **For the walkthrough:** the greeting starts with a capital now.']));
     expect(ok(folder, { stage: 'fix' }, 'submitFixes')).toMatch(/goes to break it/);
     expect(item().props).toMatchObject({ stage: 'breakit', stage_state: 'pending' });
 
