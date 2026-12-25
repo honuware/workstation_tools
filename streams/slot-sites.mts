@@ -13,7 +13,7 @@ export const SITES_FILE = 'stream-sites.json';
 /** The site whose key is this is the platform's own (HONUWARE_PLATFORM_SITE_KEY). */
 export const PLATFORM_SITE = 'platform';
 export const SITES_DOMAIN = 'localhost';
-/** What the app's own site setup must start a new database's name with, in a slot. */
+/** What a new site's database is called from, for an app that adds sites itself. Not trusted: ownDatabasesSql is what holds it to that. */
 export const DATABASE_PREFIX_VARIABLE = 'HONUWARE_SITE_DATABASE_PREFIX';
 const CONTROL = 'control';
 /** PostgreSQL cuts a longer name short without an error, so two sites could become one database. */
@@ -76,6 +76,16 @@ export function sitesEnvironment(database: string, sites: Site[]): Record<string
 export function siteDomainSql(key: string): string {
   return `INSERT INTO tenant_domains (tenant_id, domain, is_primary, dns_mode, status) SELECT id, '${siteDomain(key)}', TRUE, 'platform', 'active' FROM tenants WHERE site_key = '${key}'`
     + " ON CONFLICT (domain) DO UPDATE SET is_primary = TRUE, dns_mode = 'platform', status = 'active'";
+}
+
+/**
+ * PostgreSQL then refuses a site whose database isn't the slot's own, whichever program adds it. honuware writes a
+ * site's row before it creates the database, and opens only databases that have a row, so no other is made, dropped or
+ * opened (D8). Safe to run again.
+ */
+export function ownDatabasesSql(database: string): string {
+  assertStreamDatabase(database);
+  return `ALTER TABLE tenants DROP CONSTRAINT IF EXISTS slot_own_databases_only, ADD CONSTRAINT slot_own_databases_only CHECK (starts_with(database_name, '${database}_'))`;
 }
 
 /** Every database this slot's sites have had, listed or not: those whose name starts with the slot's own and an underscore. */

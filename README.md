@@ -180,8 +180,8 @@ walkthrough database (`stream_<short>_<slot>`), all from the repo's note.
   `stream_ky_a_acme`, its mail goes to the slot's Mailpit, and it opens at `http://acme.localhost:<the slot's
   ng serve port>`. The slot remembers its sites in `stream-sites.json`, kept out of git, so `start` and `scheduler`
   need nothing more; `database` without `--sites` goes back to one site and removes the others' databases.
-  `worker` refuses an app whose new sites' databases wouldn't be named from `HONUWARE_SITE_DATABASE_PREFIX`, as
-  they wouldn't be `stream_*`. A replay and the night checks always run on one site.
+  A site the worker adds needs a `stream_*` database too: PostgreSQL refuses any other in the slot's list of sites
+  (a check constraint), so the app has to start the name with `HONUWARE_SITE_DATABASE_PREFIX` when it's set. A replay and the night checks always run on one site.
 
 ## The review packet: `packet\`
 

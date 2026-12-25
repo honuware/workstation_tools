@@ -22,7 +22,7 @@
 // (which drops "knottyyoga", your own). Only databases named stream_* are ever dropped (D8).
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DB_HOST, DB_PORT, NETWORK, appByRepo, schedulerContainer, serverContainer, workerContainer } from '../dev/apps.mts';
 import type { App } from '../dev/apps.mts';
@@ -32,7 +32,7 @@ import { enterQueue } from '../dev/queue.mts';
 import { runToTheEnd } from './keep-alive.mts';
 import { containerMailSecrets, readStreamFile, startMailpit, stopMailpit } from './slot-mail.mts';
 import {
-  DATABASE_PREFIX_VARIABLE, assertStreamDatabase, controlDatabase, forgetSites, hasSitesFile, parseSites, readSites, rememberSites,
+  assertStreamDatabase, controlDatabase, forgetSites, hasSitesFile, ownDatabasesSql, parseSites, readSites, rememberSites,
   siteDatabase, siteDatabasesFrom, siteDatabasesSql, siteDomain, siteDomainSql, sitesEnvironment,
 } from './slot-sites.mts';
 import type { Site } from './slot-sites.mts';
@@ -140,10 +140,12 @@ export function databaseCommands(slot: Slot, from: NodeJS.ProcessEnv = process.e
     ...(slot.app.slotSteps ?? []).map(databaseHelper),
     ...settings(scratch, slot.database),
     // One site whole before the next: a new studio may take its mailbox from the platform's, which has to be Mailpit by then.
-    ...slot.sites.flatMap(({ key, name }) => {
+    ...slot.sites.flatMap(({ key, name }, i) => {
       const database = siteDatabase(slot.database, key);
       return [
         databaseHelper(['--create_tenant', `--site_key=${key}`, `--db_name=${database}`, `--display_name=${name}`]),
+        // The first one made the list.
+        ...(i === 0 ? [psqlArguments(ownDatabasesSql(slot.database), controlDatabase(slot.database))] : []),
         psqlArguments(siteDomainSql(key), controlDatabase(slot.database)),
         // A site's settings name its primary address (honuware's SetPrimaryDomain), here as a browser on this machine reaches it: links in its emails open.
         ...settings({ ...scratch, website_address: siteDomain(key), website_address_login: `${siteUrl(slot, key)}/` }, database),
@@ -185,41 +187,38 @@ export function helperArguments(slot: Slot, args: string[], from: NodeJS.Process
   return programRun({ app: slot.app, volume: slot.volume, name: `wst-helper-${slotName(slot)}`, database: DATABASE, program: slot.app.testHelper, args: args.filter((a) => !a.startsWith('--site=')), plain });
 }
 
-/** Whether a source file of the app's server that `named` picks says `pattern`; its tests don't count. */
-function serverSays(slot: Slot, named: RegExp, pattern: RegExp): boolean {
-  const root = join(slot.folder, 'server', slot.app.serverFolder, 'src');
-  let files: string[];
-  try { files = readdirSync(root, { recursive: true, encoding: 'utf8' }); } catch { return false; }
-  return files.some((f) => named.test(f) && !/_test\.\w+$/.test(f) && pattern.test(readFileSync(join(root, f), 'utf8')));
-}
-
 /** The app's site worker, when this checkout has the program. */
 export function siteWorker(slot: Slot): string | undefined {
   const { worker } = slot.app;
-  return worker && serverSays(slot, /(^|[\\/])CMakeLists\.txt$/, new RegExp(`add_executable\\s*\\(\\s*${worker}\\b`)) ? worker : undefined;
+  if (!worker) return undefined;
+  const root = join(slot.folder, 'server', slot.app.serverFolder, 'src');
+  let files: string[];
+  try { files = readdirSync(root, { recursive: true, encoding: 'utf8' }); } catch { return undefined; }
+  const target = new RegExp(`add_executable\\s*\\(\\s*${worker}\\b`);
+  return files.some((f) => basename(f) === 'CMakeLists.txt' && target.test(readFileSync(join(root, f), 'utf8'))) ? worker : undefined;
 }
 
 /**
- * The site worker, with a made-up AWS whose state is a file in its container, so a walkthrough can change it (`docker exec`).
- * It makes databases itself, for the sites a person adds. In honuware they're called `tenant_<site>` unless the app
- * says otherwise, so it only starts for an app that reads the slot's prefix: anything else would leave the stream_* names (D8).
+ * What starts the site worker, in order. It makes databases itself, for the sites a person adds, so first the slot's list
+ * of sites is held to the slot's own names again: with no list there, that fails and the worker doesn't start. Its AWS is
+ * made up, and keeps its state in a file in the container, for a walkthrough to change (`docker exec`).
  */
-export function workerArguments(slot: Slot, from: NodeJS.ProcessEnv = process.env): string[] {
+export function workerCommands(slot: Slot, from: NodeJS.ProcessEnv = process.env): string[][] {
   if (!slot.sites.length) throw new Error(`Slot ${slotName(slot)} has one site: make its database with --sites first.`);
   const program = siteWorker(slot);
   if (!program) throw new Error(`${slot.app.name} has no site worker in ${slot.folder}.`);
-  if (!serverSays(slot, /\.(cpp|h)$/, new RegExp(`\\b${DATABASE_PREFIX_VARIABLE}\\b`))) {
-    throw new Error(`Refusing to start ${program}: nothing in ${slot.app.name}'s server reads ${DATABASE_PREFIX_VARIABLE}, so a site it adds would get a database that isn't a stream_* one (D8). Start a new site's database name with that variable when it's set.`);
-  }
   const plain = Object.fromEntries(Object.entries(slotEnvironment(slot, from)).filter(([key]) => !key.startsWith('AWS_')));
-  return programRun({
-    app: slot.app, volume: slot.volume, name: workerContainer(slotName(slot)), database: DATABASE, program, detached: true, memory: '1g',
-    plain: {
-      ...plain, ...SCRATCH_ENV, HONUWARE_AWS_STAND_IN: '1', HONUWARE_AWS_STAND_IN_FILE: '/tmp/aws-stand-in.json',
-      // It won't start without these two; the made-up AWS takes any.
-      HONUWARE_CLOUDFRONT_TEMPLATE_ID: 'stand-in-template', HONUWARE_CLOUDFRONT_CONNECTION_GROUP_ID: 'stand-in-group',
-    },
-  });
+  return [
+    psqlArguments(ownDatabasesSql(slot.database), controlDatabase(slot.database)),
+    programRun({
+      app: slot.app, volume: slot.volume, name: workerContainer(slotName(slot)), database: DATABASE, program, detached: true, memory: '1g',
+      plain: {
+        ...plain, ...SCRATCH_ENV, HONUWARE_AWS_STAND_IN: '1', HONUWARE_AWS_STAND_IN_FILE: '/tmp/aws-stand-in.json',
+        // It won't start without these two; the made-up AWS takes any.
+        HONUWARE_CLOUDFRONT_TEMPLATE_ID: 'stand-in-template', HONUWARE_CLOUDFRONT_CONNECTION_GROUP_ID: 'stand-in-group',
+      },
+    }),
+  ];
 }
 
 function docker(args: string[], log: (line: string) => void, quiet = false): string {
@@ -264,13 +263,18 @@ export function makeDatabase(slot: Slot, log: (line: string) => void = console.l
   for (const { key, name } of slot.sites) log(`  ${name}: ${siteDatabase(slot.database, key)}, at ${siteUrl(slot, key)}`);
 }
 
+/** The slot's programs, and its app's site worker when it has sites to add to. */
+export function slotBuildCommand(slot: Slot): ReturnType<typeof buildCommand> {
+  const worker = slot.sites.length ? siteWorker(slot) : undefined;
+  return buildCommand(slot.app, slot.folder, slot.volume, slot.honuware, worker ? [worker] : []);
+}
+
 /**
  * Builds the slot's programs from what's in its folder, holding the build queue. The slot's volume keeps whatever
  * was built last: a replay's older commit, or another item's code. About 20 seconds when nothing changed.
  */
 export async function buildPrograms(slot: Slot, log: (line: string) => void = console.log): Promise<void> {
-  const worker = slot.sites.length ? siteWorker(slot) : undefined;
-  const command = buildCommand(slot.app, slot.folder, slot.volume, slot.honuware, worker ? [worker] : []);
+  const command = slotBuildCommand(slot);
   const hold = await enterQueue(`${slot.short}-build`, slot.priority, log);
   try {
     log(`> ${command.what}`);
@@ -306,10 +310,10 @@ export function startScheduler(slot: Slot, log: (line: string) => void = console
 }
 
 export function startWorker(slot: Slot, log: (line: string) => void = console.log): void {
-  const args = workerArguments(slot);
+  const commands = workerCommands(slot);
   const name = workerContainer(slotName(slot));
   removeContainer(name);
-  docker(args, log);
+  for (const args of commands) docker(args, log);
   log(`Site worker ${name}, on a made-up AWS (docker logs ${name})`);
 }
 

@@ -13,5 +13,6 @@ the whole log in `karma_windows_fail.log`), copied byte for byte, colour codes i
 | `vitest_windows_pass.log` | CommunityFinder Angular (Vitest) on Windows, 713 passed |
 | `vitest_linux_pass.log` | CommunityFinder Angular (Vitest) on Linux, 733 passed |
 
-`slot-server-one-site.json` isn't a log: it's every docker command of a slot with one site, written by the code of
-`3efce36`, before a slot could have several. `streams\tests\slot-sites.test.mts` compares today's with it.
+`slot-server-one-site.json` isn't a log: it's what every `streams\slot-server.mts` command gives docker for a slot
+with one site, recorded by running the code of `3efce36`, before a slot could have several
+(`streams\tests\slot-commands.mts`). `slot-sites.test.mts` there compares today's with it.
