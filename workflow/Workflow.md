@@ -101,7 +101,7 @@ A stage ends by calling its closer. The closers are one command underneath (`wst
 | endDispatch | dispatcher | | |
 | endPlanning | planner | | |
 | submitCheckup | checkup | `--file {run}\checkup.md` | The kernel puts the report at the top of the vault's `Checkups.md` and sends Mason one message |
-| sendSummary | summary | `--text "…"` | Sends it, once |
+| sendSummary | summary | `--tonight` | Sends it, once |
 
 **Any stage** may instead call `wst escalateToHuman --reason "…"` (a decision only Mason can make, or something it can't get past). The item stops there, holds no slot, and Mason is told once.
 

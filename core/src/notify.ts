@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { readFindingNotes, topFindings } from '../../packet/checks/top-findings.mts';
 import { readStatus, writeStatus } from './items.ts';
 import { appendJsonl, flag, flags, Refusal } from './kernel.ts';
 import type { Args } from './kernel.ts';
@@ -203,6 +204,13 @@ export function checkSummaryLine(text: string): { ok: boolean; lines: string[] }
   return text === want ? { ok: true, lines: ['The line matches the held notices.'] } : { ok: false, lines: [`The line should read: ${want}`] };
 }
 
+/** The night's top three findings (the night began yesterday), by the packet kit's own order. */
+function tonightsFindings(): string[] {
+  const yesterday = new Date(now());
+  yesterday.setDate(yesterday.getDate() - 1);
+  return topFindings(readFindingNotes(path.join(workVault(), 'Findings')), { night: displayTime(yesterday).split(' ')[0] }).map((f) => f.name);
+}
+
 /** The summary session's closer: the line, then each finding with its screenshot; held cleared, once a day. */
 export function sendSummary(args: Args): string[] {
   return withLock(() => {
@@ -210,9 +218,11 @@ export function sendSummary(args: Args): string[] {
     const today = displayTime().split(' ')[0];
     if (String(status.last_summary ?? '') === today) throw new Refusal(`The summary was sent today already (${today}).`);
     const held = readHeld();
-    const none = !!args.none;
-    const text = flag(args, 'text');
-    const findings = flags(args, 'finding');
+    // --tonight: the kernel counts and picks by itself, so there's nothing to look up, format or miscount.
+    const picked = args.tonight ? tonightsFindings() : [];
+    const none = !!args.none || (!!args.tonight && !held.length && !picked.length);
+    const text = args.tonight ? summaryLine(held) : flag(args, 'text');
+    const findings = args.tonight ? picked : flags(args, 'finding');
     if (none && (held.length || findings.length)) throw new Refusal(`--none, but there are ${held.length} held notices and ${findings.length} findings.`);
     if (!none) {
       const c = checkSummaryLine(text);

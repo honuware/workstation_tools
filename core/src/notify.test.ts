@@ -133,4 +133,30 @@ describe('the 9 AM summary', () => {
     expect(out[1].attach).toBe(path.join(w.vault, 'media/explore/shot.png'));
     expect(() => sendSummary(parseArgs(['--none']))).toThrow(/sent today already/);
   });
+
+  it('--tonight writes the line and picks the findings itself: the night\'s own, still standing, three at most', async () => {
+    const w = makeWorld();
+    process.env.WST_NOW = '2026-12-12T09:05:00';
+    withLock(() => writeStatus({ held: ['2:00 AM | ready | Beta 1 | Beta 1 is ready for you.'] }));
+    const finding = (name: string, kind: string, found: string, more = ''): void => fs.writeFileSync(path.join(w.vault, 'Findings', `${name}.md`), `---\nfileClass: Finding\nkind: ${kind}\nfound_date: ${found}\n${more}---\n# ${name}\n`);
+    finding('Design one', 'design', '12/12/2026');
+    finding('Bug one', 'bug', '12/11/2026');
+    finding('Friction one', 'friction', '12/12/2026');
+    finding('Hole one', 'security', '12/12/2026');
+    finding('Old hole', 'security', '12/9/2026');
+    finding('Fixed hole', 'security', '12/12/2026', 'status: fixed\n');
+    expect(sendSummary(parseArgs(['--tonight']))).toEqual(['The summary goes out with 3 finding(s).']);
+    await deliver(new Date('2026-12-12T09:05:00'));
+    expect(sent(w).map((n) => n.text)).toEqual(['Overnight: 1 ready to review. The Queue view has them.', 'security: Hole one', 'bug: Bug one', 'friction: Friction one']);
+    expect(readHeld()).toEqual([]);
+  });
+
+  it('--tonight sends nothing after a night with nothing, and counts as that day\'s summary', async () => {
+    const w = makeWorld();
+    process.env.WST_NOW = '2026-12-12T09:05:00';
+    expect(sendSummary(parseArgs(['--tonight']))).toEqual(['Nothing overnight; nothing sent.']);
+    await deliver(new Date('2026-12-12T09:05:00'));
+    expect(sent(w)).toEqual([]);
+    expect(String(readStatus().last_summary)).toBe('12/12/2026');
+  });
 });
