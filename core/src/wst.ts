@@ -20,13 +20,14 @@ import type { Args } from './kernel.ts';
 import { localStamp } from './paths.ts';
 import { fetchPlatformRequests, savePlatformToken } from './platform.ts';
 import { gateCommand, holdQueue, normalizeGateArgs, replayAgain, replayCommand } from './queue.ts';
+import { reviewPeople, saveReviewSite } from './review-site.ts';
 import { creditKey, runSession, saveClaudeToken } from './sessions.ts';
 import {
   claim, dispatchAgent, dropBatch, escalateToHuman, getGateResults, getTaskStatus, listTasks, pause, recordDecision, release, report, requeue, sessionEnded,
 } from './state.ts';
 import { createTask, recordFinding, withdrawFinding } from './tasks.ts';
 import { batchAnswer, sendBatchCommand } from './batch.ts';
-import { batchesRun, tick } from './tick.ts';
+import { batchesRun, reviewSiteRun, tick } from './tick.ts';
 import { withLock } from './vault.ts';
 import { startLong, waitCommand } from './wait.ts';
 
@@ -77,6 +78,9 @@ const COMMANDS: Record<string, (args: Args, argv: string[]) => Outcome> = {
   cloudStatus: (a) => ok(cloudStatus(a)),
   cloudSetup: (a) => ok(cloudSetup(a)),
   cloudStop: (a) => ok(cloudStop(a)),
+  // The review website: its address and this PC's token, and the people who may sign in there. Both Mason's.
+  saveReviewSite: (a) => ok(saveReviewSite(a)),
+  reviewPeople: (a) => ok(reviewPeople(a)),
   runSession: (a) => {
     runSession(path.resolve(a._[0] ?? ''));
     return ok([]);
@@ -88,6 +92,8 @@ const ASYNC_COMMANDS: Record<string, (args: Args) => Promise<Outcome>> = {
   tick: (a) => tick(a),
   // Sends and collects the batches; the tick starts it on its own, so an upload holds up nothing else.
   batches: async () => ok(await batchesRun()),
+  // Collects the review website's answers and sends it what waits; the tick starts it, once a minute.
+  reviewSite: async () => ok(await reviewSiteRun()),
   saveClaudeToken: async (a) => ok(await saveClaudeToken(a._[0])),
   // Studios' requests that Mason approved on the platform site, each filed as a Finding (platform.ts). Both his.
   savePlatformToken: async (a) => ok(await savePlatformToken(a)),

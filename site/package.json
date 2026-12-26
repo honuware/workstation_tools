@@ -1,0 +1,11 @@
+{
+  "name": "wst-review-site",
+  "private": true,
+  "description": "The review website: finished work items, read and answered from a phone. Run from source by node 22 with --experimental-strip-types; it has no packages of its own.",
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --experimental-strip-types src/main.ts",
+    "local": "node --experimental-strip-types src/local.ts"
+  }
+}

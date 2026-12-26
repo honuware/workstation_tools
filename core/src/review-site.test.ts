@@ -1,0 +1,353 @@
+// The review website from end to end: the real site on this machine, the kernel's half against a scratch vault, and
+// what's answered there written into the note (plan: Build the review website, C1, C2 and C4).
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fileIssues } from './filed.ts';
+import { getItem, openTweaks, prop } from './items.ts';
+import { parseArgs, writeItem } from './kernel.ts';
+import { localStamp, outboxPath, stateDir } from './paths.ts';
+import { siteId } from './review-page.ts';
+import { addComment, answersLog, applyAnswer, commentLine, listPeople, reviewPeople, reviewSite, saveReviewSite } from './review-site.ts';
+import { Browser, localSite, MASON, PC_TOKEN, setPeople, STRANGER, useSite, writePacket } from './testing/review-world.ts';
+import type { LocalSite } from './testing/review-world.ts';
+import { makeWorld, writeItemNote } from './testing/world.ts';
+import type { World } from './testing/world.ts';
+import { tick, tickLock } from './tick.ts';
+import { getSection, setProperties, withLock } from './vault.ts';
+
+const ITEM = 'Beta 7.9';
+const ID = siteId(ITEM);
+const BRANCH = 'claude/ky/beta-7.9';
+const COMMENTS = "Anything you'd like different?";
+
+let w: World;
+let site: LocalSite;
+let phone: Browser;
+let note: string;
+let tip: string;
+
+/** A new commit on the item's branch, as a tweak or a restack makes. */
+function changeCode(text: string): string {
+  w.git(w.repo, 'checkout', '--quiet', BRANCH);
+  const commit = w.commit(w.repo, 'greeting.txt', `${text}\n`, text);
+  w.git(w.repo, 'checkout', '--quiet', 'master');
+  return commit;
+}
+
+/** An item that waits for Mason, with a branch of its own and its packet written. */
+function finished(name: string, branch: string, since: string): string {
+  w.git(w.repo, 'branch', branch, 'master');
+  const file = writeItemNote(w, name, { status: 'for-you', stage: 'walkthrough', stage_state: 'done', branch, base: 'master', base_commit: w.git(w.repo, 'rev-parse', 'master'), for_you_since: since }, 'For you');
+  writePacket(w.vault, file);
+  return file;
+}
+
+beforeEach(async () => {
+  w = makeWorld();
+  note = finished(ITEM, BRANCH, '2026-12-26T09:00:00');
+  tip = changeCode('hello there');
+  site = await localSite(path.join(w.root, 'site'));
+  useSite(site.origin);
+  phone = new Browser(site.origin);
+});
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  delete process.env.WST_RUN;
+  await site.close();
+});
+
+const text = (): string => fs.readFileSync(getItem(ITEM).path, 'utf8');
+const section = (heading: string): string[] => getSection(text(), heading) ?? [];
+const log = (): { id: string; done: boolean; reason: string; answer: { login: string; commit: string } }[] => fs.readFileSync(answersLog(), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+
+describe('an item that waits for Mason', () => {
+  it('arrives on the site, and what is answered there arrives in the note as if made in Obsidian', async () => {
+    expect(await reviewSite()).toEqual([`sent to the review site: ${ITEM}`]);
+    const front = await (await phone.signIn()).text();
+    expect(front).toContain('A declined card now says why, under the card, and <strong>Pay</strong> works again.');
+
+    const { html } = await phone.page(ID);
+    const file = html.match(/name="(file-[0-9a-f]{16})"/)![1];
+    const sent = await phone.answer(ID, { do: 'send', comment: 'Say which card it was.', 'comment-A2': 'The message should be red,\r\nlike the others.', [file]: '1' });
+    expect(sent.status).toBe(303);
+    const sentPage = await phone.text(`/items/${ID}`);
+    expect(sentPage).toContain('The message should be red,\nlike the others.');
+    expect(sentPage).toContain('collects it within a minute or two');
+
+    const out = await reviewSite();
+    expect(out.filter((l) => l.endsWith(': done'))).toHaveLength(3);
+    expect(section(COMMENTS)).toEqual(['- [ ] Say which card it was.', '- [ ] A2: The message should be red, like the others.', '- [ ] ']);
+    expect(openTweaks(getItem(ITEM))).toHaveLength(2);
+    expect(section('What I did and why')).toContain('  - [x] File work item: Checkout title is cut off on narrow phones');
+    expect(section('What I did and why')).toContain('  - [ ] File work item: Receipt email calls a workshop a class');
+    expect(await phone.text(`/items/${ID}`)).toContain('Done. It&#39;s in the note.');
+
+    // The comments are done, by a new commit; now it's signed off.
+    fs.writeFileSync(note, text().replace(/- \[ \] (Say|A2)/g, '- [x] $1'));
+    tip = changeCode('hello, in red');
+    await reviewSite();
+    expect((await phone.answer(ID, { do: 'sign-off' })).status).toBe(303);
+    await reviewSite();
+    const item = getItem(ITEM);
+    expect(item.props.signed_off).toBe(true);
+    expect(prop(item, 'signed_off_by')).toBe('site');
+    expect(prop(item, 'signed_off_as')).toMatch(new RegExp(`^mason-test, ${tip.slice(0, 7)}, \\d+/\\d+/\\d{4} `));
+    // What the note's own ticked box does, once it's signed off.
+    withLock(() => fileIssues());
+    expect(fs.existsSync(path.join(w.vault, 'Filed', 'Checkout title is cut off on narrow phones.md'))).toBe(true);
+    expect(fs.existsSync(path.join(w.vault, 'Filed', 'Receipt email calls a workshop a class.md'))).toBe(false);
+    expect(log().map((l) => [l.answer.login, l.done])).toEqual(Array(4).fill(['mason-test', true]));
+  });
+
+  it('is sent again only when it changes, says when it is worked on again, and is taken down once pushed', async () => {
+    await reviewSite();
+    expect(await reviewSite()).toEqual([]);
+    fs.writeFileSync(note, text().replace('10 passed', '11 passed'));
+    expect(await reviewSite()).toEqual([`sent to the review site: ${ITEM}`]);
+    withLock(() => writeItem(getItem(ITEM), { status: 'active', stage: 'tweaks', stage_state: 'running' }));
+    expect(await reviewSite()).toEqual([`sent to the review site: ${ITEM}`]);
+    changeCode('half done');
+    expect(await reviewSite()).toEqual([]);
+    expect(site.store.item(ID)!.page.state).toBe('working');
+    await phone.signIn();
+    expect((await phone.page(ID)).html).not.toContain('<textarea');
+    withLock(() => writeItem(getItem(ITEM), { pushed_commit: tip }));
+    expect(await reviewSite()).toEqual([`taken off the review site: ${ID}`]);
+    expect(site.store.items()).toEqual([]);
+  });
+
+  it('is taken down when its media is deleted, and not when one file is missing', async () => {
+    await reviewSite();
+    const run = path.join(w.vault, 'media', ITEM, 'run-2');
+    fs.rmSync(path.join(run, '01-a1-memberships.png'));
+    await reviewSite();
+    expect(site.store.item(ID)!.page.warnings).toEqual(["1 of the 3 files this walkthrough shows aren't on the computer any more."]);
+    fs.rmSync(run, { recursive: true });
+    expect(await reviewSite()).toEqual([`taken off the review site: ${ID}`]);
+  });
+
+  it("is left out when the rule signs it off, or it isn't Mason's yet; one that can't be sent holds up no other", async () => {
+    finished('Beta 7.8', 'claude/ky/beta-7.8', '2026-12-26T08:00:00');
+    const small = finished('Fix A small thing', 'claude/ky/fix-a-small-thing', '2026-12-26T08:00:00');
+    fs.writeFileSync(small, setProperties(fs.readFileSync(small, 'utf8'), { doc: path.join(w.vault, 'Started', 'A small thing.md') }));
+    w.git(w.repo, 'branch', '-D', 'claude/ky/beta-7.8');
+    const out = await reviewSite();
+    expect(out.sort()).toEqual(["Beta 7.8 wasn't sent to the review site: Beta 7.8 has no branch to look at.", `sent to the review site: ${ITEM}`]);
+    expect(site.store.items().map((i) => i.id)).toEqual([ID]);
+  });
+});
+
+describe('an answer is checked here, whatever the site says', () => {
+  const answer = (more: object = {}): Parameters<typeof applyAnswer>[0] => ({ id: '00000000-0000-4000-8000-000000000001', item: ID, kind: 'sign-off', person: MASON.id, login: MASON.login, at: '2026-12-26T18:00:00Z', commit: tip, step: '', text: '', ...more });
+
+  it("refuses a sign-off whose commit isn't the item's latest, and the site shows why", async () => {
+    await reviewSite();
+    await phone.signIn();
+    await phone.answer(ID, { do: 'sign-off' });
+    const newer = changeCode('changed meanwhile');
+    await reviewSite();
+    expect(getItem(ITEM).props.signed_off).toBe(false);
+    const page = await phone.text(`/items/${ID}`);
+    expect(page).toContain(`Refused: The code has changed: this was for ${tip.slice(0, 7)}, and the latest is ${newer.slice(0, 7)}.`);
+    // The page is the new version already, and waits again.
+    expect(page).toContain(`Sign off ${newer.slice(0, 7)}`);
+    expect(await phone.text('/')).toContain('Refused this week');
+  });
+
+  it("refuses someone who isn't on this PC's list, whom the site still let in", async () => {
+    setPeople([MASON, STRANGER]);
+    await reviewSite();
+    site.github.who = STRANGER;
+    await phone.signIn();
+    await phone.answer(ID, { do: 'sign-off' });
+    // Taken off the list here; the site's own copy is what it was when the answer was given.
+    setPeople([MASON]);
+    await reviewSite();
+    expect(getItem(ITEM).props.signed_off).toBe(false);
+    expect(site.store.answersOn(ID)[0]).toMatchObject({ result: 'refused', reason: "stranger isn't on the list of people who may answer." });
+    // And they're signed out.
+    expect((await phone.open('/')).status).toBe(401);
+  });
+
+  it('goes by the number, not the login, and by a role that may', () => {
+    expect(applyAnswer(answer({ person: 5 }), [MASON]).done).toBe(false);
+    expect(applyAnswer(answer(), [{ ...MASON, role: 'visitor' }]).reason).toBe("Mason's role (visitor) may not do that.");
+    expect(applyAnswer(answer(), [{ ...MASON, role: 'constructor' }]).done).toBe(false);
+    expect(getItem(ITEM).props.signed_off).toBe(false);
+    expect(applyAnswer(answer(), [MASON]).done).toBe(true);
+  });
+
+  it('counts the library half: a new commit there is a new version too', () => {
+    const item = getItem(ITEM);
+    fs.writeFileSync(item.path, setProperties(item.text, { honuware_branch: 'claude/hw/beta-7.9' }));
+    const lib = path.join(w.vault, 'Repos', 'server_components.md');
+    fs.writeFileSync(lib, fs.readFileSync(path.join(w.vault, 'Repos', 'app.md'), 'utf8'));
+    w.git(w.repo, 'branch', 'claude/hw/beta-7.9', 'master');
+    const half = w.git(w.repo, 'rev-parse', 'master');
+    expect(applyAnswer(answer(), [MASON]).reason).toContain(`the latest is ${tip.slice(0, 7)} + ${half.slice(0, 7)}`);
+    expect(applyAnswer(answer({ commit: `${tip}+${half}` }), [MASON]).done).toBe(true);
+  });
+
+  it('refuses an item that is worked on again, finished, signed off, or gone, and a sign-off over an open comment', () => {
+    const set = (values: Parameters<typeof setProperties>[1]): void => fs.writeFileSync(note, setProperties(text(), values));
+    const why = (more: object = {}): string => applyAnswer(answer(more), [MASON]).reason;
+    const comment = { kind: 'comment', text: 'Red, please.' };
+    expect(why({ item: 'no-such-item' })).toBe("The item isn't here any more.");
+    set({ status: 'active' });
+    expect(why()).toContain('being worked on again');
+    set({ status: 'for-you', pushed_commit: tip });
+    expect(why()).toContain('is finished');
+    set({ pushed_commit: '' });
+    expect(applyAnswer(answer(comment), [MASON]).done).toBe(true);
+    expect(why()).toContain('comments in the note that are not done yet');
+    set({ signed_off: true });
+    expect(why({ ...comment, text: 'And bigger.' })).toContain('is signed off');
+    expect(applyAnswer(answer(), [MASON])).toEqual({ done: true, reason: 'It was signed off already.' });
+    expect(why({ kind: 'file', text: '0'.repeat(16) })).toContain("isn't on the item's list");
+  });
+
+  it('takes an answer once: one cut off before the site heard of it is only told again', async () => {
+    await reviewSite();
+    await phone.signIn();
+    await phone.answer(ID, { do: 'send', comment: 'Say which card it was.' });
+    const real = globalThis.fetch;
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => (String(url).endsWith('/result') ? Promise.reject(new Error('cut off')) : real(url, init)));
+    expect((await reviewSite()).at(-1)).toContain('cut off');
+    vi.restoreAllMocks();
+    fs.writeFileSync(note, text().replace('- [ ] Say which', '- [x] Say which'));
+    await reviewSite();
+    expect(section(COMMENTS)).toEqual(['- [x] Say which card it was.', '- [ ] ']);
+    expect(log()).toHaveLength(1);
+    expect(site.store.answersOn(ID)[0].result).toBe('done');
+  });
+
+  it("leaves alone or refuses what isn't an answer at all, and sends only what the page names", async () => {
+    const asked: string[] = [];
+    const items: { id: string; version: string }[] = [];
+    const bad = http.createServer((req, res) => {
+      asked.push(`${req.method} ${req.url}`);
+      req.resume().on('end', () => {
+        const body = req.url === '/api/sync' ? { items, answers: [null, { id: '../../etc' }, { id: '00000000-0000-4000-8000-00000000000a', kind: 'run', text: 'del *' }] } : req.url === '/api/media/missing' ? { names: ['../../secret.txt', 'f'.repeat(64) + '.png'] } : {};
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
+      });
+    });
+    await new Promise<void>((r) => bad.listen(0, '127.0.0.1', r));
+    useSite(`http://127.0.0.1:${(bad.address() as { port: number }).port}`);
+    const before = text();
+    const out = await reviewSite();
+    bad.close();
+    expect(out.filter((l) => l.includes('has no id'))).toHaveLength(2);
+    expect(out).toContain("an answer: refused, It couldn't be read.");
+    expect(asked).toEqual(['POST /api/sync', 'POST /api/answers/00000000-0000-4000-8000-00000000000a/result', 'POST /api/media/missing', `PUT /api/items/${ID}`]);
+    expect(text()).toBe(before);
+  });
+});
+
+describe('the note, changed in Obsidian too', () => {
+  it('keeps both', async () => {
+    await reviewSite();
+    await phone.signIn();
+    await phone.answer(ID, { do: 'send', 'comment-A1': 'Bigger letters.' });
+    fs.writeFileSync(note, text().replace('- [ ] \n', '- [ ] Written in Obsidian.\n- [ ] \n').replace('priority:', 'priority: 2 High'));
+    await reviewSite();
+    expect(section(COMMENTS)).toEqual(['- [ ] Written in Obsidian.', '- [ ] A1: Bigger letters.', '- [ ] ']);
+    expect(prop(getItem(ITEM), 'priority')).toBe('2 High');
+  });
+
+  it('keeps both when the note is written between the read and the write', () => {
+    // The first time the kernel looks again before it writes, Obsidian has just saved.
+    const real = fs.readFileSync;
+    let reads = 0;
+    vi.spyOn(fs, 'readFileSync').mockImplementation(((file: fs.PathOrFileDescriptor, options?: BufferEncoding) => {
+      if (String(file) === note && ++reads === 2) fs.writeFileSync(note, String(real(note, 'utf8')).replace('- [ ] \n', '- [ ] Written in Obsidian.\n- [ ] \n'));
+      return real(file, options);
+    }) as typeof fs.readFileSync);
+    const result = applyAnswer({ id: '00000000-0000-4000-8000-000000000001', item: ID, kind: 'comment', person: MASON.id, login: MASON.login, at: '2026-12-26T18:00:00Z', commit: tip, step: '', text: 'From the phone.' }, [MASON]);
+    vi.restoreAllMocks();
+    expect(result.done).toBe(true);
+    expect(reads).toBeGreaterThan(2);
+    expect(section(COMMENTS)).toEqual(['- [ ] Written in Obsidian.', '- [ ] From the phone.', '- [ ] ']);
+  });
+
+  it('writes a comment as one line that is only text', () => {
+    expect(commentLine('A2', 'One\n## Two\t[[Three]] %%four%% <b> `five')).toBe("A2: One ## Two \\[\\[Three]] \\%\\%four\\%\\% \\<b> 'five");
+    expect(commentLine('', 'write to someone@example.org')).not.toContain('someone@');
+    expect(addComment('# T\n\n## Sign-off\nx\n', 'New')).toBe("# T\n\n## Anything you'd like different?\n\n- [ ] New\n\n## Sign-off\nx\n");
+    expect(addComment(`## ${COMMENTS}\r\n- [ ] \r\n\r\n## Next\r\n`, 'New')).toBe(`## ${COMMENTS}\r\n- [ ] New\r\n- [ ] \r\n\r\n## Next\r\n`);
+  });
+});
+
+describe('the tick', () => {
+  it('makes no call with no site set up, and leaves nothing behind for it', async () => {
+    fs.rmSync(process.env.WST_REVIEW_SITE_FILE!);
+    const calls = vi.spyOn(globalThis, 'fetch');
+    const out = (await tick(parseArgs([]))).out.join('\n');
+    expect(calls).not.toHaveBeenCalled();
+    expect(out).not.toMatch(/review site/);
+    expect(await reviewSite()).toEqual(['No review site is set up.']);
+    expect(calls).not.toHaveBeenCalled();
+    expect(fs.readdirSync(stateDir()).filter((f) => f.startsWith('review'))).toEqual([]);
+  });
+
+  it('sends and collects with one set up, one at a time, and never in a dry run', async () => {
+    const calls = vi.spyOn(globalThis, 'fetch');
+    await tick(parseArgs(['--dry-run']));
+    expect(calls).not.toHaveBeenCalled();
+    const release = tickLock('review-site')!;
+    expect((await tick(parseArgs([]))).out).toContain('The review site is being asked already.');
+    release();
+    expect((await tick(parseArgs([]))).out).toContain(`sent to the review site: ${ITEM}`);
+  });
+
+  it("goes on when the site doesn't answer, and tells Mason once after half an hour", async () => {
+    useSite('http://127.0.0.1:9');
+    const at = (minutes: number): Date => new Date(new Date('2026-12-26T12:00:00').getTime() + minutes * 60_000);
+    const notices = (): string[] => (fs.existsSync(outboxPath()) ? fs.readFileSync(outboxPath(), 'utf8').split('\n').filter((l) => l.includes('review-site:')) : []);
+    expect((await reviewSite(at(0)))[0]).toContain("the review site: POST /api/sync didn't answer");
+    await reviewSite(at(29));
+    expect(notices()).toEqual([]);
+    await reviewSite(at(30));
+    expect(JSON.parse(notices()[0])).toMatchObject({ key: `review-site:${localStamp(at(0))}` });
+    useSite(site.origin);
+    await reviewSite(at(31));
+    expect(JSON.parse(fs.readFileSync(path.join(stateDir(), 'review-site.json'), 'utf8')).silentSince).toBeUndefined();
+  });
+});
+
+describe('setting it up', () => {
+  it('makes a token and shows only its hash', () => {
+    const out = saveReviewSite(parseArgs(['https://review.example.com/']));
+    const saved = JSON.parse(fs.readFileSync(process.env.WST_REVIEW_SITE_FILE!, 'utf8'));
+    expect(saved.site).toBe('https://review.example.com');
+    expect(saved.token).toMatch(/^[0-9a-f]{64}$/);
+    expect(saved.token).not.toBe(PC_TOKEN);
+    expect(out.join('\n')).not.toContain(saved.token);
+    expect(out[2]).toMatch(/^[0-9a-f]{64}$/);
+    expect(() => saveReviewSite(parseArgs(['http://review.example.com']))).toThrow('must be https');
+  });
+
+  it('keeps the list of people, by number', () => {
+    setPeople([]);
+    expect(reviewPeople(parseArgs([]))[0]).toContain('Nobody is on the list');
+    expect(() => reviewPeople(parseArgs(['add', 'mason-test']))).toThrow('--id');
+    reviewPeople(parseArgs(['add', 'mason-test', '--id', '101', '--name', 'Mason']));
+    expect(listPeople()).toEqual([MASON]);
+    expect(() => reviewPeople(parseArgs(['add', 'other', '--id', '101']))).toThrow('already');
+    expect(() => reviewPeople(parseArgs(['add', 'other', '--id', '7', '--role', 'boss']))).toThrow('no role boss');
+    expect(() => reviewPeople(parseArgs(['remove', 'other']))).toThrow("isn't on the list");
+    reviewPeople(parseArgs(['remove', 'Mason-Test']));
+    expect(listPeople()).toEqual([]);
+  });
+
+  it("takes no answer while the list can't be read, and is no session's to run", async () => {
+    fs.writeFileSync(path.join(path.dirname(process.env.WST_REVIEW_SITE_FILE!), 'review_people.json'), '{"id": 1}');
+    expect((await reviewSite())[0]).toContain("can't be read, so no answer is taken");
+    process.env.WST_RUN = 'x';
+    await expect(reviewSite()).rejects.toThrow('a session never reaches the review site');
+    expect(() => reviewPeople(parseArgs([]))).toThrow('a session never');
+    expect(() => saveReviewSite(parseArgs(['https://x.example.com']))).toThrow('a session never');
+  });
+});

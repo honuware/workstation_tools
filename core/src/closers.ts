@@ -259,7 +259,7 @@ export const EFFECTS: Record<string, Effect> = {
     // Restacked before its build was finished (12/23, Helpdesk S): the build goes on, and the review reads it all after.
     if (changed === 'true' && resume !== 'build') {
       const wasSigned = asBool(item.props.signed_off);
-      return { ...to('review', 'restackChanged', { ...counted, signed_off: false, signed_off_by: '' }, `${item.name}'s code changed: back to review.`), also: ['Mason'], key: wasSigned && prop(item, 'signed_off_by') !== BY_RULE ? 'restackChanged' : null };
+      return { ...to('review', 'restackChanged', { ...counted, signed_off: false, signed_off_by: '', signed_off_as: '' }, `${item.name}'s code changed: back to review.`), also: ['Mason'], key: wasSigned && prop(item, 'signed_off_by') !== BY_RULE ? 'restackChanged' : null };
     }
     if (!resume) throw new Refusal(`${item.name} has no resume_stage to go back to.`);
     // It came from Mason and its code is the same: back to him, with his sign-off as it was.
