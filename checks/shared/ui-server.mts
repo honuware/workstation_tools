@@ -44,21 +44,25 @@ function slotIdle(folder: string): boolean {
 }
 
 /**
- * `npm ci` in an idle slot whose packages aren't its lock's: a slot is moved to another commit without installing
+ * Installs the lock's packages in an idle slot that has others: a slot is moved to another commit without installing
  * (12/24 and 12/25: the crawl stopped at `ng build`, @honuware/ui being one version behind). Never in a slot an item
- * works in: its own server runs from those packages.
+ * works in: its own server runs from those packages. `npm install --no-save` and not `npm ci`: it changes only what
+ * differs and leaves the lock as it is, while `npm ci` deletes every package first, and on 12/26 one file an old
+ * `ng serve` held open left the slot with half of them.
  */
-export function installIfBehind(uiFolder: string, install: (folder: string) => { status: number | null; output: string } = npmCi): boolean {
+export function installIfBehind(uiFolder: string, install: (folder: string) => { status: number | null; output: string } = npmInstall): boolean {
   const behind = packagesBehindLock(uiFolder);
   if (!behind.length || !slotIdle(uiFolder)) return false;
-  console.log(`npm ci: ${behind.length} package(s) aren't package-lock.json's (${behind.slice(0, 3).join(', ')}) ...`);
+  console.log(`npm install: ${behind.length} package(s) aren't package-lock.json's (${behind.slice(0, 3).join(', ')}) ...`);
   const result = install(uiFolder);
-  if (result.status !== 0) throw new Error(`npm ci failed (exit ${result.status}): ${result.output.split('\n').slice(-15).join('\n')}`);
+  if (result.status !== 0) throw new Error(`npm install failed (exit ${result.status}): ${result.output.split('\n').slice(-15).join('\n')}`);
+  const still = packagesBehindLock(uiFolder);
+  if (still.length) throw new Error(`npm install left ${still.length} package(s) that aren't package-lock.json's: ${still.slice(0, 3).join(', ')}`);
   return true;
 }
 
-function npmCi(folder: string): { status: number | null; output: string } {
-  const r = spawnSync('npm', ['ci', '--no-audit', '--no-fund'], { cwd: folder, encoding: 'utf8', shell: true, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+function npmInstall(folder: string): { status: number | null; output: string } {
+  const r = spawnSync('npm', ['install', '--no-save', '--no-audit', '--no-fund'], { cwd: folder, encoding: 'utf8', shell: true, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
   return { status: r.status, output: `${r.stdout}${r.stderr}` };
 }
 

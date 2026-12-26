@@ -103,7 +103,7 @@ function staleSlot(): { root: string; ui: string; git: (...args: string[]) => vo
   return { root, ui, git };
 }
 
-test("an idle slot whose packages aren't its lock's gets npm ci before the build, once", () => {
+test("an idle slot whose packages aren't its lock's gets them before the build, once", () => {
   const { root, ui, git } = staleSlot();
   try {
     assert.deepEqual(packagesBehindLock(ui), ['@honuware/ui']);
@@ -120,11 +120,12 @@ test("an idle slot whose packages aren't its lock's gets npm ci before the build
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('a slot an item works in keeps its packages, and a failed npm ci says so', () => {
+test('a slot an item works in keeps its packages, and an install that fails or falls short says so', () => {
   const { root, ui, git } = staleSlot();
   try {
     assert.equal(installIfBehind(ui, () => { throw new Error('installed under a working item'); }), false);
     git('checkout', '--detach');
-    assert.throws(() => installIfBehind(ui, () => ({ status: 1, output: 'ETIMEDOUT' })), /npm ci failed \(exit 1\): ETIMEDOUT/);
+    assert.throws(() => installIfBehind(ui, () => ({ status: 1, output: 'ETIMEDOUT' })), /npm install failed \(exit 1\): ETIMEDOUT/);
+    assert.throws(() => installIfBehind(ui, () => ({ status: 0, output: '' })), /left 1 package\(s\) that aren't package-lock\.json's: @honuware\/ui/);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
