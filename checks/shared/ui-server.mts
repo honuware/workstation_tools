@@ -5,7 +5,7 @@
 // scores the optimised bundle, and the crawl clicks what visitors get.
 import { spawnSync } from 'node:child_process';
 import { createGzip } from 'node:zlib';
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
 import type { Server } from 'node:http';
 import { extname, join, normalize } from 'node:path';
@@ -22,8 +22,49 @@ export function distFolder(uiFolder: string): string {
   return join(uiFolder, 'dist', 'ui', 'browser');
 }
 
-/** `ng build` (production) in the slot's ui folder; throws with the tail of its output when it fails. */
+interface LockedPackage { version?: string; optional?: boolean; devOptional?: boolean; peer?: boolean; link?: boolean }
+
+/**
+ * The packages package-lock.json names whose installed version (npm's own record, node_modules/.package-lock.json) is
+ * another or missing. An optional one may rightly be missing (another system's), but not be another version.
+ */
+export function packagesBehindLock(uiFolder: string): string[] {
+  const read = (file: string): Record<string, LockedPackage> => (existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as { packages?: Record<string, LockedPackage> }).packages ?? {} : {});
+  const locked = read(join(uiFolder, 'package-lock.json'));
+  const installed = read(join(uiFolder, 'node_modules', '.package-lock.json'));
+  return Object.entries(locked)
+    .filter(([name, p]) => name.startsWith('node_modules/') && !p.link && (installed[name] ? installed[name].version !== p.version : !p.optional && !p.devOptional && !p.peer))
+    .map(([name]) => name.slice('node_modules/'.length));
+}
+
+/** True when no item works in the slot: an idle slot stands on a commit, a working one on its item's branch. */
+function slotIdle(folder: string): boolean {
+  const head = spawnSync('git', ['symbolic-ref', '-q', 'HEAD'], { cwd: folder, encoding: 'utf8', windowsHide: true });
+  return head.status === 1;
+}
+
+/**
+ * `npm ci` in an idle slot whose packages aren't its lock's: a slot is moved to another commit without installing
+ * (12/24 and 12/25: the crawl stopped at `ng build`, @honuware/ui being one version behind). Never in a slot an item
+ * works in: its own server runs from those packages.
+ */
+export function installIfBehind(uiFolder: string, install: (folder: string) => { status: number | null; output: string } = npmCi): boolean {
+  const behind = packagesBehindLock(uiFolder);
+  if (!behind.length || !slotIdle(uiFolder)) return false;
+  console.log(`npm ci: ${behind.length} package(s) aren't package-lock.json's (${behind.slice(0, 3).join(', ')}) ...`);
+  const result = install(uiFolder);
+  if (result.status !== 0) throw new Error(`npm ci failed (exit ${result.status}): ${result.output.split('\n').slice(-15).join('\n')}`);
+  return true;
+}
+
+function npmCi(folder: string): { status: number | null; output: string } {
+  const r = spawnSync('npm', ['ci', '--no-audit', '--no-fund'], { cwd: folder, encoding: 'utf8', shell: true, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+  return { status: r.status, output: `${r.stdout}${r.stderr}` };
+}
+
+/** `ng build` (production) in the slot's ui folder, its packages brought up to its lock first; throws with the tail of its output when it fails. */
 export function buildUi(uiFolder: string): string {
+  installIfBehind(uiFolder);
   const result = spawnSync('npx', ['ng', 'build'], { cwd: uiFolder, encoding: 'utf8', shell: true, maxBuffer: 256 * 1024 * 1024 });
   if (result.status !== 0) throw new Error(`ng build failed (exit ${result.status}): ${(result.stdout + result.stderr).split('\n').slice(-15).join('\n')}`);
   if (!existsSync(join(distFolder(uiFolder), 'index.html'))) throw new Error(`ng build wrote no index.html in ${distFolder(uiFolder)}`);

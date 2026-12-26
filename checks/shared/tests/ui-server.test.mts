@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createServer, request as httpRequest } from 'node:http';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { isServerAddress, resolveInside, serveUi } from '../ui-server.mts';
+import { installIfBehind, isServerAddress, packagesBehindLock, resolveInside, serveUi } from '../ui-server.mts';
 import { listenLocal, LOWEST_PORT } from '../listen.mts';
 
 test('the server owns /api, the sitemap and robots; everything else is the app', () => {
@@ -87,4 +88,43 @@ test('text is gzip-compressed for a client that accepts it, images and non-accep
     assert.equal(head.status, 200);
     assert.equal(await head.text(), '');
   } finally { await ui.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+/** A slot whose lock moved to 0.11.0 while 0.10.0 is installed, as slot b's was on 12/24. */
+function staleSlot(): { root: string; ui: string; git: (...args: string[]) => void } {
+  const root = mkdtempSync(join(tmpdir(), 'ui-slot-'));
+  const ui = join(root, 'ui');
+  const git = (...args: string[]): void => { execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: root, stdio: 'ignore' }); };
+  mkdirSync(join(ui, 'node_modules'), { recursive: true });
+  writeFileSync(join(ui, 'package-lock.json'), JSON.stringify({ packages: { '': { version: '1.0.0' }, 'node_modules/@honuware/ui': { version: '0.11.0' }, 'node_modules/same': { version: '2.0.0' }, 'node_modules/other-system': { version: '1.0.0', optional: true } } }));
+  writeFileSync(join(ui, 'node_modules', '.package-lock.json'), JSON.stringify({ packages: { 'node_modules/@honuware/ui': { version: '0.10.0' }, 'node_modules/same': { version: '2.0.0' } } }));
+  git('init');
+  git('commit', '--allow-empty', '-m', 'one');
+  return { root, ui, git };
+}
+
+test("an idle slot whose packages aren't its lock's gets npm ci before the build, once", () => {
+  const { root, ui, git } = staleSlot();
+  try {
+    assert.deepEqual(packagesBehindLock(ui), ['@honuware/ui']);
+    git('checkout', '--detach');
+    let installs = 0;
+    const install = (folder: string): { status: number; output: string } => {
+      installs++;
+      writeFileSync(join(folder, 'node_modules', '.package-lock.json'), JSON.stringify({ packages: { 'node_modules/@honuware/ui': { version: '0.11.0' }, 'node_modules/same': { version: '2.0.0' } } }));
+      return { status: 0, output: '' };
+    };
+    assert.equal(installIfBehind(ui, install), true);
+    assert.equal(installIfBehind(ui, install), false);
+    assert.equal(installs, 1);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a slot an item works in keeps its packages, and a failed npm ci says so', () => {
+  const { root, ui, git } = staleSlot();
+  try {
+    assert.equal(installIfBehind(ui, () => { throw new Error('installed under a working item'); }), false);
+    git('checkout', '--detach');
+    assert.throws(() => installIfBehind(ui, () => ({ status: 1, output: 'ETIMEDOUT' })), /npm ci failed \(exit 1\): ETIMEDOUT/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
