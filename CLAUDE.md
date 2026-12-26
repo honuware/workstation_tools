@@ -51,6 +51,10 @@ plan is `Better using Claude for Agentic development.md` in
   `wst-server-*`, `wst-scheduler-*`, `wst-worker-*`) aren't heavy work to the queue (the list in
   `workflow\Workflow.md` § Build queue, read by `core\src\queue.ts`).
 
+- `site\` is the review website: its own small server, with no npm packages (a test holds it to that) and plain pages
+  without JavaScript. The kernel's half is `core\src\review-site.ts` and `review-page.ts`; both read
+  `site\src\protocol.ts`. Its tests are in `core\src`, where the gate runs them. The PC never trusts what the site says.
+
 ## Git
 
 - **In Mason's own checkout of this repo:** Claude commits; Mason pushes (or asks Claude to).

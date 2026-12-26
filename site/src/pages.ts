@@ -76,10 +76,10 @@ export class Pages {
   // -------------------------------------------------------------- an item's page
 
   /** One answer in words: what it was, who gave it, and what became of it. */
-  private answer(a: StoredAnswer, named = true): string {
-    const what = a.kind === 'sign-off' ? `Sign-off of ${short(a.commit)}` : a.kind === 'file' ? 'File what was noticed' : `Comment${a.step ? ` on ${a.step}` : ''}`;
+  private answer(a: StoredAnswer, on?: StoredItem): string {
+    const what = a.kind === 'sign-off' ? `Sign-off of ${short(a.commit)}` : a.kind === 'file' ? `File${on ? `: ${on.page.noticed.find((n) => n.key === a.text)?.title || 'what was noticed'}` : ' what was noticed'}` : `Comment${a.step ? ` on ${a.step}` : ''}`;
     const result = a.result === 'waiting' ? "Sent. The computer that does the work collects it within a minute or two of being on." : a.result === 'done' ? `Done. ${a.reason}` : `Refused: ${a.reason}`;
-    return `<strong>${esc(what)}</strong>${named ? ` <a href="/items/${a.item}">${esc(a.itemName)}</a>` : ''}${a.kind === 'comment' ? `<q>${esc(a.text)}</q>` : ''}<span class="${a.result}">${esc(result.trim())}</span><small>${esc(a.name)}, ${this.time(a.at)}</small>`;
+    return `<strong>${esc(what)}</strong>${on ? '' : ` <a href="/items/${a.item}">${esc(a.itemName)}</a>`}${a.kind === 'comment' ? `<q>${esc(a.text)}</q>` : ''}<span class="${a.result}">${esc(result.trim())}</span><small>${esc(a.name)}, ${this.time(a.at)}</small>`;
   }
 
   private step(step: Step, item: StoredItem, box: string): string {
@@ -146,7 +146,7 @@ export class Pages {
       // No boxes to put the words back in: they're shown, so they can be copied.
       again && !may.comment ? [...again.words].map(([step, text]) => `<p>${step ? `${esc(step)}: ` : ''}<q>${esc(text)}</q></p>`).join('') : '',
       state ? `<p class="note">${esc(state)}</p>` : '',
-      answers.length ? `<section class="sent" id="sent"><h2>What was sent</h2><ul>${answers.map((a) => `<li>${this.answer(a, false)}${resend(a)}</li>`).join('')}</ul></section>` : '',
+      answers.length ? `<section class="sent" id="sent"><h2>What was sent</h2><ul>${answers.map((a) => `<li>${this.answer(a, item)}${resend(a)}</li>`).join('')}</ul></section>` : '',
       p.warnings.map((w) => `<p class="alert">${rich(w)}</p>`).join(''),
       p.recording ? `<video controls playsinline preload="metadata" src="/media/${item.id}/${p.recording}"></video>` : '<p class="note">No recording.</p>',
       p.run ? `<p><small>${rich(p.run)}</small></p>` : '',
@@ -196,6 +196,7 @@ summary { padding: .7rem 0; min-height: 2.75rem; cursor: pointer; color: var(--a
 .noticed { list-style: none; padding: 0; } .tick { display: flex; gap: .75rem; align-items: flex-start; padding: .5rem 0; min-height: 2.75rem; } .tick input { flex: none; width: 1.5rem; height: 1.5rem; margin: 0; }
 button, .button { display: inline-block; min-height: 2.75rem; font: inherit; font-weight: 600; padding: .6rem 1.2rem; border-radius: 8px; border: 1px solid var(--act); background: var(--act); color: var(--on-act); text-decoration: none; cursor: pointer; }
 main > form > button { width: 100%; margin-top: 1rem; } .sign-off { margin-top: 1.5rem; } .sign-off button { width: 100%; }
+.sign-off summary { border: 1px solid var(--act); border-radius: 8px; padding: .6rem 1.2rem; font-weight: 600; text-align: center; list-style: none; } .sign-off summary::-webkit-details-marker { display: none; }
 button.quiet { background: none; color: var(--act); border-color: var(--line); font-weight: 400; }
 :focus-visible { outline: 3px solid var(--act); outline-offset: 2px; }
 `;
