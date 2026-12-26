@@ -3,7 +3,7 @@
 The tools for running several Claude Code sessions on one workstation without them getting in
 each other's way, and for letting work items run on their own: the kernel `wst`, the Markdown
 workflow it runs (`workflow\`), the build queue, the slots, and the checks. The plan they come
-from is `Better using Claude for Agentic development.md` in the Obsidian vault.
+from is `Better using Claude for Agentic development.md` in the Dev Pipeline Obsidian vault.
 
 Everything is TypeScript run by node 22 (`--experimental-strip-types`, no build step). The one
 PowerShell file left is `gate.ps1`, a one-line shim for `wst gate`.

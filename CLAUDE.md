@@ -3,7 +3,7 @@
 The tools for running several Claude Code sessions on this one workstation: the kernel (`wst`),
 the Markdown workflow it runs, the build queue, the slots, and the checks. See README.md. The
 plan is `Better using Claude for Agentic development.md` in
-`C:\Users\mason\Documents\Obsidian\Knotty Yoga\Claude\` (never `.claude/plans/`).
+`C:\Users\mason\Documents\Obsidian\Dev Pipeline\Claude\` (never `.claude/plans/`).
 
 - Everything is TypeScript run by node 22 with `--experimental-strip-types` (erasable types only,
   no build step): the kernel in `core\` (`.ts`, tested with vitest), the rest as `.mts`. Imports

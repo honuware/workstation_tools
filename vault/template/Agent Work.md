@@ -1,6 +1,6 @@
 # Agent Work
 
-The vault for the agentic flow (plan: *Better using Claude for Agentic development*, D11 and D16, in the Knotty Yoga vault's `Claude` folder).
+The vault for the agentic flow (plan: *Better using Claude for Agentic development*, D11 and D16, in the Dev Pipeline vault's `Claude` folder).
 
 - [[Work items]]: the master list, by project and priority.
 - `views/For you.base`: what's waiting for you, oldest first; `views/Queue.base`: what's running, what waits and why, and the machine (`Status.md`).

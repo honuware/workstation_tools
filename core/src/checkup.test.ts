@@ -7,7 +7,7 @@ import { batchesDir, queueDue } from './batch.ts';
 import { checkupFolder, checkupsTurn, MAX_PUT_BACKS, maybeCheckup, mergeCheckup, protectedFiles, protectedSections, putBack, recordCheckup, reportProblems, troubles } from './checkup.ts';
 import { getItem, prop, writeStatus } from './items.ts';
 import { parseArgs } from './kernel.ts';
-import { outboxPath } from './paths.ts';
+import { outboxPath, workflowDir } from './paths.ts';
 import { blockNotice, folderFor, tick } from './tick.ts';
 import { lastAttempt } from './state.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
@@ -335,6 +335,15 @@ describe('making a fix live', () => {
     maybeCheckup(later(2), { wait: true });
     expect(w.git(checkupFolder(), 'show', `${branch}:greeting.txt`)).toBe('half a fix');
     expect(fs.readFileSync(path.join(checkupFolder(), 'greeting.txt'), 'utf8').trim()).toBe('hello');
+  });
+});
+
+describe("the plans' vaults", () => {
+  it("can't be edited by a checkup, wherever the pipeline's own plans are", () => {
+    const deny: string[] = JSON.parse(fs.readFileSync(path.join(workflowDir(), 'settings', 'checkup.json'), 'utf8')).permissions.deny;
+    for (const vault of ['Knotty Yoga', 'Dev Pipeline']) {
+      for (const tool of ['Edit', 'Write']) expect(deny).toContain(`${tool}(//c/Users/mason/Documents/Obsidian/${vault}/**)`);
+    }
   });
 });
 
