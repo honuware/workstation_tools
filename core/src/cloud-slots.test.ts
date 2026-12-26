@@ -216,6 +216,17 @@ function cloudItem(name = 'Gated'): { shadow: string; run: string; clone: string
   return { shadow, run, clone: `${cloud.root}/wt/ky/f` };
 }
 
+describe("the priority of a slot's gates", () => {
+  it("is the item's own, and the first of all for a merge (12/26: a signed-off payment fix at 4 Low waited behind three builds)", () => {
+    const priorityAt = (name: string, stage: string): number => {
+      writeItemNote(w, name, { priority: '4 Low', status: 'active', stage, slot: 'a' });
+      return streamSettings(writeStreamJson(getItem(name), getRepo('app'), 'a')).priority;
+    };
+    expect(priorityAt('Building', 'build')).toBe(4);
+    expect(priorityAt('Merging', 'merge')).toBe(1);
+  });
+});
+
 describe('the note of an item that starts', () => {
   it("is in Active before its host gets it, so what the session writes there comes back after a tick (12/22: a hand-over written in Queued never did)", () => {
     const { shadow, run } = cloudItem('Queued one');

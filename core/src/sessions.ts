@@ -369,7 +369,9 @@ export function writeStreamJson(item: Item, repo: Repo, slot: string): string {
   }
   const repos: Record<string, string> = { ...(current.repos ?? {}), [repo.name]: place.folder };
   if (coDev) repos.server_components = slotPlace(getRepo('server_components'), slot).folder;
-  const priority = Number((prop(item, 'priority') || (() => {
+  // A merge's gates go first: it's signed off, and the repo's other merges wait for it (12/26: a payment fix at 4 Low
+  // merged behind three builds' gates).
+  const priority = prop(item, 'stage') === 'merge' ? 1 : Number((prop(item, 'priority') || (() => {
     try {
       return getProject(linkTarget(item.props.project)).priority;
     } catch {
