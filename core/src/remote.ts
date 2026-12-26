@@ -199,6 +199,7 @@ async function runGate(id: string): Promise<number> {
     const handle = q.enterQueue(spec.job, { stream: spec.stream, priority: spec.priority, log, ready: q.quietCheck({ minFreeGB: spec.minFreeGB, job: spec.job }) });
     try {
       q.waitQuiet({ minFreeGB: spec.minFreeGB, job: spec.job });
+      if (process.env.WST_QUEUE_QUIET !== '1') q.removeLeftContainer(spec.job, spec.stream);
       exitCode = q.runScript(fs.readFileSync(`${dir}/script`, 'utf8'), spec.lang, log, spec.minutes);
     } finally {
       q.exitQueue(handle);

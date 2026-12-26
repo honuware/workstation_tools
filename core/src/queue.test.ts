@@ -14,7 +14,7 @@ import { runCheck } from './checks.ts';
 import { getFinding, getRepo, prop } from './items.ts';
 import { recordFinding } from './tasks.ts';
 import { parseArgs } from './kernel.ts';
-import { effectivePriority, enterQueue, exitQueue, jobMinutes, mayJoin, normalizeGateArgs, queueOrder, refuseOtherWindowsGates, replaysGive, runningJobs } from './queue.ts';
+import { effectivePriority, enterQueue, exitQueue, isTwin, jobMinutes, mayJoin, normalizeGateArgs, queueOrder, refuseOtherWindowsGates, removeLeftContainer, replaysGive, runningJobs } from './queue.ts';
 import { busyReasons, ciJobs, heavyWork, inContainer, parseProcesses, processes, quietRules, usedGB } from './machine.ts';
 import { ownerAlive, selfStarted, setProperties, withLock } from './vault.ts';
 import type { Ticket } from './queue.ts';
@@ -79,6 +79,7 @@ function addGates(w: World): void {
     '| `app-win` | `app Windows` | |',
     '| `app-linux` | `app Linux` | |',
     '| `app-slow` | `app slow` | |',
+    '| `app-slow-too` | `app slow too` | |',
     '| `app-hang` | `app hang` | |',
     '| `ky-replay` | `app replay` | |',
     '',
@@ -97,6 +98,7 @@ function addGates(w: World): void {
     ...block('app-win', quick),
     ...block('app-linux', [...quick, 'echo {repo_folder}']),
     ...block('app-slow', slow),
+    ...block('app-slow-too', slow),
     ...block('app-hang', hang),
     ...block('ky-replay', replay),
     ...block('app-crawl', ['echo NIGHT passed: 0 findings']),
@@ -449,11 +451,37 @@ describe('two jobs at once (Mason, 12/19)', () => {
   }));
 });
 
+describe('the same gate of the same slot (12/26: docker refused the second one its container name)', () => {
+  it('waits for the first to end, and holds up nobody else', () => withEnv({ WST_QUEUE_LANES: '2', WORKSTATION_TOOLS_STATE: fs.mkdtempSync(path.join(os.tmpdir(), 'wst-twin-')) }, () => {
+    expect(isTwin({ job: 'cs-app-linux', stream: 'o' }, [{ job: 'cs-app-linux', stream: 'g' }])).toBe(false);
+    const first = enterQueue('cs-app-linux', { stream: 'o', ready: () => true });
+    expect(() => enterQueue('cs-app-linux', { stream: 'o', ready: () => true, maxWaitMinutes: 0.02 })).toThrow(/Gave up waiting/);
+    // A twin first in line, more urgent and there before it, doesn't keep another slot's gate from the free lane.
+    const waiting = path.join(process.env.WORKSTATION_TOOLS_STATE!, 'queue', 'waiting');
+    const twin = path.join(waiting, '20261226115316000-1.json');
+    fs.writeFileSync(twin, JSON.stringify({ job: 'cs-app-linux', stream: 'o', priority: 1, pid: process.pid, started: selfStarted(), since: '2026-12-26T19:53:16.000Z' }));
+    const other = enterQueue('cs-app-linux', { stream: 'g', priority: 4, ready: () => true, maxWaitMinutes: 0.05 });
+    expect(other.lane).toBe(2);
+    fs.rmSync(twin);
+    exitQueue(other);
+    exitQueue(first);
+    exitQueue(enterQueue('cs-app-linux', { stream: 'o', ready: () => true, maxWaitMinutes: 0.05 }));
+  }));
+
+  it('removes the container a stopped gate left, and no other', () => {
+    const removed: string[] = [];
+    const docker = { list: () => ['wq-cs-app-linux-o', 'wq-cs-app-linux-g', 'wst-server-o'], remove: (name: string) => void removed.push(name) };
+    expect(removeLeftContainer('cs-app-linux', 'o', docker)).toBe(true);
+    expect(removeLeftContainer('ky-linux', 'o', docker)).toBe(false);
+    expect(removed).toEqual(['wq-cs-app-linux-o']);
+  });
+});
+
 describe('wst gate', () => {
   it('runs two gates started at once side by side with two lanes, and one after the other with one', async () => {
     const both = makeWorld();
     addGates(both);
-    await withEnv({ WST_QUEUE_LANES: '2' }, () => Promise.all([wst(['gate', 'app-slow'], both.root), wst(['gate', 'app-slow', '-Priority', '2'], both.root)]));
+    await withEnv({ WST_QUEUE_LANES: '2' }, () => Promise.all([wst(['gate', 'app-slow'], both.root), wst(['gate', 'app-slow-too', '-Priority', '2'], both.root)]));
     expect(fs.readFileSync(path.join(both.root, 'order.txt'), 'utf8').split(/\r?\n/).map((l) => l.trim()).filter(Boolean)).toEqual(['start', 'start', 'end', 'end']);
     const w = makeWorld();
     addGates(w);

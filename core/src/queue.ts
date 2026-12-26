@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { budget } from './definitions.ts';
-import { fillScript, findStreamFile, gateForCloud, loadGates, nightFolder, resolveGates, settingsOnHost, streamSettings } from './gatedefs.ts';
+import { containerName, fillScript, findStreamFile, gateForCloud, loadGates, nightFolder, resolveGates, settingsOnHost, streamSettings } from './gatedefs.ts';
 import type { Catalog, GateDef, StreamSettings } from './gatedefs.ts';
 import { formatGateResult, readGateLog } from './gatelog.ts';
 import { latestPerGate, readGateRows, sameCode } from './gates.ts';
@@ -93,6 +93,15 @@ export const isWindowsJob = (job: string): boolean => /-win$/.test(job);
 /** Whether a job may run beside these: neither it nor any of them is a Windows job. */
 export const mayJoin = (job: string, others: Pick<Ticket, 'job'>[]): boolean => !others.length || (!isWindowsJob(job) && !others.some((o) => isWindowsJob(o.job)));
 
+/**
+ * Whether a job is one of these already: the same gate of the same stream. Both would name their container the same,
+ * and docker refuses the second (26 gates failed so from 12/23 to 12/26), so it waits for the first to end.
+ */
+export const isTwin = (t: Pick<Ticket, 'job' | 'stream'>, running: Pick<Ticket, 'job' | 'stream'>[]): boolean => running.some((r) => r.job === t.job && r.stream === t.stream);
+
+/** The ticket whose turn is next: the first in line that isn't waiting for its own twin, which holds up nobody else. */
+const nextTicket = (order: Ticket[], running: Ticket[]): Ticket | undefined => order.find((t) => !isTwin(t, running));
+
 export interface QueueHandle { running: string; job: string; lane: number }
 
 /** `ready`: asked once the job is first in line; until it answers true, the job waits there without taking the queue. */
@@ -121,7 +130,7 @@ export function enterQueue(job: string, o: EnterOptions = {}): QueueHandle {
       for (let n = 1; n <= quietRules().lanes && !lane; n++) if (!(fs.existsSync(laneFile(n)) && readTicket(laneFile(n)))) lane = n;
       if (lane && !mayJoin(job, runningJobs())) lane = 0;
       running = lane ? laneFile(lane) : '';
-      if (lane && order[0]?.file === name && (o.ready?.() ?? true)) {
+      if (lane && nextTicket(order, runningJobs())?.file === name && (o.ready?.() ?? true)) {
         let got = false;
         try {
           fs.writeFileSync(running, JSON.stringify({ ...record, since: new Date().toISOString() }), { flag: 'wx' });
@@ -141,8 +150,8 @@ export function enterQueue(job: string, o: EnterOptions = {}): QueueHandle {
         }
         if (got) {
           // A higher-priority job may have arrived meanwhile: it goes first.
-          const again = waitingTickets();
-          if (!again.length || again[0].file === name) break;
+          const again = nextTicket(waitingTickets(), runningJobs().filter((r) => r.file !== path.basename(running)));
+          if (!again || again.file === name) break;
           fs.rmSync(running, { force: true });
         }
       }
@@ -281,6 +290,18 @@ export function runCloudJob(host: Host, job: string, script: string, o: { stream
   return { exitCode: r.exitCode, log, started, ended: new Date(), hostLost: r.hostLost };
 }
 
+/**
+ * Removes the container a stopped gate left: killing a gate's process leaves its container running, and the next run
+ * of that gate in that slot failed on its name (12/26). Only once this job holds the queue: a twin still running
+ * would have kept it waiting, so nobody reads the result of what is removed.
+ */
+export function removeLeftContainer(job: string, stream = 'master', docker = { list: dockerContainers, remove: (name: string): void => void spawnSync('docker', ['rm', '-f', name], { stdio: 'ignore', windowsHide: true, timeout: 60_000 }) }): boolean {
+  const name = containerName(job, stream);
+  if (!docker.list().includes(name)) return false;
+  docker.remove(name);
+  return true;
+}
+
 export function runQueuedJob(job: string, script: string, lang: 'bat' | 'sh', o: EnterOptions & { minFreeGB?: number; noWait?: boolean } = {}): JobRun {
   const log = jobLog(job, o.stream);
   // It waits for a quiet machine first in line, not holding the queue: on 12/19 a Someday crawl took the queue,
@@ -288,6 +309,7 @@ export function runQueuedJob(job: string, script: string, lang: 'bat' | 'sh', o:
   const handle = enterQueue(job, { ...o, log, ready: quietCheck({ minFreeGB: o.minFreeGB, noWait: o.noWait, say: o.say, job }) });
   try {
     waitQuiet({ minFreeGB: o.minFreeGB, noWait: o.noWait, say: o.say, job });
+    if (process.env.WST_QUEUE_QUIET !== '1') removeLeftContainer(job, o.stream);
     const started = new Date();
     fs.writeFileSync(log, '');
     const exitCode = runScript(script, lang, log, jobMinutes(job));
