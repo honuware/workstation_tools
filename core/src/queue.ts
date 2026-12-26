@@ -87,6 +87,9 @@ export function runningJob(): Ticket | null {
   return runningJobs()[0] ?? null;
 }
 
+/** Whether a job sent now would find a lane: fewer jobs run and wait here than there are lanes. */
+export const hasRoom = (): boolean => runningJobs().length + waitingTickets().length < quietRules().lanes;
+
 /** A Windows job (`*-win`) runs alone: it compiles on this machine itself, not in Docker's memory. */
 export const isWindowsJob = (job: string): boolean => /-win$/.test(job);
 

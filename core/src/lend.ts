@@ -17,6 +17,7 @@ import { hostProblems, loadHosts, notStartedLately, reachable, underCap } from '
 import type { Host } from './hosts.ts';
 import { SLOT_LETTERS } from './items.ts';
 import { worktreeRoot } from './paths.ts';
+import { remoteRoom } from './remote.ts';
 import { pushTools, sendTree } from './sync.ts';
 
 /** The repos a gate's containers mount: its own, and with co-dev the library's working tree. */
@@ -70,14 +71,30 @@ export function commitOfTree(folder: string): string {
   }
 }
 
+/** Whether the host answers and a gate sent now would start at once; no when it can't say. */
+function roomOn(host: Host): boolean {
+  try {
+    if (!reachable(host)) return false;
+    pushTools(host);
+    return remoteRoom(host);
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Puts the gate's repos on the first host that answers, and says which; undefined when none can take it, or the gate
- * has only a bat script: it runs here, as before a host note named its repo.
+ * Puts the gate's repos on a host that answers, and says which: the slot's own, unless its lanes are full and another
+ * has one free (12/26: slots a and c waited up to 40 minutes on cloud-2, behind three video builds of its own, while
+ * cloud-1 ran b's and d's gates at once). With no room anywhere it's the slot's own. Undefined when none can take it,
+ * or the gate has only a bat script: it runs here, as before a host note named its repo.
  */
 export function borrowHost(gate: GateDef, s: StreamSettings, say: (line: string) => void = () => undefined): Host | undefined {
   if (!mayBorrow(gate, s) || !runsInCloud(gate)) return undefined;
   const repos = reposOf(gate, s);
-  for (const host of lenders(s.name, repos)) {
+  const own = lenders(s.name, repos);
+  const roomy = own.length > 1 ? own.find(roomOn) : undefined;
+  if (roomy && roomy !== own[0]) say(`${own[0].name} has no room now: ${s.name}'s gate goes to ${roomy.name}.`);
+  for (const host of roomy ? [roomy, ...own.filter((h) => h !== roomy)] : own) {
     try {
       if (!reachable(host)) continue;   // stopped, say: a gate alone doesn't start one
       pushTools(host);

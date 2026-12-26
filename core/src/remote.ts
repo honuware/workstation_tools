@@ -6,6 +6,7 @@
 //   node core/src/remote.ts follow <id> [--from <bytes>]   the gate's log from that byte on, until it ends
 //   node core/src/remote.ts bundle        stdin: {roots, have, skip, slot}; a JSON line, then a tar of what's new
 //   node core/src/remote.ts status <folder>   node core/src/remote.ts ports <port>...   node core/src/remote.ts hours [--since <date>]
+//   node core/src/remote.ts room          whether a gate sent now would start at once
 // Every path here is the host's own, with `/`. Nothing here writes the Claude token anywhere: it lives only in
 // claude's environment. Below the host's side is this machine's: the calls the kernel makes to it.
 import { createHash, randomBytes } from 'node:crypto';
@@ -439,8 +440,13 @@ export async function remoteMain(argv: string[]): Promise<number> {
     case 'status': process.stdout.write(JSON.stringify(slotStatus(a._[0])) + '\n'); return 0;
     case 'ports': process.stdout.write(JSON.stringify({ listening: await listening(a._.map(Number).filter(Boolean)) }) + '\n'); return 0;
     case 'hours': return hours(a);
+    case 'room': {
+      const q = await import('./queue.ts');
+      process.stdout.write(JSON.stringify({ room: q.hasRoom() }) + '\n');
+      return 0;
+    }
     default:
-      say(`not a remote.ts command: ${command ?? ''}. They are session, gate, follow, bundle, put, has, get, status, ports, hours.`);
+      say(`not a remote.ts command: ${command ?? ''}. They are session, gate, follow, bundle, put, has, get, status, ports, hours, room.`);
       return 2;
   }
 }
@@ -492,6 +498,9 @@ export function remoteGet(host: Host, paths: string[]): Map<string, string | nul
 
 /** Which ports listen on the host (the slot-idle and listening checks). */
 export const remotePorts = (host: Host, ports: number[]): number[] => remoteJson<{ listening: number[] }>(host, 'ports', ports.map(String), { timeoutMs: 60_000 }).listening;
+
+/** Whether the host's queue has a lane free and nobody waiting for it (lend.ts). */
+export const remoteRoom = (host: Host): boolean => remoteJson<{ room: boolean }>(host, 'room', [], { timeoutMs: 60_000 }).room;
 
 /**
  * Asks the host its boot hours (every boot: the hosts were made for the cap), keeps them in the kernel's state,

@@ -395,6 +395,28 @@ describe("a host lends its CPUs to this machine's slots (12/22)", () => {
     }
   }, 60_000);
 
+  it("goes to a host with room when its own host's lanes are full, and to its own when none has any (12/26: 40 minutes behind three builds, with the other host free)", () => {
+    const { slot } = start();
+    const second = makeCloud(w, { name: 'cloud-2', letter: 'g' });
+    w.git(w.repo, 'clone', '-q', w.repo, `${second.root}/wt/ky/g`);
+    const fill = (root: string): void => {
+      const dir = `${root}/wst-state/queue`;
+      fs.mkdirSync(dir, { recursive: true });
+      for (const lane of ['running.json', 'running-2.json']) fs.writeFileSync(`${dir}/${lane}`, JSON.stringify({ job: 'cs-app-linux', stream: 'g', priority: 2, pid: process.pid, since: new Date().toISOString() }));
+    };
+    const settings = { ...streamSettings(null), name: 'a', repo: 'app', repos: { app: slot } };
+    const gate = loadGates().gates.get('app-linux')!;
+    const said: string[] = [];
+    const chosen = (): string | undefined => borrowHost(gate, settings, (l) => said.push(l))?.name;
+    expect(chosen()).toBe('cloud-1');
+    expect(said).toEqual([]);
+    fill(cloud.root);
+    expect(chosen()).toBe('cloud-2');
+    expect(said).toEqual(["cloud-1 has no room now: a's gate goes to cloud-2."]);
+    fill(second.root);
+    expect(chosen()).toBe('cloud-1');
+  }, 60_000);
+
   it('only for a slot\'s own Linux gates, each letter from another host, and never past the cap', () => {
     const settings = { ...streamSettings(null), name: 'a', repos: { app: path.join(w.wt, 'ky', 'a') } };
     const gate = { name: 'app-linux', repo: 'app', night: null };
