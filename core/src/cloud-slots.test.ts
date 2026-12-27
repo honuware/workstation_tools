@@ -76,6 +76,16 @@ describe('choosing a cloud slot (design 4.3.1)', () => {
     expect(freeSlotsFor(getItem('Signed off'), listItems())).toEqual(['c']);
   });
 
+  it("doesn't keep one while every host is off, as nothing can use a cloud slot instead (12/27: it stood empty while 20 items waited)", () => {
+    const repo = path.join(w.vault, 'Repos', 'app.md');
+    fs.writeFileSync(repo, fs.readFileSync(repo, 'utf8').replace(/^slots:.*$/m, 'slots: 3'));
+    hostProps({ use: 'off' });
+    busy('Busy A', 'a');
+    busy('Busy B', 'b');
+    writeItemNote(w, 'Next', {});
+    expect(dispatch('Next').join('\n')).toMatch(/in slot c /);
+  });
+
   it("fills a host's second slot once its first is taken, whatever its letter (12/22: state.md stopped at m, and nothing could start in o)", () => {
     hostProps({ slots: 'app=f t' });
     busy('Busy A', 'a');
