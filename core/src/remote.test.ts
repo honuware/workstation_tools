@@ -172,11 +172,13 @@ function waitFor(file: string, ms = 60_000): void {
 describe('gates on the host', () => {
   it('run through the host queue and come back here: the log, the exit code and where the log is there', () => {
     const log = path.join(w.state, 'queue', 'logs', 'toy.log');
-    const r = runRemoteGate(cloud.host(), { job: 'toy-linux', script: script(2, 3), lang, stream: 'k', priority: 2, minutes: 5, log });
+    const r = runRemoteGate(cloud.host(), { job: 'toy-linux', script: script(2, 3), lang, stream: 'k', priority: 2, asked: '2026-12-26T22:47:18.000Z', minutes: 5, log });
     expect(r).toMatchObject({ exitCode: 3, hostLost: false });
     expect(r.remoteLog.startsWith(`${cloud.root}/wst-state/remote-gates/`)).toBe(true);
     expect(fs.readFileSync(log, 'utf8')).toMatch(/line 1\r?\nline 2/);
     expect(fs.readFileSync(log)).toEqual(fs.readFileSync(r.remoteLog));
+    // The host's queue is told when the call began, so its later gates keep its place there too.
+    expect(JSON.parse(fs.readFileSync(path.join(path.dirname(r.remoteLog), 'job.json'), 'utf8'))).toMatchObject({ priority: 2, asked: '2026-12-26T22:47:18.000Z' });
   });
 
   it('run detached, so the call that starts one returns at once, and follow resumes from any byte', () => {

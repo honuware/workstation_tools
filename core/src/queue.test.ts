@@ -140,6 +140,13 @@ describe('the order jobs run in', () => {
     expect(order.map((t) => t.file)).toEqual(['old-low', 'also-urgent-earlier', 'late-urgent', 'normal']);
   });
 
+  it("counts a call's later gates from when the call began, but never past a higher priority, and they rise by their own wait", () => {
+    const at = new Date('2026-12-26T16:05:00');
+    const later = { ...ticket('call-later-gate', 2, '2026-12-26T16:02:00'), asked: '2026-12-26T12:47:00' };
+    const order = queueOrder([ticket('came-meanwhile', 2, '2026-12-26T15:36:00'), later, ticket('urgent', 1, '2026-12-26T16:04:00')], at);
+    expect(order.map((t) => t.file)).toEqual(['urgent', 'call-later-gate', 'came-meanwhile']);
+  });
+
   it("takes gate.ps1's parameters as wst flags", () => {
     expect(normalizeGateArgs(['ky-item', '-Stream', 'x', '-Priority', '2', '-NoWait', '-MinFreeGB', '6'])).toEqual(['ky-item', '--stream', 'x', '--priority', '2', '--no-wait=true', '--min-free-gb', '6']);
     // PowerShell's own ways: any case, the colon form, and a switch before the gates.
@@ -478,6 +485,19 @@ describe('the same gate of the same slot (12/26: docker refused the second one i
 });
 
 describe('wst gate', () => {
+  it("runs a call's second gate before a call that came while its first ran (12/26: each waited its turn again)", async () => {
+    const w = makeWorld();
+    addGates(w);
+    await withEnv({ WST_QUEUE_LANES: '1' }, async () => {
+      const first = wst(['gate', 'app-slow', 'app-linux'], w.root);
+      const began = path.join(w.root, 'order.txt');
+      for (let i = 0; i < 300 && !fs.existsSync(began); i++) await new Promise((r) => setTimeout(r, 50));
+      await Promise.all([first, wst(['gate', 'app-slow-too'], w.root)]);
+    });
+    const results = fs.readFileSync(path.join(w.state, 'queue', 'results.log'), 'utf8').trim().split(/\r?\n/);
+    expect(results.map((r) => r.split('\t')[2])).toEqual(['app-slow', 'app-linux', 'app-slow-too']);
+  }, 60_000);
+
   it('runs two gates started at once side by side with two lanes, and one after the other with one', async () => {
     const both = makeWorld();
     addGates(both);

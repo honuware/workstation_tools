@@ -34,7 +34,7 @@ const PRIORITY_NAMES = ['', 'Urgent', 'High', 'Normal', 'Low', 'Someday'];
 export const priorityName = (p: number): string => (p >= 1 && p <= 5 ? `${p} ${PRIORITY_NAMES[p]}` : String(p));
 const AGING_HOURS = 2;
 
-export interface Ticket { job: string; stream: string; priority: number; pid: number; since: string; log?: string; file: string }
+export interface Ticket { job: string; stream: string; priority: number; pid: number; since: string; asked?: string; log?: string; file: string }
 
 /** A job's priority after waiting: one level higher for every 2 hours, never above 1. */
 export function effectivePriority(priority: number, since: string, at: Date = now()): number {
@@ -42,10 +42,16 @@ export function effectivePriority(priority: number, since: string, at: Date = no
   return Math.max(1, priority - levels);
 }
 
-/** The order waiting tickets run in: effective priority, then arrival, then ticket file name. */
+const arrived = (t: Ticket): number => new Date(t.asked || t.since).getTime() || new Date(t.since).getTime();
+
+/**
+ * The order waiting tickets run in: effective priority, then arrival, then ticket file name. A gate arrived when its
+ * `wst gate` call did (`asked`), so a call's later gates keep its place: on 12/26 each went to the back again, and
+ * the video builds waited up to 30 minutes for a half-minute gate after their long one.
+ */
 export function queueOrder(tickets: Ticket[], at: Date = now()): Ticket[] {
   return [...tickets].sort((a, b) => effectivePriority(a.priority, a.since, at) - effectivePriority(b.priority, b.since, at)
-    || new Date(a.since).getTime() - new Date(b.since).getTime() || a.file.localeCompare(b.file));
+    || arrived(a) - arrived(b) || new Date(a.since).getTime() - new Date(b.since).getTime() || a.file.localeCompare(b.file));
 }
 
 function readTicket(file: string): Ticket | null {
@@ -107,8 +113,8 @@ const nextTicket = (order: Ticket[], running: Ticket[]): Ticket | undefined => o
 
 export interface QueueHandle { running: string; job: string; lane: number }
 
-/** `ready`: asked once the job is first in line; until it answers true, the job waits there without taking the queue. */
-export interface EnterOptions { stream?: string; priority?: number; log?: string; maxWaitMinutes?: number; say?: (line: string) => void; ready?: () => boolean }
+/** `asked`: when the call this job belongs to began, if before now. `ready`: asked once the job is first in line; until it answers true, the job waits there without taking the queue. */
+export interface EnterOptions { stream?: string; priority?: number; asked?: string; log?: string; maxWaitMinutes?: number; say?: (line: string) => void; ready?: () => boolean }
 
 /** Waits for the job's turn and takes the queue. Release with exitQueue (a crash releases it by dying). */
 export function enterQueue(job: string, o: EnterOptions = {}): QueueHandle {
@@ -118,7 +124,7 @@ export function enterQueue(job: string, o: EnterOptions = {}): QueueHandle {
   const since = new Date();
   const name = `${localStamp(since).replace(/[-:T]/g, '')}${String(since.getMilliseconds()).padStart(3, '0')}-${process.pid}.json`;
   const ticket = path.join(dir, name);
-  const record = { job, stream: o.stream ?? 'master', priority: o.priority ?? 3, pid: process.pid, started: selfStarted(), since: since.toISOString(), log: o.log ?? '' };
+  const record = { job, stream: o.stream ?? 'master', priority: o.priority ?? 3, pid: process.pid, started: selfStarted(), since: since.toISOString(), ...(o.asked ? { asked: o.asked } : {}), log: o.log ?? '' };
   fs.writeFileSync(`${ticket}.partial`, JSON.stringify(record));
   fs.renameSync(`${ticket}.partial`, ticket);
   const deadline = Date.now() + (o.maxWaitMinutes ?? 600) * 60_000;
@@ -284,12 +290,12 @@ function jobLog(job: string, stream = 'master'): string {
  * A cloud slot's job (the cloud design 4.7): the filled sh script runs through the host's own queue and Docker, and
  * its log is followed into this machine's log; no lane here, and no wait for this machine to be quiet.
  */
-export function runCloudJob(host: Host, job: string, script: string, o: { stream?: string; priority?: number; minFreeGB?: number; say?: (l: string) => void } = {}): JobRun & { hostLost: boolean } {
+export function runCloudJob(host: Host, job: string, script: string, o: { stream?: string; priority?: number; asked?: string; minFreeGB?: number; say?: (l: string) => void } = {}): JobRun & { hostLost: boolean } {
   const log = jobLog(job, o.stream);
   const started = new Date();
   // WST_HOST_LOST_AFTER_MS: the tests' shorter wait before a host that doesn't answer is lost (10 minutes).
   const lostAfterMs = Number(process.env.WST_HOST_LOST_AFTER_MS) || undefined;
-  const r = runRemoteGate(host, { job, script, lang: 'sh', stream: o.stream, priority: o.priority, minutes: jobMinutes(job), minFreeGB: o.minFreeGB, log, say: o.say, lostAfterMs, retryMs: lostAfterMs ? 200 : undefined });
+  const r = runRemoteGate(host, { job, script, lang: 'sh', stream: o.stream, priority: o.priority, asked: o.asked, minutes: jobMinutes(job), minFreeGB: o.minFreeGB, log, say: o.say, lostAfterMs, retryMs: lostAfterMs ? 200 : undefined });
   return { exitCode: r.exitCode, log, started, ended: new Date(), hostLost: r.hostLost };
 }
 
@@ -387,6 +393,7 @@ export function refuseOtherWindowsGates(catalog: Catalog, gates: string[], itemN
 
 export function runGates(names: string[], o: { stream?: string; filter?: string; priority?: number; noWait?: boolean; minFreeGB?: number; again?: boolean; onRun?: () => void; print?: (l: string) => void } = {}): GateResultLine[] {
   const print = o.print ?? ((l: string) => process.stdout.write(l + '\n'));
+  const asked = new Date().toISOString();   // every gate of this call keeps its place in the queue
   const catalog = loadGates();
   const gates = resolveGates(catalog, names);
   refuseOtherWindowsGates(catalog, gates);
@@ -436,11 +443,11 @@ export function runGates(names: string[], o: { stream?: string; filter?: string;
     const running = !host && process.platform === 'win32' && gate.lang === 'bat' && gate.script.includes(':programs') ? runningFromBuild(catalog, gate, settings) : [];
     print(`[${displayTime().split(' ').slice(1).join(' ')}] ${gate.label} for ${settings.name}: queued${on ? ` on ${on.name}` : ''}, priority ${priorityName(priority)}`);
     const limit = jobMinutes(name);
-    const inCloud = on ? runCloudJob(on, name, script(on), { stream: settings.name, priority, minFreeGB: o.minFreeGB, say: (l) => print(l) }) : undefined;
+    const inCloud = on ? runCloudJob(on, name, script(on), { stream: settings.name, priority, asked, minFreeGB: o.minFreeGB, say: (l) => print(l) }) : undefined;
     if (lender && inCloud?.hostLost) print(`${lender.name} stopped answering during the gate: it runs on this machine instead.`);
     const run = inCloud && !(lender && inCloud.hostLost)
       ? inCloud
-      : runQueuedJob(name, script(undefined), gate.lang, { stream: settings.name, priority, noWait: o.noWait, minFreeGB: o.minFreeGB, say: (l) => print(l) });
+      : runQueuedJob(name, script(undefined), gate.lang, { stream: settings.name, priority, asked, noWait: o.noWait, minFreeGB: o.minFreeGB, say: (l) => print(l) });
     if ('hostLost' in run && run.hostLost) {
       // Not a result: nothing in results.log, and the run is given back to the stage.
       refundGateRun();

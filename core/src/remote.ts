@@ -1,7 +1,7 @@
 // What runs on a cloud slot host (the cloud design §4.4, §4.5, §4.7, §4.9), called over ssh from the kernel:
 //   node core/src/remote.ts session --run <run> --cwd <slot> [--npm-ci <folder>] [--image <name>=<Dockerfile>] -- <claude args>
 //       stdin: one JSON line {token, forwardPort, forwardKey, env}, then the prompt. Runs claude in the slot.
-//   node core/src/remote.ts gate <job> [--lang sh] [--stream s] [--priority n] [--minutes m] [--min-free-gb g]
+//   node core/src/remote.ts gate <job> [--lang sh] [--stream s] [--priority n] [--asked t] [--minutes m] [--min-free-gb g]
 //       stdin: the filled gate script. Starts it through this host's own queue, detached; prints {id, log}.
 //   node core/src/remote.ts follow <id> [--from <bytes>]   the gate's log from that byte on, until it ends
 //   node core/src/remote.ts bundle        stdin: {roots, have, skip, slot}; a JSON line, then a tar of what's new
@@ -162,7 +162,7 @@ const list = (a: Args, key: string): string[] => {
 
 const gateDir = (id: string): string => `${state()}/remote-gates/${id}`;
 
-interface GateJob { job: string; lang: 'sh' | 'bat'; stream: string; priority: number; minutes: number; minFreeGB?: number }
+interface GateJob { job: string; lang: 'sh' | 'bat'; stream: string; priority: number; asked?: string; minutes: number; minFreeGB?: number }
 
 /** Starts a gate: its script on stdin. The worker runs detached, so a dropped connection leaves it running. */
 function gate(a: Args): number {
@@ -176,6 +176,7 @@ function gate(a: Args): number {
   fs.mkdirSync(dir, { recursive: true });
   const spec: GateJob = {
     job, lang: a.lang === 'bat' ? 'bat' : 'sh', stream: String(a.stream ?? 'master'), priority: Number(a.priority ?? 3) || 3, minutes: Number(a.minutes ?? 120) || 120,
+    ...(a.asked ? { asked: String(a.asked) } : {}),
     ...(a['min-free-gb'] ? { minFreeGB: Number(a['min-free-gb']) } : {}),
   };
   fs.writeFileSync(`${dir}/script`, readStdin());
@@ -197,7 +198,7 @@ async function runGate(id: string): Promise<number> {
   const started = new Date();
   let exitCode = 1;
   try {
-    const handle = q.enterQueue(spec.job, { stream: spec.stream, priority: spec.priority, log, ready: q.quietCheck({ minFreeGB: spec.minFreeGB, job: spec.job }) });
+    const handle = q.enterQueue(spec.job, { stream: spec.stream, priority: spec.priority, asked: spec.asked, log, ready: q.quietCheck({ minFreeGB: spec.minFreeGB, job: spec.job }) });
     try {
       q.waitQuiet({ minFreeGB: spec.minFreeGB, job: spec.job });
       if (process.env.WST_QUEUE_QUIET !== '1') q.removeLeftContainer(spec.job, spec.stream);
@@ -529,11 +530,11 @@ export interface RemoteGateRun { exitCode: number; hostLost: boolean; remoteLog:
  * is followed again from the bytes already here; a host that stays unreachable for `lostAfterMs` (10 minutes)
  * or one whose gate ended with no exit code (it was shut down), is lost (`hostLost`), which the kernel doesn't count against the stage's gate runs.
  */
-export function runRemoteGate(host: Host, o: { job: string; script: string; lang?: 'sh' | 'bat'; stream?: string; priority?: number; minutes?: number; minFreeGB?: number; log: string; lostAfterMs?: number; retryMs?: number; say?: (line: string) => void }): RemoteGateRun {
+export function runRemoteGate(host: Host, o: { job: string; script: string; lang?: 'sh' | 'bat'; stream?: string; priority?: number; asked?: string; minutes?: number; minFreeGB?: number; log: string; lostAfterMs?: number; retryMs?: number; say?: (line: string) => void }): RemoteGateRun {
   fs.mkdirSync(path.dirname(o.log), { recursive: true });
   fs.writeFileSync(o.log, '');
   const minutes = o.minutes ?? 120;
-  const startArgs = [o.job, '--lang', o.lang ?? 'sh', '--stream', o.stream ?? 'master', '--priority', String(o.priority ?? 3), '--minutes', String(minutes), ...(o.minFreeGB ? ['--min-free-gb', String(o.minFreeGB)] : [])];
+  const startArgs = [o.job, '--lang', o.lang ?? 'sh', '--stream', o.stream ?? 'master', '--priority', String(o.priority ?? 3), '--minutes', String(minutes), ...(o.asked ? ['--asked', o.asked] : []), ...(o.minFreeGB ? ['--min-free-gb', String(o.minFreeGB)] : [])];
   const lostAfter = o.lostAfterMs ?? 10 * 60_000;
   let started: { id: string; log: string } | null = null;
   let unreachableSince = 0;
