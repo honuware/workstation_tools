@@ -389,6 +389,22 @@ export function checkTurn(item: Item, repo: Repo, items: Item[], cloud: string[]
   if (started.length >= Math.max(repo.slots, 1) + cloud.length) throw new Refusal(`${item.name} waits its turn: ${started.map((i) => i.name).join(' and ')} started first and finish first.`);
 }
 
+/**
+ * The item this dispatcher run tried earlier and refused for want of a slot, when that item could take this one now:
+ * it goes first. An item's slot comes free a while after its last stage's end wakes the dispatcher, partway down the
+ * line, and went to whatever was tried next: on 12/27 two small fixes started that way before bugs of a higher
+ * priority. Said once for each item in a run, so one refused again for a reason of its own never keeps a slot empty.
+ */
+function triedBefore(slot: string, item: Item, items: Item[]): string {
+  const file = path.join(process.env.WST_RUN ?? '', 'wst.jsonl');
+  if (!process.env.WST_RUN || !fs.existsSync(file)) return '';
+  const calls: { command?: string; out?: unknown }[] = readText(file).trim().split(/\r?\n/).map((l) => { try { return JSON.parse(l); } catch { return {}; } });
+  const said = calls.filter((c) => c.command === 'dispatchAgent').map((c) => [c.out ?? ''].flat().join(' '));
+  const first = items.find((i) => i.name !== item.name && !FINISHED.has(prop(i, 'status')) && prop(i, 'stage_state') !== 'running'
+    && said.some((o) => o.includes(`No free slot for ${i.name}: `)) && !said.some((o) => o.includes(`came free after ${i.name} was tried`)) && freeSlotsFor(i, items).includes(slot));
+  return first?.name ?? '';
+}
+
 /** The stage's starting copies (D17: the section and plan-doc checks compare against them). */
 function snapshot(run: string, item: Item, stage: string, head: string, mainTip: string): void {
   fs.copyFileSync(item.path, path.join(run, 'start-note.md'));
@@ -826,6 +842,8 @@ export function dispatchAgent(args: Args): string[] {
       const coDev = !!library || !!prop(item, 'honuware_branch') || !!flag(args, 'honuware-branch');
       slot = chooseSlot(item, repo, flag(args, 'slot'), items, plan.stage, coDev);
       if (plan.stage !== 'merge' || slot !== mergeSlot(repo)) checkTurn(item, repo, items, hostForSlot(repo.name, slot) ? cloudLetters(repo) : []);
+      const before = plan.stage === 'merge' || holds(item).includes(`slot:${slot}`) ? '' : triedBefore(slot, item, items);
+      if (before) throw new Refusal(`${item.name} waits its turn: slot ${slot} came free after ${before} was tried. Try ${before} again now, then go on down the line from there, this one too.`);
       claims = [...claims, `slot:${slot}`, ...hot];
     }
     values.slot = slot;

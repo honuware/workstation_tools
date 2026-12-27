@@ -64,7 +64,7 @@ Pass the base with `--base <branch>`; the kernel records the commit. *(check: ke
 **dispatcher.R7 Filling the slots** (D14):
 - stages that need no slot (`ci`, `compare`, `choose`) start whenever they're due;
 - the free slots are those no running stage holds; go down the ordered candidates with `wst dispatchAgent <item> --stage <stage> [--slot <s>]`. An item already holding a slot continues in it;
-- **try every candidate R4 makes ready, in R6's order,** also one you expect to be refused (a hot-file clash, no slot left): the kernel's refusal, not your guess, **is that item's reason.** Then go on to the next candidate;
+- **try every candidate R4 makes ready, in R6's order,** also one you expect to be refused (a hot-file clash, no slot left): the kernel's refusal, not your guess, **is that item's reason.** Then go on to the next candidate. One refused because a slot "came free after" another was tried: try that other again, then go on down the line from it;
 - **a started item keeps its slot until `For you`** (Mason, 12/22), also while it waits for a batch: never `wst release` one to make room, whatever the priority of what waits. Higher-priority work takes the next slot that comes free;
 - an item waiting for Mason holds no slot.
 *(check: command C2; judge C4)*

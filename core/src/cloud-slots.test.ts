@@ -86,6 +86,33 @@ describe('choosing a cloud slot (design 4.3.1)', () => {
     expect(dispatch('Next').join('\n')).toMatch(/in slot c /);
   });
 
+  it('gives a slot that comes free partway down the line to the first item refused for want of one, and asks only once (12/27)', () => {
+    hostProps({ use: 'off' });
+    busy('Busy A', 'a');
+    busy('Busy B', 'b');
+    writeItemNote(w, 'First', {});
+    writeItemNote(w, 'Later', {});
+    const run = path.join(w.state, 'dispatcher-run');
+    fs.mkdirSync(run, { recursive: true });
+    const refused = (name: string): string => {
+      let why = '';
+      try { dispatch(name); } catch (e) { why = (e as Error).message; }
+      fs.appendFileSync(path.join(run, 'wst.jsonl'), `${JSON.stringify({ command: 'dispatchAgent', args: [name], code: 1, out: [why] })}\n`);
+      return why;
+    };
+    process.env.WST_RUN = run;
+    try {
+      expect(refused('First')).toMatch(/^No free slot for First: /);
+      writeItem(getItem('Busy B'), { status: 'completed', stage_state: 'done', slot: '', holds: [] });
+      expect(refused('Later')).toMatch(/slot b came free after First was tried\. Try First again now/);
+      expect(prop(getItem('Later'), 'status')).toBe('queued');
+      // First may be refused for a reason of its own now: the slot isn't kept for it a second time.
+      expect(dispatch('Later').join('\n')).toMatch(/in slot b /);
+    } finally {
+      delete process.env.WST_RUN;
+    }
+  });
+
   it("fills a host's second slot once its first is taken, whatever its letter (12/22: state.md stopped at m, and nothing could start in o)", () => {
     hostProps({ slots: 'app=f t' });
     busy('Busy A', 'a');
