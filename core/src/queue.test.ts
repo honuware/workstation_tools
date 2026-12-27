@@ -384,6 +384,11 @@ describe('two jobs at once (Mason, 12/19)', () => {
     expect(heavyWork([], ['wst-server-ky-a', 'wst-scheduler-ky-a', 'wst-worker-ky-a', 'mailpit-a'], quietRules())).toEqual([]);
   });
 
+  it("doesn't wait for the demo app a walkthrough drives, but does for an app build (12/26: a walkthrough's own gate waited for the app it had left open)", () => {
+    expect(heavyWork([], ['wst-app-drive-probe-cs-o', 'wst-app-drive-you-cs-a'], quietRules())).toEqual([]);
+    expect(heavyWork([], ['wst-app-build-cs-o'], quietRules())).toEqual(['container wst-app-build-cs-o']);
+  });
+
   it("doesn't count the queue's own containers as outside work beside a running job, but still counts CI's and Mason's", () => {
     const containers = ['wq-ky-linux-a', 'wst-build-knottyyoga-linux-build-pinned-c', 'runner-abc-build', 'knotty-postgres-docker'];
     expect(heavyWork([], containers, quietRules())).toEqual(['container wq-ky-linux-a', 'container wst-build-knottyyoga-linux-build-pinned-c', 'container runner-abc-build']);

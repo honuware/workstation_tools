@@ -48,7 +48,7 @@ plan is `Better using Claude for Agentic development.md` in
   `nightly-win`, priority 5, started by the tick from 1 AM; a failure is a `2 High` work item and
   a notice in the 9 AM summary). An item's gates are the `*-item` groups, Linux only. The names,
   images and volumes live once, in `dev\apps.mts`. The containers that stay up (`mailpit-*`,
-  `wst-server-*`, `wst-scheduler-*`, `wst-worker-*`) aren't heavy work to the queue (the list in
+  `wst-server-*`, `wst-scheduler-*`, `wst-worker-*`, `wst-app-drive-*`) aren't heavy work to the queue (the list in
   `workflow\Workflow.md` § Build queue, read by `core\src\queue.ts`).
 
 ## Git
