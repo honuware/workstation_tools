@@ -330,7 +330,7 @@ Mason can review a finished item in Obsidian, or from any browser on the review 
 - **The site isn't trusted.** Each answer is checked here: the person's GitHub number is on this PC's list (`wst reviewPeople`), their role may do that, the item waits for an answer, and the commit they saw is the branch's latest. A sign-off is also refused while a comment in the note isn't done. One that fails is refused, and the site shows why.
 - **The same note changed in Obsidian meanwhile:** the answer goes into the note as it is then, under the lock. If the note changes between the read and the write, it's read again.
 - **Who did what** is in `review-answers.jsonl` in the state folder, each answer once, done or refused.
-- **When the site doesn't answer** for 30 minutes, Mason is told once. The pipeline goes on as before.
+- **When the site doesn't answer** for 30 minutes, Mason is told once. The pipeline goes on as before. The same when it answers but doesn't take an item: he's told which and why, and the site's front page names it. A recording over the site's limit (200 MB) is left out, and the page says so.
 
 `wst saveReviewSite <address>`, `wst reviewPeople` and `wst reviewSite` are Mason's and the tick's; every session is refused them (G24).
 

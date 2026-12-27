@@ -20,7 +20,8 @@ type Row = Record<string, string | number>;
 
 export class Store {
   private db: DatabaseSync;
-
+  /** The items the PC couldn't send, by name. Only in memory: the PC says it again every minute. */
+  unsent: string[] = [];
   constructor(file: string) {
     this.db = new DatabaseSync(file);
     this.db.exec(`

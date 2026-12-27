@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { MEDIA_TYPES, STEP_ID } from '../../site/src/protocol.ts';
+import { LARGEST_FILE, MEDIA_TYPES, STEP_ID } from '../../site/src/protocol.ts';
 import type { Comment, Noticed, Page, PageState, Shot, Step } from '../../site/src/protocol.ts';
 import { noticedBullets } from './filed.ts';
 import { revParse } from './git.ts';
@@ -145,7 +145,9 @@ function walkthroughOf(item: Item, known: Known, files: Map<string, string>): Wa
     else if (/^>/.test(line)) w.warnings.push(plain(line.replace(/^>\s*(\[![a-z]+\])?\s*/, '')));
     else if (!step) {
       const recording = there.find(isRecording);
-      if (recording && !w.recording) w.recording = send(recording);
+      // One the site would refuse is left out, or it would be sent again every minute and the page never arrive.
+      if (recording && !w.recording && fs.statSync(recording).size > LARGEST_FILE) w.warnings.push(`The recording is too large for this site (${LARGEST_FILE / 1024 / 1024} MB at most): watch it in the note, in Obsidian.`);
+      else if (recording && !w.recording) w.recording = send(recording);
       else if (/^\*Run /.test(line)) w.run = plain(line).replace(/^\*|\*$/g, '');
     } else if (/^- Expect: /.test(line)) step.expects.push({ text: plain(line.slice(10)), held: true, saw: '' });
     else if (/^- \*\*Didn't hold:\*\* /.test(line)) {

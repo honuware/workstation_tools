@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { mediaOf, readPage } from '../../site/src/protocol.ts';
+import { LARGEST_FILE, mediaOf, readPage } from '../../site/src/protocol.ts';
 import { getItem } from './items.ts';
 import { aboutOf, commitOf, noticedOf, pageOf, siteId } from './review-page.ts';
 import type { Known } from './review-page.ts';
@@ -53,6 +53,14 @@ describe('pageOf', () => {
     const { page: p, files } = page();
     expect(files.size).toBe(3);
     expect(p.warnings).toEqual(["4 of the 7 files this walkthrough shows aren't on the computer any more."]);
+  });
+
+  it('goes without a recording the site would refuse for its size, and says so', () => {
+    fs.truncateSync(path.join(w.vault, 'media', 'Beta 7.9', 'run-2', 'walkthrough.mp4'), LARGEST_FILE + 1);
+    const { page: p, files } = page();
+    expect(p.recording).toBe('');
+    expect(p.warnings).toEqual(['The recording is too large for this site (200 MB at most): watch it in the note, in Obsidian.']);
+    expect(files.size).toBe(2);
   });
 
   it("keeps back the note's other sections", () => {

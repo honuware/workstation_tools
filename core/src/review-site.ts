@@ -233,7 +233,9 @@ function resultBefore(id: string): Result | null {
 
 // ---------------------------------------------------------------- wst reviewSite
 
-interface Kept { known: Known; silentSince?: string }
+/** An item whose page the site hasn't taken, since when and why. */
+interface Unsent { name: string; since: string; reason: string; told?: boolean }
+interface Kept { known: Known; silentSince?: string; unsent?: Record<string, Unsent> }
 
 function readKept(): Kept {
   try {
@@ -251,9 +253,10 @@ function belongs(item: Item, onSite: boolean): boolean {
   return onSite;
 }
 
-async function sendPages(site: Site, there: SyncAnswer['items'], kept: Kept, out: string[]): Promise<void> {
+async function sendPages(site: Site, there: SyncAnswer['items'], kept: Kept, out: string[], at: Date): Promise<void> {
   const versions = new Map(there.map((i) => [i.id, i.version]));
   const known: Known = {};
+  const unsent: Record<string, Unsent> = {};
   const keep = new Set<string>();
   for (const item of withLock(() => listItems())) {
     const id = siteId(item.name);
@@ -281,9 +284,12 @@ async function sendPages(site: Site, there: SyncAnswer['items'], kept: Kept, out
       await call(site, 'PUT', `/api/items/${id}`, { version, page });
       out.push(`sent to the review site: ${item.name}`);
     } catch (e) {
-      out.push(`${item.name} wasn't sent to the review site: ${(e as Error).message}`);
+      const reason = (e as Error).message;
+      unsent[id] = { since: localStamp(at), ...kept.unsent?.[id], name: item.name, reason };
+      out.push(`${item.name} wasn't sent to the review site: ${reason}`);
     }
   }
+  kept.unsent = unsent;
   for (const id of versions.keys()) {
     if (keep.has(id)) continue;
     await call(site, 'DELETE', `/api/items/${encodeURIComponent(id)}`);
@@ -291,6 +297,19 @@ async function sendPages(site: Site, there: SyncAnswer['items'], kept: Kept, out
   }
   // A page that wasn't made this time keeps what's known of its files: reading them all again costs only time.
   kept.known = { ...Object.fromEntries(Object.entries(kept.known).filter(([f]) => fs.existsSync(f))), ...known };
+}
+
+/** Tells Mason, once, of the items the site hasn't taken for a while: the site itself answers, so nothing else would. */
+function tellUnsent(kept: Kept, at: Date): void {
+  const due = Object.values(kept.unsent ?? {}).filter((u) => !u.told && at.getTime() - new Date(u.since).getTime() >= SILENT_MS);
+  if (!due.length) return;
+  const names = due.map((u) => u.name);
+  const since = due.map((u) => u.since).sort()[0];
+  const said = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
+  // A file's name there is its hash, which says nothing to anyone.
+  const reason = due[0].reason.replace(/([0-9a-f]{8})[0-9a-f]{56}/g, '$1…');
+  queueNotice({ item: '', key: `review-site-unsent:${since}`, text: `The review site hasn't taken ${said} since ${displayTime(new Date(since))}: ${reason}` });
+  for (const u of due) u.told = true;
 }
 
 async function collect(site: Site, answers: unknown[], people: Person[], out: string[], at: Date): Promise<void> {
@@ -326,11 +345,12 @@ export async function reviewSite(at: Date = now()): Promise<string[]> {
   try {
     const site = readSite();
     const people = listPeople();
-    const there = (await call(site, 'POST', '/api/sync', { people })) as unknown as SyncAnswer;
+    const there = (await call(site, 'POST', '/api/sync', { people, unsent: Object.values(kept.unsent ?? {}).map((u) => u.name).sort() })) as unknown as SyncAnswer;
     if (!Array.isArray(there.items) || !Array.isArray(there.answers)) throw new Refusal('the review site answered without its items and answers.');
     // The answers first, so that a page sent now has them in it.
     await collect(site, there.answers, people, out, at);
-    await sendPages(site, there.items.map((i) => ({ id: String(i?.id), version: String(i?.version) })), kept, out);
+    await sendPages(site, there.items.map((i) => ({ id: String(i?.id), version: String(i?.version) })), kept, out, at);
+    tellUnsent(kept, at);
     delete kept.silentSince;
   } catch (e) {
     kept.silentSince ??= localStamp(at);

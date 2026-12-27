@@ -56,7 +56,7 @@ export class Pages {
 
   // -------------------------------------------------------------- the front page
 
-  front(session: Session, items: { item: StoredItem; looked: string[]; signedOff: boolean }[], refused: StoredAnswer[]): string {
+  front(session: Session, items: { item: StoredItem; looked: string[]; signedOff: boolean }[], refused: StoredAnswer[], unsent: string[]): string {
     const oldest = (a: { item: StoredItem }, b: { item: StoredItem }): number => Date.parse(a.item.page.since) - Date.parse(b.item.page.since);
     const waiting = items.filter((i) => i.item.page.state === 'waiting' && !i.signedOff).sort(oldest);
     const others = items.filter((i) => !waiting.includes(i)).sort(oldest);
@@ -68,7 +68,8 @@ export class Pages {
     return this.frame('What waits for you', [
       refused.length ? `<section class="refused"><h2>Refused this week</h2><ul>${refused.map((a) => `<li>${this.answer(a)}</li>`).join('')}</ul></section>` : '',
       `<h1>What waits for you</h1>`,
-      waiting.length ? `<ol class="cards">${waiting.map(card).join('')}</ol>` : '<p>Nothing waits for you.</p>',
+      unsent.length ? `<p class="alert">Not here, or not the latest: ${esc(unsent.join(', '))}. This site couldn’t take what was sent: read it in Obsidian.</p>` : '',
+      waiting.length ? `<ol class="cards">${waiting.map(card).join('')}</ol>` : unsent.length ? '' : '<p>Nothing waits for you.</p>',
       others.length ? `<h2>Answered, not merged yet</h2><ul class="cards">${others.map(card).join('')}</ul>` : '',
     ].join(''), session);
   }

@@ -12,6 +12,7 @@ import { siteId } from './review-page.ts';
 import { addComment, answersLog, applyAnswer, commentLine, listPeople, reviewPeople, reviewSite, saveReviewSite } from './review-site.ts';
 import { Browser, localSite, MASON, PC_TOKEN, setPeople, STRANGER, useSite, writePacket } from './testing/review-world.ts';
 import type { LocalSite } from './testing/review-world.ts';
+import { FolderStore } from '../../site/src/media.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 import { tick, tickLock } from './tick.ts';
@@ -368,6 +369,49 @@ describe('the tick', () => {
     useSite(site.origin);
     await reviewSite(at(31));
     expect(JSON.parse(fs.readFileSync(path.join(stateDir(), 'review-site.json'), 'utf8')).silentSince).toBeUndefined();
+  });
+});
+
+describe('an item the site does not take', () => {
+  const at = (minutes: number): Date => new Date(new Date('2026-12-26T12:00:00').getTime() + minutes * 60_000);
+  const notices = (): { key: string; text: string }[] => (fs.existsSync(outboxPath()) ? fs.readFileSync(outboxPath(), 'utf8').split('\n').filter((l) => l.includes('review-site-unsent:')).map((l) => JSON.parse(l)) : []);
+
+  it('is told to Mason once after half an hour, and the front page names it meanwhile', async () => {
+    await site.close();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const folder = path.join(w.root, 'site-2');
+    const files = new FolderStore(path.join(folder, 'media'));
+    const put = vi.spyOn(files, 'put').mockRejectedValue(new Error('the bucket answered 403'));
+    site = await localSite(folder, { media: files });
+    useSite(site.origin);
+    phone = new Browser(site.origin);
+    finished('Beta 7.8', 'claude/ky/beta-7.8', '2026-12-26T08:00:00');
+    expect((await reviewSite(at(0))).join('\n')).toMatch(/Beta 7\.9 wasn't sent to the review site: PUT \/api\/media\/\S+ answered 500/);
+    await reviewSite(at(29));
+    expect(notices()).toEqual([]);
+    const front = await (await phone.signIn()).text();
+    expect(front).toContain('Not here, or not the latest: Beta 7.8, Beta 7.9.');
+    expect(front).not.toContain('Nothing waits for you.');
+    await reviewSite(at(31));
+    await reviewSite(at(62));
+    expect(notices()).toHaveLength(1);
+    expect(notices()[0].text).toMatch(/^The review site hasn't taken Beta 7\.8 and Beta 7\.9 since .*answered 500/);
+    // It works again: the items go, and nothing is left to say.
+    put.mockRestore();
+    await reviewSite(at(63));
+    await reviewSite(at(64));
+    expect(await phone.text('/')).not.toContain('Not here');
+    expect(site.store.items()).toHaveLength(2);
+    expect(notices()).toHaveLength(1);
+  });
+
+  it('is told also when it is the only one, and the others go', async () => {
+    finished('Beta 7.8', 'claude/ky/beta-7.8', '2026-12-26T08:00:00');
+    w.git(w.repo, 'branch', '-D', 'claude/ky/beta-7.8');
+    await reviewSite(at(0));
+    await reviewSite(at(30));
+    expect(notices().map((n) => n.text)).toEqual([expect.stringMatching(/hasn't taken Beta 7\.8 since .*no branch to look at/)]);
+    expect(site.store.items().map((i) => i.id)).toEqual([ID]);
   });
 });
 

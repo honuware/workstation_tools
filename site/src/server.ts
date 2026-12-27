@@ -134,9 +134,12 @@ export function createSite(o: SiteOptions): http.Server {
     const [, , what, id = '', more = ''] = route.split('/');
     const call = `${req.method} ${what}${more ? `/${more}` : ''}`;
     if (route === '/api/sync' && req.method === 'POST') {
-      const people = readPeople((await readJson(req)).people);
+      const { people: given, unsent = [] } = await readJson(req);
+      const people = readPeople(given);
       if (!people) throw new Stop(400, 'That is no list of people.');
+      if (!Array.isArray(unsent) || !unsent.every((n) => typeof n === 'string')) throw new Stop(400, 'Those are no names of items.');
       store.setPeople(people);
+      store.unsent = unsent;
       await clearMedia();
       const answers = store.waitingAnswers().map(({ id, item, kind, person, login, at, commit, step, text }) => ({ id, item, kind, person, login, at, commit, step, text }));
       return json(res, 200, { items: store.items().map((i) => ({ id: i.id, version: i.version })), answers });
@@ -306,7 +309,7 @@ export function createSite(o: SiteOptions): http.Server {
       return go(res, '/', { 'Set-Cookie': setCookie('session', '', 0) });
     }
     if (route === '/' && reads) {
-      return html(res, 200, pages.front(session, store.items().map((item) => ({ item, looked: store.looked(item.id, item.version), signedOff: wasSignedOff(item) })), store.refusedOf(session.person.id)));
+      return html(res, 200, pages.front(session, store.items().map((item) => ({ item, looked: store.looked(item.id, item.version), signedOff: wasSignedOff(item) })), store.refusedOf(session.person.id), store.unsent));
     }
     if (reads && route.startsWith(FILES) && media instanceof FolderStore) {
       const file = media.open(route.slice(FILES.length), url.searchParams);

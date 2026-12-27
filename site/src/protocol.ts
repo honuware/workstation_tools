@@ -2,12 +2,14 @@
 // read this file, so the two can't drift apart. Every call is the PC's: the site never reaches the PC.
 //
 // Each with `Authorization: Bearer <the PC's token>`:
-//   POST   /api/sync                {people}            -> {items: [{id, version}], answers: [Answer]}, oldest answer first
+//   POST   /api/sync                {people, unsent}    -> {items: [{id, version}], answers: [Answer]}, oldest answer first
 //   POST   /api/media/missing       {names}             -> {names}: the ones the site doesn't have
 //   PUT    /api/media/<name>        the file            -> its name is its sha256, checked by the site
 //   PUT    /api/items/<id>          {version, page}     -> replaces the page; 409 while a file it names is missing
 //   DELETE /api/items/<id>                              -> the page is gone, and within the hour the files only it used
 //   POST   /api/answers/<id>/result {done, reason}      -> what became of an answer, shown to who gave it
+//
+// `unsent` names the items whose page the site wouldn't take the last time: the front page says so.
 //
 // Checked by hand rather than by a package: the site has none, so anyone can install it with node alone.
 
