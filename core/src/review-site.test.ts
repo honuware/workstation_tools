@@ -224,6 +224,26 @@ describe('an answer is checked here, whatever the site says', () => {
     expect(site.store.answersOn(ID)[0].result).toBe('done');
   });
 
+  it('writes the same words again once the first were dealt with, and not while they are still open', async () => {
+    const words = { do: 'send', 'comment-A2': 'The message should be red.' };
+    await reviewSite();
+    await phone.signIn();
+    await phone.answer(ID, words);
+    await reviewSite();
+    await phone.answer(ID, words);
+    await reviewSite();
+    expect(section(COMMENTS)).toEqual(['- [ ] A2: The message should be red.', '- [ ] ']);
+    // Ticked by the tweaks stage, with a new version that still isn't red.
+    fs.writeFileSync(note, text().replace('- [ ] A2:', '- [x] A2:'));
+    changeCode('hello, still not red');
+    await reviewSite();
+    await phone.answer(ID, words);
+    await reviewSite();
+    expect(section(COMMENTS)).toEqual(['- [x] A2: The message should be red.', '- [ ] A2: The message should be red.', '- [ ] ']);
+    expect(openTweaks(getItem(ITEM))).toHaveLength(1);
+    expect((await phone.page(ID)).html).not.toContain('value="sign-off"');
+  });
+
   it("leaves alone or refuses what isn't an answer at all, and sends only what the page names", async () => {
     const asked: string[] = [];
     const items: { id: string; version: string }[] = [];

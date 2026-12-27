@@ -163,8 +163,9 @@ function write(a: Answer, person: Person, item: Item, at: Date): Result {
   if (a.kind === 'comment') {
     if (signedOff) return refused(`${item.name} is signed off, so it merges as it is.`);
     const line = commentLine(a.step, a.text);
-    // Written before, by a run that stopped before it could say so; or the same words, in Obsidian.
-    const there = (getSection(item.text, COMMENTS) ?? []).some((l) => l.replace(/^\s*- \[[ xX]\]\s+/, '').trim() === line);
+    // Written before, by a run that stopped before it could say so; or the same words, in Obsidian. Only one still open
+    // counts: the same words after a ticked one say that it isn't right yet.
+    const there = openTweaks(item).some((l) => l.replace(/^\s*- \[ \]\s+/, '').trim() === line);
     if (!there) writeNoteBody(item, (text) => addComment(text, line));
     return done("It's in the note.");
   }
