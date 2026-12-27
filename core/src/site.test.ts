@@ -349,6 +349,17 @@ describe('the pages', () => {
     }
   });
 
+  it('have one style sheet, which anyone may read, and which fits a phone', async () => {
+    const r = await new Browser(site.origin).open('/style.css');
+    expect([r.status, r.headers.get('content-type'), r.headers.get('cache-control')]).toEqual([200, 'text/css; charset=utf-8', 'public, max-age=300']);
+    const css = await r.text();
+    expect(css).toMatch(/button, \.button \{[^}]*min-height: 2\.75rem/);
+    expect(css).toMatch(/video, img \{[^}]*width: 100%/);
+    expect(await phone.text('/')).toContain('<link rel="stylesheet" href="/style.css">');
+    const head = await phone.open('/style.css', { method: 'HEAD' });
+    expect([head.status, head.headers.get('content-length'), await head.text()]).toEqual([200, String(Buffer.byteLength(css)), '']);
+  });
+
   it('read bold, code and links', () => {
     expect(rich('**Pay** shows `<b>**x**</b>` and [[Fix A|a fix]], [[Fix B]], [here](https://x.example)')).toBe('<strong>Pay</strong> shows <code>&#60;b&#62;**x**&#60;/b&#62;</code> and a fix, Fix B, here');
     expect(rich('a \\<b> \\[\\[c]] *so* 2*3*4')).toBe('a &#60;b&#62; [[c]] <em>so</em> 2*3*4');
