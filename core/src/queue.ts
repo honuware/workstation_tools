@@ -21,7 +21,7 @@ import { remoteStatus, runRemoteGate } from './remote.ts';
 import { getFinding, getItem, getRepo, list, listItems, num, prop, slotPlace } from './items.ts';
 import { appendJsonl, ctx, flag, Refusal, writeItem } from './kernel.ts';
 import type { Args } from './kernel.ts';
-import { busyReasons, dockerContainers, dockerHeadroomGB, freeMemoryGB, heavyWork, processes, quietRules, runningFrom } from './machine.ts';
+import { busyReasons, dockerContainers, dockerHeadroomGB, dockerSpareGB, freeMemoryGB, heavyWork, processes, quietRules, runningFrom } from './machine.ts';
 import { displayTime, localStamp, now, resultsLog, stateDir, toolsDir, workVault } from './paths.ts';
 import { blockItem } from './state.ts';
 import { borrowHost } from './lend.ts';
@@ -98,6 +98,9 @@ export const hasRoom = (): boolean => runningJobs().length + waitingTickets().le
 
 /** A Windows job (`*-win`) runs alone: it compiles on this machine itself, not in Docker's memory. */
 export const isWindowsJob = (job: string): boolean => /-win$/.test(job);
+
+/** A job whose heavy work is all in Docker: the Linux gates, the replays, the slots' builds, and dev.mts's parts. */
+export const isDockerJob = (job: string): boolean => !isWindowsJob(job) && /-(linux|asan|replay|build)$|^dev-/.test(job);
 
 /** Whether a job may run beside these: neither it nor any of them is a Windows job. */
 export const mayJoin = (job: string, others: Pick<Ticket, 'job'>[]): boolean => !others.length || (!isWindowsJob(job) && !others.some((o) => isWindowsJob(o.job)));
@@ -206,6 +209,7 @@ export function quietCheck(o: { minFreeGB?: number; noWait?: boolean; say?: (l: 
     const reasons = busyReasons({
       procs: processes(), containers: dockerContainers(), rules, ignorePids: new Set([process.pid]), queueJobs: runningJobs(process.pid).length,
       windowsJob: !!o.job && isWindowsJob(o.job), minFreeGB: minFree, freeGB: freeMemoryGB, dockerRoomGB: dockerHeadroomGB,
+      dockerSpareGB: o.job && isDockerJob(o.job) ? dockerSpareGB : undefined,
     });
     if (!reasons.length) return true;
     const said = reasons.join('; ');

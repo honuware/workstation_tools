@@ -91,6 +91,8 @@ export interface BusyInput {
   minFreeGB: number;
   freeGB: () => number;
   dockerRoomGB: () => number;
+  /** For a job that runs in Docker: the memory Docker already holds and can give it. */
+  dockerSpareGB?: () => number;
 }
 
 /**
@@ -109,7 +111,10 @@ export function busyReasons(b: BusyInput): string[] {
     if (room < b.rules.secondJobGB) reasons.push(`Docker has ${room.toFixed(1)} GB its containers don't use, a second job needs ${b.rules.secondJobGB}`);
   } else {
     const free = b.freeGB();
-    if (free < b.minFreeGB) reasons.push(`only ${free.toFixed(1)} GB free, needs ${b.minFreeGB}`);
+    if (free < b.minFreeGB) {
+      const spare = b.windowsJob ? 0 : b.dockerSpareGB?.() ?? 0;
+      if (free + spare < b.minFreeGB) reasons.push(`only ${free.toFixed(1)} GB free${spare ? ` and ${spare.toFixed(1)} GB spare in Docker` : ''}, needs ${b.minFreeGB}`);
+    }
   }
   return reasons;
 }
@@ -145,6 +150,25 @@ export function dockerHeadroomGB(): number {
   const stats = spawnSync('docker', ['stats', '--no-stream', '--format', '{{.MemUsage}}'], { encoding: 'utf8', windowsHide: true, timeout: 30_000 });
   if (info.status !== 0 || stats.status !== 0) return 0;
   return Math.round(((Number(info.stdout.trim()) || 0) / 1024 ** 3 - usedGB(stats.stdout)) * 10) / 10;
+}
+
+/** What Docker's own Linux keeps for itself, never counted as spare. */
+const DOCKER_OWN_GB = 2;
+
+/** Of the memory Docker's Linux machine holds, what a new container can use: not its containers' and not its own. */
+export const spareGB = (heldBytes: number, containersGB: number): number => Math.max(0, Math.round((heldBytes / 1024 ** 3 - containersGB - DOCKER_OWN_GB) * 10) / 10);
+
+/**
+ * The memory Docker already holds from Windows and would give a new container (mostly file cache). Windows counts it
+ * as used, so on 12/27 builds waited for 10 GB with 8 GB free while Docker held 14 GB and its containers used under 1.
+ * 0 when it can't be read, and on a Linux host, whose own free memory already leaves the cache out.
+ */
+export function dockerSpareGB(): number {
+  if (process.platform !== 'win32') return 0;
+  const held = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '(Get-Process vmmem* | Measure-Object WorkingSet64 -Sum).Sum'], { encoding: 'utf8', windowsHide: true, timeout: 30_000 });
+  const stats = spawnSync('docker', ['stats', '--no-stream', '--format', '{{.MemUsage}}'], { encoding: 'utf8', windowsHide: true, timeout: 30_000 });
+  if (held.status !== 0 || stats.status !== 0) return 0;
+  return spareGB(Number(held.stdout.trim()) || 0, usedGB(stats.stdout));
 }
 
 /** The sum of docker stats' "used / limit" lines' used parts, in GB. */

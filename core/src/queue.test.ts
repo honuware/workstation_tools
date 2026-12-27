@@ -14,8 +14,8 @@ import { runCheck } from './checks.ts';
 import { getFinding, getRepo, prop } from './items.ts';
 import { recordFinding } from './tasks.ts';
 import { parseArgs } from './kernel.ts';
-import { effectivePriority, enterQueue, exitQueue, isTwin, jobMinutes, mayJoin, normalizeGateArgs, queueOrder, refuseOtherWindowsGates, removeLeftContainer, replaysGive, runningJobs } from './queue.ts';
-import { busyReasons, ciJobs, heavyWork, inContainer, parseProcesses, processes, quietRules, usedGB } from './machine.ts';
+import { effectivePriority, enterQueue, exitQueue, isDockerJob, isTwin, jobMinutes, mayJoin, normalizeGateArgs, queueOrder, refuseOtherWindowsGates, removeLeftContainer, replaysGive, runningJobs } from './queue.ts';
+import { busyReasons, ciJobs, heavyWork, inContainer, parseProcesses, processes, quietRules, spareGB, usedGB } from './machine.ts';
 import { ownerAlive, selfStarted, setProperties, withLock } from './vault.ts';
 import type { Ticket } from './queue.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
@@ -438,6 +438,18 @@ describe('two jobs at once (Mason, 12/19)', () => {
     const line = (c: string): string => `[{"ProcessId":7,"Name":"node.exe","ExecutablePath":null,"CommandLine":"node a ${c} b"}]\r\n`;
     expect(() => JSON.parse(line('\u001a'))).toThrow(/control character/);
     expect(parseProcesses(line('\u001a'))).toEqual([{ pid: 7, name: 'node.exe', path: '', commandLine: 'node a   b' }]);
+  });
+
+  it('counts the memory Docker holds and does not use for a job in Docker, never for a Windows one (12/27)', () => {
+    expect(spareGB(14.3 * 1024 ** 3, 0.7)).toBe(11.6);
+    expect(spareGB(0, 0.7)).toBe(0);
+    const base = { procs: [], containers: [], rules: quietRules(), ignorePids: new Set<number>(), queueJobs: 0, windowsJob: false, minFreeGB: 10, freeGB: () => 7.9, dockerRoomGB: () => 20 };
+    expect(busyReasons({ ...base, dockerSpareGB: () => 11.6 })).toEqual([]);
+    expect(busyReasons({ ...base, dockerSpareGB: () => 1.5 })).toEqual(['only 7.9 GB free and 1.5 GB spare in Docker, needs 10']);
+    expect(busyReasons({ ...base, dockerSpareGB: undefined })).toEqual(['only 7.9 GB free, needs 10']);
+    expect(busyReasons({ ...base, dockerSpareGB: () => 11.6, windowsJob: true })).toEqual(['only 7.9 GB free, needs 10']);
+    expect(['ky-linux', 'hw-asan', 'ky-replay', 'ky-build', 'dev-knottyyoga-test'].every(isDockerJob)).toBe(true);
+    expect(['ky-win', 'ky-ui-win', 'night-races', 'dev'].some(isDockerJob)).toBe(false);
   });
 
   it("adds up docker stats' memory", () => {
