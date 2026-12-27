@@ -17,10 +17,10 @@ import type { Args } from './kernel.ts';
 import { queueNotice } from './notify.ts';
 import { displayTime, localStamp, now, stateDir } from './paths.ts';
 import { clean, onlyMason, siteOrigin } from './platform.ts';
-import { commitOf, noticedOf, pageOf, siteId } from './review-page.ts';
+import { commitOf, noticedOf, pageOf, siteId, stateOf } from './review-page.ts';
 import type { Known } from './review-page.ts';
 import { folderFor } from './tick.ts';
-import { asBool, getSection, readText, safeMarkdown, setSection, sleep, VaultError, withLock, writeText } from './vault.ts';
+import { asBool, readText, safeMarkdown, setSection, sleep, VaultError, withLock, writeText } from './vault.ts';
 
 const COMMENTS = "Anything you'd like different?";
 /** `signed_off_by` when it was done on the site; `signed_off_as` says who, for which commit, and when. */
@@ -205,7 +205,12 @@ export function applyAnswer(a: Answer, people: Person[], at: Date = now()): Resu
         const item = listItems().find((i) => siteId(i.name) === a.item);
         if (!item) return refused("The item isn't here any more.");
         if (isFinished(item) || prop(item, 'pushed_commit')) return refused(`${item.name} is finished.`);
-        if (prop(item, 'status') !== 'for-you' || prop(item, 'stage_state') === 'running') return refused(`${item.name} is being worked on again: answer the version that comes back.`);
+        if (prop(item, 'status') !== 'for-you' || prop(item, 'stage_state') === 'running') {
+          const state = stateOf(item);
+          if (state === 'signed-off') return refused(`${item.name} is signed off, so it merges as it is.`);
+          if (state === 'stopped') return refused(`${item.name} has stopped: its note says why.`);
+          return refused(`${item.name} is being worked on again: answer the version that comes back.`);
+        }
         const latest = commitOf(item);
         if (a.commit !== latest) return refused(`The code has changed: this was for ${shown(a.commit)}, and the latest is ${shown(latest) || 'gone'}. Look at the new version first.`);
         return write(a, person, item, at);
@@ -254,8 +259,9 @@ async function sendPages(site: Site, there: SyncAnswer['items'], kept: Kept, out
     const id = siteId(item.name);
     if (!belongs(item, versions.has(id))) continue;
     keep.add(id);
-    // Being worked on again: said once, and the page stays as it was until the item comes back.
-    if (prop(item, 'status') !== 'for-you' && versions.get(id) === 'working') continue;
+    // Not Mason's to answer now (worked on again, merging or stopped): said once, and the page stays as it was meanwhile.
+    const away = prop(item, 'status') === 'for-you' ? '' : stateOf(item);
+    if (away && versions.get(id) === away) continue;
     try {
       const made = pageOf(item, kept.known);
       if (!made) {
@@ -264,7 +270,7 @@ async function sendPages(site: Site, there: SyncAnswer['items'], kept: Kept, out
       }
       const { page, files } = made;
       for (const file of files.values()) known[file] = kept.known[file];
-      const version = page.state === 'working' ? 'working' : createHash('sha256').update(JSON.stringify(page)).digest('hex');
+      const version = away || createHash('sha256').update(JSON.stringify(page)).digest('hex');
       if (versions.get(id) === version) continue;
       const missing = (await call(site, 'POST', '/api/media/missing', { names: mediaOf(page) })).names;
       for (const name of Array.isArray(missing) ? missing : []) {

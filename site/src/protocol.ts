@@ -30,8 +30,11 @@ export interface Step { id: string; part: string; text: string; shots: Shot[]; e
 export interface Noticed { key: string; text: string; title: string; state: 'open' | 'ticked' | 'filed' }
 export interface Comment { text: string; done: boolean; answers: string[] }
 
-/** `waiting`: it waits for Mason, and can be answered. `working`: Claude has it again. `signed-off`: it merges next. */
-export type PageState = 'waiting' | 'working' | 'signed-off';
+/**
+ * `waiting`: it waits for Mason, and can be answered. `working`: Claude has it again. `signed-off`: it merges next, or is
+ * being merged. `stopped`: it's blocked, and its note says why.
+ */
+export type PageState = 'waiting' | 'working' | 'signed-off' | 'stopped';
 
 /** One item's page. Its texts are the note's own Markdown: the site shows bold and code, and nothing else of it. */
 export interface Page {
@@ -116,7 +119,7 @@ export function readPeople(v: unknown): Person[] | null {
 export function readPage(v: unknown): Page | null {
   if (!isObject(v)) return null;
   if (!['name', 'about', 'repo', 'since', 'commit', 'recording', 'run'].every((k) => isText(v[k]))) return null;
-  if (!COMMIT.test(v.commit as string) || Number.isNaN(Date.parse(v.since as string)) || !['waiting', 'working', 'signed-off'].includes(v.state as string)) return null;
+  if (!COMMIT.test(v.commit as string) || Number.isNaN(Date.parse(v.since as string)) || !['waiting', 'working', 'signed-off', 'stopped'].includes(v.state as string)) return null;
   if (v.recording && !MEDIA_NAME.test(v.recording as string)) return null;
   if (!['warnings', 'changed', 'choices', 'gates'].every((k) => isTexts(v[k]))) return null;
   const size = (n: unknown): boolean => Number.isSafeInteger(n) && (n as number) >= 0;

@@ -176,6 +176,14 @@ function openOf(text: string): Page['open'] {
   return out;
 }
 
+/** Where the item stands, for its page. One signed off stays so through its merge; one that is blocked is nobody's work now. */
+export function stateOf(item: Item): PageState {
+  const status = prop(item, 'status');
+  if (status === 'blocked') return 'stopped';
+  if (status !== 'for-you' && prop(item, 'stage') !== 'merge') return 'working';
+  return asBool(item.props.signed_off) ? 'signed-off' : status === 'for-you' ? 'waiting' : 'working';
+}
+
 /** The item's page, and where each file it names is; null when its media has been deleted. Throws without a commit. */
 export function pageOf(item: Item, known: Known): { page: Page; files: Map<string, string> } | null {
   const commit = commitOf(item);
@@ -186,7 +194,7 @@ export function pageOf(item: Item, known: Known): { page: Page; files: Map<strin
   const did = getSection(item.text, 'What I did and why') ?? [];
   const changed = under(did, /^\*\*What changed\*\*/);
   const gates = getSection(item.text, 'Gates') ?? [];
-  const state: PageState = prop(item, 'status') !== 'for-you' ? 'working' : asBool(item.props.signed_off) ? 'signed-off' : 'waiting';
+  const state = stateOf(item);
   const since = new Date(prop(item, 'for_you_since') || prop(item, 'queued') || 0);
   return {
     files,

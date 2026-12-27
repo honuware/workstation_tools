@@ -62,7 +62,7 @@ export class Pages {
     const others = items.filter((i) => !waiting.includes(i)).sort(oldest);
     const card = ({ item, looked, signedOff }: { item: StoredItem; looked: string[]; signedOff: boolean }): string => {
       const p = item.page;
-      const state = p.state === 'working' ? 'Being worked on again' : p.state === 'signed-off' || signedOff ? 'Signed off' : `Waiting since ${this.time(p.since)}`;
+      const state = p.state === 'working' ? 'Being worked on again' : p.state === 'stopped' ? 'Stopped: its note says why' : p.state === 'signed-off' || signedOff ? 'Signed off' : `Waiting since ${this.time(p.since)}`;
       return `<li><a class="card" href="/items/${item.id}"><strong>${esc(p.name)}</strong><span>${rich(p.about)}</span><small>${esc(p.repo)} · ${esc(state)}${looked.length ? ` · opened by ${esc(looked.join(', '))}` : ''}</small></a></li>`;
     };
     return this.frame('What waits for you', [
@@ -127,8 +127,9 @@ export class Pages {
 
     const openComments = p.comments.some((c) => !c.done) || waitingFor.some((a) => a.kind === 'comment');
     const state = p.state === 'working' ? 'This one is being worked on again: a new version comes when it’s done, and there’s nothing to answer now.'
-      : p.state === 'signed-off' ? 'Signed off: it merges next.'
-        : signed ? `Signed off by ${signed.name} at ${this.time(signed.at)}, for ${short(signed.commit)}. It’s passed on as soon as the computer that does the work collects it.` : '';
+      : p.state === 'stopped' ? 'This one has stopped, and there’s nothing to answer here: its note, in Obsidian, says why.'
+        : p.state === 'signed-off' ? 'Signed off: it merges next.'
+          : signed ? `Signed off by ${signed.name} at ${this.time(signed.at)}, for ${short(signed.commit)}. It’s passed on as soon as the computer that does the work collects it.` : '';
     const signOff = !may.signOff ? '' : openComments
       ? '<p class="note">There are comments not dealt with yet. The sign-off comes back with the new version.</p>'
       : `<details class="sign-off"><summary>Sign off…</summary><p>You looked at <code>${short(p.commit)}</code>. Signed off, it’s merged and pushed without another look.</p><button name="do" value="sign-off">Sign off ${short(p.commit)}</button></details>`;

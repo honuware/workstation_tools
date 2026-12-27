@@ -119,6 +119,35 @@ describe('an item that waits for Mason', () => {
     expect(site.store.items()).toEqual([]);
   });
 
+  it('is said to be signed off for the whole of its merge, and to have stopped when that is blocked', async () => {
+    const move = (values: Parameters<typeof writeItem>[1]): void => void withLock(() => writeItem(getItem(ITEM), values, 'kernel', ['Mason']));
+    await reviewSite();
+    await phone.signIn();
+    await phone.answer(ID, { do: 'sign-off' });
+    await reviewSite();
+    expect(await phone.text(`/items/${ID}`)).toContain('Signed off: it merges next.');
+    for (const stage_state of ['pending', 'running']) {
+      move({ status: 'active', stage: 'merge', stage_state });
+      await reviewSite();
+      expect(await phone.text(`/items/${ID}`)).toContain('Signed off: it merges next.');
+      expect(await phone.text('/')).not.toContain('Being worked on again');
+    }
+    // The merge changes the branch: the page was sent once, and stays.
+    changeCode('merged with the main branch');
+    expect(await reviewSite()).toEqual([]);
+    move({ status: 'blocked', stage_state: 'done', blocked_reason: 'its gate failed' });
+    expect(await reviewSite()).toEqual([`sent to the review site: ${ITEM}`]);
+    const page = await phone.text(`/items/${ID}`);
+    expect(page).toContain('This one has stopped');
+    expect(page).not.toMatch(/being worked on again|<textarea|value="sign-off"/);
+    expect(await phone.text('/')).toContain('Stopped: its note says why');
+    expect(await reviewSite()).toEqual([]);
+    // Put back, and changed again by a stage: that one is being worked on.
+    move({ status: 'active', stage: 'tweaks', stage_state: 'running', blocked_reason: '' });
+    await reviewSite();
+    expect(site.store.item(ID)!.page.state).toBe('working');
+  });
+
   it('is taken down when its media is deleted, and not when one file is missing', async () => {
     await reviewSite();
     const run = path.join(w.vault, 'media', ITEM, 'run-2');
@@ -198,6 +227,11 @@ describe('an answer is checked here, whatever the site says', () => {
     expect(why({ item: 'no-such-item' })).toBe("The item isn't here any more.");
     set({ status: 'active' });
     expect(why()).toContain('being worked on again');
+    set({ stage: 'merge', signed_off: true });
+    expect(why()).toBe(`${ITEM} is signed off, so it merges as it is.`);
+    set({ status: 'blocked' });
+    expect(why()).toBe(`${ITEM} has stopped: its note says why.`);
+    set({ stage: 'walkthrough', signed_off: false });
     set({ status: 'for-you', pushed_commit: tip });
     expect(why()).toContain('is finished');
     set({ pushed_commit: '' });
