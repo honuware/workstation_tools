@@ -16,6 +16,9 @@ const LIBRARIES = new Set(['server_components', 'honuware-web-components']);
 /** `signed_off_by` when the kernel signed it off, not Mason. */
 export const BY_RULE = 'rule';
 
+/** `signed_off_by` when it was done on the review website; `signed_off_as` says who, for which commit, and when. */
+export const BY_SITE = 'site';
+
 /** An item the rule covers, whatever its stage. A new page he asked for in a note of his own (kind Feature) is his to see. */
 export function coveredByRule(item: Item): boolean {
   if (budget(loadWorkflow(), 'sign_off_by_rule') !== 1) return false;
@@ -33,6 +36,20 @@ export function coveredByRule(item: Item): boolean {
 export function straightToMerge(item: Item): boolean {
   if (prop(item, 'status') !== 'for-you' || !coveredByRule(item) || openTweaks(item).length) return false;
   return asBool(item.props.signed_off) || prop(item, 'signed_off_by') !== BY_RULE;
+}
+
+/**
+ * The tick's step: a sign-off made on the review website and unticked since takes its record with it. Left there, it
+ * would say that Mason's next tick, in the note and for another commit, was made on the site. Under the caller's lock.
+ */
+export function forgetSiteSignOffs(dry = false): string[] {
+  const out: string[] = [];
+  for (const item of listItems()) {
+    if (asBool(item.props.signed_off) || prop(item, 'signed_off_by') !== BY_SITE) continue;
+    if (!dry) writeItem(item, { signed_off_by: '', signed_off_as: '' });
+    out.push(`${dry ? 'would forget' : 'forgot'} the review site's sign-off of ${item.name}: it was unticked`);
+  }
+  return out;
 }
 
 /** The tick's step: signs off what the rule covers. Under the caller's lock. */

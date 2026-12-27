@@ -35,7 +35,7 @@ import { safetyHold } from './safetygate.ts';
 import type { SafetyHold } from './safetygate.ts';
 import { fileIssues } from './filed.ts';
 import { carryStrayBranches } from './carry.ts';
-import { coveredByRule, signOffByRule, straightToMerge } from './signoff.ts';
+import { coveredByRule, forgetSiteSignOffs, signOffByRule, straightToMerge } from './signoff.ts';
 import { replayingIn } from './replays.ts';
 import { cantUseSlotSoon, clearPutBack, CO_DEV_REPO, dispatchAgent, machineStatus, mergeSlot, sessionEnded, couldUseSlot, freeSlotsFor, hotClaims, listTasksJson, waitsForMerge, waitsToBeBuiltOn } from './state.ts';
 import { createTask } from './tasks.ts';
@@ -1046,6 +1046,8 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
     // What Mason ticked to file, and the filed issues he marked ready: before the fingerprint, as a new item is news.
     out.push(...withLock(() => fileIssues(dry)));
     out.push(...withLock(() => settleMergedBases(dry)));
+    // A sign-off of the review site's that Mason unticked, before anything is signed off again.
+    out.push(...withLock(() => forgetSiteSignOffs(dry)));
     // What merges without Mason's look (Workflow.md § Sign-off by rule), before the merges are started.
     out.push(...withLock(() => signOffByRule(dry)));
     // An app item's own honuware commits, once it's signed off: an item of the library that merges them first.

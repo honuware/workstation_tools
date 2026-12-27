@@ -19,12 +19,11 @@ import { displayTime, localStamp, now, stateDir } from './paths.ts';
 import { clean, onlyMason, siteOrigin } from './platform.ts';
 import { commitOf, noticedOf, pageOf, siteId, stateOf } from './review-page.ts';
 import type { Known } from './review-page.ts';
+import { BY_SITE } from './signoff.ts';
 import { folderFor } from './tick.ts';
 import { asBool, readText, safeMarkdown, setSection, sleep, VaultError, withLock, writeText } from './vault.ts';
 
 const COMMENTS = "Anything you'd like different?";
-/** `signed_off_by` when it was done on the site; `signed_off_as` says who, for which commit, and when. */
-export const BY_SITE = 'site';
 const CALL_MS = 60_000;
 const UPLOAD_MS = 5 * 60_000;
 /** How long the site may not answer before Mason hears of it. */

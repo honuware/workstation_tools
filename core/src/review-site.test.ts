@@ -372,6 +372,27 @@ describe('the tick', () => {
   });
 });
 
+describe("a sign-off made on the site, and taken back in Obsidian", () => {
+  it("leaves nothing that says who signed off, so the next one in the note is Mason's own", async () => {
+    await reviewSite();
+    await phone.signIn();
+    await phone.answer(ID, { do: 'sign-off' });
+    await reviewSite();
+    const record = (): string[] => ['signed_off_by', 'signed_off_as'].map((k) => prop(getItem(ITEM), k));
+    // While it stands, a tick leaves it alone.
+    withLock(() => writeItem(getItem(ITEM), { status: 'active', stage: 'merge', stage_state: 'running' }));
+    await tick(parseArgs([]));
+    expect(record()).toEqual(['site', expect.stringContaining(tip.slice(0, 7))]);
+    fs.writeFileSync(getItem(ITEM).path, setProperties(text(), { status: 'for-you', stage: 'walkthrough', stage_state: 'done', signed_off: false }));
+    await tick(parseArgs([]));
+    expect(record()).toEqual(['', '']);
+    changeCode('hello, in red');
+    fs.writeFileSync(getItem(ITEM).path, setProperties(text(), { signed_off: true }));
+    await tick(parseArgs([]));
+    expect(record()).toEqual(['', '']);
+  });
+});
+
 describe('an item the site does not take', () => {
   const at = (minutes: number): Date => new Date(new Date('2026-12-26T12:00:00').getTime() + minutes * 60_000);
   const notices = (): { key: string; text: string }[] => (fs.existsSync(outboxPath()) ? fs.readFileSync(outboxPath(), 'utf8').split('\n').filter((l) => l.includes('review-site-unsent:')).map((l) => JSON.parse(l)) : []);
