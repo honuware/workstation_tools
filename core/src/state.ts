@@ -390,8 +390,8 @@ export function checkTurn(item: Item, repo: Repo, items: Item[], cloud: string[]
 }
 
 /**
- * The item this dispatcher run tried earlier and refused for want of a slot, when that item could take this one now:
- * it goes first. An item's slot comes free a while after its last stage's end wakes the dispatcher, partway down the
+ * The first item this dispatcher run tried before this one and refused for want of a slot, when that item could take
+ * this one now: it goes first. An item's slot comes free a while after its last stage's end wakes the dispatcher, partway down the
  * line, and went to whatever was tried next: on 12/27 two small fixes started that way before bugs of a higher
  * priority. Said once for each item in a run, so one refused again for a reason of its own never keeps a slot empty.
  */
@@ -400,9 +400,13 @@ function triedBefore(slot: string, item: Item, items: Item[]): string {
   if (!process.env.WST_RUN || !fs.existsSync(file)) return '';
   const calls: { command?: string; out?: unknown }[] = readText(file).trim().split(/\r?\n/).map((l) => { try { return JSON.parse(l); } catch { return {}; } });
   const said = calls.filter((c) => c.command === 'dispatchAgent').map((c) => [c.out ?? ''].flat().join(' '));
-  const first = items.find((i) => i.name !== item.name && !FINISHED.has(prop(i, 'status')) && prop(i, 'stage_state') !== 'running'
-    && said.some((o) => o.includes(`No free slot for ${i.name}: `)) && !said.some((o) => o.includes(`came free after ${i.name} was tried`)) && freeSlotsFor(i, items).includes(slot));
-  return first?.name ?? '';
+  // In the order they were tried, up to this item's own first try: that order is the line's, and the items' is by name.
+  const refused = [...new Set(said.map((o) => o.match(/No free slot for (.+?): /)?.[1] ?? '').filter(Boolean))];
+  const ahead = refused.includes(item.name) ? refused.slice(0, refused.indexOf(item.name)) : refused;
+  return ahead.find((name) => {
+    const i = items.find((x) => x.name === name);
+    return !!i && !FINISHED.has(prop(i, 'status')) && prop(i, 'stage_state') !== 'running' && !said.some((o) => o.includes(`came free after ${name} was tried`)) && freeSlotsFor(i, items).includes(slot);
+  }) ?? '';
 }
 
 /** The stage's starting copies (D17: the section and plan-doc checks compare against them). */

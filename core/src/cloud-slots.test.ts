@@ -90,8 +90,8 @@ describe('choosing a cloud slot (design 4.3.1)', () => {
     hostProps({ use: 'off' });
     busy('Busy A', 'a');
     busy('Busy B', 'b');
-    writeItemNote(w, 'First', {});
-    writeItemNote(w, 'Later', {});
+    // Tried in the line's order, which isn't their names': by name, each was sent back to the next one in turn.
+    for (const name of ['Zebra', 'Middle', 'Later']) writeItemNote(w, name, {});
     const run = path.join(w.state, 'dispatcher-run');
     fs.mkdirSync(run, { recursive: true });
     const refused = (name: string): string => {
@@ -102,11 +102,15 @@ describe('choosing a cloud slot (design 4.3.1)', () => {
     };
     process.env.WST_RUN = run;
     try {
-      expect(refused('First')).toMatch(/^No free slot for First: /);
+      expect(refused('Zebra')).toMatch(/^No free slot for Zebra: /);
+      expect(refused('Middle')).toMatch(/^No free slot for Middle: /);
       writeItem(getItem('Busy B'), { status: 'completed', stage_state: 'done', slot: '', holds: [] });
-      expect(refused('Later')).toMatch(/slot b came free after First was tried\. Try First again now/);
+      expect(refused('Later')).toMatch(/slot b came free after Zebra was tried\. Try Zebra again now/);
       expect(prop(getItem('Later'), 'status')).toBe('queued');
-      // First may be refused for a reason of its own now: the slot isn't kept for it a second time.
+      // Zebra may be refused for a reason of its own now: Middle is next, and the slot isn't kept for either again.
+      expect(refused('Later')).toMatch(/slot b came free after Middle was tried/);
+      expect(dispatch('Zebra').join('\n')).toMatch(/in slot b /);
+      writeItem(getItem('Zebra'), { status: 'completed', stage_state: 'done', slot: '', holds: [] });
       expect(dispatch('Later').join('\n')).toMatch(/in slot b /);
     } finally {
       delete process.env.WST_RUN;
