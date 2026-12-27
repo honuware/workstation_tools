@@ -1095,6 +1095,8 @@ export function recordDecision(args: Args): string[] {
   }
   const name = itemName(args);
   if (flag(args, 'waiting')) {
+    // PowerShell drops an empty argument, and `$o = wst dispatchAgent …` doesn't hold a refusal (it's on stderr): 22 items' reason became "true" (12/27).
+    if (flag(args, 'waiting') === 'true') throw new Refusal('recordDecision --waiting needs the reason after it, and got none. A refusal from `wst dispatchAgent` is on stderr, so a PowerShell variable that takes its output stays empty: write the reason out.', 2);
     return withLock(() => {
       const item = getItem(name);
       if (prop(item, 'stage_state') === 'running') return [`${name} is running its ${prop(item, 'stage')}: no waiting reason needed, nothing recorded`];

@@ -841,6 +841,13 @@ describe('two items in one plan doc (12.4a and 12.4f)', () => {
     expect(say('waits for a slot')[0]).toMatch(/waits for a slot/);
   });
 
+  it('refuses a waiting reason with no text, and keeps the one the item has (12/27)', () => {
+    task('Beta 1');
+    recordDecision(args('--item', 'Beta 1', '--waiting', 'waits for a slot'));
+    expect(() => recordDecision(args('--item', 'Beta 1', '--waiting'))).toThrow(/needs the reason/);
+    expect(item('Beta 1').props.waiting).toBe('waits for a slot');
+  });
+
   it('tells a shell command that only prints from one that could write', () => {
     for (const c of ['cat "a b.md"', "awk '/^## U/{p=1;print;next} p' x.md | head -40", 'D="a b.md"; stat -c \'%y %n\' "$D"; sed -n 5,9p "$D" | cut -c1-600', 'cd /x && grep -n "a > b" x.md 2>/dev/null', 'diff a.md b.md 2>&1; date']) expect(onlyReads(c), c).toBe(true);
     for (const c of ['cat a.md > x.md', 'cat a.md >> x.md', 'cat a 2>x.md', 'cat a >/dev/nullx', "cat > x.py <<'E'\nx.md\nE", 'sed -i 5d x.md', 'sed -n -i 5p x.md', 'sed -n 5p x.md -i', "sed -n 'w x.md' a", 'cat a | tee x.md', 'cat a\npython3 fix.py x.md', 'cat a & rm x.md', 'echo $(rm x.md)', 'echo "$(rm x.md)"', 'echo `rm x.md`', "awk '{print > \"x.md\"}' a", "awk 'BEGIN{system(\"rm x.md\")}'", "awk -i inplace '{print}' x.md", 'awk -f x.awk x.md', "# it's\nrm x.md # '", "echo $'\\'' ; rm x.md #'", 'X=1 rm x.md', "echo 'x.md", 'sort -o x.md a', 'cp a x.md']) expect(onlyReads(c), c).toBe(false);
