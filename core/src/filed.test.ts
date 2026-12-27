@@ -362,4 +362,10 @@ describe('what is already known (Mason, 12/18)', () => {
     expect(known).not.toContain('Something long fixed');
     expect(known).not.toMatch(/^- \[\[Carousel overflows\]\]/m);
   });
+
+  it('names the notes combined into a filed note, which its title does not say (12/27)', () => {
+    fs.mkdirSync(path.join(w.vault, 'Filed'), { recursive: true });
+    fs.writeFileSync(path.join(w.vault, 'Filed', 'Phone pages shift.md'), '---\nfileClass: Filed issue\n---\n# Phone pages shift\n\n**Noticed** while working on [[VAMP 3]], 12/16/2026: Pages jump.\n\n**Also, combined into this note on 12/27/2026:**\n- **Refunds jumps:** noticed while working on [[VAMP 4]], 12/17/2026: **B2** it moves.\n- **Register jumps:** noticed while working on [[VAMP 5]], 12/18/2026: it moves too.\n\n### To do\n- **Not one of them:** a step.\n');
+    expect(knownIssues(ITEM)).toContain('- [[Phone pages shift]]: Pages jump. Also covers: Refunds jumps; Register jumps.\n');
+  });
 });

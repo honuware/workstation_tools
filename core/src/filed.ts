@@ -91,7 +91,9 @@ export function knownIssues(except = ''): string {
     const note = readNote(file);
     if (asString(note.props.fileClass) !== 'Filed issue') continue;
     const seen = note.text.match(/^\*\*Noticed\*\* while working on .*?: (.*)$/m)?.[1] ?? '';
-    const line = `[[${path.basename(file, '.md')}]]${seen ? `: ${seen.slice(0, 200)}` : ''}`;
+    // The notes combined into this one (12/27), by name: the note's own title and first words don't say them all.
+    const also = [...note.text.matchAll(/^- \*\*(.+?):\*\* noticed /gm)].map((m) => m[1]);
+    const line = `[[${path.basename(file, '.md')}]]${seen ? `: ${seen.slice(0, 200)}` : ''}${also.length ? ` Also covers: ${also.join('; ')}.` : ''}`;
     const workItem = asString(note.props.work_item);
     if (!workItem) { filed.push(`- ${line}`); continue; }
     const target = liveItem(linkTarget(workItem));
