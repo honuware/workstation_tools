@@ -139,6 +139,7 @@ function walkthroughOf(item: Item, known: Known, files: Map<string, string>): Wa
       files.set(name, file);
       return name;
     };
+    const shots = (caption: string): Shot[] => there.filter((f) => !isRecording(f)).map((f) => ({ file: send(f), ...sizeOf(f), caption }));
     const head = line.match(/^\*\*([^*]+?)\.\*\*\s*(.*)$/);
     if (/^### /.test(line)) part = plain(line.slice(4));
     else if (head && STEP_ID.test(head[1])) w.steps.push({ id: head[1], part, text: plain(head[2]), shots: [], expects: [], notes: [] });
@@ -153,8 +154,12 @@ function walkthroughOf(item: Item, known: Known, files: Map<string, string>): Wa
     else if (/^- \*\*Didn't hold:\*\* /.test(line)) {
       const m = line.match(/^- \*\*Didn't hold:\*\* (.*?)(?: \(saw: (.*)\))?$/)!;
       step.expects.push({ text: plain(m[1]), held: false, saw: plain(m[2] ?? '') });
-    } else if (/^- /.test(line)) step.notes.push(plain(line.slice(2)));
-    else step.shots.push(...there.filter((f) => !isRecording(f)).map((f): Shot => ({ file: send(f), ...sizeOf(f) })));
+    } else if (/^- /.test(line)) {
+      // An email's line has its picture on it: that's shown with the step's own, under the email's subject.
+      const own = shots(plain(line.slice(2)).replace(/:$/, ''));
+      if (own.length) step.shots.push(...own);
+      else step.notes.push(plain(line.slice(2)));
+    } else step.shots.push(...shots(''));
   }
   if (w.found < w.named) w.warnings.push(`${w.named - w.found} of the ${w.named} files this walkthrough shows aren't on the computer any more.`);
   return w;

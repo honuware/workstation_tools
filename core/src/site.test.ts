@@ -25,7 +25,7 @@ const KEY = '1'.repeat(16);
 
 const page = (more: Partial<Page> = {}): Page => ({
   name: 'Beta 7.9', about: 'A declined card says why.', repo: 'app', since: '2026-12-26T17:00:00.000Z', commit: COMMIT, state: 'waiting', recording: RECORDING, run: 'Run 2', warnings: [],
-  steps: [{ id: 'A1', part: 'Part A', text: 'Click **Pay**.', shots: [{ file: PICTURE, width: 640, height: 400 }], expects: [{ text: 'It says why.', held: false, saw: 'nothing' }], notes: ['Checks: none'] }],
+  steps: [{ id: 'A1', part: 'Part A', text: 'Click **Pay**.', shots: [{ file: PICTURE, width: 640, height: 400, caption: '' }], expects: [{ text: 'It says why.', held: false, saw: 'nothing' }], notes: ['Checks: none'] }],
   changed: ['It says why'], choices: [], gates: ['app: 10 passed'], open: [], noticed: [{ key: KEY, text: 'A title is cut off.', title: 'Title cut off', state: 'open' }], comments: [], ...more,
 });
 
@@ -133,6 +133,13 @@ describe('the front page', () => {
   });
 });
 
+it("an item's page shows a picture's caption above it, outside the folded checks", async () => {
+  await put('beta', page({ steps: [{ ...page().steps[0], shots: [{ file: PICTURE, width: 600, height: 900, caption: 'Email "You\'re <in>"' }] }] }));
+  await phone.signIn();
+  const { html } = await phone.page('beta');
+  expect(html).toMatch(/<p>Email &#34;You&#39;re &#60;in&#62;&#34;<\/p><a href="\/media\/beta\/[0-9a-f]{64}\.png"><img /);
+});
+
 describe('an answer', () => {
   beforeEach(async () => void (await phone.signIn()));
 
@@ -234,7 +241,7 @@ describe("the PC's calls", () => {
     const more = Buffer.from('another');
     const name = `${sha(more)}.png`;
     expect(await (await pc('POST', '/api/media/missing', { names: [RECORDING, name] })).json()).toEqual({ names: [name] });
-    expect(await (await put('beta', page({ recording: '', steps: [{ ...page().steps[0], shots: [{ file: name, width: 1, height: 1 }] }] }))).json()).toEqual({ missing: [name] });
+    expect(await (await put('beta', page({ recording: '', steps: [{ ...page().steps[0], shots: [{ file: name, width: 1, height: 1, caption: '' }] }] }))).json()).toEqual({ missing: [name] });
     expect((await pc('PUT', `/api/media/${name}`, SHOT)).status).toBe(400);
     expect((await pc('PUT', '/api/media/..%2f..%2fx.png', SHOT)).status).toBe(404);
     expect((await pc('PUT', `/api/media/${name.replace('.png', '.html')}`, more)).status).toBe(404);

@@ -7,7 +7,7 @@ import { LARGEST_FILE, mediaOf, readPage } from '../../site/src/protocol.ts';
 import { getItem } from './items.ts';
 import { aboutOf, commitOf, noticedOf, pageOf, siteId } from './review-page.ts';
 import type { Known } from './review-page.ts';
-import { writePacket } from './testing/review-world.ts';
+import { picture, writePacket } from './testing/review-world.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 
@@ -53,6 +53,22 @@ describe('pageOf', () => {
     const { page: p, files } = page();
     expect(files.size).toBe(3);
     expect(p.warnings).toEqual(["4 of the 7 files this walkthrough shows aren't on the computer any more."]);
+  });
+
+  it("shows an email's picture in its step, under its subject", () => {
+    const email = path.join(w.vault, 'media', 'Beta 7.9', 'run-2', 'emails', 'email-a2-01.png');
+    fs.mkdirSync(path.dirname(email));
+    fs.writeFileSync(email, picture(600, 900, [250, 250, 250]));
+    edit("(saw: it's still grey)", '(saw: it\'s still grey)\n- Checks: 15 captures. Emails: 1.\n- Email "Your payment was declined": ![[media/Beta 7.9/run-2/emails/email-a2-01.png]]\n- Email "Gone": ![[media/Beta 7.9/run-2/emails/email-a2-02.png]]');
+    const { page: p, files } = page();
+    const [own, sent] = p.steps[1].shots;
+    expect(p.steps[1].shots).toHaveLength(2);
+    expect(own.caption).toBe('');
+    expect(sent).toMatchObject({ caption: 'Email "Your payment was declined"', width: 600, height: 900 });
+    expect(files.get(sent.file)).toBe(email);
+    expect(p.steps[1].notes).toEqual(['Checks: 15 captures. Emails: 1.', 'Email "Gone":']);
+    expect(p.warnings).toEqual(["1 of the 5 files this walkthrough shows aren't on the computer any more."]);
+    expect(readPage(p)).toEqual(p);
   });
 
   it('goes without a recording the site would refuse for its size, and says so', () => {

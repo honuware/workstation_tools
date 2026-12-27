@@ -87,7 +87,7 @@ export class Pages {
     const shots = step.shots.map((s) => {
       const src = `/media/${item.id}/${s.file}`;
       const size = s.width && s.height ? ` width="${s.width}" height="${s.height}"` : '';
-      return `<a href="${src}"><img src="${src}" alt="Screenshot of step ${esc(step.id)}"${size} loading="lazy"></a>`;
+      return `${s.caption ? `<p>${rich(s.caption)}</p>` : ''}<a href="${src}"><img src="${src}" alt="${s.caption ? esc(s.caption) : `Screenshot of step ${esc(step.id)}`}"${size} loading="lazy"></a>`;
     }).join('');
     const expects = step.expects.map((e) => `<li class="${e.held ? 'held' : 'broke'}">${e.held ? '' : "<strong>Didn't hold:</strong> "}${rich(e.text)}${e.saw ? ` <em>Saw: ${rich(e.saw)}</em>` : ''}</li>`).join('');
     const notes = step.notes.length ? `<details><summary>Checks</summary>${step.notes.map((n) => `<p>${rich(n)}</p>`).join('')}</details>` : '';

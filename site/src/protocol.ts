@@ -25,8 +25,8 @@ export const mayDo = (role: string, kind: Kind): boolean => Object.hasOwn(ROLES,
 /** Someone on the list, which is kept on the PC. GitHub's number for them is what counts: a login can be given up and taken by another. */
 export interface Person { id: number; login: string; name: string; role: string }
 
-/** `width` and `height` are 0 when the PC couldn't read them. */
-export interface Shot { file: string; width: number; height: number }
+/** `width` and `height` are 0 when the PC couldn't read them. `caption` says what it is when it isn't the step's own screen: an email. */
+export interface Shot { file: string; width: number; height: number; caption: string }
 export interface Expect { text: string; held: boolean; saw: string }
 export interface Step { id: string; part: string; text: string; shots: Shot[]; expects: Expect[]; notes: string[] }
 export interface Noticed { key: string; text: string; title: string; state: 'open' | 'ticked' | 'filed' }
@@ -126,7 +126,7 @@ export function readPage(v: unknown): Page | null {
   if (!['warnings', 'changed', 'choices', 'gates'].every((k) => isTexts(v[k]))) return null;
   const size = (n: unknown): boolean => Number.isSafeInteger(n) && (n as number) >= 0;
   const step = (s: Raw): boolean => isText(s.id) && STEP_ID.test(s.id) && isText(s.part) && isText(s.text) && isTexts(s.notes)
-    && every(s.shots, (x) => isText(x.file) && MEDIA_NAME.test(x.file) && size(x.width) && size(x.height))
+    && every(s.shots, (x) => isText(x.file) && MEDIA_NAME.test(x.file) && isText(x.caption) && size(x.width) && size(x.height))
     && every(s.expects, (x) => isText(x.text) && isText(x.saw) && typeof x.held === 'boolean');
   if (!every(v.steps, step)) return null;
   if (!every(v.open, (o) => isText(o.title) && isTexts(o.lines))) return null;
