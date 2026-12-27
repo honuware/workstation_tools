@@ -118,6 +118,13 @@ describe('someone who is not signed in', () => {
   });
 });
 
+it("the site's own scripts each run a file that exists", () => {
+  const folder = path.resolve(import.meta.dirname, '../../site');
+  const { scripts } = JSON.parse(fs.readFileSync(path.join(folder, 'package.json'), 'utf8')) as { scripts: Record<string, string> };
+  expect(Object.keys(scripts)).toContain('start');
+  for (const [name, script] of Object.entries(scripts)) expect([name, fs.existsSync(path.join(folder, script.split(' ').at(-1)!))]).toEqual([name, true]);
+});
+
 describe('the front page', () => {
   it('lists what waits, oldest first, and apart what was answered', async () => {
     await put('older', page({ name: 'Older one', since: '2026-12-25T17:00:00.000Z' }));

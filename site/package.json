@@ -6,6 +6,6 @@
   "engines": { "node": ">=22.13" },
   "scripts": {
     "start": "node --experimental-strip-types src/main.ts",
-    "local": "node --experimental-strip-types src/local.ts"
+    "local": "node --experimental-strip-types ../core/scripts/review-local.ts"
   }
 }
