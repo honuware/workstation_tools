@@ -10,7 +10,7 @@ Each stage of a work item is a new `claude -p` session (D13), started by `wst di
 
 | Stage | Model | Effort | Settings | Prompt | Closer | Max turns | Max spend (USD) | Needs a slot | Pays with |
 |---|---|---|---|---|---|---|---|---|---|
-| build | claude-opus-5-6 | medium | build | build | requestReview | 300 | 15 | yes | plan |
+| build | claude-opus-5-6 | medium | build | build | requestReview | 300 | 30 | yes | plan |
 | option | claude-sonnet-5-6 | high | build | option | submitOption | 150 | 5 | yes | plan |
 | review | claude-opus-5-6 | high | review | review | submitReview | 80 | 5 | yes | plan |
 | fix | claude-opus-5-6 | medium | build | fix | submitFixes | 150 | 5 | yes | plan |
