@@ -176,6 +176,15 @@ describe.skipIf(!onLinux)('setup.sh install', () => {
     expect(forLayoutlens(setup(...INSTALL).calls)).toEqual(layoutlensSteps());
   });
 
+  it('stops, naming the file, when the tools have no LayoutLens requirements, rather than leave it out', () => {
+    expect(setup(...INSTALL).code).toBe(0);
+    fs.rmSync(path.join(python(), 'requirements.txt'));
+    const r = setup(...INSTALL);
+    expect(r.code).not.toBe(0);
+    expect(r.out).toContain('checks/python/requirements.txt');
+    expect(forLayoutlens(r.calls)).toEqual([]);
+  });
+
   it('makes clones a push from this machine checks out in place', () => {
     expect(setup(...INSTALL).code).toBe(0);
     const here = repoWith(path.join(box.root, 'here'), { 'greeting.txt': 'hello\n' });

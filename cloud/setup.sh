@@ -177,7 +177,6 @@ install_clones() {
 # that stopped part-way is made again too). Its Playwright isn't the UI's, so it has a Chromium of its own.
 layoutlens_if_changed() {
   local dir="$1" want have=""
-  [ -f "$dir/requirements.txt" ] || return 0
   want="$(sha256sum "$dir/requirements.txt" | cut -d' ' -f1)"
   [ -f "$dir/.venv/.wst-requirements-sha256" ] && have="$(cat "$dir/.venv/.wst-requirements-sha256")"
   if [ "$want" != "$have" ]; then
