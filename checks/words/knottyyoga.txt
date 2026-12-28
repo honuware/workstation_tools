@@ -6,3 +6,5 @@ acrobatics
 Honuware
 waitlist
 waitlisted
+helpdesk
+untick
