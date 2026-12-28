@@ -1219,6 +1219,25 @@ function alreadyDone(name: string, reason: string, commit: string): string[] {
   });
 }
 
+/** Words that give the session's own money or turns as why it stops. */
+const NEARLY_SPENT = /\b(?:r[au]n|runs|running|is|was|nearly|almost) out of (?:(?:its|the|my|this session's) )?(?:budget|money|turns)\b|\bbudget\b[^.;]{0,40}\b(?:is|was) (?:nearly |almost |all )?(?:used up|spent|gone)\b/i;
+
+/**
+ * A session nearly out of money or turns goes on until it's stopped, and a new one carries on (common.R14). The rule
+ * alone didn't hold: VAMP 24's build blocked its item at $14.77 of 15 (12/27), as Video W11's had (12/23). Refused
+ * once a session, as a reason may only mention it: the same command given again goes through. Not once the kernel's
+ * own count of gate runs is used up.
+ */
+function refuseNearlySpent(item: Item, reason: string): void {
+  const run = prop(item, 'run');
+  if (process.env.WST_ITEM !== item.name || prop(item, 'stage_state') !== 'running' || !run || !NEARLY_SPENT.test(reason)) return;
+  if (num(item, 'gate_runs') >= budget(ctx().workflow, 'gate_runs')) return;
+  const told = path.join(run, 'nearly-spent.json');
+  if (fs.existsSync(told)) return;
+  fs.writeFileSync(told, JSON.stringify({ at: localStamp(), reason }));
+  throw new Refusal("Being nearly out of money or turns doesn't block an item (common.R14): commit what's done, write what's left in your section, and go on with it until the session stops. A new session then carries on from there by itself. If something else stops this stage, whatever the budget, give the same command again, with that as the reason.");
+}
+
 export function escalateToHuman(args: Args): string[] {
   const name = itemName(args);
   const reason = flag(args, 'reason');
@@ -1239,7 +1258,7 @@ export function escalateToHuman(args: Args): string[] {
     if (decision) {
       const section = (getSection(item.text, 'Decision needed') ?? []).join('\n');
       if (!/default/i.test(section)) throw new Refusal('A decision goes to Mason with a default: write it under `## Decision needed` (templates\\sections\\decision-needed.md) first.');
-    }
+    } else refuseNearlySpent(item, reason);
     const released = releaseSlot(item);
     const values: Record<string, PropertyValue> = {
       ...released.values,

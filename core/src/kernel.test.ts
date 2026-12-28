@@ -1111,6 +1111,39 @@ describe('escalateToHuman', () => {
   });
 });
 
+describe('escalateToHuman from a session nearly out of money (12/27: VAMP 24 was blocked at $14.77 of 15)', () => {
+  const spent = 'The build ran out of its budget before the gates were green. Give the build more budget to finish it.';
+  afterEach(() => {
+    delete process.env.WST_ITEM;
+  });
+
+  it('is refused once, so the session ends as one attempt and a new one carries on', () => {
+    task('Beta 1');
+    startBuild('Beta 1');
+    process.env.WST_ITEM = 'Beta 1';
+    expect(() => escalateToHuman(args('--reason', spent))).toThrow(/go on with it until the session stops/);
+    expect(item('Beta 1').props).toMatchObject({ status: 'active', stage: 'build', stage_state: 'running', slot: 'a' });
+    // A reason that only mentions it isn't held up for good.
+    escalateToHuman(args('--reason', spent));
+    expect(item('Beta 1').props).toMatchObject({ status: 'blocked' });
+  });
+
+  it.each([
+    ['any other reason', "the stage's 10 gate runs are used, so C4 can't be met", true, 0],
+    ['one that only has the word in it', 'the plan wants a budget page, and nothing says what is on it', true, 0],
+    ["the kernel's own count of gate runs used up", spent, true, 10],
+    ["Mason's own command", spent, false, 0],
+  ])('lets through %s', (_what, reason, own, runs) => {
+    task('Beta 1');
+    startBuild('Beta 1');
+    writeItem(item('Beta 1'), { gate_runs: runs });
+    if (own) process.env.WST_ITEM = 'Beta 1';
+    else delete process.env.WST_ITEM;
+    escalateToHuman(args('--reason', reason));
+    expect(item('Beta 1').props).toMatchObject({ status: 'blocked' });
+  });
+});
+
 describe('escalateToHuman --retry-after (scenario 10, 12/15: the flag was ignored, and the item blocked)', () => {
   afterEach(() => {
     delete process.env.WST_NOW;

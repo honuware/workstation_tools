@@ -103,7 +103,7 @@ A stage ends by calling its closer. The closers are one command underneath (`wst
 | submitCheckup | checkup | `--file {run}\checkup.md` | The kernel puts the report at the top of the vault's `Checkups.md` and sends Mason one message |
 | sendSummary | summary | `--tonight` | Sends it, once |
 
-**Any stage** may instead call `wst escalateToHuman --reason "…"` (a decision only Mason can make, or something it can't get past). The item stops there, holds no slot, and Mason is told once.
+**Any stage** may instead call `wst escalateToHuman --reason "…"` (a decision only Mason can make, or something it can't get past). The item stops there, holds no slot, and Mason is told once. Being nearly out of money or turns is no reason to: the kernel refuses that once a session (12/27), which then goes on until it's stopped, as one attempt (**Budgets**).
 
 **A merge batch's session** may also call `wst dropBatch --reason "…" [--only "<item>"]`, when its items won't merge or pass the gates together (**Pushing**, *Merge batches*). It isn't a closer: the batch goes back to the line, each item to merge alone, and nothing counts against them.
 
