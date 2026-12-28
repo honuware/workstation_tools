@@ -14,11 +14,11 @@ import { CPUS, dockerPath } from '../dev/apps.mts';
 import { enterQueue } from '../dev/queue.mts';
 import { readStreamFile } from './slot-mail.mts';
 
-export interface DesktopApp { repo: string; short: string; image: string; source: string; volume: string; program: string }
+export interface DesktopApp { repo: string; short: string; image: string; source: string; volume: string; program: string; built: string }
 
-/** By repo: the build image, the source folder in the repo, the build volume's key in stream.json, and the program. */
+/** By repo: the build image, the source folder in the repo, the build volume's key in stream.json, the program, and the file the build makes it as, in the volume. */
 export const DESKTOP_APPS: Record<string, DesktopApp> = {
-  creator_studio: { repo: 'creator_studio', short: 'cs', image: 'creator_studio_app_build:latest', source: 'creator_app', volume: 'creator_app', program: 'creator_app' },
+  creator_studio: { repo: 'creator_studio', short: 'cs', image: 'creator_studio_app_build:latest', source: 'creator_app', volume: 'creator_app', program: 'creator_app', built: 'bin/creator_app' },
 };
 
 export interface AppSlot { app: DesktopApp; folder: string; slot: string; volume: string; priority: number }
@@ -37,12 +37,18 @@ const name = (s: AppSlot, what: string): string => `wst-app-${what}-${s.app.shor
 /** Every run is without a network: the app can't reach OBS, YouTube or a real site, whatever it tries. */
 const base = (s: AppSlot, what: string): string[] => ['run', '--rm', '--name', name(s, what), '--network', 'none'];
 
-/** The program, wherever the build put it. "$@" is what the caller passes on. */
-const START = (s: AppSlot): string => `app=$(find /build -type f -name ${s.app.program} -perm -u+x | head -n 1); [ -n "$app" ] || { echo "The app isn't built: run slot-app.mts build first." >&2; exit 3; }; exec "$app" "$@"`;
+/**
+ * The program `build` makes, by its own path and never by its name: the volume can hold others called the same (the
+ * gate builds the app a second time without its preview, in /build/plain). "$@" is what the caller passes on.
+ */
+const START = (s: AppSlot): string => `app=/build/${s.app.built}; [ -f "$app" ] && [ -x "$app" ] || { echo "The app isn't built (no $app): run slot-app.mts build first." >&2; exit 3; }; exec "$app" "$@"`;
+
+/** After a build: the program is where START looks, or the build fails and says which setting to change. */
+const CHECK = (s: AppSlot): string => `[ -f /build/${s.app.built} ] && [ -x /build/${s.app.built} ] || { echo "The build made no /build/${s.app.built}: 'built' in streams/slot-app.mts says where the program is." >&2; exit 3; }`;
 
 export function buildArguments(s: AppSlot): string[] {
   return [...base(s, 'build'), `--cpuset-cpus=0-${CPUS - 1}`, '-v', `${dockerPath(s.folder)}:/src:ro`, '-v', `${s.volume}:/build`, s.app.image, 'bash', '-c',
-    `set -e; cmake -S /src/${s.app.source} -B /build -G Ninja -DCMAKE_BUILD_TYPE=Debug; cmake --build /build -j ${CPUS} --target ${s.app.program}`];
+    `set -e; cmake -S /src/${s.app.source} -B /build -G Ninja -DCMAKE_BUILD_TYPE=Debug; cmake --build /build -j ${CPUS} --target ${s.app.program}; ${CHECK(s)}`];
 }
 
 export function picturesArguments(s: AppSlot, out: string): string[] {

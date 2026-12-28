@@ -2,10 +2,10 @@
 // The desktop app's walkthrough kit, against fake-app.mjs, and how a slot's app is built and started.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { frameList, startAppWalkthrough, talkTo } from '../app-kit.mjs';
 import { findFfmpeg, makeRecording } from '../record.mjs';
@@ -114,6 +114,48 @@ test("a slot's app is built and run from its own volume, always on the demo and 
     assert.throws(() => readAppSlot(dir), /'knottyyoga' has no desktop app/);
     write({ linuxVolumes: {} });
     assert.throws(() => readAppSlot(dir), /no linuxVolumes\.creator_app/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/** The PATH with Git's own bash first: on Windows, plain `bash` can be WSL's stub, which runs nothing. */
+function pathWithBash(): string {
+  const git = process.platform === 'win32' ? spawnSync('git', ['--exec-path'], { encoding: 'utf8', windowsHide: true }).stdout.trim() : '';
+  return git ? `${resolve(git, '..', '..', '..', 'usr', 'bin')}${delimiter}${process.env.PATH}` : process.env.PATH ?? '';
+}
+
+/** Runs what a container would (`bash -c <script> ...`), with a folder of this machine as its /build, and `cmake` doing nothing. */
+function inVolume(volume: string, args: string[]) {
+  const [script, ...rest] = args.slice(args.indexOf('-c') + 1);
+  return spawnSync('bash', ['-c', `cmake() { :; }; ${script.replaceAll('/build', volume.replaceAll('\\', '/'))}`, ...rest], { encoding: 'utf8', env: { ...process.env, PATH: pathWithBash() }, windowsHide: true });
+}
+
+test('the app that starts is the one the build made, whatever else in the volume has its name', () => {
+  const dir = folder();
+  try {
+    writeFileSync(join(dir, 'stream.json'), JSON.stringify({ slot: 'b', repo: 'creator_studio', linuxVolumes: { creator_app: 'v' } }));
+    const slot = readAppSlot(dir);
+    const volume = join(dir, 'volume');
+    const program = (at: string) => {
+      mkdirSync(join(volume, at), { recursive: true });
+      writeFileSync(join(volume, at, 'creator_app'), `#!/bin/sh\necho "${at}: $*"\n`, { mode: 0o755 });
+    };
+    // Only others of its name: none of them is started, and a build that made only those has failed.
+    for (const at of ['a_first/bin', 'plain/bin', 'zz']) program(at);
+    for (const args of [driveArguments(slot), picturesArguments(slot, dir)]) {
+      const none = inVolume(volume, args);
+      assert.deepEqual([none.status, none.stdout], [3, '']);
+      assert.match(none.stderr, /The app isn't built \(no .*\/bin\/creator_app\): run slot-app\.mts build first/);
+    }
+    const missing = inVolume(volume, buildArguments(slot));
+    assert.equal(missing.status, 3);
+    assert.match(missing.stderr, /The build made no .*\/bin\/creator_app: 'built' in streams\/slot-app\.mts/);
+    // With the build's own there too, it's the one, and it gets the arguments.
+    program('bin');
+    assert.equal(inVolume(volume, driveArguments(slot)).stdout, 'bin: --demo --drive\n');
+    assert.equal(inVolume(volume, picturesArguments(slot, dir)).stdout, 'bin: --demo --screenshots /out\n');
+    assert.equal(inVolume(volume, buildArguments(slot)).status, 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
