@@ -2,7 +2,8 @@
 // its `#### <gate>` script, the note's count patterns and groups; and a stream's settings from its
 // stream.json. Filling a script in is the Placeholders tables' vocabulary, one rule per word, plus
 // the two rules that depend on the machine at the moment (knottyyoga.md § Gates explains both),
-// plus the queue's own: no gate tests in the Postgres every gate can reach (ownTestDatabase).
+// plus the queue's own: no gate tests in the Postgres every gate can reach (ownTestDatabase), and a repo's own
+// C++ gate also looks for the hidden names only Windows refuses (hiddenNames).
 import fs from 'node:fs';
 import path from 'node:path';
 import { listRepos } from './items.ts';
@@ -311,6 +312,22 @@ export function mountReadBeside(lines: string[], gate: string): string[] {
   return lines.map((l) => l.replace(/^docker run (?!-d\b)(--rm )?/, (run) => `${run}-v "{repo_folder_docker}/${folder}:/${folder}:ro" `));
 }
 
+/**
+ * A repo's own C++ gate also finds the hidden names that Windows refuses and GCC doesn't mention: those in an unnamed
+ * namespace (12/26: one passed creator_studio's Linux gate and stopped its nightly Windows build). Each `docker run`
+ * with a build volume at /build that runs a script of the repo's (/src or /repo) runs it through hidden_names.sh,
+ * which does nothing more for a tree that isn't built with -Wshadow. The gates that run this repo's scripts (/tools)
+ * are left as written: none of those builds asks for that warning. A rule of the queue, as ownTestDatabase is: no
+ * repo note has to ask for it.
+ */
+export function hiddenNames(lines: string[]): string[] {
+  return lines.map((line) => {
+    if (!/^docker run (?!-d\b)/.test(line) || !/:\/build(?=\s)/.test(line) || !/ bash \/(?:src|repo)\/\S+\.sh/.test(line)) return line;
+    const run = line.replace(/ bash (?=\/(?:src|repo)\/\S+\.sh)/, ' bash /tools/hidden_names.sh ');
+    return /:\/tools(?=[:\s"])/.test(run) ? run : run.replace(/:\/build(?=\s)/, (mount) => `${mount} -v "{tools_folder_docker}/queue/linux:/tools:ro"`);
+  });
+}
+
 /** The script with its placeholders filled in and the machine's rules applied; a placeholder with no value is an error. */
 export function fillScript(catalog: Catalog, gate: GateDef, s: StreamSettings, o: FillOptions = {}): string {
   const note = catalog.notes.get(gate.repo)!;
@@ -385,7 +402,7 @@ export function fillScript(catalog: Catalog, gate: GateDef, s: StreamSettings, o
       lines = out;
     }
   }
-  const text = fill(ownTestDatabase(mountReadBeside(lines, gate.name), gate.lang).join('\n'));
+  const text = fill(ownTestDatabase(hiddenNames(mountReadBeside(lines, gate.name)), gate.lang).join('\n'));
   if (missing.size) throw new VaultError(`${gate.repo}.md: ${gate.name}'s script uses ${[...missing].map((m) => `{${m}}`).join(', ')}, which nothing fills in.`);
   return text;
 }
