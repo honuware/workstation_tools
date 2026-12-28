@@ -255,6 +255,7 @@ describe('passkeys', () => {
     expect(html).toContain('To remove one, on the computer: <code>wst reviewPasskeys remove</code> and its code.');
     expect(html).toContain('<noscript><p class="alert">A passkey needs JavaScript');
     expect(await phone.text('/')).toContain('href="/passkeys"');
+    expect(html).toMatch(new RegExp(`<strong>Phone</strong><span>${codeOf(PHONE.passkey)}</span><small>Added 12/26/2026, [^<]*</small><span class="done">Confirmed: it signs your sign-offs\\.</span>`));
     // The device is told of both, so that it isn't added twice.
     expect(html).toContain(`data-passkeys="${PHONE.passkey.id} ${tablet.passkey.id}"`);
     expect(await waiting()).toEqual([{ ...tablet.passkey, at: expect.any(String) }]);
@@ -296,11 +297,14 @@ describe('passkeys', () => {
 
   it("are the signed-in person's own, whole, and each once", async () => {
     expect((await add(tablet, { form: 'wrong' })).status).toBe(403);
-    expect((await add(tablet, { key: 'A'.repeat(60) })).status).toBe(400);
+    const unusable = await add(tablet, { key: 'A'.repeat(60) });
+    expect([unusable.status, await unusable.text()]).toEqual([400, expect.stringContaining('<p class="alert" role="alert">Your device didn&#39;t give a passkey this site can use, so nothing was added.</p>')]);
     expect((await add(tablet, { passkey: '', key: '' })).status).toBe(400);
     expect((await add(tablet, { name: ` a\u202e\n${'b'.repeat(60)}`, person: '999' })).status).toBe(303);
     expect(site.store.passkeys()[1]).toMatchObject({ person: MASON.id, name: `a ${'b'.repeat(38)}`, confirmed: false });
-    expect((await add(tablet)).status).toBe(409);
+    const twice = await add(tablet);
+    expect([twice.status, await twice.text()]).toEqual([409, expect.stringContaining('<p class="alert" role="alert">That passkey is here already.</p>')]);
+    expect(await phone.text('/passkeys')).not.toContain('role="alert">That');
     expect((await add(new StandInDevice(MASON.id), { name: ' ' })).status).toBe(303);
     expect(site.store.passkeys().map((p) => p.name)).toContain('A device');
     // Someone else sees none of them, and a role that signs nothing off has no page for it.
@@ -374,85 +378,98 @@ describe('passkeys', () => {
 });
 
 describe("the page's script", () => {
-  /** Runs the script as a page does, with a stand-in for the browser's own objects. */
-  function run(ask: string, data: Record<string, string>, credentials: object): { press: () => Promise<boolean>; fields: Record<string, { value: string }>; says: { hidden: boolean; textContent: string }; sent: () => number } {
-    const fields: Record<string, { value: string }> = Object.fromEntries(['passkey', 'key', 'client', 'authenticator', 'signature'].map((k) => [k, { value: '' }]));
-    const says = { hidden: true, textContent: '' };
+  type Fields = Record<string, { value: string }>;
+  interface Ran { press: () => Promise<boolean>; says: { hidden: boolean; textContent: string }; sent: Record<string, string>[] }
+  /** Runs the script on a page as the site served it, with stand-ins for the browser's own objects. `which` finds the button to press. */
+  function run(html: string, which: string, credentials: object): Ran {
+    const [, attributes, inside] = html.match(/<form ([^>]*data-passkeys="[^>]*)>([\s\S]*?)<\/form>/)!;
+    const dataOf = (tag: string): Record<string, string> => Object.fromEntries([...tag.matchAll(/ data-([a-z]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
+    const fields: Fields = Object.fromEntries([...inside.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/g)].map((m) => [m[1], { value: m[2] }]));
+    const tag = inside.match(/<button[^>]*>/g)!.find((b) => b.includes(which))!;
+    const button = { dataset: dataOf(tag), name: tag.match(/ name="([^"]+)"/)?.[1], value: tag.match(/ value="([^"]+)"/)?.[1] };
+    const says = /<p [^>]*data-says hidden>/.test(inside) ? { hidden: true, textContent: '' } : null;
+    const sent: Record<string, string>[] = [];
     let listener: (e: object) => Promise<void> = async () => {};
-    let sent = 0;
-    const button = { dataset: { ask, ...data } };
     const submit = (submitter: object): { stopped: boolean; done: Promise<void> } => {
       let stopped = false;
       const done = listener({ submitter, preventDefault: () => (stopped = true) });
-      if (!stopped) sent++;
+      if (!stopped) sent.push({ ...Object.fromEntries(Object.entries(fields).map(([k, f]) => [k, f.value])), ...(button.name ? { [button.name]: button.value! } : {}) });
       return { stopped, done };
     };
     const form = {
-      dataset: { passkeys: `${PHONE.passkey.id} ` }, querySelector: () => says, elements: { namedItem: (n: string) => fields[n] },
+      dataset: dataOf(` ${attributes}`), querySelector: (q: string) => (q === '[data-says]' ? says : null), elements: { namedItem: (n: string) => fields[n] ?? null },
       addEventListener: (_: string, l: typeof listener) => (listener = l), requestSubmit: submit,
     };
     const script = fs.readFileSync(path.resolve(import.meta.dirname, '../../site/src/passkey.js'), 'utf8');
-    vm.runInNewContext(script, { document: { querySelector: () => form }, navigator: { credentials }, crypto: webcrypto, atob, btoa, TextEncoder, Uint8Array });
-    return { fields, says, sent: () => sent, press: async () => { const r = submit(button); await r.done; return r.stopped; } };
+    vm.runInNewContext(script, { document: { querySelector: (q: string) => (q === 'form[data-passkeys]' ? form : null) }, navigator: { credentials }, crypto: webcrypto, atob, btoa, TextEncoder, Uint8Array });
+    return { says: says!, sent, press: async () => { const r = submit(button); await r.done; return r.stopped; } };
   }
   const buffer = (text: string): ArrayBuffer => new Uint8Array(Buffer.from(text, 'base64url')).buffer;
   const text = (b: ArrayBuffer | Uint8Array): string => Buffer.from(b as Uint8Array).toString('base64url');
+  const made = (p: { id: string; key: string }): object => ({ rawId: buffer(p.id), response: { getPublicKey: () => buffer(p.key) } });
+  beforeEach(async () => void (await phone.signIn()));
 
-  it('has the device sign, then sends the form with what it gave', async () => {
-    const origin = 'https://x.example';
-    const a = signOffBy(PHONE, origin, { item: 'beta', commit: COMMIT });
+  it("has the device sign what the item's page asks, and the site takes what it sends", async () => {
     const asked: { challenge: Uint8Array; allowCredentials: { id: Uint8Array }[]; userVerification: string }[] = [];
-    const page = run('sign', { challenge: challengeFor(a) }, {
+    const page = run((await phone.page('beta')).html, 'value="sign-off"', {
       get: async ({ publicKey }: { publicKey: (typeof asked)[0] }) => {
         asked.push(publicKey);
-        const p = PHONE.sign(text(publicKey.challenge), origin);
+        const p = PHONE.sign(text(publicKey.challenge), site.origin);
         return { rawId: buffer(p.passkey), response: { clientDataJSON: buffer(p.client), authenticatorData: buffer(p.authenticator), signature: buffer(p.signature) } };
       },
     });
     expect(await page.press()).toBe(true);
-    expect(page.sent()).toBe(1);
+    expect(page.sent).toHaveLength(1);
     expect(asked.map((k) => [k.allowCredentials.map((c) => text(c.id)), k.userVerification])).toEqual([[[PHONE.passkey.id], 'required']]);
-    const proof = readProof(Object.fromEntries(Object.entries(page.fields).map(([k, v]) => [k, v.value])));
-    expect(whyNotSigned({ ...a, proof }, [PHONE.passkey], origin)).toBe('');
+    expect((await phone.post('/items/beta/answers', page.sent[0])).status).toBe(303);
+    expect(site.store.waitingAnswers()).toMatchObject([{ kind: 'sign-off', proof: { passkey: PHONE.passkey.id } }]);
   });
 
-  it('has the device make a passkey, and not one it has already', async () => {
-    let asked: { user: { id: Uint8Array; name: string }; excludeCredentials: { id: Uint8Array }[]; pubKeyCredParams: { alg: number }[]; authenticatorSelection: { userVerification: string } } | undefined;
-    const made = new StandInDevice(MASON.id).passkey;
-    const page = run('add', { person: '101', login: 'mason-test', name: 'Mason' }, {
+  it('has the device make a passkey for the person signed in, not one it has already, and the site takes it', async () => {
+    let asked: { user: { id: Uint8Array; name: string; displayName: string }; excludeCredentials: { id: Uint8Array }[]; pubKeyCredParams: { alg: number }[]; authenticatorSelection: { userVerification: string } } | undefined;
+    const device = new StandInDevice(MASON.id).passkey;
+    const page = run(await phone.text('/passkeys'), 'data-ask', {
       create: async ({ publicKey }: { publicKey: typeof asked }) => {
         asked = publicKey;
-        return { rawId: buffer(made.id), response: { getPublicKey: () => buffer(made.key) } };
+        return made(device);
       },
     });
     await page.press();
-    expect(page.sent()).toBe(1);
-    expect([page.fields.passkey.value, page.fields.key.value]).toEqual([made.id, made.key]);
-    expect([Buffer.from(asked!.user.id).toString(), asked!.user.name, text(asked!.excludeCredentials[0].id), asked!.authenticatorSelection.userVerification]).toEqual(['101', 'mason-test', PHONE.passkey.id, 'required']);
-    expect(asked!.pubKeyCredParams.map((p) => p.alg)).toEqual([-7, -257]);
+    const { user, excludeCredentials, authenticatorSelection, pubKeyCredParams } = asked!;
+    expect([Buffer.from(user.id).toString(), user.name, user.displayName]).toEqual(['101', 'mason-test', 'Mason']);
+    expect([excludeCredentials.map((c) => text(c.id)), authenticatorSelection.userVerification, pubKeyCredParams.map((p) => p.alg)]).toEqual([[PHONE.passkey.id], 'required', [-7, -257]]);
+    expect((await phone.post('/passkeys', { ...page.sent[0], name: 'Laptop' })).status).toBe(303);
+    expect(site.store.passkeys()).toEqual([expect.objectContaining({ id: PHONE.passkey.id }), expect.objectContaining({ id: device.id, key: device.key, name: 'Laptop', confirmed: false })]);
   });
 
-  it('sends nothing when the device says no, and says why; every other button is left alone', async () => {
+  it('sends nothing when the device says no, and says why until it is tried again; every other button is left alone', async () => {
+    const html = await phone.text('/passkeys');
     for (const [name, words] of [['NotAllowedError', "didn't approve it"], ['InvalidStateError', 'has a passkey here already'], ['SecurityError', "can't use a passkey here (SecurityError)"]]) {
-      const page = run('add', { person: '1' }, { create: async () => { throw Object.assign(new Error(), { name }); } });
+      let refuses = true;
+      const page = run(html, 'data-ask', { create: async () => { if (refuses) throw Object.assign(new Error(), { name }); return made(PHONE.passkey); } });
       await page.press();
-      expect([page.sent(), page.says.hidden]).toEqual([0, false]);
+      expect([page.sent.length, page.says.hidden]).toEqual([0, false]);
       expect(page.says.textContent).toContain(words);
+      refuses = false;
+      await page.press();
+      expect([page.sent.length, page.says.hidden]).toEqual([1, true]);
     }
-    const comments = run('', {}, {});
+    const comments = run((await phone.page('beta')).html, 'value="send"', {});
     expect(await comments.press()).toBe(false);
-    expect(comments.sent()).toBe(1);
+    expect(comments.sent).toMatchObject([{ do: 'send', signature: '' }]);
   });
 
-  it('asks the device once, however often the button is pressed', async () => {
+  it('asks the device once for each sending, however often the button is pressed', async () => {
     let answer: (v: unknown) => void = () => {};
     let asks = 0;
-    const page = run('add', { person: '1' }, { create: () => { asks++; return new Promise((r) => (answer = r)); } });
-    const first = page.press();
-    await page.press();
-    answer({ rawId: buffer(PHONE.passkey.id), response: { getPublicKey: () => buffer(PHONE.passkey.key) } });
-    await first;
-    expect([asks, page.sent()]).toEqual([1, 1]);
+    const page = run(await phone.text('/passkeys'), 'data-ask', { create: () => { asks++; return new Promise((r) => (answer = r)); } });
+    for (const time of [1, 2]) {
+      const first = page.press();
+      await page.press();
+      answer(made(PHONE.passkey));
+      await first;
+      expect([asks, page.sent.length]).toEqual([time, time]);
+    }
   });
 
   it('is a file anyone may read, like the style sheet', async () => {
@@ -600,6 +617,9 @@ describe('the pages', () => {
     expect([r.status, r.headers.get('content-type'), r.headers.get('cache-control')]).toEqual([200, 'text/css; charset=utf-8', 'public, max-age=300']);
     const css = await r.text();
     expect(css).toMatch(/button, \.button \{[^}]*min-height: 2\.75rem/);
+    expect(css).toMatch(/b \{ white-space: nowrap; \}/);
+    expect(css).toMatch(/textarea, input:not\(\[type\]\) \{ width: 100%/);
+    expect(css).toMatch(/header \.link \{/);
     expect(css).toMatch(/video, img \{[^}]*width: 100%/);
     expect(await phone.text('/')).toContain('<link rel="stylesheet" href="/style.css">');
     const head = await phone.open('/style.css', { method: 'HEAD' });

@@ -665,7 +665,9 @@ describe('setting it up', () => {
     expect(() => reviewPeople(parseArgs(['add', 'other', '--id', '101']))).toThrow('already');
     expect(() => reviewPeople(parseArgs(['add', 'other', '--id', '7', '--role', 'boss']))).toThrow('no role boss');
     expect(() => reviewPeople(parseArgs(['remove', 'other']))).toThrow("isn't on the list");
-    reviewPeople(parseArgs(['remove', 'Mason-Test']));
+    expect(reviewPeople(parseArgs(['remove', 'Mason-Test'])).join()).toContain('Passkeys removed with them: 1.');
+    reviewPeople(parseArgs(['add', 'mason-test', '--id', '101']));
+    expect(reviewPeople(parseArgs(['remove', 'mason-test'])).join()).not.toContain('Passkeys');
     expect(listPeople()).toEqual([]);
   });
 
