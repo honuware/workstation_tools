@@ -7,7 +7,8 @@
 #       Docker (Docker's own apt repo) with ubuntu in the docker group, Node 22, git, ffmpeg, tar,
 #       Claude Code, the network knotty-net, Postgres 13.1 as knotty-postgres-docker, a clone for
 #       each slot and repo that this machine pushes into (receive.denyCurrentBranch updateInstead),
-#       workstation_tools from GitHub with npm ci in core, and the idle power-off timer.
+#       workstation_tools from GitHub with npm ci in core and LayoutLens in checks/python/.venv (the
+#       walkthroughs' layout scan, with its own Chromium), and the idle power-off timer.
 #       On a host that has some of the slots already, it makes only the others' clones: the packages, the
 #       tools, the idle timer and the slots there stay as they are (a newer Docker would restart their
 #       containers). It then ends with a line `adding <slot>` for each, on stdout, which wst reads to push
@@ -115,7 +116,8 @@ pick_app() {
 install_packages() {
   say "packages"
   $SUDO apt-get update -qq > /dev/null
-  apt_install ca-certificates curl gnupg git ffmpeg tar jq
+  # python3-venv and libatomic1 are LayoutLens's: its environment, and the node inside its Python Playwright.
+  apt_install ca-certificates curl gnupg git ffmpeg tar jq python3-venv libatomic1
   if [ ! -f "$ETC/apt/sources.list.d/docker.list" ]; then
     say "Docker's apt repository"
     $SUDO install -m 0755 -d "$ETC/apt/keyrings" "$ETC/apt/sources.list.d"
@@ -167,6 +169,24 @@ install_clones() {
   # The kernel pushes its own master here at dispatch (design 4.3), so the tools match its own.
   git -C "$TOOLS" config receive.denyCurrentBranch updateInstead
   npm_ci_if_changed "$TOOLS/core"
+  layoutlens_if_changed "$TOOLS/checks/python"
+}
+
+# LayoutLens's own environment, .venv (packet/checks/layoutlens.mts runs .venv/bin/layoutlens), made again when
+# requirements.txt changed since the last one (.venv/.wst-requirements-sha256 holds its hash, written last, so one
+# that stopped part-way is made again too). Its Playwright isn't the UI's, so it has a Chromium of its own.
+layoutlens_if_changed() {
+  local dir="$1" want have=""
+  [ -f "$dir/requirements.txt" ] || return 0
+  want="$(sha256sum "$dir/requirements.txt" | cut -d' ' -f1)"
+  [ -f "$dir/.venv/.wst-requirements-sha256" ] && have="$(cat "$dir/.venv/.wst-requirements-sha256")"
+  if [ "$want" != "$have" ]; then
+    say "LayoutLens in $dir/.venv, and its Chromium"
+    python3 -m venv --clear "$dir/.venv"
+    "$dir/.venv/bin/python" -m pip install -q --disable-pip-version-check -r "$dir/requirements.txt" > /dev/null
+    "$dir/.venv/bin/playwright" install --with-deps chromium > /dev/null
+    echo "$want" > "$dir/.venv/.wst-requirements-sha256"
+  fi
 }
 
 # npm ci when package-lock.json changed since the last one (node_modules/.wst-lock-sha256 holds its hash).
