@@ -556,6 +556,17 @@ test('knottyyoga\'s word list accepts waitlist and Waitlisted, words its visitor
   assert.deepEqual(result.words.map((w) => w.word), []);
 });
 
+test('knottyyoga\'s word list accepts helpdesk and untick, words its staff read on the Manage Helpdesk and product pages', { skip: !existsSync(join(UI, 'node_modules/cspell/bin.mjs')), timeout: 120000 }, async () => {
+  const { checkSpelling } = await import('../checks/spelling.mts');
+  const files: Record<string, string> = {
+    'ui/src/app/pages/x/helpdesk.component.html': '<h1>Helpdesk</h1><p>Turn the helpdesk on for your members.</p>',
+    'ui/src/app/pages/x/product.component.html': '<p>To change it, untick this.</p>',
+  };
+  const result = await checkSpelling({ repoFolder: 'unused', uiFolder: UI, repo: 'knottyyoga', files: Object.keys(files), scratch: scratch(), read: (f) => files[f] });
+  assert.equal(result.files, 2);
+  assert.deepEqual(result.words, []);
+});
+
 test('LayoutLens is asked again when its own port is one browsers refuse, and only then', async () => {
   let calls = 0;
   const badThen = (bad: number) => async (): Promise<string> => { if (++calls <= bad) throw new Error('layoutlens failed\nPage.goto: net::ERR_UNSAFE_PORT at http://127.0.0.1:6669/'); return '{}'; };
