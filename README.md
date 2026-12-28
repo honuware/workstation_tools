@@ -167,6 +167,8 @@ walkthrough database (`stream_<short>_<slot>`), all from the repo's note.
   node --experimental-strip-types streams\slot-server.mts start C:\Users\mason\wt\ky\a      # its Mailpit and server on 18180
   node --experimental-strip-types streams\slot-server.mts stop C:\Users\mason\wt\ky\a       # its server, scheduler and Mailpit
   ```
+- `database` also gives the studio the slot's own address, `http://localhost:<the slot's ng serve port>`, so a link in
+  one of its emails opens the slot. The schema's own address for Knotty Yoga is the live site's.
 - The walkthrough database is made with `CREATE DATABASE` and `--install_schema`, never
   `--recreate_database` (which drops `knottyyoga`). Only `stream_*` databases are dropped.
 - **Several sites on one server** (multi-tenant plan, Phase 9): a Knotty Yoga slot can run a platform site and
