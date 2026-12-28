@@ -312,6 +312,38 @@ describe('wst check, after a break-it fix', () => {
     expect(missed.lines.join(' ')).toContain('Expect "**Pay** is on." isn\'t in run-1');
   });
 
+  it.each([
+    ['- **Expect:**', null],
+    ['- *Expect:*  ', null],
+    ['- **Expect**:', null],
+    ['- Expect:', null],
+  ])('expects: a label with nothing after it on its line is no Expect, whatever its marks: %s', (line, words) => {
+    expect(expectText(line)).toBe(words);
+  });
+
+  it.each([
+    ['1. *Click Pay. Expect: the page opens.*', 'the page opens.'],
+    ['1. **Click Pay. Expect: only *Buy* is on.**', 'only *Buy* is on.'],
+    ['- *Expect: the page opens*.', 'the page opens.'],
+    ['- _Expect: the page opens_.', 'the page opens.'],
+    ['- *Expect: **Pay** is on*.', '**Pay** is on.'],
+    ['- ***Expect:** the page opens.*', 'the page opens.'],
+    ['- **Expect:**the page opens.', 'the page opens.'],
+    ['- *Expect: `a*b` is shown, and 2 \\* 3*', '`a*b` is shown, and 2 \\* 3'],
+    ['- _Expect: snake_case is kept_', 'snake_case is kept'],
+    ['- * Expect: 2 * 3 is 6 *', '2 * 3 is 6 *'],
+  ])("expects: italics or bold opened before the Expect lose their closing marks wherever those are: %s", (line, words) => {
+    expect(expectText(line)).toBe(words);
+  });
+
+  it.each([
+    ['- Expect: the note shows **Expect:** in bold.', 'the note shows **Expect:** in bold.'],
+    ['- *Expect:* the note shows **Expect:** in bold.', 'the note shows **Expect:** in bold.'],
+    ['- Expect: the note shows *Expect: this*', 'the note shows *Expect: this*'],
+  ])("expects: the line's first Expect decides: %s", (line, words) => {
+    expect(expectText(line)).toBe(words);
+  });
+
   it('an item made from a finding has no plan doc: its own Expects do, and a finding with no script needs no replay', async () => {
     const w = makeWorld();
     writeItemNote(w, 'Beta 0', { status: 'active', stage: 'breakit' });

@@ -339,16 +339,59 @@ export function isNothingFound(text: string): boolean {
 }
 
 /**
- * What a plan doc's line says to expect, or null when it has no Expect. The label may be italic or bold, with the colon inside
- * the marks or after them, and so may the whole Expect: those marks aren't its words. Marks within the words are, and stay.
+ * The italic and bold marks in a line that pair up, as the positions of each opening mark and the mark that closes it. Pairs
+ * the way Markdown does (CommonMark's delimiter runs); a mark that's escaped, in code or without a partner is only a character.
+ */
+function emphasisPairs(line: string): { open: number; close: number }[] {
+  const pairs: { open: number; close: number }[] = [];
+  const openers: { mark: string; at: number; left: number; length: number; closes: boolean }[] = [];
+  for (const run of line.matchAll(/\\.|(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|\*+|_+/gu)) {
+    const mark = run[0][0];
+    if (mark !== '*' && mark !== '_') continue;
+    const length = run[0].length;
+    const before = line.slice(0, run.index).match(/.$/u)?.[0] ?? ' ';
+    const after = line.slice(run.index + length).match(/^./u)?.[0] ?? ' ';
+    const space = /\s/;
+    const punctuation = /[\p{P}\p{S}]/u;
+    const leans = (inner: string, outer: string): boolean => !space.test(inner) && (!punctuation.test(inner) || space.test(outer) || punctuation.test(outer));
+    const left = leans(after, before);
+    // A label's own closing marks close it even with no space before the words (`**Expect:**the page opens.`).
+    const right = leans(before, after) || line.slice(0, run.index).endsWith('Expect:');
+    const opens = left && (mark === '*' || !right || punctuation.test(before));
+    const closes = right && (mark === '*' || !left || punctuation.test(after));
+    let at = run.index;
+    let rest = length;
+    while (closes && rest) {
+      const i = openers.findLastIndex((o) => o.mark === mark
+        && (!(o.closes || opens) || (o.length + length) % 3 !== 0 || (o.length % 3 === 0 && length % 3 === 0)));
+      if (i < 0) break;
+      const opener = openers[i];
+      const used = opener.left > 1 && rest > 1 ? 2 : 1;
+      for (let k = 0; k < used; k++) pairs.push({ open: opener.at + opener.left - 1 - k, close: at + k });
+      opener.left -= used;
+      openers.length = opener.left ? i + 1 : i;
+      at += used;
+      rest -= used;
+    }
+    if (opens && rest) openers.push({ mark, at, left: rest, length, closes });
+  }
+  return pairs;
+}
+
+/**
+ * What a plan doc's line says to expect, or null when it has no Expect, or no words after it. The line's first `Expect:` decides.
+ * Italics or bold that open before it (round the label, the whole Expect or the step too) aren't its words, so their closing
+ * marks are dropped wherever they are. Marks that open within the words stay.
  */
 export function expectText(line: string): string | null {
-  const text = line.trimEnd();
-  const label = text.match(/(?<![\p{L}\d*_])([*_]{1,3})Expect(?::\1|\1:)\s*(.+)$/u);
-  if (label) return label[2];
-  const whole = text.match(/(?<![\p{L}\d*_])([*_]{1,3})Expect:\s*(.+)\1$/u);
-  if (whole) return whole[2];
-  return text.match(/\bExpect:\s*(.+)$/)?.[1] ?? null;
+  const pairs = emphasisPairs(line);
+  for (const { index } of line.matchAll(/(?<![\p{L}\d]_*)Expect/gu)) {
+    const outside = new Set(pairs.filter((p) => p.open < index && p.close > index).map((p) => p.close));
+    const rest = line.slice(index).split('').filter((_, i) => !outside.has(index + i)).join('');
+    const words = rest.match(/^Expect:(.*)$/)?.[1];
+    if (words !== undefined) return words.trim() || null;
+  }
+  return null;
 }
 
 export const CHECKS: Record<string, { what: string; run: Check }> = {
