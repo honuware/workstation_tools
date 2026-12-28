@@ -457,6 +457,16 @@ describe('trace criteria', () => {
   });
 });
 
+describe("the build prompt's check for missing tests", () => {
+  it('comes before the full gates, as a gap the judge finds after them costs another run (Video AI A8, 12/27)', () => {
+    const build = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', 'build.md'), 'utf8');
+    const step = build.split('\n').find((l) => l.startsWith('5. **Gates:**'))!;
+    const looks = step.indexOf("as C7's judge will");
+    expect(looks).toBeGreaterThan(0);
+    expect(looks).toBeLessThan(step.indexOf('`wst gate {gates}`'));
+  });
+});
+
 describe('the plan-doc check (D5)', () => {
   const doc = ['# D', '## Phase 1', 'one', '## Phase 2', 'two', '## Shared list', '- a', ''].join('\n');
 
