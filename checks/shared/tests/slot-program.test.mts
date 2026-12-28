@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { moduleUrl, withFakeDocker, withHealth } from '../../../streams/tests/fake-docker.mts';
 import { slotFolder } from '../../../streams/tests/slot-commands.mts';
+import { SITE_CHECKS, nightSlot } from '../slot.mts';
 import { SITES_FILE, parseSites, rememberSites } from '../../../streams/slot-sites.mts';
 
 test("a night check's programs run on one site, though the slot's last walkthrough had several", async () => {
@@ -25,6 +26,39 @@ test("a night check's programs run on one site, though the slot's last walkthrou
   assert.equal(one.length, 3);
   assert.ok(one.every((c) => c.includes('HONUWARE_DB_NAME=stream_ky_z')));
   assert.deepEqual(await programs('platform,acme'), one);
+});
+
+test("a night check that runs a site uses none of the slot's own: not its server, its port or its database", async () => {
+  // Slot b's item was walking its site through while the night's checks ran (12/28): one dropped its database, another failed on its server.
+  const script = `
+    const { SITE_CHECKS, nightSlot, readSlot, slotProgram, startFreshSlot, stopSlot, SHARED_DATABASE } = await import(${JSON.stringify(moduleUrl(import.meta.dirname, '..', 'slot.mts'))});
+    const own = readSlot(process.argv[2]);
+    for (const check of SITE_CHECKS) {
+      const slot = nightSlot(own, check);
+      await slotProgram(slot, 'testHelper', SHARED_DATABASE, { name: 'night-helper-' + slot.slot });
+    }
+    // The health answers on one port only, so that check's port is made the slot's plus what it adds.
+    const slot = nightSlot({ ...own, port: own.port - 50 - SITE_CHECKS.indexOf('monkey-crawl') }, 'monkey-crawl');
+    await startFreshSlot(slot);
+    await stopSlot(slot);
+  `;
+  await withHealth(async (port) => {
+    const folder = slotFolder('knottyyoga', port);
+    const stream = join(folder, 'stream.json');
+    writeFileSync(stream, readFileSync(stream, 'utf8').replaceAll('"z"', '"j"').replaceAll('stream_ky_z', 'stream_ky_j'));
+    const run = await withFakeDocker(script, [folder]);
+    assert.equal(run.code, 0, run.output);
+    const words = run.commands.flat();
+    assert.deepEqual(words.filter((w) => w === 'wst-server-ky-j' || /\bstream_ky_j\b/.test(w)), []);
+    assert.ok(words.includes('wst-server-ky-j-monkey-crawl'));
+    assert.ok(words.includes('DROP DATABASE IF EXISTS stream_ky_night_monkey_crawl_j WITH (FORCE)'));
+    assert.ok(words.includes(`127.0.0.1:${port}:${port}`));
+    const databases = words.filter((w) => w.startsWith('HONUWARE_DB_NAME='));
+    assert.equal(new Set(databases).size, SITE_CHECKS.length, 'each check has its own');
+    const slots = SITE_CHECKS.map((check) => nightSlot({ folder, slot: 'j', database: 'stream_ky_j', port, baseUrl: '', uiPort: 0, env: {} }, check));
+    assert.equal(new Set(slots.map((s) => s.port)).size, SITE_CHECKS.length);
+    assert.ok(slots.every((s) => s.port !== port));
+  });
 });
 
 test("a night check brings its site up and stops it, though the slot's sites file can't be read", async () => {

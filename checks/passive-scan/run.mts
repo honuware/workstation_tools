@@ -24,7 +24,7 @@ const work = mkdtempSync(join(tmpdir(), 'zap-'));
 let text = '';
 let failing: { name: string; risk: string; instances: number; sample: string }[] = [];
 
-await withSite(args, { members: 1 }, async ({ slot, world }) => {
+await withSite(args, { check: 'passive-scan', members: 1 }, async ({ slot, world }) => {
   // The container reaches the host's 127.0.0.1 listener as host.docker.internal.
   const base = `http://host.docker.internal:${slot.port}`;
   const gets = loadRoutes().filter((route) => route.method === 'GET' && !hasTag(route.rule));

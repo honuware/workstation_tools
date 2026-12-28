@@ -51,7 +51,7 @@ async function attempt(world: World, action: string, scenarioName: string, run: 
   return { scenario: scenarioName, action, status, seconds, recovered, savedWhatItSaid, retryClean, violations: health.violations.length ? [describeViolations(health)] : [] };
 }
 
-await withSite(args, { members: 2 }, async ({ slot, world }) => {
+await withSite(args, { check: 'network-faults', members: 2 }, async ({ slot, world }) => {
   // Swap the slot's server for one whose database connection goes through Toxiproxy.
   const serverName = await slotServerContainer(slot);
   startContainer();

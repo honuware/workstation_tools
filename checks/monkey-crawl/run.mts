@@ -23,7 +23,7 @@ const playwright = createRequire(join(ui, 'package.json'))('playwright');
 if (!flag(args, 'no-build')) { console.log('ng build ...'); buildUi(ui); }
 const reports: CrawlReport[] = [];
 
-await withSite(args, { members: 2 }, async ({ slot, world }) => {
+await withSite(args, { check: 'monkey-crawl', members: 2 }, async ({ slot, world }) => {
   const site = await serveUi(distFolder(ui), slot.baseUrl, slot.uiPort ? slot.uiPort + 110 : 0);
   try {
     const personas = [

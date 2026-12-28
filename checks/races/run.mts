@@ -17,7 +17,7 @@ const members = Number(option(args, 'members', '20'));
 const invariants = loadInvariants(option(args, 'note', DEFAULT_NOTE));
 const results: RaceResult[] = [];
 
-await withSite(args, { members }, async ({ slot, world }) => {
+await withSite(args, { check: 'races', members }, async ({ slot, world }) => {
   results.push(await lastSpot(world, invariants));
   results.push(await payTwice(world, invariants));
   const token = process.env.NIGHT_SQUARE_SANDBOX_TOKEN, location = process.env.NIGHT_SQUARE_LOCATION_ID;

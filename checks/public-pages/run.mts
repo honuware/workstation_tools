@@ -25,7 +25,7 @@ if (!flag(args, 'no-build')) { console.log('ng build ...'); buildUi(ui); }
 const pages: PageScores[] = [];
 const work = mkdtempSync(join(tmpdir(), 'lighthouse-'));
 
-await withSite(args, { members: 1 }, async ({ slot }) => {
+await withSite(args, { check: 'public-pages', members: 1 }, async ({ slot }) => {
   const site = await serveUi(distFolder(ui), slot.baseUrl, slot.uiPort ? slot.uiPort + 110 : 0);
   try {
     const sitemap = await (await fetch(`${site.url}/sitemap.xml`)).text();

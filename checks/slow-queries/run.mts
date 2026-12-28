@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Client } from '../shared/client.mts';
 import { finishNight } from '../shared/night.mts';
-import { option, psql, readSlot, slotProgram, useDatabaseTarget, waitForServer } from '../shared/slot.mts';
+import { nightSlot, option, psql, readSlot, slotProgram, useDatabaseTarget, waitForServer } from '../shared/slot.mts';
 import { seedWorld, makeWorkshop } from '../shared/world.mts';
 import { hasTag, loadRoutes } from '../api-fuzzer/routes.mts';
 import { describeStatements, parseStatements, READ_STATEMENTS, slowerThanLast } from './statements.mts';
@@ -20,7 +20,7 @@ const CONTAINER = 'pgstat-b';
 const SERVER = 'night-server-b';
 const TARGET = { host: CONTAINER, port: '5432', network: 'knotty-net' };
 const args = process.argv.slice(2);
-const slot = readSlot(option(args, 'slot'));
+const slot = nightSlot(readSlot(option(args, 'slot')), 'slow-queries');
 const rounds = Number(option(args, 'rounds', '5'));
 const state = option(args, 'state', join(process.env.LOCALAPPDATA ?? '.', 'workstation_tools', 'night', 'slow-queries.json'));
 

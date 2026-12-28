@@ -32,9 +32,26 @@ export function readSlot(folder: string): SlotInfo {
   };
 }
 
-/** The only databases a night check may touch are a slot's own `stream_*`. */
+/** The night checks that bring a site up. Two can run side by side, so each has its own; a new one goes at the end. */
+export const SITE_CHECKS = ['api-fuzzer', 'monkey-crawl', 'network-faults', 'passive-scan', 'public-pages', 'races', 'slow-queries'] as const;
+export type SiteCheck = (typeof SITE_CHECKS)[number];
+
+/**
+ * The slot as a night check uses it: the slot's build, with a server name, a port and a database of the check's own.
+ * An item's walkthrough may be using the slot's at the time (12/28: the monkey crawl dropped the database slot b's item
+ * had just seeded, and the public pages check failed because that item's server had the name).
+ */
+export function nightSlot(slot: SlotInfo, check: SiteCheck): SlotInfo {
+  const port = slot.port + 50 + SITE_CHECKS.indexOf(check);
+  const database = slot.database.replace(/_([a-j])$/, `_night_${check.replaceAll('-', '_')}_$1`);
+  assertScratch(database);
+  // Its pages are served on any free port.
+  return { ...slot, slot: `${slot.slot}-${check}`, database, port, baseUrl: `http://127.0.0.1:${port}`, uiPort: 0 };
+}
+
+/** The only databases a night check may touch are a slot's own `stream_*`, and its own beside them. */
 export function assertScratch(database: string): void {
-  if (!/^stream_[a-z]+_[a-j]$/.test(database)) throw new Error(`Refusing database '${database}': a night check only uses a slot's own stream_* database.`);
+  if (!/^stream_[a-z]+_(night_[a-z_]+_)?[a-j]$/.test(database)) throw new Error(`Refusing database '${database}': a night check only uses a slot's own stream_* database.`);
 }
 
 /** Runs SQL in a scratch database through the Postgres container (psql), one value per cell, tab separated. */
@@ -99,7 +116,7 @@ export const SHARED_DATABASE: DatabaseTarget = { host: 'postgresql', port: '5432
 export async function slotProgram(slot: SlotInfo, which: 'testHelper' | 'databaseHelper' | 'server', database: DatabaseTarget, options: { args?: string[]; name: string; detached?: boolean; extra?: Record<string, string> }): Promise<string> {
   const { readSlotWithOneSite, SCRATCH_ENV, slotEnvironment } = await import(pathToFileURL(join(TOOLS, 'streams', 'slot-server.mts')).href) as typeof import('../../streams/slot-server.mts');
   const { programRun } = await import(pathToFileURL(join(TOOLS, 'dev', 'docker.mts')).href) as typeof import('../../dev/docker.mts');
-  const full = readSlotWithOneSite(slot.folder);
+  const full = { ...readSlotWithOneSite(slot.folder), slot: slot.slot, port: slot.port, database: slot.database };
   const plain = { ...slotEnvironment(full), ...SCRATCH_ENV, ...options.extra };
   if (which === 'server') { delete plain.PORT; Object.assign(plain, { PORT: String(slot.port), HONUWARE_BIND_ADDRESS: '0.0.0.0' }); }
   const args = programRun({
@@ -138,5 +155,5 @@ export function flag(args: string[], name: string): boolean {
 export async function slotServerContainer(slot: SlotInfo): Promise<string> {
   const { readSlotWithOneSite, slotName } = await import(pathToFileURL(join(TOOLS, 'streams', 'slot-server.mts')).href) as typeof import('../../streams/slot-server.mts');
   const { serverContainer } = await import(pathToFileURL(join(TOOLS, 'dev', 'apps.mts')).href) as typeof import('../../dev/apps.mts');
-  return serverContainer(slotName(readSlotWithOneSite(slot.folder)));
+  return serverContainer(slotName({ ...readSlotWithOneSite(slot.folder), slot: slot.slot }));
 }

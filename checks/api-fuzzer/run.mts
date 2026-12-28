@@ -20,7 +20,7 @@ const routes = loadRoutes().filter((route) => !only || `${route.method} ${route.
 let all: Finding[] = [];
 let groups = 0;
 let skipped: string[] = [];
-await withSite(args, { members: 2 }, async ({ slot, world }) => {
+await withSite(args, { check: 'api-fuzzer', members: 2 }, async ({ slot, world }) => {
   const roles = [
     { name: 'signed out', client: new Client(slot.baseUrl, 'signed out') },
     { name: 'member', client: world.member },
