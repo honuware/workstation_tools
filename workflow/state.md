@@ -234,6 +234,7 @@ Made by `skills\new-slot`. Properties: `repo`, `slot`, `folder`, `server_port`, 
 | The passkeys that sign a sign-off there: whose each is, its public key and its name | `%USERPROFILE%\.wst\review_passkeys.json` | Mason (`wst reviewPasskeys`). The site is sent a copy and can't change it. No file, no sign-off from the site |
 | Every answer collected from it | `review-answers.jsonl` in the state folder: who, when, the commit, what they said, a sign-off's signature, and what became of it | `wst reviewSite` |
 | What `wst reviewSite` remembers | `review-site.json` in the state folder: each media file's hash, since when the site hasn't answered, and the items it hasn't taken | `wst reviewSite` |
+| A sign-off from it that's being written, with its message to Mason | `review-signing.json` in the state folder: there only meanwhile, or when that was cut off; the next run then sends the message | `wst reviewSite` |
 | Workflow test results | `workflow\evals\baseline.md` | `eval` |
 | The credit key | `%USERPROFILE%\.wst\credit_key` | Mason (10.3). Read only by `sessions` when it starts a `credit` session; no session may read the file (`guard.md` G24, and every settings file's deny) |
 | The long-lived sign-in | `%USERPROFILE%\.wst\claude_token` (from `claude setup-token`) | Mason (10.3). Read only by `sessions`, which gives it to a `plan` session's claude as `CLAUDE_CODE_OAUTH_TOKEN`; no file means the saved sign-in. No session may read the file or the variable (G24) |

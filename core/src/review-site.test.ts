@@ -327,6 +327,40 @@ describe("a sign-off needs the signature of a passkey confirmed here", () => {
     expect(told).toEqual([expect.objectContaining({ item: ITEM, urgent: true, text: `Mason signed off ${ITEM} on the review website (${tip.slice(0, 7)}): it merges next. If that isn't the one you meant, untick signed_off in its note.` })]);
   });
 
+  it.each<[string, () => void]>([
+    ['the item still waits', () => {}],
+    ['its merge has started', () => void withLock(() => writeItem(getItem(ITEM), { status: 'active', stage: 'merge', stage_state: 'running' }))],
+    ['the passkey was removed', () => setPasskeys([])],
+  ])('still tells Mason, once, of one cut off before its message was written: %s', async (_what, meanwhile) => {
+    await reviewSite();
+    await phone.signIn();
+    await phone.answer(ID, { do: 'sign-off' });
+    // A folder in the outbox's place: nothing can be written to it.
+    fs.mkdirSync(outboxPath(), { recursive: true });
+    expect((await reviewSite()).join('\n')).toContain('an answer on the review site waits');
+    expect(signedOff()).toBe(true);
+    fs.rmdirSync(outboxPath());
+    meanwhile();
+    await reviewSite();
+    const told = (): { item: string; text: string }[] => fs.readFileSync(outboxPath(), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    expect(told()).toEqual([expect.objectContaining({ item: ITEM, urgent: true, text: expect.stringContaining(`Mason signed off ${ITEM} on the review website (${tip.slice(0, 7)})`) })]);
+    expect(site.store.answersOn(ID)[0]).toMatchObject({ result: 'done', reason: 'Signed off: it merges next.' });
+    await reviewSite();
+    // Nor does another sign-off of the same version say it again.
+    await handOver(mine());
+    expect(told()).toHaveLength(1);
+  });
+
+  it("says nothing of one cut off when the sign-off in the note is Mason's own by then", async () => {
+    const a = mine();
+    fs.mkdirSync(outboxPath(), { recursive: true });
+    expect(() => applyAnswer(a, [MASON])).toThrow();
+    fs.rmdirSync(outboxPath());
+    fs.writeFileSync(note, setProperties(text(), { signed_off_by: '', signed_off_as: '' }));
+    expect(applyAnswer(a, [MASON])).toEqual({ done: true, reason: 'It was signed off already.' });
+    expect(fs.existsSync(outboxPath())).toBe(false);
+  });
+
   it("takes a Windows PC's, whose key is of the other kind", async () => {
     const pc = new StandInDevice(MASON.id, 'PC', 'rsa');
     setPasskeys([PHONE.passkey, pc.passkey]);

@@ -39,6 +39,8 @@ const passkeysFile = (): string => path.join(path.dirname(siteFile()), 'review_p
 /** Every answer collected, with who gave it and what became of it: this PC's own record. */
 export const answersLog = (): string => path.join(stateDir(), 'review-answers.jsonl');
 const stateFile = (): string => path.join(stateDir(), 'review-site.json');
+/** The sign-off being written, with its message: still there afterwards only when that was cut off part-way. */
+const signingFile = (): string => path.join(stateDir(), 'review-signing.json');
 
 export const reviewSiteIsSet = (): boolean => fs.existsSync(siteFile());
 
@@ -216,6 +218,36 @@ export function addComment(text: string, line: string): string {
   return lines.join(nl);
 }
 
+/** `as` is the note's `signed_off_as`: who, which commit and when. */
+interface Signing { id: string; item: string; as: string; text: string }
+
+function readSigning(): Signing | null {
+  try {
+    return Object(JSON.parse(readText(signingFile()))) as Signing;
+  } catch {
+    return null;
+  }
+}
+
+function tellSignedOff(signing: Signing): Result {
+  queueNotice({ item: signing.item, key: `site-sign-off:${signing.id}`, urgent: true, text: signing.text });
+  fs.rmSync(signingFile(), { force: true });
+  return done('Signed off: it merges next.');
+}
+
+/**
+ * The rest of a sign-off that was cut off once the note had it and before its message was written: Mason is told now,
+ * wherever the item is by then, as its merge may have started. Null for any other answer, and when the sign-off in the
+ * note isn't this one any more.
+ */
+function finishSignOff(a: Answer): Result | null {
+  const signing = a.kind === 'sign-off' ? readSigning() : null;
+  if (signing?.id !== a.id) return null;
+  const item = listItems().find((i) => i.name === signing.item);
+  const stands = item && asBool(item.props.signed_off) && prop(item, 'signed_off_by') === BY_SITE && prop(item, 'signed_off_as') === signing.as;
+  return stands ? tellSignedOff(signing) : null;
+}
+
 /** Writes the answer into the item's note, or says why not. Under the caller's lock, on the note as it's read here. */
 function write(a: Answer, person: Person, item: Item, at: Date): Result {
   const signedOff = asBool(item.props.signed_off);
@@ -245,10 +277,15 @@ function write(a: Answer, person: Person, item: Item, at: Date): Result {
   if (signedOff) return done('It was signed off already.');
   // Ticked in Obsidian, the comments would be done first and merged with no one's look. A sign-off here names what was looked at.
   if (openTweaks(item).length) return refused('There are comments in the note that are not done yet: sign off the version that has them.');
-  writeItem(item, { signed_off: true, signed_off_by: BY_SITE, signed_off_as: `${person.login}, ${shown(a.commit)}, ${displayTime(at)}` }, 'kernel', ['Mason']);
-  // The device's prompt doesn't say what it signs, so this does, and at any hour: the merge may start within a minute.
-  queueNotice({ item: item.name, key: `site-sign-off:${a.id}`, urgent: true, text: `${person.name} signed off ${item.name} on the review website (${shown(a.commit)}): it merges next. If that isn't the one you meant, untick signed_off in its note.` });
-  return done('Signed off: it merges next.');
+  // The device's prompt doesn't say what it signs, so the message does, and at any hour: the merge may start within a minute.
+  const signing: Signing = {
+    id: a.id, item: item.name, as: `${person.login}, ${shown(a.commit)}, ${displayTime(at)}`,
+    text: `${person.name} signed off ${item.name} on the review website (${shown(a.commit)}): it merges next. If that isn't the one you meant, untick signed_off in its note.`,
+  };
+  // Kept before the note says it's signed off: a run cut off before the message is written leaves it for the next.
+  writeText(signingFile(), JSON.stringify(signing));
+  writeItem(item, { signed_off: true, signed_off_by: BY_SITE, signed_off_as: signing.as }, 'kernel', ['Mason']);
+  return tellSignedOff(signing);
 }
 
 /** Whether another answer brought this signature before. It can't pass for this one either way; this is to say why. */
@@ -262,17 +299,20 @@ const usedBefore = (a: Answer): boolean => !!a.proof && fs.existsSync(answersLog
  * note is read again and the answer goes into what's there then, so neither is lost.
  */
 export function applyAnswer(a: Answer, people: Person[], at: Date = now()): Result {
-  const person = people.find((p) => p.id === a.person);
-  if (!person) return refused(`${a.login} isn't on the list of people who may answer.`);
-  if (!mayDo(person.role, a.kind)) return refused(`${person.name}'s role (${person.role}) may not do that.`);
-  if (a.kind === 'sign-off') {
-    if (usedBefore(a)) return refused("The passkey's signature was used once already, and each is good for one sign-off.");
-    const why = whyNotSigned(a, listPasskeys(), readSite().origin);
-    if (why) return refused(why);
-  }
   for (let attempt = 1; ; attempt++) {
     try {
       return withLock(() => {
+        // Before the checks: this one passed them when the note was written.
+        const finished = finishSignOff(a);
+        if (finished) return finished;
+        const person = people.find((p) => p.id === a.person);
+        if (!person) return refused(`${a.login} isn't on the list of people who may answer.`);
+        if (!mayDo(person.role, a.kind)) return refused(`${person.name}'s role (${person.role}) may not do that.`);
+        if (a.kind === 'sign-off') {
+          if (usedBefore(a)) return refused("The passkey's signature was used once already, and each is good for one sign-off.");
+          const why = whyNotSigned(a, listPasskeys(), readSite().origin);
+          if (why) return refused(why);
+        }
         const item = listItems().find((i) => siteId(i.name) === a.item);
         if (!item) return refused("The item isn't here any more.");
         if (isFinished(item) || prop(item, 'pushed_commit')) return refused(`${item.name} is finished.`);
