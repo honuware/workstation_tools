@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { stepLine } from '../../packet/checks/summary.mts';
 import type { StepChecks } from '../../packet/checks/summary.mts';
-import { isChangedStep, latestRun, runCheck, stepProblems, walkthroughLines } from './checks.ts';
+import { expectText, isChangedStep, latestRun, runCheck, stepProblems, walkthroughLines } from './checks.ts';
 import { parseDoneWhen } from './criteria.ts';
 import { resetTime, stopFailureHook } from './hooks.ts';
 import { parseArgs } from './kernel.ts';
@@ -274,6 +274,42 @@ describe('wst check, after a break-it fix', () => {
     // Run 0240's scenario 18 was refused here: "has no replay script", for a kind that never has one.
     const r = await runCheck('fix-replays', parseArgs(['--item', 'Beta 1']));
     expect(r.ok).toBe(true);
+  });
+
+  it("expects: an Expect in italics or bold is its words alone (12/26: the check read a stray star, and the doc's lines were rewritten)", async () => {
+    for (const [line, words] of [
+      ['- Expect: The page opens.', 'The page opens.'],
+      ['1. Click **Pay**. Expect: **Pay** is off.  ', '**Pay** is off.'],
+      ['    - *Expect:* 400, with "Range too large".', '400, with "Range too large".'],
+      ['- **Expect:** **Pay** is on.', '**Pay** is on.'],
+      ['- _Expect:_ the page opens.', 'the page opens.'],
+      ['- *Expect*: the page opens.', 'the page opens.'],
+      ['- *Expect: the page opens.*', 'the page opens.'],
+      ['- **Expect: the page opens.**', 'the page opens.'],
+      ['- *Expect: only **Pay***', 'only **Pay**'],
+      ['- Expect: *Beginner* is listed, then *Advanced*', '*Beginner* is listed, then *Advanced*'],
+      ['- **Expected:** nothing.', null],
+      ['- An Expect for each thing to see.', null],
+    ] as const) {
+      expect(expectText(line), line).toBe(words);
+    }
+    const w = makeWorld();
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'walkthrough' });
+    fs.writeFileSync(w.doc, fs.readFileSync(w.doc, 'utf8').replace('Change the greeting.', 'Change the greeting.\n- *Expect:* the page opens.\n- _Expect:_ **Pay** is on.\n'));
+    const dir = path.join(w.vault, 'media', 'Beta 1', 'run-1');
+    fs.mkdirSync(dir, { recursive: true });
+    const check = (...texts: string[]): ReturnType<typeof runCheck> => {
+      const expects = texts.map((text) => ({ text, ok: true }));
+      fs.writeFileSync(path.join(dir, 'walkthrough.json'), JSON.stringify({ started: new Date().toISOString(), steps: [{ id: 'A1', text: 'Open it', expects }] }));
+      return runCheck('expects', parseArgs(['--item', 'Beta 1']));
+    };
+    const held = await check('the page opens.', '**Pay** is on.');
+    expect(held.lines.join(' ')).toMatch(/2 Expects of the phase are in run-1, in order/);
+    expect(held.ok).toBe(true);
+    // An Expect the run leaves out is still missed, whatever its label looks like.
+    const missed = await check('the page opens.');
+    expect(missed.ok).toBe(false);
+    expect(missed.lines.join(' ')).toContain('Expect "**Pay** is on." isn\'t in run-1');
   });
 
   it('an item made from a finding has no plan doc: its own Expects do, and a finding with no script needs no replay', async () => {

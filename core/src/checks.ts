@@ -338,6 +338,19 @@ export function isNothingFound(text: string): boolean {
   return text.trim().split(/\r?\n/)[0].trim() === 'Nothing found.';
 }
 
+/**
+ * What a plan doc's line says to expect, or null when it has no Expect. The label may be italic or bold, with the colon inside
+ * the marks or after them, and so may the whole Expect: those marks aren't its words. Marks within the words are, and stay.
+ */
+export function expectText(line: string): string | null {
+  const text = line.trimEnd();
+  const label = text.match(/(?<![\p{L}\d*_])([*_]{1,3})Expect(?::\1|\1:)\s*(.+)$/u);
+  if (label) return label[2];
+  const whole = text.match(/(?<![\p{L}\d*_])([*_]{1,3})Expect:\s*(.+)\1$/u);
+  if (whole) return whole[2];
+  return text.match(/\bExpect:\s*(.+)$/)?.[1] ?? null;
+}
+
 export const CHECKS: Record<string, { what: string; run: Check }> = {
   'head-unchanged': {
     what: "HEAD is what it was when the stage started",
@@ -570,7 +583,7 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
       const phase = flag(args, 'phase') || c.values.phase;
       const lines = readText(doc).split(/\r?\n/);
       const s = phaseSection(lines, phase);
-      const wanted = lines.slice(s.start, s.end).map((l) => l.match(/\bExpect:\s*(.+?)\s*$/)?.[1]).filter((x): x is string => !!x);
+      const wanted = lines.slice(s.start, s.end).map(expectText).filter((x): x is string => !!x);
       const run = latestRun(c.item.name);
       if (!run) return unmet('No finished walkthrough run.');
       const have = (run.data.steps ?? []).flatMap((st) => (st.expects ?? []).map((e) => e.text));
