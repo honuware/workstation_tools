@@ -25,7 +25,7 @@ import { fixPromptPaths, getHost, hostForSlot, mapText, mapValues, openAtEnd, re
 import type { Host } from './hosts.ts';
 import { spawnForwarder } from './forward.ts';
 import { promptOf } from './merge-batch.ts';
-import { refreshSpent } from './remote.ts';
+import { npmInstallIfChanged, refreshSpent } from './remote.ts';
 import { pullUp, pushSessionFiles } from './sync.ts';
 import { recordUsageLimit, sessionEnded } from './state.ts';
 import { afterDispatch } from './tick.ts';
@@ -616,6 +616,7 @@ export function runSession(run: string): void {
       hostLost = ran.hostLost;
       syncProblem = ran.syncProblem;
     } else {
+      if (record.item) refreshPackages(record);
       const r = spawnSync(record.program, argsFor(record.args, pay, def, run), { cwd: record.cwd, env: pay.env, input: prompt, stdio: ['pipe', out, err], windowsHide: true, maxBuffer: 1024 * 1024 * 1024 });
       exit = r.status ?? 1;
     }
@@ -655,6 +656,16 @@ export function runSession(run: string): void {
     withLock(() => {
       if (String(readStatus().dispatcher_running ?? '') === run) afterDispatch(run);
     });
+  }
+}
+
+/** The slot's UI packages are the ones its branch's lock file asks for, as a cloud slot's are (`--npm-ci`). */
+function refreshPackages(record: SessionRecord): void {
+  try {
+    const props = repoNoteProps(getRepo(linkTarget(getItem(record.item).props.repo)));
+    if (props.ui_folder) npmInstallIfChanged(path.join(record.cwd, String(props.ui_folder)));
+  } catch {
+    /* no item or repo: nothing to install */
   }
 }
 

@@ -79,6 +79,27 @@ export function npmCiIfChanged(folder: string): boolean {
 }
 
 /**
+ * The same for a slot on this machine, before its session starts. Slot a had no jsqr on 12/28, which VAMP 23 had added
+ * from another slot, so an item's break-it couldn't build the site there and was blocked. Here it's `npm install`, which
+ * adds what's missing: `npm ci` removes node_modules first, and Windows stops it halfway when a program left running
+ * holds a file. A slot without node_modules (the merge slot builds in Docker) stays without.
+ */
+export function npmInstallIfChanged(folder: string): boolean {
+  const lock = `${folder}/package-lock.json`;
+  if (!fs.existsSync(lock) || !fs.existsSync(`${folder}/node_modules`)) return false;
+  const mark = `${folder}/node_modules/.wst-lock-sha256`;
+  const hash = sha256(lock);
+  if (fs.existsSync(mark) && fs.readFileSync(mark, 'utf8').trim() === hash) return false;
+  const asCommitted = fs.readFileSync(lock);
+  const failed = runToStderr('WST_NPM', 'npm', ['install', '--no-audit', '--no-fund'], folder) !== 0;
+  // The branch's lock file is the item's to change, never this.
+  if (sha256(lock) !== hash) fs.writeFileSync(lock, asCommitted);
+  if (failed) say(`npm install failed in ${folder}; the session goes on without it.`);
+  else fs.writeFileSync(mark, hash + '\n');
+  return true;
+}
+
+/**
  * Rebuilds a build image when its Dockerfile isn't the one it was built from. On this machine CI rebuilds it;
  * nothing would on the host (design 3.5.3). `spec` is `<image>=<Dockerfile, from the slot>`. The image carries
  * its Dockerfile's hash as the label wst.dockerfile_sha256, the one cloud/setup.sh writes when it builds it.

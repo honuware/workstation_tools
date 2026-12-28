@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { getHost, openAtEnd, readHours, remoteNode, ssh } from './hosts.ts';
 import { toolsDir } from './paths.ts';
 import {
-  bundleFiles, callRemote, hoursFromBoots, npmCiIfChanged, rebuildImageIfChanged, refreshSpent, remoteBundle, remotePorts, remoteStatus, runRemoteGate, sessionEnv,
+  bundleFiles, callRemote, hoursFromBoots, npmCiIfChanged, npmInstallIfChanged, rebuildImageIfChanged, refreshSpent, remoteBundle, remotePorts, remoteStatus, runRemoteGate, sessionEnv,
 } from './remote.ts';
 import { makeCloud } from './testing/cloud-host.ts';
 import type { Cloud } from './testing/cloud-host.ts';
@@ -105,6 +105,37 @@ describe('remote.ts session', () => {
       expect(npmCiIfChanged(ui)).toBe(false);
       expect(npm.calls()).toHaveLength(3);
       expect(npmCiIfChanged(`${cloud.root}/wt/ky/f`)).toBe(false);
+    } finally {
+      delete process.env.WST_NPM;
+    }
+  });
+
+  it('on this machine adds what a slot lacks, keeps its lock file, and installs nothing in a slot without node_modules (12/28)', () => {
+    const calls = `${cloud.root}/npm-install.txt`;
+    const npm = `${cloud.root}/npm-install.mjs`;
+    fs.writeFileSync(npm, `import fs from 'node:fs';\nfs.appendFileSync(${JSON.stringify(calls)}, process.argv.slice(2).join(' ') + '\\n');\nfs.writeFileSync('package-lock.json', 'rewritten');\nprocess.exit(fs.existsSync('fail') ? 1 : 0);\n`);
+    process.env.WST_NPM = npm;
+    const ui = `${cloud.root}/wt/ky/a/ui`;
+    const lock = `${ui}/package-lock.json`;
+    fs.mkdirSync(ui, { recursive: true });
+    fs.writeFileSync(lock, '{"v":1}');
+    const times = (): number => fs.readFileSync(calls, 'utf8').trim().split('\n').length;
+    try {
+      expect(npmInstallIfChanged(ui)).toBe(false);
+      expect(fs.existsSync(calls)).toBe(false);
+      fs.mkdirSync(`${ui}/node_modules`);
+      expect(npmInstallIfChanged(ui)).toBe(true);
+      expect(fs.readFileSync(calls, 'utf8')).toMatch(/^install /);
+      expect(fs.readFileSync(lock, 'utf8')).toBe('{"v":1}');
+      expect(npmInstallIfChanged(ui)).toBe(false);
+      fs.writeFileSync(lock, '{"v":2}');
+      fs.writeFileSync(`${ui}/fail`, '');
+      expect(npmInstallIfChanged(ui)).toBe(true);
+      fs.rmSync(`${ui}/fail`);
+      // The one that failed is tried again.
+      expect(npmInstallIfChanged(ui)).toBe(true);
+      expect(npmInstallIfChanged(ui)).toBe(false);
+      expect(times()).toBe(3);
     } finally {
       delete process.env.WST_NPM;
     }
