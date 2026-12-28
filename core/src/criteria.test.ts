@@ -76,6 +76,14 @@ describe("the judge's tool-calls.txt", () => {
     expect(parseDoneWhen(dispatcher).find((c) => c.id === 'C4')!.text).toMatch(/one R4 says waits \(for its `not_before`,/);
   });
 
+  it('lets a dispatcher close once it has put right a slip in the order that started nothing (12/28: two were refused for it until they gave up)', () => {
+    const dispatcher = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', 'dispatcher.md'), 'utf8');
+    const c4 = parseDoneWhen(dispatcher).find((c) => c.id === 'C4')!.text;
+    expect(c4).toMatch(/A slip the session put right passes:.*when nothing was started ahead of an item it ranks below, and the session then tried every candidate it had missed or misplaced, in R6's order/);
+    // What the check protects stays: a wrong start can't be taken back.
+    expect(c4).toMatch(/An item started ahead of one it ranks below still fails\./);
+  });
+
   it('tells every stage that a nearly spent session goes on, as a new one takes over, and only a criterion it can\'t meet is escalated (Video W11 on 12/23)', () => {
     const common = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', 'common.md'), 'utf8');
     const rule = common.split('\n').find((l) => l.startsWith('- **common.R14 '))!;
