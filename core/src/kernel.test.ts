@@ -10,7 +10,7 @@ import { parseArgs, Refusal, today, writeItem, writeNoteBody } from './kernel.ts
 import { stopHook } from './hooks.ts';
 import { loadWorkflow } from './definitions.ts';
 import { buildPrompt } from './sessions.ts';
-import { checkTurn, clearPutBack, claim, dispatchAgent, escalateToHuman, freeSlotsFor, getGateResults, machineStatus, makeSlot, nextTime, planStage, recordDecision, settleLineEndings, sessionEnded, waitsToBeBuiltOn } from './state.ts';
+import { checkTurn, clearPutBack, claim, dispatchAgent, escalateToHuman, freeSlotsFor, getGateResults, listTasksJson, machineStatus, makeSlot, nextTime, planStage, recordDecision, settleLineEndings, sessionEnded, waitsToBeBuiltOn } from './state.ts';
 import { blockNotice, folderFor, tickFingerprint } from './tick.ts';
 import { onlyReads, ownershipProblems, phasesBuiltMeanwhile, stageContext, stageMarkdown, validate } from './validator.ts';
 import { createTask, madeTonight, nightOf, recordFinding, routeOf, withdrawFinding } from './tasks.ts';
@@ -56,6 +56,19 @@ describe('the build prompt', () => {
     startBuild(name);
     const prompt = buildPrompt(loadWorkflow().stages.get('build')!, item(name), prop(item(name), 'run'));
     expect(prompt).toMatch(/`none: the repo has no migrations`/);
+  });
+});
+
+describe('listTasks --json', () => {
+  it("shows the status of everything an item depends on, finished or indirect, so a rejected base can be seen (12/27)", () => {
+    const set = (name: string, values: Parameters<typeof setProperties>[1]): void => withLock(() => writeText(item(name).path, setProperties(fs.readFileSync(item(name).path, 'utf8'), values)));
+    for (const name of ['Base', 'Middle', 'Top']) task(name);
+    set('Base', { status: 'rejected' });
+    set('Middle', { status: 'completed', depends_on: ['[[Base]]'] });
+    set('Top', { depends_on: ['[[Middle]]', '[[Gone]]'] });
+    const listed = listTasksJson();
+    expect(listed.map((t) => t.name)).toEqual(['Top']);
+    expect(listed[0].dependency_status).toEqual({ Middle: 'completed', Base: 'rejected', Gone: "isn't a work item" });
   });
 });
 

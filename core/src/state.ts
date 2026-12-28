@@ -1464,7 +1464,9 @@ export function listTasksJson(): Record<string, unknown>[] {
     return fs.existsSync(file) ? Number(readNote(file).props.rank ?? 0) || 0 : 0;
   };
   const places = listPlaces();
-  return listItems().filter((i) => !FINISHED.has(prop(i, 'status'))).map((i) => {
+  const items = listItems();
+  const statuses = new Map(items.map((i) => [i.name, prop(i, 'status')]));
+  return items.filter((i) => !FINISHED.has(prop(i, 'status'))).map((i) => {
     const project = projects.get(linkTarget(i.props.project));
     const run = prop(i, 'run');
     const comparison = list(i, 'options').length || prop(i, 'status') === 'waiting-choice' || prop(i, 'status') === 'waiting-options' ? comparisonFor(i.name) : null;
@@ -1472,6 +1474,9 @@ export function listTasksJson(): Record<string, unknown>[] {
       name: i.name,
       ...i.props,
       holds: holds(i),
+      // Finished items aren't listed, so nothing else shows whether one was rejected (dispatcher.R1): on 12/27 its judge
+      // refused good closes as "can't be checked from this record", and dispatches took minutes longer.
+      dependency_status: Object.fromEntries([...dependenciesOf(i.name, items)].map((d) => [d, statuses.get(d) ?? "isn't a work item"])),
       effective_inputs: {
         priority: prop(i, 'priority'),
         project: project?.name ?? '',

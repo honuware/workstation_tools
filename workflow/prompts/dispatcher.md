@@ -8,7 +8,7 @@ You choose; the kernel refuses. `dispatchAgent` refuses a clash (a slot, a hot f
 
 ## What you read
 
-- `wst listTasks --json`: every unfinished work item with its properties (`state.md`), plus `effective_inputs` (its own priority, its project's priority, rank and state, its place in `Work items.md`, `queued`), `session` (`alive`, `ended` or `interrupted`, and when it started), `open_tweaks`, `comparison` (for an item with options: none, open, or the letter Mason ticked), and what each holds.
+- `wst listTasks --json`: every unfinished work item with its properties (`state.md`), plus `effective_inputs` (its own priority, its project's priority, rank and state, its place in `Work items.md`, `queued`), `dependency_status` (the status of everything it depends on, directly or through others, finished items too), `session` (`alive`, `ended` or `interrupted`, and when it started), `open_tweaks`, `comparison` (for an item with options: none, open, or the letter Mason ticked), and what each holds.
 - `wst getTaskStatus --machine`: free slots, `paused`, the usage limit, and what's running.
 - git, read-only, for bases: `git -C <repo folder> rev-parse --verify --quiet <branch>` and `git -C <repo folder> merge-base --is-ancestor <a> <b>`.
 
@@ -16,7 +16,7 @@ If the machine is `paused` or the usage limit is in force, start nothing: record
 
 ## The rules, in order
 
-**dispatcher.R1 A rejected base sends what's built on it back to Queued** (D15). For each unfinished item with a `rejected` item anywhere in its `depends_on` (directly or through others):
+**dispatcher.R1 A rejected base sends what's built on it back to Queued** (D15). For each unfinished item with a `rejected` item anywhere in its `depends_on` (directly or through others; `dependency_status` shows each one's status, so print it when you filter the list):
 - if its stage is running, record "goes back to Queued after this stage (`<base>` was rejected)" and leave it;
 - if it never started (no `branch`), it's already in Queued: nothing to requeue; R8 records "<base> was rejected" as its reason;
 - otherwise rename its branch: `git -C <repo folder> branch -m <branch> <branch>-on-rejected-base-<yyyymmdd>`; then `wst requeue <item> --kept <that name> --reason "<base> was rejected"`.
