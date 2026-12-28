@@ -180,6 +180,63 @@ describe('hidden_names.sh', () => {
       expect(r.code).toBe(1);
     });
 
+    it('finds one hidden by a function in a named namespace, though the compiler looks only in the one the function is in', () => {
+      write('src/beside.cpp', 'namespace {\nconstexpr long second = 1;\n}\nnamespace app {\nlong later() {\n  const long second = 2;\n  return second;\n}\nlong now() { return ::second; }\n}\n');
+      write('src/inside.cpp', 'namespace app {\nnamespace {\nint third = 1;\n}\nnamespace a::b { int f() { int third = 2; return third; } }\nint g() { return third; }\n}\n');
+      write('src/within.cpp', 'namespace {\nint fourth = 1;\nnamespace detail {\nint f() { int fourth = 2; return fourth; }\n}\nint g() { return fourth + detail::f(); }\n}\nint h() { return g(); }\n');
+      write('src/branch.cpp', '#define LIMIT 3\nnamespace {\nint fifth = LIMIT;\n}\n#ifdef NOT_HERE\nnamespace other {\n#else\nnamespace app {\n#endif\nint f() { int fifth = 2; return fifth; }\nint g() { return ::fifth; }\n}\n');
+      tree(['src/beside.cpp', 'src/inside.cpp', 'src/within.cpp', 'src/branch.cpp']);
+      const r = run();
+      expect(r.code).toBe(1);
+      expect(r.out).toContain(`${root}/src/beside.cpp:6:14: error: declaration of 'second' shadows a global declaration`);
+      expect(r.out).toContain(`${root}/src/beside.cpp:2:16: note: shadowed declaration is here`);
+      expect(r.out).toMatch(/inside\.cpp:5:\d+: error: declaration of 'third' shadows/);
+      expect(r.out).toMatch(/within\.cpp:4:\d+: error: declaration of 'fourth' shadows/);
+      expect(r.out).toMatch(/branch\.cpp:10:\d+: error: declaration of 'fifth' shadows/);
+      expect(r.out).not.toMatch(/NOT ALL LOOKED AT|<hidden names>/);
+    });
+
+    it('passes a named namespace that hides nothing, whatever else the unnamed one declares', () => {
+      write('src/a.cpp', `#include <string>
+#define LIMIT 3
+namespace app { struct Kind { int a = 0; }; int own(); }
+namespace {
+using Text = std::string;
+struct Local { int a = LIMIT; };
+enum class Color { red, green };
+template <typename T> T twice(T given) { return given + given; }
+int help(int given) { return given; }
+Local made{1};
+const int many[] = {1, 2}, LIMITS = 2;
+int own = 1;
+}
+namespace app {
+int own() { return ::own; }
+int help(int given) { return ::help(given) + twice(LIMITS); }
+Text f(Kind kind) { Local local = made; return Text(kind.a + local.a + many[0], 'a'); }
+Color g() { return Color::red; }
+}
+namespace app { int h() { return own(); } }
+`);
+      tree(['src/a.cpp']);
+      expect(run()).toEqual({ code: 0, out: 'gate got \nLooking for hidden names in 1 files with an unnamed namespace.\nSTEP hidden-names exit=0\n' });
+    });
+
+    it('finds an unnamed namespace however it is written', () => {
+      const rest = HIDES.slice('namespace {\n'.length);
+      const ways = ['namespace\n{\n', 'namespace // here\n{\n', 'namespace /* here */ {\n', 'namespace [[maybe_unused]]\n{\n', 'inline namespace {\n', 'int before(); namespace {\n', 'namespace\r\n{\r\n'];
+      ways.forEach((way, i) => write(`src/way${i}.cpp`, `${way}${rest}`));
+      tree(ways.map((_, i) => `src/way${i}.cpp`));
+      const r = run();
+      expect(r.out).toContain(` in ${ways.length} files `);
+      expect(r.out).not.toContain('NOT ALL LOOKED AT');
+      ways.forEach((way, i) => expect(r.out).toContain(`src/way${i}.cpp:${way.split('\n').length + 3}:14: error: declaration of 'second' shadows`));
+      // What only looks like one isn't.
+      write('src/plain.cpp', '// namespace {\nconst char* text = "namespace {";\nnamespace app {\nint second = 1;\n}  // namespace\n');
+      tree(['src/plain.cpp']);
+      expect(run()).toEqual({ code: 0, out: 'gate got \n' });
+    });
+
     it("names a file it can't read whole, which doesn't fail the gate, and still counts what it found in it", () => {
       // Only the namespace kept these two apart.
       const twice = 'struct Kind { int a; };\nnamespace app {\nint kind = 1;\n}\nusing namespace app;\nnamespace {\nint kind = 2;\n}\nint f() { return ::kind; }\n';
