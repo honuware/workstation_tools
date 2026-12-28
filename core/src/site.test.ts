@@ -252,6 +252,7 @@ describe('passkeys', () => {
     const html = await phone.text('/passkeys');
     expect(html).toContain(`wst reviewPasskeys confirm <b>${codeOf(tablet.passkey)}</b>`);
     expect(html).toContain('Tablet');
+    expect(html).toContain('To remove one, on the computer: <code>wst reviewPasskeys remove</code> and its code.');
     expect(html).toContain('<noscript><p class="alert">A passkey needs JavaScript');
     expect(await phone.text('/')).toContain('href="/passkeys"');
     // The device is told of both, so that it isn't added twice.
@@ -274,11 +275,23 @@ describe('passkeys', () => {
     const { html } = await phone.page('beta');
     expect(html).not.toContain('value="sign-off"');
     expect(html).toContain('<a href="/passkeys">add a passkey</a>');
+    expect(html).not.toContain('passkey.js');
+    // Only a confirmed one is removed on the computer.
+    expect(await phone.text('/passkeys')).not.toContain('reviewPasskeys remove');
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 25 * 60 * 60_000);
     await pc('POST', '/api/sync', { people: [MASON], passkeys: [] });
     expect(site.store.passkeys()).toEqual([]);
     vi.restoreAllMocks();
     expect(await phone.text('/passkeys')).toContain('You have none yet.');
+  });
+
+  it('that wait go with their person, when the PC takes them off the list', async () => {
+    await add(tablet);
+    await pc('POST', '/api/sync', { people: [MASON, STRANGER], passkeys: [PHONE.passkey] });
+    expect(await waiting()).toHaveLength(1);
+    await pc('POST', '/api/sync', { people: [STRANGER], passkeys: [] });
+    expect(await waiting()).toEqual([]);
+    expect(site.store.passkeys()).toEqual([]);
   });
 
   it("are the signed-in person's own, whole, and each once", async () => {

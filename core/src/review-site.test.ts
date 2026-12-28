@@ -346,6 +346,7 @@ describe("a sign-off needs the signature of a passkey confirmed here", () => {
     ["another site's address", () => mine({}, { origin: 'https://honuware.example' }), "at another site's address"],
     ["a page inside another site's", () => mine({}, { crossOrigin: true }), "at another site's address"],
     ["a device's data for another site", () => mine({}, { host: 'honuware.example' }), "at another site's address"],
+    ["a device's data that is cut short", () => mine({}, { short: true }), "at another site's address"],
     ["a device that didn't check who it was", () => mine({}, { verified: false }), "didn't check that it was you"],
     ['a passkey never confirmed here', () => mine({}, {}, new StandInDevice(MASON.id)), "isn't confirmed on the computer"],
   ])('refuses %s', async (_what, made, why) => {
@@ -454,6 +455,17 @@ describe('a passkey added on the site', () => {
     expect(listPasskeys()).toEqual([]);
   });
 
+  it("is listed by its code, its person and its name, and the site is sent only those of people on the list", async () => {
+    const stranger = new StandInDevice(STRANGER.id, 'someone@example.org');
+    setPasskeys([PHONE.passkey, stranger.passkey]);
+    const [mine, theirs] = await run();
+    expect(mine).toMatch(new RegExp(`^${codeOf(PHONE.passkey)}: Mason, "Phone", added 12/26/2026 `));
+    expect(theirs).toContain(`${codeOf(stranger.passkey)}: nobody on the list (${STRANGER.id}), "`);
+    expect(theirs).not.toContain('someone@');
+    await reviewSite();
+    expect(site.store.passkeys().map((p) => p.id)).toEqual([PHONE.passkey.id]);
+  });
+
   it('takes a code typed with an O for a nought and an L for a one', async () => {
     let device = PHONE;
     while (!/0.*1|1.*0/.test(codeOf(device.passkey))) device = new StandInDevice(MASON.id);
@@ -487,8 +499,11 @@ describe('a passkey added on the site', () => {
     setPasskeys([PHONE.passkey, new StandInDevice(STRANGER.id).passkey]);
     expect(reviewPeople(parseArgs(['remove', 'stranger']))).toContain('Passkeys removed with them: 1.');
     expect(listPasskeys()).toEqual([PHONE.passkey]);
-    fs.writeFileSync(path.join(path.dirname(process.env.WST_REVIEW_SITE_FILE!), 'review_passkeys.json'), '[{"id": 1}]');
-    expect((await reviewSite())[0]).toContain("can't be read, so no answer is taken");
+    for (const bad of ['[{"id": 1}]', '[{"id": "cut o']) {
+      fs.writeFileSync(path.join(path.dirname(process.env.WST_REVIEW_SITE_FILE!), 'review_passkeys.json'), bad);
+      expect(() => listPasskeys()).toThrow("review_passkeys.json can't be read, so no answer is taken");
+      expect((await reviewSite())[0]).toContain("review_passkeys.json can't be read, so no answer is taken");
+    }
     process.env.WST_RUN = 'x';
     await expect(run()).rejects.toThrow('a session never reaches the review site');
   });

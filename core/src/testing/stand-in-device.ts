@@ -6,7 +6,7 @@ import type { Passkey, Proof } from '../../../site/src/protocol.ts';
 
 const sha256 = (data: string | Buffer): Buffer => createHash('sha256').update(data).digest();
 
-export interface Wrong { origin?: string; type?: string; verified?: boolean; crossOrigin?: boolean; host?: string }
+export interface Wrong { origin?: string; type?: string; verified?: boolean; crossOrigin?: boolean; host?: string; short?: boolean }
 
 export class StandInDevice {
   readonly passkey: Passkey;
@@ -22,7 +22,7 @@ export class StandInDevice {
   /** Signs the challenge on a page of `origin`, as `navigator.credentials.get` does. */
   sign(challenge: string, origin: string, wrong: Wrong = {}): Proof {
     const client = Buffer.from(JSON.stringify({ type: wrong.type ?? 'webauthn.get', challenge, origin: wrong.origin ?? origin, crossOrigin: wrong.crossOrigin ?? false }));
-    const authenticator = Buffer.concat([sha256(wrong.host ?? new URL(origin).hostname), Buffer.from([wrong.verified === false ? 0x01 : 0x05]), Buffer.alloc(4)]);
+    const authenticator = Buffer.concat([sha256(wrong.host ?? new URL(origin).hostname), Buffer.from([wrong.verified === false ? 0x01 : 0x05]), Buffer.alloc(wrong.short ? 3 : 4)]);
     const signature = sign('sha256', Buffer.concat([authenticator, sha256(client)]), this.secret);
     return { passkey: this.passkey.id, client: client.toString('base64url'), authenticator: authenticator.toString('base64url'), signature: signature.toString('base64url') };
   }
