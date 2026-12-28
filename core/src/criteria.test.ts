@@ -84,6 +84,18 @@ describe("the judge's tool-calls.txt", () => {
     expect(c4).toMatch(/An item started ahead of one it ranks below still fails\./);
   });
 
+  it('takes "waits for a slot" as the reason for a "No free slot" refusal (12/28: six dispatchers were refused for the words R8 gives them)', () => {
+    const dispatcher = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', 'dispatcher.md'), 'utf8');
+    const r7 = dispatcher.split('**dispatcher.R7 ')[1].split('**dispatcher.R8 ')[0];
+    expect(r7).toMatch(/For "No free slot for \.\.\.", record `waits for a slot`/);
+    const c3 = parseDoneWhen(dispatcher).find((c) => c.id === 'C3')!.text;
+    expect(c3).toMatch(/for a "No free slot" refusal "waits for a slot" is that reason/);
+    expect(c3).toMatch(/An item that has started since, or is running, needs no reason/);
+    // What the check protects stays: any other refusal is recorded as it was said.
+    expect(r7).toMatch(/any other refusal, record what it says/);
+    expect(c3).toMatch(/its recorded reason is the refusal \(R7\)/);
+  });
+
   it('tells every stage that a nearly spent session goes on, as a new one takes over, and only a criterion it can\'t meet is escalated (Video W11 on 12/23)', () => {
     const common = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', 'common.md'), 'utf8');
     const rule = common.split('\n').find((l) => l.startsWith('- **common.R14 '))!;
