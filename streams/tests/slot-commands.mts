@@ -16,6 +16,7 @@ const STREAMS: Record<string, Record<string, unknown>> = {
   creator_studio: {
     slot: 'z', repo: 'creator_studio', priority: 3, repos: {}, linuxVolumes: { 'creator-server-pinned': 'creator-studio-server-linux-build-pinned-z' },
     server: { port: 18182, database: 'stream_cs_z' }, env: { HONUWARE_DB_NAME: 'stream_cs_z' },
+    ui: { port: 0, walkthroughPort: 0 }, // what the kernel writes for a repo with no ng_serve_port
   },
 };
 export const APPS_WITH_SLOTS = Object.keys(STREAMS);

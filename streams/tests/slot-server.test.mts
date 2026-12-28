@@ -130,6 +130,17 @@ test("links in a slot's emails open the slot, at the address its walkthroughs us
   assert.ok(said.includes('stream_ky_a: blank, with its schema; its mail goes to mailpit-a, with links to http://localhost:4210.'), said.join('\n'));
 });
 
+test("a slot whose repo has no website, UI port 0 in its stream.json, links to its server's port, never to port 0", () => {
+  const server = { port: 20082, bindAddress: '127.0.0.1', database: 'stream_cs_t' };
+  const linuxVolumes = { 'creator-server-pinned': 'creator-studio-server-linux-build-pinned-t' };
+  for (const ui of [{ port: 0, walkthroughPort: 0 }, undefined]) {
+    const slot = readSlot(slotFolder({ slot: 't', repo: 'creator_studio', linuxVolumes, server, ui }));
+    assert.equal(slotUrl(slot), 'http://localhost:20082');
+    const values = databaseCommands(slot, {}).map((c) => c.slice(-2)).filter(([key]) => key.startsWith('--key=website_address'));
+    assert.deepEqual(values, [['--key=website_address', '--value=http://localhost:20082'], ['--key=website_address_login', '--value=http://localhost:20082/']]);
+  }
+});
+
 test('a slot\'s blank database takes the short passwords walkthroughs sign up with (12/24)', () => {
   const commands = databaseCommands(readSlot(slotFolder()), {});
   const set = commands.filter((c) => c.includes('--command=set_secret')).map((c) => c.slice(-2));

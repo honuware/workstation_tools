@@ -59,7 +59,7 @@ export interface Slot {
   priority: number;
   /** Co-dev: the library checkout its programs build with. */
   honuware?: string;
-  /** The port its pages are served on (`npm run serve:stream`). */
+  /** The port its pages are served on (`npm run serve:stream`); its server's when its repo has no website, which the kernel writes as 0. */
   uiPort: number;
   /** Empty for a slot with one site, as nearly all have. */
   sites: Site[];
@@ -91,7 +91,7 @@ export function readSlotWithOneSite(folder: string): Slot {
   if (stream.honuwareCoDev && !honuware) throw new Error(`${folder}: stream.json says co-dev, and has no repos.server_components.`);
   const priority = [1, 2, 3, 4, 5].includes(stream.priority ?? 0) ? stream.priority! : 3;
   return { priority, honuware, folder, slot: stream.slot, repo: app.name, app, short: app.short, port: stream.server.port, database: stream.server.database, volume, env: stream.env ?? {},
-    uiPort: stream.ui?.port ?? stream.server.port, sites: [] };
+    uiPort: stream.ui?.port || stream.server.port, sites: [] };
 }
 
 export function slotName(slot: Slot): string {
