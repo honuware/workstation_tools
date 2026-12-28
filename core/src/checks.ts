@@ -338,6 +338,77 @@ export function isNothingFound(text: string): boolean {
   return text.trim().split(/\r?\n/)[0].trim() === 'Nothing found.';
 }
 
+/**
+ * The italic and bold marks in a line that pair up, as the positions of each opening mark and the mark that closes it. Pairs
+ * the way Markdown does (CommonMark's delimiter runs); a mark that's escaped, in code or without a partner is only a character.
+ * The marks from `labelEnd` up to `wordsStart` only close, whatever is next to them: they're a label's own, with no space after.
+ */
+function emphasisPairs(line: string, labelEnd: number, wordsStart: number): { open: number; close: number }[] {
+  const pairs: { open: number; close: number }[] = [];
+  const openers: { mark: string; at: number; left: number; length: number; closes: boolean }[] = [];
+  const runs = [...line.matchAll(/\\.|(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|\*+|_+/gu)].flatMap(({ 0: text, index }) => {
+    if (text[0] !== '*' && text[0] !== '_') return [];
+    const cut = wordsStart - index;
+    return cut > 0 && cut < text.length ? [{ text: text.slice(0, cut), index }, { text: text.slice(cut), index: wordsStart }] : [{ text, index }];
+  });
+  for (const run of runs) {
+    const mark = run.text[0];
+    const length = run.text.length;
+    const ofLabel = run.index >= labelEnd && run.index < wordsStart;
+    const before = line.slice(0, run.index).match(/.$/u)?.[0] ?? ' ';
+    const after = line.slice(run.index + length).match(/^./u)?.[0] ?? ' ';
+    const space = /\s/;
+    const punctuation = /[\p{P}\p{S}]/u;
+    const leans = (inner: string, outer: string): boolean => !space.test(inner) && (!punctuation.test(inner) || space.test(outer) || punctuation.test(outer));
+    const left = leans(after, before);
+    const right = leans(before, after);
+    const opens = !ofLabel && left && (mark === '*' || !right || punctuation.test(before));
+    const closes = ofLabel || (right && (mark === '*' || !left || punctuation.test(after)));
+    let at = run.index;
+    let rest = length;
+    while (closes && rest) {
+      const i = openers.findLastIndex((o) => o.mark === mark
+        && (!(o.closes || opens) || (o.length + length) % 3 !== 0 || (o.length % 3 === 0 && length % 3 === 0)));
+      if (i < 0) break;
+      const opener = openers[i];
+      const used = opener.left > 1 && rest > 1 ? 2 : 1;
+      for (let k = 0; k < used; k++) pairs.push({ open: opener.at + opener.left - 1 - k, close: at + k });
+      opener.left -= used;
+      openers.length = opener.left ? i + 1 : i;
+      at += used;
+      rest -= used;
+    }
+    if (opens && rest) openers.push({ mark, at, left: rest, length, closes });
+  }
+  return pairs;
+}
+
+/**
+ * The line's pairs, given the marks right after its label, some of which may close the label and the rest open the words
+ * (`**Expect:****Pay** is on.`): the split that leaves the fewest marks without a partner. When splits tie, all of them close
+ * the label, or else none do.
+ */
+function labelledPairs(line: string, labelEnd: number, marks: number): { open: number; close: number }[] {
+  const splits = [marks, ...Array(marks).keys()].map((n) => emphasisPairs(line, labelEnd, labelEnd + n));
+  return splits.reduce((best, pairs) => (pairs.length > best.length ? pairs : best));
+}
+
+/**
+ * What a plan doc's line says to expect, or null when it has no Expect, or no words after it. The line's first `Expect:` decides.
+ * Italics or bold that open before it (round the label, the whole Expect or the step too) aren't its words, so their closing
+ * marks are dropped wherever they are. Marks that open within the words stay.
+ */
+export function expectText(line: string): string | null {
+  for (const { 0: label, 1: marks, index } of line.matchAll(/(?<![\p{L}\d]_*)Expect[*_]*:([*_]*)/gu)) {
+    const pairs = labelledPairs(line, index + label.length - marks.length, marks.length);
+    const outside = new Set(pairs.filter((p) => p.open < index && p.close > index).map((p) => p.close));
+    const rest = line.slice(index).split('').filter((_, i) => !outside.has(index + i)).join('');
+    const words = rest.match(/^Expect:(.*)$/)?.[1];
+    if (words !== undefined) return words.trim() || null;
+  }
+  return null;
+}
+
 export const CHECKS: Record<string, { what: string; run: Check }> = {
   'head-unchanged': {
     what: "HEAD is what it was when the stage started",
@@ -570,7 +641,7 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
       const phase = flag(args, 'phase') || c.values.phase;
       const lines = readText(doc).split(/\r?\n/);
       const s = phaseSection(lines, phase);
-      const wanted = lines.slice(s.start, s.end).map((l) => l.match(/\bExpect:\s*(.+?)\s*$/)?.[1]).filter((x): x is string => !!x);
+      const wanted = lines.slice(s.start, s.end).map(expectText).filter((x): x is string => !!x);
       const run = latestRun(c.item.name);
       if (!run) return unmet('No finished walkthrough run.');
       const have = (run.data.steps ?? []).flatMap((st) => (st.expects ?? []).map((e) => e.text));
