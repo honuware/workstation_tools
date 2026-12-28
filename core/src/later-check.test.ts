@@ -66,6 +66,36 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+describe('a judge that ends without a verdict', () => {
+  /** Asks a judge that gives these answers, one a time; how often it was asked, and the verdict. */
+  function askInTurn(...answers: string[]): { times: number; verdict: Verdict } {
+    const count = path.join(root, 'count.txt');
+    fs.writeFileSync(count, '');
+    const fake = path.join(root, 'fake-claude.mjs');
+    fs.writeFileSync(fake, `import fs from 'node:fs';\nfs.readFileSync(0);\nconst n = fs.readFileSync(${JSON.stringify(count)}, 'utf8').length;\nfs.appendFileSync(${JSON.stringify(count)}, 'x');\nprocess.stdout.write(${JSON.stringify(answers)}[n] ?? 'asked too often');\n`);
+    process.env.WST_CLAUDE = fake;
+    const prompt = path.join(root, 'prompt.md');
+    fs.writeFileSync(prompt, '# Build\n');
+    const verdict = runJudge(c, { item: null, stage: 'build', closer: 'requestReview', promptFile: prompt, run: runFolder(1, []), folder: '', values: {}, conditions: new Set() }, []);
+    return { times: fs.readFileSync(count, 'utf8').length, verdict };
+  }
+  const silent = 'Error: Reached max turns (20)';
+
+  it('is asked once more, and that answer counts, pass or fail', () => {
+    expect(askInTurn(silent, 'VERDICT: pass')).toMatchObject({ times: 2, verdict: { ok: true } });
+    expect(askInTurn(silent, 'VERDICT: fail: no test')).toMatchObject({ times: 2, verdict: { ok: false, why: 'no test' } });
+  });
+  it('still refuses when the second one gives none either', () => {
+    const { times, verdict } = askInTurn(silent, silent, 'VERDICT: pass');
+    expect(times).toBe(2);
+    expect(verdict.ok).toBe(false);
+    expect(verdict.why).toMatch(/didn't answer with a verdict line/);
+  });
+  it('is never asked again after a real verdict', () => {
+    expect(askInTurn('VERDICT: fail: no test', 'VERDICT: pass')).toMatchObject({ times: 1, verdict: { ok: false, why: 'no test' } });
+  });
+});
+
 describe('a later check of a criterion', () => {
   it('searches the whole diff twice, then what was named and what changed since the last check', () => {
     const base = commit('base.txt');

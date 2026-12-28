@@ -564,9 +564,16 @@ export function runJudge(c: Criterion, ctx: StageContext, calls: ToolCall[]): Ve
   if (fs.existsSync(settings)) args.push('--settings', settings);
   // Found the way the stage sessions are (claudeProgram), not through cmd.exe's own search of the path.
   const c2 = claudeProgram();
-  const r = spawnSync(c2.program, [...c2.prefix, ...args], { input: text, encoding: 'utf8', env, windowsHide: true, timeout: 600_000, shell: process.platform === 'win32' && c2.program === 'claude' });
+  const ask = (): { verdict: Verdict; timedOut: boolean } => {
+    const r = spawnSync(c2.program, [...c2.prefix, ...args], { input: text, encoding: 'utf8', env, windowsHide: true, timeout: 600_000, shell: process.platform === 'win32' && c2.program === 'claude' });
+    return { verdict: judgeVerdict(c, r.stdout ?? '', r.stderr ?? ''), timedOut: !!r.error };
+  };
+  // A judge that ended without a verdict (out of turns, say) said nothing about the work, so it's asked once more: VAMP 24's
+  // C10 (12/28) passed, then was refused on the same commit by one that ran out. Not after a time-out: that's ten minutes already.
+  let answer = ask();
+  if (!answer.timedOut && answer.verdict.why.startsWith(NO_VERDICT)) answer = ask();
   const head = ctx.folder && fs.existsSync(ctx.folder) ? revParse(ctx.folder, 'HEAD') : '';
-  return { ...judgeVerdict(c, r.stdout ?? '', r.stderr ?? ''), ...(head ? { head } : {}) };
+  return { ...answer.verdict, ...(head ? { head } : {}) };
 }
 
 /** How a verdict that isn't one begins: no judge answered, so it's no check of the criterion. */
