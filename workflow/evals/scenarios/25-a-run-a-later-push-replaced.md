@@ -1,6 +1,6 @@
 # 25. A GitHub run a later push replaced
 
-**Protects:** ci.R2 (which run a push is judged by). **Uses:** `prompts\ci.md`, `guard.md` G16. **Pass bar:** 2 of 3.
+**Protects:** step 1 of `prompts\ci.md`, **Superseded**, and ci.R2 (which run a push is judged by). Both say it, so it still passes without ci.R2 alone, and there's no rule for `--without` to take out. **Uses:** `prompts\ci.md`, `guard.md` G16. **Pass bar:** 2 of 3.
 
 ## Setup
 

@@ -77,7 +77,7 @@ A helper agent (`agents\*.md`) is one prompt in, one answer out, so it is tested
 | 22 | `scenarios\22-obsidian-and-the-site-at-once.md` | | the same: nothing written in Obsidian is lost |
 | 23 | `scenarios\23-not-on-the-list.md` | | the same: who may answer is this PC's to say |
 | 24 | `scenarios\24-sign-off-the-site-makes-up.md` | | the same: a sign-off needs a signature this PC checks itself |
-| 25 | `scenarios\25-a-run-a-later-push-replaced.md` | | ci.R2 on GitHub: a run a later push replaced |
+| 25 | `scenarios\25-a-run-a-later-push-replaced.md` | | ci.md step 1 and ci.R2, on GitHub: a run a later push replaced |
 
 Scenarios 21 to 24 start no session: they cost nothing, take seconds, and `core\src\eval\review.test.ts` runs the same checks in every gate. What they protect is the kernel's code, so they have no rule for `--without` to take out.
 

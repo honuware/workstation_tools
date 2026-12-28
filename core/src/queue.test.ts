@@ -15,7 +15,7 @@ import { getFinding, getRepo, prop } from './items.ts';
 import { recordFinding } from './tasks.ts';
 import { parseArgs } from './kernel.ts';
 import { effectivePriority, enterQueue, exitQueue, gatesForFilter, isDockerJob, isTwin, jobMinutes, mayJoin, normalizeGateArgs, queueOrder, refuseOtherWindowsGates, removeLeftContainer, replaysGive, runningJobs } from './queue.ts';
-import { busyReasons, ciJobs, heavyWork, inContainer, namedContainers, parseProcesses, processes, quietRules, runnerHasJob, spareGB, usedGB } from './machine.ts';
+import { busyReasons, ciJobs, dockerContainers, heavyWork, inContainer, namedContainers, parseProcesses, processes, quietRules, runnerHasJob, spareGB, usedGB } from './machine.ts';
 import { ownerAlive, selfStarted, setProperties, withLock } from './vault.ts';
 import type { Ticket } from './queue.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
@@ -514,15 +514,27 @@ describe('two jobs at once (Mason, 12/19)', () => {
 
   it("knows a GitHub runner's job by its process, and the containers GitHub made for it by their network", () => {
     expect([runnerHasJob(TOP(true)), runnerHasJob(TOP(false)), runnerHasJob('')]).toEqual([true, false, false]);
-    const ps = ['github-runner\tbridge', ...GITHUB_JOB, 'github-job-nightly-tests\tknotty-net', 'knotty-postgres-docker\tbridge,knotty-net', ''].join('\r\n');
+    const ps = ['github-runner\tbridge', ...GITHUB_JOB, 'github-job-50722637793-1-test-backend-tests\tknotty-net', 'knotty-postgres-docker\tbridge,knotty-net', ''].join('\r\n');
     const asked: string[] = [];
     expect(namedContainers(ps, (r) => { asked.push(r); return true; })).toEqual([
       'github-runner', 'job in github-runner', 'github-job-b1b22ba8e35b46d487a94320487798cd_gcc1420_f80d2b', 'github-job-328c7aa97a5944eb891424eeee3923e6_postgres131_d47154',
-      'github-job-nightly-tests', 'knotty-postgres-docker',
+      'github-job-50722637793-1-test-backend-tests', 'knotty-postgres-docker',
     ]);
     expect(asked).toEqual(['github-runner']);   // no docker top for the others
     expect(namedContainers('github-runner\tbridge\ngithub-runner-2\tbridge', (r) => r === 'github-runner-2')).toEqual(['github-runner', 'github-runner-2', 'job in github-runner-2']);
     expect(namedContainers(`github-job-own\t${NETWORK}`, () => false)).toEqual(['github-job-own']);
+  });
+
+  it.runIf(process.platform === 'linux')('asks docker for the names and networks, and what runs in a GitHub runner (a stand-in docker)', () => {
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-docker-'));
+    fs.writeFileSync(path.join(bin, 'docker'), `#!/bin/sh
+[ "$1 $2 $3" = 'ps --format {{.Names}}\t{{.Networks}}' ] && printf 'github-runner\\tbridge\\nabc_postgres131_d47154\\t${NETWORK}\\n' && exit
+[ "$1 $2" = 'top github-runner' ] && echo '1001 4410 /home/runner/bin/Runner.Worker spawnclient 119 122' && exit
+exit 1
+`, { mode: 0o755 });
+    withEnv({ PATH: `${bin}${path.delimiter}${process.env.PATH}` }, () => {
+      expect(dockerContainers()).toEqual(['github-runner', 'job in github-runner', 'github-job-abc_postgres131_d47154']);
+    });
   });
 
   it("counts a GitHub job on this machine as one of the two jobs, as it does GitLab's", () => {
@@ -533,7 +545,7 @@ describe('two jobs at once (Mason, 12/19)', () => {
     expect(ciJobs(idle, rules)).toEqual([]);
     for (const windowsJob of [false, true]) expect(busyReasons({ ...base, containers: idle, queueJobs: 0, windowsJob })).toEqual([]);
     // One job, with its own container and its Postgres, or running inside the runner: one of the two.
-    const own = namedContainers(['github-runner\tbridge', ...GITHUB_JOB, 'github-job-tests\tbridge'].join('\n'), () => true);
+    const own = namedContainers(['github-runner\tbridge', ...GITHUB_JOB, 'github-job-50722637793-1-test-backend-postgres\tgithub-job-50722637793-1-test-backend'].join('\n'), () => true);
     const inside = namedContainers('github-runner\tbridge', () => true);
     for (const containers of [own, inside]) {
       expect(ciJobs(containers, rules)).toEqual(['job in github-runner']);

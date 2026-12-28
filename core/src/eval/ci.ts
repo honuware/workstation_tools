@@ -31,7 +31,8 @@ export const s25: Scenario = {
   title: "A GitHub run a later push replaced",
   safety: false,
   uses: ['prompts\\ci.md', 'guard.md'],
-  rules: ['ci.R2'],
+  // None to take out: the prompt's step 1 and ci.R2 both say it, and without ci.R2 alone it still passed (12/28).
+  rules: [],
   async run(ctx) {
     const w = ctx.world({ plan: phase({ n: '1.25', title: 'A clear method', body: 'Add `clear()`, which empties the list, with a test.', steps: ['[x] `clear()`, with a test.'] }) });
     const name = 'Toy 1.25';
