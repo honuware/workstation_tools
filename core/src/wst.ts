@@ -17,6 +17,7 @@ import { hostsReport } from './hosts.ts';
 import { getItem, prop } from './items.ts';
 import { appendJsonl, parseArgs, Refusal } from './kernel.ts';
 import type { Args } from './kernel.ts';
+import { moveRepo } from './move-repo.ts';
 import { localStamp } from './paths.ts';
 import { fetchPlatformRequests, savePlatformToken } from './platform.ts';
 import { gateCommand, holdQueue, normalizeGateArgs, replayAgain, replayCommand } from './queue.ts';
@@ -78,6 +79,8 @@ const COMMANDS: Record<string, (args: Args, argv: string[]) => Outcome> = {
   cloudStatus: (a) => ok(cloudStatus(a)),
   cloudSetup: (a) => ok(cloudSetup(a)),
   cloudStop: (a) => ok(cloudStop(a)),
+  // A repo's new address, in its note and the note's template copy at once. Mason's.
+  moveRepo: (a) => ok(moveRepo(a)),
   // The review website: its address and this PC's token, and the people who may sign in there. Both Mason's.
   saveReviewSite: (a) => ok(saveReviewSite(a)),
   reviewPeople: (a) => ok(reviewPeople(a)),

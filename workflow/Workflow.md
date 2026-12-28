@@ -224,6 +224,26 @@ One merge session merges several signed-off items of a repo, one after another, 
 
 **When the lead's merge stops before the push** (its session ended, it was blocked or escalated, the push was held), the tick sends the others back to Mason as they were: `for-you`, signed off, out of the batch. The line takes them again; once Mason puts the lead back, its merge picks its batch again. **Merges already in his checkout and not pushed** *(12/23: a session that ran out of turns after its fast-forward was followed by one with another ten items, which could push neither)*: the next merge is exactly those items, in the order they were merged, past the setting if they are more, and every other merge in the repo waits for it (`unpushedMerges`).
 
+## Moving a repo to another address
+
+A repo's address is written in its repo note (`remote`, `host`, `ci`, and what a push starts in `## Git`) and in the note's copy in `workstation_tools\vault\template\Repos\`. Git keeps it in the repo's own folder, whose settings every slot shares. The build hosts keep none: their clones have no `origin`, as this PC pushes to them and does every push and CI check itself.
+
+Mason, or a session he's in, does this; no stage does. In order:
+
+1. **Stop new work** once no item of the repo is in `merge` or `ci` (`wst listTasks`): `wst pause`, then look again. One that got there in between stays there while paused, as its CI checks don't start either: `wst resume`, wait for it to finish, and pause again.
+2. **Sign in to the new host** on this PC: `gh auth status` (or `glab auth status`).
+3. **Change the checkout's `origin`,** once the new address has the same main branch and tags. The note is still the old one, so nothing starts in the repo until step 5.
+4. **Write what a push starts** in a text file, read from the workflows in the repo: which run, where, and what deploys. The `ci` stage goes by it: if it says a push starts CI and no run is found, the item is red.
+5. **Change the notes:**
+   ```
+   wst moveRepo knottyyoga --remote https://github.com/honuware/knottyyoga.git --host GitHub --ci "GitHub Actions: checks on GitHub's machines, the nightly and releases on this PC (runner github-runner)" --starts-file starts.txt
+   ```
+   `--dry-run` first says what it would change. It refuses while `origin` is another address or an item is in `merge` or `ci`, and changes both notes or neither. It then checks the repo notes (`wst check repos`), and lists each line that still names the old host.
+6. **Read the lines it lists,** and the `## Git` row above it (what a tag starts), and put right what's no longer so.
+7. **Commit the copy** in `workstation_tools`.
+8. **A runner on this PC** runs in a container named `github-runner` (**Build queue**), or its jobs count as stray heavy work.
+9. **Start work again:** `wst resume`. The first item to merge shows that the push and the `ci` stage work.
+
 ## Budgets
 
 `state` counts these in the item's properties and refuses past them. Claude Code's own caps (`--max-turns`, `--max-budget-usd`, from **Stages**) stop a single session.

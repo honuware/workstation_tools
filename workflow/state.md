@@ -180,7 +180,7 @@ A claim is a name an item holds. `claim` refuses a name another unfinished item 
 |---|---|---|
 | `fileClass` | Mason | `Repo` |
 | `project` | Mason | a link |
-| `short_name`, `folder`, `remote`, `host`, `main_branch` | Mason | `host` is `GitHub` or `GitLab` |
+| `short_name`, `folder`, `remote`, `host`, `main_branch` | Mason | `host` is `GitHub` or `GitLab`. A repo that moves: `wst moveRepo` (`Workflow.md` § Moving a repo to another address) |
 | `git_access` | Mason | `commit` (claude branches, merge and push after sign-off, OQ-27) |
 | `ci` | Mason | where CI runs |
 | `gates` | Mason | the group in the note's `## Gates` |
