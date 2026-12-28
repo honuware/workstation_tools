@@ -454,6 +454,14 @@ describe('a passkey added on the site', () => {
     expect(listPasskeys()).toEqual([]);
   });
 
+  it('takes a code typed with an O for a nought and an L for a one', async () => {
+    let device = PHONE;
+    while (!/0.*1|1.*0/.test(codeOf(device.passkey))) device = new StandInDevice(MASON.id);
+    setPasskeys([device.passkey]);
+    await run('remove', codeOf(device.passkey).replace(/0/g, 'o').replace(/1/g, 'l'));
+    expect(listPasskeys()).toEqual([]);
+  });
+
   it('is refused when the site offers what no code should confirm', async () => {
     const good = new StandInDevice(MASON.id).passkey;
     const stranger = new StandInDevice(STRANGER.id).passkey;

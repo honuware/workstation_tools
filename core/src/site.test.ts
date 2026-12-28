@@ -252,6 +252,8 @@ describe('passkeys', () => {
     const html = await phone.text('/passkeys');
     expect(html).toContain(`wst reviewPasskeys confirm <b>${codeOf(tablet.passkey)}</b>`);
     expect(html).toContain('Tablet');
+    expect(html).toContain('<noscript><p class="alert">A passkey needs JavaScript');
+    expect(await phone.text('/')).toContain('href="/passkeys"');
     // The device is told of both, so that it isn't added twice.
     expect(html).toContain(`data-passkeys="${PHONE.passkey.id} ${tablet.passkey.id}"`);
     expect(await waiting()).toEqual([{ ...tablet.passkey, at: expect.any(String) }]);
