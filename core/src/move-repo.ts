@@ -4,7 +4,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { git } from './git.ts';
-import { getRepo, listItems, prop } from './items.ts';
+import { FINISHED, getRepo, listItems, prop } from './items.ts';
+import type { Item } from './items.ts';
 import { flag, Refusal } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { toolsDir, workVault } from './paths.ts';
@@ -39,6 +40,17 @@ function leftovers(file: string, text: string, host: string): string[] {
 }
 
 /**
+ * Whether an item's merge or CI is under way, or stopped partway: put back to `active`, a stopped one goes on from there.
+ * One that's back with Mason before its merge (`for-you`) has pushed nothing, and merges at the new address.
+ */
+function underWay(item: Item): boolean {
+  const [status, stage] = [prop(item, 'status'), prop(item, 'stage')];
+  return !FINISHED.has(status) && (stage === 'ci' || (stage === 'merge' && status !== 'for-you'));
+}
+
+const stageOf = (item: Item): string => [prop(item, 'stage'), prop(item, 'status')].filter((s) => s !== 'active').join(', ');
+
+/**
  * wst moveRepo <repo> --remote <url> --host GitHub|GitLab --ci "<where CI runs>" --starts-file <file> [--dry-run].
  * Everything is checked before the first note is written.
  */
@@ -61,8 +73,8 @@ export function moveRepo(args: Args, template: (name: string) => string = templa
     const origin = git(repo.folder, 'config', '--get', 'remote.origin.url').stdout.trim();
     if (normalRemote(origin) !== normalRemote(remote)) throw new Refusal(`${repo.folder} still has ${origin || 'no address'} as its origin. Change that first (git remote), then run this again.`);
     // A merge pushes to the new address, and a ci stage looks for its run there: one under way belongs to the old.
-    const under = listItems().filter((i) => linkTarget(i.props.repo) === repo.name && prop(i, 'status') === 'active' && ['merge', 'ci'].includes(prop(i, 'stage')));
-    if (under.length) throw new Refusal(`${under.map((i) => `${i.name} (${prop(i, 'stage')})`).join(', ')} in ${repo.name} is still at the old address: wait until none is merging or waiting for CI.`);
+    const under = listItems().filter((i) => linkTarget(i.props.repo) === repo.name && underWay(i));
+    if (under.length) throw new Refusal(`${under.map((i) => `${i.name} (${stageOf(i)})`).join(', ')} in ${repo.name} is still at the old address: wait until none is merging or waiting for CI. A stopped one counts: it has to finish, or be dropped, first.`);
 
     const to: Address = { remote, host, ci, starts };
     const live = path.join(workVault(), 'Repos', `${repo.name}.md`);

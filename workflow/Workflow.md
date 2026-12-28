@@ -230,7 +230,7 @@ A repo's address is written in its repo note (`remote`, `host`, `ci`, and what a
 
 Mason, or a session he's in, does this; no stage does. In order:
 
-1. **Stop new work** once no item of the repo is in `merge` or `ci` (`wst listTasks`): `wst pause`, then look again. One that got there in between stays there while paused, as its CI checks don't start either: `wst resume`, wait for it to finish, and pause again.
+1. **Stop new work** once no item of the repo is in `merge` or `ci` (`wst listTasks`), a `blocked` one too: put back to `active`, its CI check would look for the push at the new address. Then `wst pause`, then look again. One that got there in between stays there while paused, as its CI checks don't start either: `wst resume`, wait for it to finish, and pause again.
 2. **Sign in to the new host** on this PC: `gh auth status` (or `glab auth status`).
 3. **Change the checkout's `origin`,** once the new address has the same main branch and tags. The note is still the old one, so nothing starts in the repo until step 5.
 4. **Write what a push starts** in a text file, read from the workflows in the repo: which run, where, and what deploys. The `ci` stage goes by it: if it says a push starts CI and no run is found, the item is red.
@@ -238,7 +238,7 @@ Mason, or a session he's in, does this; no stage does. In order:
    ```
    wst moveRepo knottyyoga --remote https://github.com/honuware/knottyyoga.git --host GitHub --ci "GitHub Actions: checks on GitHub's machines, the nightly and releases on this PC (runner github-runner)" --starts-file starts.txt
    ```
-   `--dry-run` first says what it would change. It refuses while `origin` is another address or an item is in `merge` or `ci`, and changes both notes or neither. It then checks the repo notes (`wst check repos`), and lists each line that still names the old host.
+   `--dry-run` first says what it would change. It refuses while `origin` is another address or an item is in `merge` or `ci` (one that's `blocked` or `waiting-decision` there too), and changes both notes or neither. It then checks the repo notes (`wst check repos`), and lists each line that still names the old host.
 6. **Read the lines it lists,** and the `## Git` row above it (what a tag starts), and put right what's no longer so.
 7. **Commit the copy** in `workstation_tools`.
 8. **A runner on this PC** runs in a container named `github-runner` (**Build queue**), or its jobs count as stray heavy work.

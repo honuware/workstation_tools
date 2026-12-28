@@ -95,6 +95,25 @@ describe('wst moveRepo', () => {
     expect(run()).toContain("app's note has no problems.");
   });
 
+  it('changes nothing while an item there is stopped in its merge or its CI, whose check would look for the push at the new address', () => {
+    const before = both();
+    // What `submitCi --state running` leaves after its last check: the old host's pipeline may still be going.
+    const stopped = { status: 'blocked', stage: 'ci', stage_state: 'pending', ci_state: 'running', ci_checks: 12, holds: ['merge:app'], blocked_reason: "CI hasn't finished after two hours" };
+    writeItemNote(w, 'Beta 1', stopped, 'Active');
+    expect(() => run()).toThrow('Beta 1 (ci, blocked) in app is still at the old address');
+    expect(() => run('--dry-run')).toThrow('Beta 1 (ci, blocked)');
+    for (const [status, stage] of [['waiting-decision', 'ci'], ['blocked', 'merge'], ['waiting-decision', 'merge']]) {
+      writeItemNote(w, 'Beta 1', { ...stopped, status, stage }, 'Active');
+      expect(() => run()).toThrow(`Beta 1 (${stage}, ${status}) in app is still at the old address`);
+    }
+    expect(both()).toEqual(before);
+    // One that's finished, or back with Mason before its merge, has nothing under way at the old address.
+    for (const [status, stage] of [['completed', 'ci'], ['dropped', 'ci'], ['for-you', 'merge']]) {
+      writeItemNote(w, 'Beta 1', { ...stopped, status, stage }, 'Active');
+      expect(run('--dry-run').filter((l) => /would change/.test(l))).toHaveLength(2);
+    }
+  });
+
   it('changes neither note when one of them has no row for what a push starts', () => {
     fs.writeFileSync(copy, fs.readFileSync(copy, 'utf8').replace(/^\| \*\*What a push.*$/m, ''));
     const before = both();
