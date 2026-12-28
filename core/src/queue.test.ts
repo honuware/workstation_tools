@@ -14,7 +14,7 @@ import { runCheck } from './checks.ts';
 import { getFinding, getRepo, prop } from './items.ts';
 import { recordFinding } from './tasks.ts';
 import { parseArgs } from './kernel.ts';
-import { effectivePriority, enterQueue, exitQueue, isDockerJob, isTwin, jobMinutes, mayJoin, normalizeGateArgs, queueOrder, refuseOtherWindowsGates, removeLeftContainer, replaysGive, runningJobs } from './queue.ts';
+import { effectivePriority, enterQueue, exitQueue, gatesForFilter, isDockerJob, isTwin, jobMinutes, mayJoin, normalizeGateArgs, queueOrder, refuseOtherWindowsGates, removeLeftContainer, replaysGive, runningJobs } from './queue.ts';
 import { busyReasons, ciJobs, heavyWork, inContainer, parseProcesses, processes, quietRules, spareGB, usedGB } from './machine.ts';
 import { ownerAlive, selfStarted, setProperties, withLock } from './vault.ts';
 import type { Ticket } from './queue.ts';
@@ -256,6 +256,22 @@ describe('a repo with several Linux builds (creator_studio: the app, its server 
     expect(resolveGates(c, ['cs-item'])).toEqual(['cs-app-linux', 'cs-server-linux', 'cs-ui-linux', 'obs-linux']);
     expect(fillScript(c, c.gates.get('cs-app-linux')!, streamSettings(null))).toContain(' --network none ');
     expect(resolveGates(c, ['nightly-win'])).toContain('cs-win');
+  });
+
+  it("gives a filter only to the gates it's for (12/27: the UI gate failed on every C++ filter)", () => {
+    const w = makeWorld();
+    const template = path.join(import.meta.dirname, '..', '..', 'vault', 'template', 'Repos');
+    for (const file of fs.readdirSync(template).filter((x) => x.endsWith('.md'))) fs.copyFileSync(path.join(template, file), path.join(w.vault, 'Repos', file));
+    const c = loadGates();
+    const cs = resolveGates(c, ['cs-item']);
+    expect(gatesForFilter(c, cs)).toEqual(cs);
+    expect(gatesForFilter(c, cs, 'AfterRecordingTest.*:ShortClipTest.*')).toEqual(['cs-app-linux', 'cs-server-linux', 'obs-linux']);
+    expect(gatesForFilter(c, cs, 'src/app/**/*cart*.spec.ts')).toEqual(['cs-ui-linux', 'obs-linux']);
+    const ky = resolveGates(c, ['ky-item']);
+    expect(gatesForFilter(c, ky, '{src/app/a.spec.ts,src/app/b.spec.ts}')).toEqual(['ky-ui-linux']);
+    expect(gatesForFilter(c, ky, 'BookEventTest.*')).toEqual(['ky-linux']);
+    // Asked for by name, with nothing the filter fits: it runs, and says what it found.
+    expect(gatesForFilter(c, ['cs-ui-linux'], 'AfterRecordingTest.*')).toEqual(['cs-ui-linux']);
   });
 });
 

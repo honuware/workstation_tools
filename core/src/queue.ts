@@ -395,12 +395,33 @@ export function refuseOtherWindowsGates(catalog: Catalog, gates: string[], itemN
   if (extra.length) throw new Refusal(`${extra.join(' and ')}: an item doesn't run Windows gates. ${itemName}'s gates are ${repo.gates} (${own.join(', ')}); Windows runs once a night on ${repo.main}. Nothing in your Done when needs it: carry on without it.`);
 }
 
+/**
+ * A filter names spec files (a UI gate's `{karma_filter}`) or C++ tests (`{filter_arg}`), never both. Given to a group,
+ * it went to every gate: `wst gate cs-item --filter 'AfterRecordingTest.*'` found no spec and failed each time, though
+ * the tests it named passed (12/27). The gates that can't take it are left out, unless no gate asked for can.
+ */
+export function gatesForFilter(catalog: Catalog, gates: string[], filter = ''): string[] {
+  if (!filter) return gates;
+  const specs = /\.ts\b|\*\*|^\{?src\//.test(filter);
+  const has = (g: string, value: string): boolean => {
+    const def = catalog.gates.get(g)!;
+    return `${def.script}\n${def.sh ?? ''}`.includes(value);
+  };
+  const takes = gates.filter((g) => has(g, specs ? '{karma_filter}' : '{filter_arg}'));
+  if (!takes.length) return gates;
+  const other = specs ? '{filter_arg}' : '{karma_filter}';
+  return gates.filter((g) => takes.includes(g) || !has(g, other));
+}
+
 export function runGates(names: string[], o: { stream?: string; filter?: string; priority?: number; noWait?: boolean; minFreeGB?: number; again?: boolean; onRun?: () => void; print?: (l: string) => void } = {}): GateResultLine[] {
   const print = o.print ?? ((l: string) => process.stdout.write(l + '\n'));
   const asked = new Date().toISOString();   // every gate of this call keeps its place in the queue
   const catalog = loadGates();
-  const gates = resolveGates(catalog, names);
-  refuseOtherWindowsGates(catalog, gates);
+  const asGiven = resolveGates(catalog, names);
+  refuseOtherWindowsGates(catalog, asGiven);
+  const gates = gatesForFilter(catalog, asGiven, o.filter);
+  const left = asGiven.filter((g) => !gates.includes(g));
+  if (left.length) print(`Not run: ${left.join(', ')}. The filter "${o.filter}" isn't for ${left.length > 1 ? 'them' : 'it'}.`);
   const file = findStreamFile(o.stream || process.cwd());
   if (o.stream && !file) throw new Refusal(`No stream.json in ${o.stream} or above it.`);
   const settings = streamSettings(file);
