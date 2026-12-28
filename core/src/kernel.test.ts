@@ -1139,7 +1139,7 @@ describe('escalateToHuman from a session nearly out of money (12/27: VAMP 24 was
     writeItem(item('Beta 1'), { gate_runs: runs });
     if (own) process.env.WST_ITEM = 'Beta 1';
     else delete process.env.WST_ITEM;
-    escalateToHuman(args('--reason', reason));
+    escalateToHuman(args('--item', 'Beta 1', '--reason', reason));
     expect(item('Beta 1').props).toMatchObject({ status: 'blocked' });
   });
 });
