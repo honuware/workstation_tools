@@ -337,6 +337,25 @@ describe('wst check, after a break-it fix', () => {
   });
 
   it.each([
+    ['- _Expect:_the page opens.', 'the page opens.'],
+    ['- __Expect:__the page opens.', 'the page opens.'],
+    ['- **Expect:****Pay** is on.', '**Pay** is on.'],
+    ['- _Expect:___Pay__ is on.', '__Pay__ is on.'],
+    ['- **Expect:***Pay* is on.', '*Pay* is on.'],
+    ['- *Expect:**Pay* is on.', '*Pay* is on.'],
+    ['- _**Expect:**_the page opens.', 'the page opens.'],
+    ['- **_Expect_:**the page opens.', 'the page opens.'],
+    ['- ***Expect:**the page opens.*', 'the page opens.'],
+    ['- *Expect:*the price is 5*3.', 'the price is 5*3.'],
+    // Marks that open the words, not close the label: the Expect as a whole is in italics or bold.
+    ['- *Expect:**Pay** is on.*', '**Pay** is on.'],
+    ['- ***Expect:*Pay* is on.***', '*Pay* is on.'],
+    ['- Expect:**Pay** is on.', '**Pay** is on.'],
+  ])("expects: a label with no space after it loses its own marks and leaves the words theirs: %s", (line, words) => {
+    expect(expectText(line)).toBe(words);
+  });
+
+  it.each([
     ['- Expect: the note shows **Expect:** in bold.', 'the note shows **Expect:** in bold.'],
     ['- *Expect:* the note shows **Expect:** in bold.', 'the note shows **Expect:** in bold.'],
     ['- Expect: the note shows *Expect: this*', 'the note shows *Expect: this*'],
