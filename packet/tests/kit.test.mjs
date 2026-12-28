@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { EventEmitter } from 'node:events';
 import { createServer } from 'node:http';
-import { captionText, checkClock, networkChangedWords, sameDay, slug, shotName, throughNetworkChanges, WalkthroughRecord, startWalkthrough } from '../walkthrough-kit.mjs';
+import { captionText, checkClock, limitQuietWaits, networkChangedWords, sameDay, slug, shotName, throughNetworkChanges, WalkthroughRecord, startWalkthrough } from '../walkthrough-kit.mjs';
 import { losingRequests, NETWORK_CHANGED_TEXT } from './network-change.mjs';
 import { clipsFor, cutArgs, concatList, contactSheetArgs, findFfmpeg, makeRecording, spansToShow, RECORDING, CONTACT_SHEET } from '../record.mjs';
 
@@ -96,6 +96,26 @@ test("a page that lost a request to a change of the machine's network while it o
   page.emit('requestfailed', lostRequest());
   page.emit('requestfailed', { failure: () => null });
   assert.deepEqual([page.gotos.length, log.seen, log.forgotten.length], [1, 1, 0]);
+});
+
+test('a wait for a quiet network with no timeout of its own is short and lets the script go on; every other wait is as the script wrote it', async () => {
+  const timedOut = Object.assign(new Error('Timeout exceeded.'), { name: 'TimeoutError' });
+  const closed = new Error('Target page has been closed');
+  const waits = [];
+  let fails = null;
+  const page = { waitForLoadState: async (...args) => { waits.push(args); if (fails) throw fails; } };
+  limitQuietWaits(page, 5000);
+  await page.waitForLoadState('networkidle');
+  fails = timedOut;
+  await page.waitForLoadState('networkidle');
+  await assert.rejects(page.waitForLoadState('networkidle', { timeout: 8000 }), timedOut);
+  await assert.rejects(page.waitForLoadState('load'), timedOut);
+  fails = closed;
+  await assert.rejects(page.waitForLoadState('networkidle'), closed);
+  assert.deepEqual(waits, [
+    ['networkidle', { timeout: 5000 }], ['networkidle', { timeout: 5000 }], ['networkidle', { timeout: 8000 }],
+    ['load', undefined], ['networkidle', { timeout: 5000 }],
+  ]);
 });
 
 test("the record names the steps in which a page lost a request to a change of the machine's network, once each", () => {
@@ -378,6 +398,35 @@ test("in a real browser: a page that lost its script while it opened is opened a
       server.close();
     }
   });
+
+test('in a real browser: a page that never goes quiet holds a walkthrough\'s window for seconds, not its whole timeout', { skip: !havePlaywright ? 'no Playwright' : false, timeout: 60000 }, async () => {
+  const { chromium } = await import(playwrightModule);
+  const server = createServer((request, response) => {
+    if (request.url === '/never') return;   // held open, as a card form's own requests are
+    response.setHeader('content-type', 'text/html');
+    response.end('<!doctype html><title>Busy</title><script>fetch("/never").catch(() => {})</script>');
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const out = mkdtempSync(join(tmpdir(), 'walk-quiet-'));
+  try {
+    const walk = await startWalkthrough({ chromium, out, clock: fromNoon(), rehearsal: true });
+    const page = await walk.newWindow('you');
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await walk.step(page, 'A1', 'Open the page.');
+    const from = Date.now();
+    // Caught, so without the limit this fails below with its browser closed, and doesn't hang.
+    const error = await page.waitForLoadState('networkidle').then(() => null, (e) => e);
+    const took = Date.now() - from;
+    walk.expect('The tab reads "Busy"', (await page.title()) === 'Busy');
+    assert.equal(await walk.finish(), 0);
+    assert.equal(error, null);
+    assert.ok(took < 15000, `the wait took ${took} ms`);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    rmSync(out, { recursive: true, force: true });
+  }
+});
 
 test('fails the run when an Expect didn\'t hold', { skip: !havePlaywright ? 'no Playwright' : false, timeout: 60000 }, async () => {
   const { chromium } = await import(playwrightModule);

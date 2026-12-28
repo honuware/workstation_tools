@@ -47,6 +47,8 @@ export const MIDNIGHT_MARGIN_MINUTES = 15;
 // Chromium's error for a request it dropped because the machine's network changed (the checks have the same, in checks/watch.mts).
 export const NETWORK_CHANGED = /ERR_NETWORK_CHANGED/;
 export const NETWORK_CHANGE_TRIES = 3;
+// As long as the checks' own wait for the same thing (settle, in checks/capture.mts).
+export const QUIET_NETWORK_MS = 5000;
 
 /**
  * Chromium drops every request in flight when the machine's network changes, and a container starting or stopping
@@ -82,6 +84,25 @@ export function throughNetworkChanges(page, {
       // After the wait: the page left open through it is thrown away too, with whatever it loses meanwhile.
       await wait(1000 * n);
       forget(at);
+    }
+  };
+}
+
+/**
+ * A script's waitForLoadState('networkidle') is a pause for the page to settle, not something it checks, and a page
+ * that keeps a request open never goes quiet: each such wait then took the window's whole
+ * timeout, 30 or 40 seconds a click (12/28: a small fix's run took over half an hour). With no timeout of its own, the wait
+ * ends after `limit` and the script goes on to its next click or Expect, which still has to hold. A wait that names
+ * its timeout, and a wait for any other state, are Playwright's own.
+ */
+export function limitQuietWaits(page, limit = QUIET_NETWORK_MS) {
+  const waitForLoadState = page.waitForLoadState.bind(page);
+  page.waitForLoadState = async (state, options) => {
+    if (state !== 'networkidle' || options?.timeout !== undefined) return waitForLoadState(state, options);
+    try {
+      return await waitForLoadState(state, { ...options, timeout: limit });
+    } catch (error) {
+      if (error?.name !== 'TimeoutError') throw error;
     }
   };
 }
@@ -435,6 +456,7 @@ export async function startWalkthrough({
       await context.addInitScript(overlay);
       await context.addInitScript(watchActivity);
       const page = await context.newPage();
+      limitQuietWaits(page);
       page.on('console', (m) => { if (m.text() === '__walkactive' && record.windows[name]) record.active(name); });
       // Errors and slow requests while the script clicks.
       const watch = engine ? new PageWatch(page, { currentStep: () => (record.steps.length ? record.currentStep().id : undefined), clock }) : null;
