@@ -73,8 +73,9 @@ describe('hidden_names.sh', () => {
   }
   /** Compiled again: its object is newer. */
   const compileAgain = (file: string): void => { const later = new Date(Date.now() + 60_000); fs.utimesSync(`${root}/build/${path.basename(file)}.o`, later, later); };
-  function run(script = gate(), ...args: string[]): { code: number | null; out: string } {
-    const r = spawnSync('bash', [`${LINUX}/hidden_names.sh`, script, ...args], { encoding: 'utf8', env: { ...process.env, BUILD_DIR: `${root}/build` }, windowsHide: true });
+  function run(script = gate(), ...args: string[]): { code: number | null; out: string } { return runCheck(`${LINUX}/hidden_names.sh`, script, ...args); }
+  function runCheck(check: string, script: string, ...args: string[]): { code: number | null; out: string } {
+    const r = spawnSync('bash', [check, script, ...args], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C.UTF-8', BUILD_DIR: `${root}/build` }, windowsHide: true });
     return { code: r.status, out: `${r.stdout}${r.stderr}`.replace(/\r/g, '') };
   }
 
@@ -95,7 +96,7 @@ describe('hidden_names.sh', () => {
 
     it('fails the gate at that name, with its file and line, and the result line says so', () => {
       write('src/a.cpp', HIDES);
-      write('src/type.cpp', 'namespace app {\nnamespace {\nusing Done = int;\n}\nint f(Done given) { using Done = int; Done d = given; return d; }\n}\n');
+      write('src/type.cpp', 'namespace app {\n  namespace {\nusing Done = int;\n}\nint f(Done given) { using Done = int; Done d = given; return d; }\n}\n');
       tree(['src/a.cpp', 'src/type.cpp']);
       const r = run();
       expect(r.code).toBe(1);
@@ -133,6 +134,37 @@ describe('hidden_names.sh', () => {
       expect(run().code).toBe(0);
       compileAgain('src/a.cpp');
       expect(run().code).toBe(1);
+    });
+
+    it('looks at every file again once the check itself has changed', () => {
+      write('src/a.cpp', HIDES_NOTHING);
+      tree(['src/a.cpp']);
+      const text = fs.readFileSync(`${LINUX}/hidden_names.sh`, 'utf8').replace(/\r\n/g, '\n');
+      write('check.sh', text);
+      expect(runCheck(`${root}/check.sh`, gate()).code).toBe(0);
+      write('src/a.cpp', HIDES);
+      expect(runCheck(`${root}/check.sh`, gate()).code).toBe(0);
+      write('check.sh', `${text}# changed\n`);
+      expect(runCheck(`${root}/check.sh`, gate()).code).toBe(1);
+    });
+
+    it("leaves out what the build made itself, and a file with no unnamed namespace", () => {
+      write('src/plain.cpp', 'long now() { return 1; }\n');
+      write('build/made.cpp', HIDES);
+      tree(['src/plain.cpp', 'build/made.cpp']);
+      expect(run()).toEqual({ code: 0, out: 'gate got \n' });
+      write('src/a.cpp', HIDES_NOTHING);
+      tree(['src/plain.cpp', 'build/made.cpp', 'src/a.cpp']);
+      expect(run()).toMatchObject({ code: 0, out: expect.stringContaining(' in 1 files ') });
+    });
+
+    it("writes nothing the build reads: not the object, nor the list of headers Ninja keeps for it", () => {
+      write('src/a.cpp', HIDES_NOTHING);
+      tree(['src/a.cpp'], `${FLAGS} -MD -MT a.cpp.o -MF a.cpp.o.d`);
+      const before = fs.readdirSync(`${root}/build`);
+      expect(run()).toEqual({ code: 0, out: 'gate got \nLooking for hidden names in 1 files with an unnamed namespace.\nSTEP hidden-names exit=0\n' });
+      expect(fs.readdirSync(`${root}/build`).sort()).toEqual([...before, '.hidden_names'].sort());
+      expect(fs.readFileSync(`${root}/build/a.cpp.o`, 'utf8')).toBe('');
     });
 
     it('looks in a second tree only at the files that ask what differs there', () => {

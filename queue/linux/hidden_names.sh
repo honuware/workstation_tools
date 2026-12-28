@@ -13,7 +13,7 @@
 # seconds. Prints "STEP hidden-names exit=<code>", which the build queue reads.
 BUILD=${BUILD_DIR:-/build}
 SEEN="$BUILD/.hidden_names"
-UNNAMED='^([[:space:]]*)(inline[[:space:]]+)?namespace[[:space:]]*\{'
+UNNAMED='^([[:space:]]*)namespace[[:space:]]*\{'
 
 # One file: the folder it's compiled in, the file, what it's compiled into, the command, and where its mark goes.
 look() {
@@ -30,14 +30,15 @@ look() {
   while [ $# -gt 0 ]; do
     argument=$1; shift
     case "$argument" in
-      -o|-MF|-MT|-MQ) shift ;;
-      -c|-MD|-MMD|-MP|-W*|"$file") ;;
+      # What it's written to, and the list of its headers that Ninja reads: nothing is written here.
+      -o|-MF|-MT) shift ;;
+      -c|-MD|-W*|"$file") ;;
       *) kept+=("$argument") ;;
     esac
   done
   # Read from the pipe, so the file's own folder is named for its #include "..." lines, and its name for the messages.
   said=$({ printf '#line 1 "%s"\n' "$file"; sed -E "s/$UNNAMED/\1extern \"C++\" {/" "$file"; } \
-    | LC_ALL=C CCACHE_DISABLE=1 "${kept[@]}" -iquote "$(dirname "$file")" -Wshadow -fsyntax-only -x c++ - 2>&1)
+    | LC_ALL=C "${kept[@]}" -iquote "$(dirname "$file")" -Wshadow -fsyntax-only -x c++ - 2>&1)
   if [ $? -ne 0 ]; then
     # Two names that only the namespace kept apart: what the compiler did find still counts. It gets no mark, so
     # each run's log says so.
@@ -46,7 +47,7 @@ look() {
   fi
   if grep -q '\[-Wshadow' <<< "$said"; then
     # With the lines that show the place, and where the hidden name is.
-    awk '/ (warning|error): / { ours = /\[-Wshadow/ } / In (member )?function / { next } ours' <<< "$said" | sed 's/: warning: /: error: /'
+    awk '/ (warning|error): / { ours = /\[-Wshadow/ } ours' <<< "$said" | sed 's/: warning: /: error: /'
     return 1
   fi
   [ $whole = 0 ] && return 0
