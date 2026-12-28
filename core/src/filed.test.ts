@@ -1,7 +1,7 @@
 // Filed issues: a thing noticed, ticked and signed off, becomes a plan note and a queued work item at once.
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addFileBoxes, fileIssues, knownIssues, noticedBullets, outsideLines, tickedComments, titleFrom } from './filed.ts';
 import { getItem, list, listItems, openTweaks, prop } from './items.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
@@ -109,6 +109,40 @@ describe("a comment Mason ticked under Anything you'd like different", () => {
     expect(tickedComments(["## Anything you'd like different?", '- [x]   Two things', '  and more', '- [x] ', '## Next', '- [x] not this'])).toEqual([{ line: 1, end: 2, text: 'Two things' }]);
     commented({}, [`- [ ]  ${ASK}`]);
     expect(openTweaks(getItem(ITEM))).toHaveLength(1);
+  });
+});
+
+describe("an item's note that can't be written (12/27: VAMP 21's bugs were filed three times, and its merge waited)", () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+  /** Something holds the note: every try to replace it fails, as Windows has it. */
+  const hold = (file: string, code = 'EPERM'): void => {
+    const rename = fs.renameSync;
+    vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (path.resolve(String(to)) === path.resolve(file)) throw Object.assign(new Error(`${code}: operation not permitted, rename`), { code });
+      rename(from, to);
+    });
+  };
+
+  it('leaves nothing filed, lets the tick go on, and files each thing once when it can be written again', () => {
+    const file = note({ signed_off: true });
+    change(file, '- [ ] File work item: Free', '- [x] File work item: Free');
+    hold(file);
+    for (let tick = 0; tick < 2; tick++) {
+      expect(withLock(() => fileIssues())).toEqual([expect.stringMatching(/^Beta 1's note couldn't be written, so nothing was filed from it; .*EPERM/)]);
+      expect(fs.readdirSync(path.join(w.vault, 'Filed'))).toEqual([]);
+    }
+    vi.restoreAllMocks();
+    expect(withLock(() => fileIssues())).toEqual(["filed from Beta 1: Free events can't be booked"]);
+    expect(fs.readdirSync(path.join(w.vault, 'Filed'))).toEqual(["Free events can't be booked.md"]);
+    expect(getItem(ITEM).text).toContain("  - Filed: [[Free events can't be booked]]");
+  });
+
+  it('still stops on a fault of any other kind, with nothing left filed', () => {
+    const file = note({ signed_off: true });
+    change(file, '- [ ] File work item: Free', '- [x] File work item: Free');
+    hold(file, 'ENOSPC');
+    expect(() => withLock(() => fileIssues())).toThrow(/ENOSPC/);
+    expect(fs.readdirSync(path.join(w.vault, 'Filed'))).toEqual([]);
   });
 });
 

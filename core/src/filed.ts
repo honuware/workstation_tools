@@ -19,7 +19,7 @@ import { displayTime } from './paths.ts';
 import { workVault } from './paths.ts';
 import { coveredByRule } from './signoff.ts';
 import { createTask, obsidianLink } from './tasks.ts';
-import { asBool, asString, fileWorkItemLine, linkTarget, readNote, readTemplate, safeMarkdown, setProperties, writeText } from './vault.ts';
+import { asBool, asString, fileWorkItemLine, linkTarget, readNote, readTemplate, safeMarkdown, setProperties, VaultError, writeText } from './vault.ts';
 
 const SECTION = 'What I did and why';
 const ENDED = new Set(['completed', 'dropped', 'rejected']);
@@ -169,6 +169,7 @@ function readTickedComments(dry: boolean): string[] {
     const signedOff = asBool(item.props.signed_off);
     const waits = prop(item, 'status') === 'for-you' && prop(item, 'stage_state') === 'done';
     if (ENDED.has(prop(item, 'status')) || !(signedOff || waits)) continue;
+    const from = { said: out.length, made: madeNow.length };
     const nl = item.text.includes('\r\n') ? '\r\n' : '\n';
     const lines = item.text.split(/\r?\n/);
     const comments = tickedComments(lines);
@@ -189,7 +190,7 @@ function readTickedComments(dry: boolean): string[] {
       out.push(`filed his comment on ${item.name}: ${name}`);
     }
     const text = lines.join(nl);
-    if (!dry && text !== item.text) writeNoteBody(item, () => text);
+    if (!dry && text !== item.text) saveFiled(item, text, out, from);
   }
   return out;
 }
@@ -204,10 +205,31 @@ function fileIssue(item: Item, noticed: string, title: string, repo: string): st
   const values: Record<string, string> = { title: name, item: item.name, date, noticed: safeMarkdown(noticed) };
   const text = readTemplate('Filed issue.md').replace(/\{\{([a-z_]+)\}\}/g, (_, k: string) => values[k] ?? '');
   fs.mkdirSync(filedDir(), { recursive: true });
-  writeText(path.join(filedDir(), `${name}.md`), setProperties(text, {
+  const file = path.join(filedDir(), `${name}.md`);
+  writeText(file, setProperties(text, {
     fileClass: 'Filed issue', ready: false, priority: '', size: 'small', repo: `[[${repo || linkTarget(item.props.repo)}]]`, filed_from: `[[${item.name}]]`, filed_on: date, problem: '', work_item: '',
   }));
+  madeNow.push(file);
   return name;
+}
+
+/** The plan notes this process has made, in order. */
+const madeNow: string[] = [];
+
+/**
+ * Writes the item's note with its links to what was just filed. When something holds the note, those plan notes go
+ * again and the item is left for the next tick: on 12/27 VAMP 21's note couldn't be replaced for three ticks, so each
+ * filed its two bugs once more, under a new name, and stopped there, before the merge Mason had signed off.
+ */
+function saveFiled(item: Item, text: string, out: string[], from: { said: number; made: number }): void {
+  try {
+    writeNoteBody(item, () => text);
+  } catch (e) {
+    for (const made of madeNow.splice(from.made)) fs.rmSync(made, { force: true });
+    if (!(e instanceof VaultError) && !['EPERM', 'EBUSY', 'EACCES'].includes((e as NodeJS.ErrnoException).code ?? '')) throw e;
+    out.splice(from.said);
+    out.push(`${item.name}'s note couldn't be written, so nothing was filed from it; tried again at the next tick: ${(e as Error).message}`);
+  }
 }
 
 /** The filed note of that title, not done yet, or ''. */
@@ -219,6 +241,7 @@ export function fileIssues(dry = false): string[] {
   for (const item of listItems()) {
     const signedOff = asBool(item.props.signed_off);
     if (!signedOff && prop(item, 'status') !== 'for-you') continue;
+    const from = { said: out.length, made: madeNow.length };
     const boxed = addFileBoxes(item.text);
     const nl = boxed.includes('\r\n') ? '\r\n' : '\n';
     const lines = boxed.split(/\r?\n/);
@@ -246,7 +269,7 @@ export function fileIssues(dry = false): string[] {
       }
     }
     const text = lines.join(nl);
-    if (!dry && text !== item.text) writeNoteBody(item, () => text);
+    if (!dry && text !== item.text) saveFiled(item, text, out, from);
   }
   return [...out, ...queueReady(dry), ...moveStarted(dry), ...retireFiled(dry)];
 }
