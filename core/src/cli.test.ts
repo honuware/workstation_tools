@@ -40,6 +40,16 @@ describe('wst', () => {
     expect(wst('listTasks', '--status', 'blocked').stdout.trim()).toBe('No work item matches.');
   });
 
+  it('runs the passkeys of the review website, and refuses a session', () => {
+    const w = makeWorld();
+    expect(wst('reviewPasskeys')).toMatchObject({ code: 0, stdout: expect.stringContaining('No passkey is confirmed') });
+    expect(wst('reviewPasskeys', 'confirm')).toMatchObject({ code: 2, stderr: expect.stringContaining('a code like') });
+    process.env.WST_RUN = path.join(w.root, 'run');
+    const session = wst('reviewPasskeys');
+    delete process.env.WST_RUN;
+    expect(session).toMatchObject({ code: 1, stderr: expect.stringContaining("is Mason's to run") });
+  });
+
   it('prints a refusal on stderr with exit 1', () => {
     makeWorld();
     const r = wst('dispatchAgent', 'No such item');

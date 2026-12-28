@@ -1,6 +1,6 @@
 // The review website run on this machine for tests, scenarios and a look by hand: the real site with a folder for the
 // bucket, a stand-in for GitHub, a browser that only keeps cookies, and an item whose note is as a walkthrough leaves it.
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -8,13 +8,18 @@ import path from 'node:path';
 import { deflateSync, crc32 } from 'node:zlib';
 import { FolderStore } from '../../../site/src/media.ts';
 import type { MediaStore } from '../../../site/src/media.ts';
-import type { Person } from '../../../site/src/protocol.ts';
+import { challengeFor } from '../../../site/src/passkeys.ts';
+import type { Answer, Passkey, Person } from '../../../site/src/protocol.ts';
 import { createSite } from '../../../site/src/server.ts';
 import { Store } from '../../../site/src/store.ts';
+import { StandInDevice } from './stand-in-device.ts';
+import type { Wrong } from './stand-in-device.ts';
 
 export const MASON: Person = { id: 101, login: 'mason-test', name: 'Mason', role: 'owner' };
 export const STRANGER: Person = { id: 999, login: 'stranger', name: 'Someone Else', role: 'owner' };
 export const PC_TOKEN = 'ab'.repeat(32);
+/** Mason's phone: its passkey is confirmed wherever `useSite` is used. */
+export const PHONE = new StandInDevice(MASON.id);
 
 const listen = async (server: http.Server, port = 0): Promise<string> => {
   await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve));
@@ -73,13 +78,14 @@ export interface LocalSite {
 }
 
 /** The site itself, its data in `folder`. */
-export async function localSite(folder: string, options: { port?: number; github?: FakeGitHub; media?: MediaStore } = {}): Promise<LocalSite> {
+export async function localSite(folder: string, options: { port?: number; host?: 'localhost'; github?: FakeGitHub; media?: MediaStore } = {}): Promise<LocalSite> {
   fs.mkdirSync(folder, { recursive: true });
   const github = options.github ?? await fakeGitHub();
   const store = new Store(path.join(folder, 'review.db'));
   // The site has to know its own address, which with port 0 is known only once it listens.
   const holder = http.createServer();
-  const origin = await listen(holder, options.port);
+  // A browser gives no passkey to a page at a number: by hand it has to be `localhost`.
+  const origin = (await listen(holder, options.port)).replace('127.0.0.1', options.host ?? '127.0.0.1');
   await close(holder);
   const server = createSite({
     origin, store, media: options.media ?? new FolderStore(path.join(folder, 'media')), timeZone: 'America/Los_Angeles', temp: path.join(folder, 'temp'),
@@ -98,23 +104,36 @@ export async function localSite(folder: string, options: { port?: number; github
 }
 
 /** Points the kernel at the site, with these people on its list. */
-export function useSite(origin: string, people: Person[] = [MASON]): void {
+export function useSite(origin: string, people: Person[] = [MASON], passkeys: Passkey[] = [PHONE.passkey]): void {
   const file = process.env.WST_REVIEW_SITE_FILE!;
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify({ site: origin, token: PC_TOKEN }));
   setPeople(people);
+  setPasskeys(passkeys);
 }
 
 export function setPeople(people: Person[]): void {
   fs.writeFileSync(path.join(path.dirname(process.env.WST_REVIEW_SITE_FILE!), 'review_people.json'), JSON.stringify(people));
 }
 
-/** A browser as far as the site can tell: it keeps cookies, follows redirects when asked, and fills in forms. */
+export function setPasskeys(passkeys: Passkey[]): void {
+  fs.writeFileSync(path.join(path.dirname(process.env.WST_REVIEW_SITE_FILE!), 'review_passkeys.json'), JSON.stringify(passkeys));
+}
+
+/** A sign-off as the site hands it over. `signs` is what the device was asked to sign, when that isn't this sign-off. */
+export function signOffBy(device: StandInDevice, origin: string, a: { item: string; commit: string } & Partial<Answer>, signs: Partial<Answer> = {}, wrong: Wrong = {}): Answer {
+  const answer: Answer = { id: randomUUID(), kind: 'sign-off', person: MASON.id, login: MASON.login, at: '2026-12-26T18:00:00Z', step: '', text: '', proof: null, ...a };
+  return { ...answer, proof: device.sign(challengeFor({ ...answer, ...signs }), origin, wrong) };
+}
+
+/** A browser as far as the site can tell: it keeps cookies, follows redirects when asked, and fills in forms. Its device signs a sign-off. */
 export class Browser {
   private origin: string;
   private cookies = new Map<string, string>();
-  constructor(origin: string) {
+  device: StandInDevice;
+  constructor(origin: string, device: StandInDevice = PHONE) {
     this.origin = origin;
+    this.device = device;
   }
 
   async open(place: string, init: RequestInit = {}): Promise<Response> {
@@ -148,7 +167,7 @@ export class Browser {
   /** Opens an item's page and returns its form's hidden fields, as they are now: what a page left open still has. */
   async page(id: string): Promise<{ html: string; hidden: Record<string, string> }> {
     const html = await this.text(`/items/${id}`);
-    const hidden = Object.fromEntries([...html.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/g)].filter(([, k]) => k === 'form' || k === 'commit').map(([, k, v]) => [k, v]));
+    const hidden = Object.fromEntries([...html.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/g)].filter(([, k]) => ['form', 'commit', 'answer'].includes(k)).map(([, k, v]) => [k, v]));
     return { html, hidden };
   }
 
@@ -156,10 +175,16 @@ export class Browser {
     return this.open(place, { method: 'POST', body: new URLSearchParams(fields), headers: { Origin: this.origin, ...headers } });
   }
 
-  /** Opens the item's page and sends its form. */
+  /** What the page's script puts in the form at a sign-off: the device's answer to the page's challenge. */
+  signed(html: string): Record<string, string> {
+    const challenge = html.match(/data-challenge="([^"]+)"/)?.[1];
+    return challenge ? { ...this.device.sign(challenge, this.origin) } : {};
+  }
+
+  /** Opens the item's page and sends its form, a sign-off with the device's signature. */
   async answer(id: string, fields: Record<string, string>): Promise<Response> {
-    const { hidden } = await this.page(id);
-    return this.post(`/items/${id}/answers`, { ...hidden, ...fields });
+    const { html, hidden } = await this.page(id);
+    return this.post(`/items/${id}/answers`, { ...hidden, ...(fields.do === 'sign-off' ? this.signed(html) : {}), ...fields });
   }
 }
 

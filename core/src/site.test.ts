@@ -1,19 +1,24 @@
 // The review website itself (site\src): who gets in, what a form may do, where the files are, and its settings.
 // Its tests are here because `wst gate tools-item` runs core's; the site has no packages, so none to test with.
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPairSync, webcrypto } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import vm from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GITHUB, signInAddress } from '../../site/src/github.ts';
 import { readSettings } from '../../site/src/main.ts';
 import { BucketStore, FolderStore, instanceRole, signedAddress, typeOf } from '../../site/src/media.ts';
 import { rich } from '../../site/src/pages.ts';
-import { mayDo, mediaOf, readAnswer, readPage, readPeople } from '../../site/src/protocol.ts';
+import { challengeFor, codeOf, usableKey, whyNotSigned } from '../../site/src/passkeys.ts';
+import { mayDo, mediaOf, readAnswer, readPage, readPasskeys, readPeople, readProof } from '../../site/src/protocol.ts';
 import type { Page } from '../../site/src/protocol.ts';
 import { placeAfter } from '../../site/src/server.ts';
-import { Browser, localSite, MASON, PC_TOKEN, STRANGER } from './testing/review-world.ts';
+import { Store } from '../../site/src/store.ts';
+import { Browser, localSite, MASON, PC_TOKEN, PHONE, signOffBy, STRANGER } from './testing/review-world.ts';
 import type { LocalSite } from './testing/review-world.ts';
+import { StandInDevice } from './testing/stand-in-device.ts';
 
 const COMMIT = 'a'.repeat(40);
 const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
@@ -42,7 +47,7 @@ beforeEach(async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'review-site-'));
   site = await localSite(root);
   phone = new Browser(site.origin);
-  await pc('POST', '/api/sync', { people: [MASON] });
+  await pc('POST', '/api/sync', { people: [MASON], passkeys: [PHONE.passkey] });
   await pc('PUT', `/api/media/${RECORDING}`, VIDEO);
   await pc('PUT', `/api/media/${PICTURE}`, SHOT);
   expect((await put('beta', page())).status).toBe(200);
@@ -60,14 +65,14 @@ describe('someone who is not signed in', () => {
     const link = (await phone.open(`/media/beta/${RECORDING}`)).headers.get('location')!;
     expect((await phone.open(link)).status).toBe(200);
     const nobody = new Browser(site.origin);
-    for (const place of ['/', '/items/beta', '/items/no-such-item', `/media/beta/${RECORDING}`, `/media/beta/${PICTURE}`, link, '/no-such-page']) {
+    for (const place of ['/', '/passkeys', '/items/beta', '/items/no-such-item', `/media/beta/${RECORDING}`, `/media/beta/${PICTURE}`, link, '/no-such-page']) {
       const r = await nobody.open(place);
       const body = await r.text();
       expect([place, r.status]).toEqual([place, 401]);
       expect(body).toContain('Sign in with GitHub');
       expect(body).not.toMatch(/Beta 7\.9|declined|recording/);
     }
-    for (const place of ['/items/beta/answers', '/sign-out']) expect((await nobody.post(place, { do: 'sign-off', commit: COMMIT })).status).toBe(401);
+    for (const place of ['/items/beta/answers', '/passkeys', '/sign-out']) expect((await nobody.post(place, { do: 'sign-off', commit: COMMIT })).status).toBe(401);
     expect(site.store.waitingAnswers()).toEqual([]);
   });
 
@@ -233,6 +238,246 @@ describe('an answer', () => {
   });
 });
 
+describe('passkeys', () => {
+  const tablet = new StandInDevice(MASON.id, 'Tablet');
+  const add = async (device: StandInDevice, more: Record<string, string> = {}): Promise<Response> => {
+    const { hidden } = await phone.page('../passkeys');
+    return phone.post('/passkeys', { form: hidden.form, name: device.passkey.name, passkey: device.passkey.id, key: device.passkey.key, ...more });
+  };
+  const waiting = async (): Promise<unknown[]> => ((await (await pc('GET', '/api/passkeys')).json()) as { passkeys: unknown[] }).passkeys;
+  beforeEach(async () => void (await phone.signIn()));
+
+  it('are added here and wait: the code is shown, and none signs before the PC has confirmed it', async () => {
+    expect((await add(tablet)).headers.get('location')).toBe('/passkeys');
+    const html = await phone.text('/passkeys');
+    expect(html).toContain(`wst reviewPasskeys confirm <b>${codeOf(tablet.passkey)}</b>`);
+    expect(html).toContain('Tablet');
+    expect(html).toContain('To remove one, on the computer: <code>wst reviewPasskeys remove</code> and its code.');
+    expect(html).toContain('<noscript><p class="alert">A passkey needs JavaScript');
+    expect(await phone.text('/')).toContain('href="/passkeys"');
+    expect(html).toMatch(new RegExp(`<strong>Phone</strong><span>${codeOf(PHONE.passkey)}</span><small>Added 12/26/2026, [^<]*</small><span class="done">Confirmed: it signs your sign-offs\\.</span>`));
+    // The device is told of both, so that it isn't added twice.
+    expect(html).toContain(`data-passkeys="${PHONE.passkey.id} ${tablet.passkey.id}"`);
+    expect(await waiting()).toEqual([{ ...tablet.passkey, at: expect.any(String) }]);
+    phone.device = tablet;
+    const early = await phone.answer('beta', { do: 'sign-off' });
+    expect(early.status).toBe(403);
+    expect(await early.text()).toContain('Nothing was signed off. The passkey that signed it isn&#39;t confirmed');
+    expect((await phone.page('beta')).html).toContain(`data-passkeys="${PHONE.passkey.id}"`);
+    await pc('POST', '/api/sync', { people: [MASON], passkeys: [PHONE.passkey, tablet.passkey] });
+    expect(await waiting()).toEqual([]);
+    expect((await phone.answer('beta', { do: 'sign-off' })).status).toBe(303);
+  });
+
+  it("are gone once the PC's list hasn't them, or nobody confirmed them for a day", async () => {
+    await add(tablet);
+    await pc('POST', '/api/sync', { people: [MASON], passkeys: [] });
+    expect(site.store.passkeys().map((p) => p.name)).toEqual(['Tablet']);
+    const { html } = await phone.page('beta');
+    expect(html).not.toContain('value="sign-off"');
+    expect(html).toContain('<a href="/passkeys">add a passkey</a>');
+    expect(html).not.toContain('passkey.js');
+    // Only a confirmed one is removed on the computer.
+    expect(await phone.text('/passkeys')).not.toContain('reviewPasskeys remove');
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 25 * 60 * 60_000);
+    await pc('POST', '/api/sync', { people: [MASON], passkeys: [] });
+    expect(site.store.passkeys()).toEqual([]);
+    vi.restoreAllMocks();
+    expect(await phone.text('/passkeys')).toContain('You have none yet.');
+  });
+
+  it('that wait go with their person, when the PC takes them off the list', async () => {
+    await add(tablet);
+    await pc('POST', '/api/sync', { people: [MASON, STRANGER], passkeys: [PHONE.passkey] });
+    expect(await waiting()).toHaveLength(1);
+    await pc('POST', '/api/sync', { people: [STRANGER], passkeys: [] });
+    expect(await waiting()).toEqual([]);
+    expect(site.store.passkeys()).toEqual([]);
+  });
+
+  it("are the signed-in person's own, whole, and each once", async () => {
+    expect((await add(tablet, { form: 'wrong' })).status).toBe(403);
+    const unusable = await add(tablet, { key: 'A'.repeat(60) });
+    expect([unusable.status, await unusable.text()]).toEqual([400, expect.stringContaining('<p class="alert" role="alert">Your device didn&#39;t give a passkey this site can use, so nothing was added.</p>')]);
+    expect((await add(tablet, { passkey: '', key: '' })).status).toBe(400);
+    expect((await add(tablet, { name: ` a\u202e\n${'b'.repeat(60)}`, person: '999' })).status).toBe(303);
+    expect(site.store.passkeys()[1]).toMatchObject({ person: MASON.id, name: `a ${'b'.repeat(38)}`, confirmed: false });
+    const twice = await add(tablet);
+    expect([twice.status, await twice.text()]).toEqual([409, expect.stringContaining('<p class="alert" role="alert">That passkey is here already.</p>')]);
+    expect(await phone.text('/passkeys')).not.toContain('role="alert">That');
+    expect((await add(new StandInDevice(MASON.id), { name: ' ' })).status).toBe(303);
+    expect(site.store.passkeys().map((p) => p.name)).toContain('A device');
+    // Someone else sees none of them, and a role that signs nothing off has no page for it.
+    await pc('POST', '/api/sync', { people: [MASON, STRANGER], passkeys: [PHONE.passkey] });
+    site.github.who = STRANGER;
+    const other = new Browser(site.origin);
+    await other.signIn();
+    expect(await other.text('/passkeys')).toContain('You have none yet.');
+    await pc('POST', '/api/sync', { people: [{ ...MASON, role: 'reader' }], passkeys: [PHONE.passkey] });
+    expect((await phone.open('/passkeys')).status).toBe(403);
+    expect(await phone.text('/')).not.toContain('href="/passkeys"');
+  });
+
+  it('sign a sign-off for one showing of the page, once', async () => {
+    const { html, hidden } = await phone.page('beta');
+    const signed = { ...hidden, ...phone.signed(html), do: 'sign-off' };
+    const unsigned = await phone.post('/items/beta/answers', { ...hidden, do: 'sign-off' });
+    expect([unsigned.status, await unsigned.text()]).toEqual([403, expect.stringContaining('without a passkey&#39;s signature')]);
+    // Another showing's id with this one's signature.
+    expect((await phone.post('/items/beta/answers', { ...signed, answer: (await phone.page('beta')).hidden.answer })).status).toBe(403);
+    expect((await phone.post('/items/beta/answers', { ...signed, answer: 'x' })).status).toBe(409);
+    expect(site.store.waitingAnswers()).toEqual([]);
+    expect((await phone.post('/items/beta/answers', signed)).status).toBe(303);
+    const [kept] = site.store.waitingAnswers();
+    expect(kept).toMatchObject({ id: hidden.answer, kind: 'sign-off', proof: { passkey: PHONE.passkey.id } });
+    // Refused by the PC, and the same form sent again with the browser's Back.
+    await pc('POST', `/api/answers/${kept.id}/result`, { done: false, reason: 'No.' });
+    const again = await phone.post('/items/beta/answers', signed);
+    expect([again.status, await again.text()]).toEqual([409, expect.stringContaining('sent once already')]);
+  });
+
+  it('come from the PC as a list, or not at all', async () => {
+    expect((await pc('POST', '/api/sync', { people: [MASON], passkeys: [{ id: 'x' }] })).status).toBe(400);
+    expect(site.store.passkeys()).toHaveLength(1);
+    expect((await pc('GET', '/api/passkeys', undefined, 'wrong')).status).toBe(401);
+  });
+
+  it('have a code each: another person, key or id gives another', () => {
+    const p = PHONE.passkey;
+    const codes = [p, { ...p, person: 5 }, { ...p, key: tablet.passkey.key }, { ...p, id: tablet.passkey.id }].map(codeOf);
+    expect(new Set(codes).size).toBe(4);
+    for (const c of codes) expect(c).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/);
+  });
+
+  it('are of a kind that holds', () => {
+    const spki = (type: 'ec' | 'rsa', options: object): string => (generateKeyPairSync(type as 'rsa', options as { modulusLength: number }).publicKey.export({ type: 'spki', format: 'der' })).toString('base64url');
+    expect(usableKey(PHONE.passkey.key)).not.toBeNull();
+    expect(usableKey(spki('rsa', { modulusLength: 2048 }))).not.toBeNull();
+    expect(usableKey(spki('rsa', { modulusLength: 1024 }))).toBeNull();
+    expect(usableKey(spki('ec', { namedCurve: 'secp256k1' }))).toBeNull();
+    expect(usableKey('nonsense')).toBeNull();
+    const a = signOffBy(PHONE, 'https://x.example', { item: 'beta', commit: COMMIT });
+    expect(whyNotSigned(a, [PHONE.passkey], 'https://x.example')).toBe('');
+    expect(whyNotSigned(a, [{ ...PHONE.passkey, key: 'nonsense' }], 'https://x.example')).toContain("doesn't hold");
+    expect(whyNotSigned({ ...a, proof: { ...a.proof!, client: 'AAAA' } }, [PHONE.passkey], 'https://x.example')).toContain('is not this sign-off');
+    expect(challengeFor(a)).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  });
+
+  it("keep a site's file from before there were any", async () => {
+    const file = path.join(root, 'old.db');
+    const old = new DatabaseSync(file);
+    old.exec("CREATE TABLE answers (n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, item TEXT NOT NULL, item_name TEXT NOT NULL, kind TEXT NOT NULL, person INTEGER NOT NULL, login TEXT NOT NULL, name TEXT NOT NULL, at INTEGER NOT NULL, commit_id TEXT NOT NULL, step TEXT NOT NULL, text TEXT NOT NULL, result TEXT NOT NULL DEFAULT 'waiting', reason TEXT NOT NULL DEFAULT '')");
+    old.exec(`INSERT INTO answers (id, item, item_name, kind, person, login, name, at, commit_id, step, text) VALUES ('a', 'beta', 'Beta', 'sign-off', 101, 'mason-test', 'Mason', 1, '${COMMIT}', '', '')`);
+    old.close();
+    for (let open = 0; open < 2; open++) {
+      const store = new Store(file);
+      expect(store.waitingAnswers()).toMatchObject([{ id: 'a', proof: null }]);
+      store.close();
+    }
+  });
+});
+
+describe("the page's script", () => {
+  type Fields = Record<string, { value: string }>;
+  interface Ran { press: () => Promise<boolean>; says: { hidden: boolean; textContent: string }; sent: Record<string, string>[] }
+  /** Runs the script on a page as the site served it, with stand-ins for the browser's own objects. `which` finds the button to press. */
+  function run(html: string, which: string, credentials: object): Ran {
+    const [, attributes, inside] = html.match(/<form ([^>]*data-passkeys="[^>]*)>([\s\S]*?)<\/form>/)!;
+    const dataOf = (tag: string): Record<string, string> => Object.fromEntries([...tag.matchAll(/ data-([a-z]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
+    const fields: Fields = Object.fromEntries([...inside.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/g)].map((m) => [m[1], { value: m[2] }]));
+    const tag = inside.match(/<button[^>]*>/g)!.find((b) => b.includes(which))!;
+    const button = { dataset: dataOf(tag), name: tag.match(/ name="([^"]+)"/)?.[1], value: tag.match(/ value="([^"]+)"/)?.[1] };
+    const says = /<p [^>]*data-says hidden>/.test(inside) ? { hidden: true, textContent: '' } : null;
+    const sent: Record<string, string>[] = [];
+    let listener: (e: object) => Promise<void> = async () => {};
+    const submit = (submitter: object): { stopped: boolean; done: Promise<void> } => {
+      let stopped = false;
+      const done = listener({ submitter, preventDefault: () => (stopped = true) });
+      if (!stopped) sent.push({ ...Object.fromEntries(Object.entries(fields).map(([k, f]) => [k, f.value])), ...(button.name ? { [button.name]: button.value! } : {}) });
+      return { stopped, done };
+    };
+    const form = {
+      dataset: dataOf(` ${attributes}`), querySelector: (q: string) => (q === '[data-says]' ? says : null), elements: { namedItem: (n: string) => fields[n] ?? null },
+      addEventListener: (_: string, l: typeof listener) => (listener = l), requestSubmit: submit,
+    };
+    const script = fs.readFileSync(path.resolve(import.meta.dirname, '../../site/src/passkey.js'), 'utf8');
+    vm.runInNewContext(script, { document: { querySelector: (q: string) => (q === 'form[data-passkeys]' ? form : null) }, navigator: { credentials }, crypto: webcrypto, atob, btoa, TextEncoder, Uint8Array });
+    return { says: says!, sent, press: async () => { const r = submit(button); await r.done; return r.stopped; } };
+  }
+  const buffer = (text: string): ArrayBuffer => new Uint8Array(Buffer.from(text, 'base64url')).buffer;
+  const text = (b: ArrayBuffer | Uint8Array): string => Buffer.from(b as Uint8Array).toString('base64url');
+  const made = (p: { id: string; key: string }): object => ({ rawId: buffer(p.id), response: { getPublicKey: () => buffer(p.key) } });
+  beforeEach(async () => void (await phone.signIn()));
+
+  it("has the device sign what the item's page asks, and the site takes what it sends", async () => {
+    const asked: { challenge: Uint8Array; allowCredentials: { id: Uint8Array }[]; userVerification: string }[] = [];
+    const page = run((await phone.page('beta')).html, 'value="sign-off"', {
+      get: async ({ publicKey }: { publicKey: (typeof asked)[0] }) => {
+        asked.push(publicKey);
+        const p = PHONE.sign(text(publicKey.challenge), site.origin);
+        return { rawId: buffer(p.passkey), response: { clientDataJSON: buffer(p.client), authenticatorData: buffer(p.authenticator), signature: buffer(p.signature) } };
+      },
+    });
+    expect(await page.press()).toBe(true);
+    expect(page.sent).toHaveLength(1);
+    expect(asked.map((k) => [k.allowCredentials.map((c) => text(c.id)), k.userVerification])).toEqual([[[PHONE.passkey.id], 'required']]);
+    expect((await phone.post('/items/beta/answers', page.sent[0])).status).toBe(303);
+    expect(site.store.waitingAnswers()).toMatchObject([{ kind: 'sign-off', proof: { passkey: PHONE.passkey.id } }]);
+  });
+
+  it('has the device make a passkey for the person signed in, not one it has already, and the site takes it', async () => {
+    let asked: { user: { id: Uint8Array; name: string; displayName: string }; excludeCredentials: { id: Uint8Array }[]; pubKeyCredParams: { alg: number }[]; authenticatorSelection: { userVerification: string } } | undefined;
+    const device = new StandInDevice(MASON.id).passkey;
+    const page = run(await phone.text('/passkeys'), 'data-ask', {
+      create: async ({ publicKey }: { publicKey: typeof asked }) => {
+        asked = publicKey;
+        return made(device);
+      },
+    });
+    await page.press();
+    const { user, excludeCredentials, authenticatorSelection, pubKeyCredParams } = asked!;
+    expect([Buffer.from(user.id).toString(), user.name, user.displayName]).toEqual(['101', 'mason-test', 'Mason']);
+    expect([excludeCredentials.map((c) => text(c.id)), authenticatorSelection.userVerification, pubKeyCredParams.map((p) => p.alg)]).toEqual([[PHONE.passkey.id], 'required', [-7, -257]]);
+    expect((await phone.post('/passkeys', { ...page.sent[0], name: 'Laptop' })).status).toBe(303);
+    expect(site.store.passkeys()).toEqual([expect.objectContaining({ id: PHONE.passkey.id }), expect.objectContaining({ id: device.id, key: device.key, name: 'Laptop', confirmed: false })]);
+  });
+
+  it('sends nothing when the device says no, and says why until it is tried again; every other button is left alone', async () => {
+    const html = await phone.text('/passkeys');
+    for (const [name, words] of [['NotAllowedError', "didn't approve it"], ['InvalidStateError', 'has a passkey here already'], ['SecurityError', "can't use a passkey here (SecurityError)"]]) {
+      let refuses = true;
+      const page = run(html, 'data-ask', { create: async () => { if (refuses) throw Object.assign(new Error(), { name }); return made(PHONE.passkey); } });
+      await page.press();
+      expect([page.sent.length, page.says.hidden]).toEqual([0, false]);
+      expect(page.says.textContent).toContain(words);
+      refuses = false;
+      await page.press();
+      expect([page.sent.length, page.says.hidden]).toEqual([1, true]);
+    }
+    const comments = run((await phone.page('beta')).html, 'value="send"', {});
+    expect(await comments.press()).toBe(false);
+    expect(comments.sent).toMatchObject([{ do: 'send', signature: '' }]);
+  });
+
+  it('asks the device once for each sending, however often the button is pressed', async () => {
+    let answer: (v: unknown) => void = () => {};
+    let asks = 0;
+    const page = run(await phone.text('/passkeys'), 'data-ask', { create: () => { asks++; return new Promise((r) => (answer = r)); } });
+    for (const time of [1, 2]) {
+      const first = page.press();
+      await page.press();
+      answer(made(PHONE.passkey));
+      await first;
+      expect([asks, page.sent.length]).toEqual([time, time]);
+    }
+  });
+
+  it('is a file anyone may read, like the style sheet', async () => {
+    const r = await new Browser(site.origin).open('/passkey.js');
+    expect([r.status, r.headers.get('content-type')]).toEqual([200, 'text/javascript; charset=utf-8']);
+  });
+});
+
 describe("the PC's calls", () => {
   it('need its token, and the site keeps only the hash of it', async () => {
     for (const token of ['', 'wrong', sha(Buffer.from(PC_TOKEN))]) {
@@ -353,11 +598,15 @@ describe('the pages', () => {
     const nasty = '<img src=x onerror=alert(1)> "quoted" &amp; [x](javascript:alert(1))';
     await put('beta', page({ name: nasty, about: nasty, run: nasty, warnings: [nasty], changed: [nasty], open: [{ title: nasty, lines: [nasty] }], comments: [{ text: nasty, done: true, answers: [nasty] }], noticed: [{ key: KEY, text: nasty, title: nasty, state: 'open' }], steps: [{ ...page().steps[0], part: nasty, text: nasty, expects: [{ text: nasty, held: true, saw: nasty }], notes: [nasty] }] }));
     await phone.signIn();
-    for (const place of ['/', '/items/beta']) {
+    for (const place of ['/', '/items/beta', '/passkeys']) {
       const r = await phone.open(place);
       const html = await r.text();
-      expect(html).toContain('&#60;img src=x');
-      expect(html).not.toMatch(/<img src=x|href="javascript|<script/);
+      if (place !== '/passkeys') expect(html).toContain('&#60;img src=x');
+      expect(html).not.toMatch(/<img src=x|href="javascript/);
+      // The one script, only where a device is asked, and allowed there by its name alone.
+      const script = place === '/' ? [] : ['<script src="/passkey.js" defer></script>'];
+      expect(html.match(/<script.*?<\/script>/g) ?? []).toEqual(script);
+      expect(/script-src ([^;]*);/.exec(r.headers.get('content-security-policy')!)?.[1]).toBe(script.length ? `${site.origin}/passkey.js` : undefined);
       expect(r.headers.get('content-security-policy')).toMatch(/^default-src 'none'.*form-action 'self'.*frame-ancestors 'none'/);
       expect(r.headers.get('cache-control')).toBe('no-store');
     }
@@ -368,6 +617,9 @@ describe('the pages', () => {
     expect([r.status, r.headers.get('content-type'), r.headers.get('cache-control')]).toEqual([200, 'text/css; charset=utf-8', 'public, max-age=300']);
     const css = await r.text();
     expect(css).toMatch(/button, \.button \{[^}]*min-height: 2\.75rem/);
+    expect(css).toMatch(/b \{ white-space: nowrap; \}/);
+    expect(css).toMatch(/textarea, input:not\(\[type\]\) \{ width: 100%/);
+    expect(css).toMatch(/header \.link \{/);
     expect(css).toMatch(/video, img \{[^}]*width: 100%/);
     expect(await phone.text('/')).toContain('<link rel="stylesheet" href="/style.css">');
     const head = await phone.open('/style.css', { method: 'HEAD' });
@@ -410,8 +662,16 @@ describe('the site as installed', () => {
   });
 
   it("reads only what is whole of the other side's words", () => {
-    const a = { id: '00000000-0000-4000-8000-000000000001', item: 'beta', kind: 'comment', person: 1, login: 'x', at: '2026-12-26T18:00:00Z', commit: COMMIT, step: '', text: 'hi' };
+    const a = { id: '00000000-0000-4000-8000-000000000001', item: 'beta', kind: 'comment', person: 1, login: 'x', at: '2026-12-26T18:00:00Z', commit: COMMIT, step: '', text: 'hi', proof: null };
     expect(readAnswer(a)).toEqual(a);
+    const signOff = signOffBy(PHONE, 'https://x.example', { item: 'beta', commit: COMMIT });
+    expect(readAnswer(signOff)).toEqual(signOff);
+    // A sign-off without a whole signature is read as one that has none, so that it's refused with the reason.
+    for (const proof of [undefined, 'x', { ...signOff.proof, signature: '' }, { ...signOff.proof, client: '{}' }, { ...signOff.proof, passkey: 'a b' }]) expect(readAnswer({ ...signOff, proof })).toEqual({ ...signOff, proof: null });
+    expect(readAnswer({ ...a, proof: signOff.proof })!.proof).toBeNull();
+    expect(readProof({ ...signOff.proof, more: 1 })).toEqual(signOff.proof);
+    expect(readPasskeys([{ ...PHONE.passkey, more: 1 }])).toEqual([PHONE.passkey]);
+    for (const bad of [{ id: '../x' }, { key: '' }, { name: 'a\nb' }, { name: '' }, { at: 'now' }, { person: '1' }]) expect(readPasskeys([{ ...PHONE.passkey, ...bad }])).toBeNull();
     for (const bad of [{ kind: 'run' }, { person: '1' }, { commit: 'HEAD' }, { step: 'A 1\n' }, { text: ' ' }, { at: 'now' }, { item: '../x' }, { kind: 'file' }]) expect(readAnswer({ ...a, ...bad })).toBeNull();
     expect(readPage(page())).toEqual(page());
     expect(readPeople([{ ...MASON, extra: 1 }])).toEqual([MASON]);

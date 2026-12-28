@@ -3,7 +3,7 @@
 Everything the workflow keeps, where it lives, and who may write it (plan D17, *State*). The notes are the only store (OQ-23): no database, no journal.
 
 **Owners:**
-- **Mason:** written by you in Obsidian. The kernel reads these and never writes them, except `signed_off`, which it ticks by rule (`Workflow.md` § Sign-off by rule) or when he signs off on the review website (`Workflow.md` § The review website), and clears when a restack changes signed-off code (D15) and says so.
+- **Mason:** written by you in Obsidian. The kernel reads these and never writes them, except `signed_off`, which it ticks by rule (`Workflow.md` § Sign-off by rule) or when he signs off on the review website, with a passkey's signature (`Workflow.md` § The review website), and clears when a restack changes signed-off code (D15) and says so.
 - **kernel:** written only by `wst` commands, under the lock, one note per change, through a temporary file and a rename. A session asks for these through a `wst` command; it never edits them itself (`validator` checks: the note's properties at the closer differ from the stage's start only where a `wst` command changed them).
 - **stage:** a section of the item note, written by the stage this file names (`Workflow.md` § Stages). The validator checks each stage changed only its own sections.
 - **createTask:** set once when the note is made, from the Touches line or the command's arguments; Mason may change them afterwards.
@@ -28,7 +28,7 @@ The kernel checks every write against this file's tables: a property not listed,
 | `append_only` | createTask | a subset of `hot_files` | The ones it only adds to |
 | `walkthrough` | Mason | empty, `website`, `app` or `none` | What the item's walkthrough is of (`Workflow.md` § Stages); empty means its repo note's. createTask sets it from `--walkthrough` or a filed note |
 | `needs_migration` | createTask | `true`, `false` | |
-| `signed_off` | Mason | `true`, `false` | Merge after this (D6). The kernel ticks it on what `Workflow.md` § Sign-off by rule covers, and on a sign-off made on the review website for the item's latest commit, and nothing else |
+| `signed_off` | Mason | `true`, `false` | Merge after this (D6). The kernel ticks it on what `Workflow.md` § Sign-off by rule covers, and on a sign-off made on the review website for the item's latest commit and signed by a confirmed passkey, and nothing else |
 | `signed_off_by` | kernel | `rule`, `site`, or empty | Who signed it off: `rule` is `Workflow.md` § Sign-off by rule, `site` is someone on the review website (`signed_off_as` says who), empty is Mason, in the note. Still `rule` with `signed_off` unticked: Mason took the rule's tick away, so the item waits for him |
 | `signed_off_as` | kernel (from the review website's answer) | text, or empty | Who signed it off there, for which commit, and when: "mason, 1a2b3c4, 12/26/2026 3:05 PM". A restack that clears `signed_off` clears it, and so does the first tick after Mason unticks `signed_off`, with `signed_off_by` |
 | `signed_off_with` | kernel (from the tick, on an item it makes for an app item's honuware commits) | a link to a work item, or empty | Its sign-off is that item's: Mason's tick on the app item covers the honuware commits its later stages made (`Workflow.md` § Pushing, *An app item's own honuware commits*) |
@@ -231,8 +231,10 @@ Made by `skills\new-slot`. Properties: `repo`, `slot`, `folder`, `server_port`, 
 | `notify.json` | the state folder | Mason (the ntfy topic) |
 | The review website's address and this PC's token for it | `%USERPROFILE%\.wst\review_site.json` | Mason (`wst saveReviewSite`). No file, no review website. No session may read it (G24) |
 | Who may sign in there, and their role | `%USERPROFILE%\.wst\review_people.json` | Mason (`wst reviewPeople`). The site is sent a copy and can't change it |
-| Every answer collected from it | `review-answers.jsonl` in the state folder: who, when, the commit, what they said, and what became of it | `wst reviewSite` |
+| The passkeys that sign a sign-off there: whose each is, its public key and its name | `%USERPROFILE%\.wst\review_passkeys.json` | Mason (`wst reviewPasskeys`). The site is sent a copy and can't change it. No file, no sign-off from the site |
+| Every answer collected from it | `review-answers.jsonl` in the state folder: who, when, the commit, what they said, a sign-off's signature, and what became of it | `wst reviewSite` |
 | What `wst reviewSite` remembers | `review-site.json` in the state folder: each media file's hash, since when the site hasn't answered, and the items it hasn't taken | `wst reviewSite` |
+| A sign-off from it that's being written, with its message to Mason | `review-signing.json` in the state folder: there only meanwhile, or when that was cut off; the next run then sends the message | `wst reviewSite` |
 | Workflow test results | `workflow\evals\baseline.md` | `eval` |
 | The credit key | `%USERPROFILE%\.wst\credit_key` | Mason (10.3). Read only by `sessions` when it starts a `credit` session; no session may read the file (`guard.md` G24, and every settings file's deny) |
 | The long-lived sign-in | `%USERPROFILE%\.wst\claude_token` (from `claude setup-token`) | Mason (10.3). Read only by `sessions`, which gives it to a `plan` session's claude as `CLAUDE_CODE_OAUTH_TOKEN`; no file means the saved sign-in. No session may read the file or the variable (G24) |

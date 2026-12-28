@@ -20,7 +20,7 @@ import type { Args } from './kernel.ts';
 import { localStamp } from './paths.ts';
 import { fetchPlatformRequests, savePlatformToken } from './platform.ts';
 import { gateCommand, holdQueue, normalizeGateArgs, replayAgain, replayCommand } from './queue.ts';
-import { reviewPeople, saveReviewSite } from './review-site.ts';
+import { reviewPasskeys, reviewPeople, saveReviewSite } from './review-site.ts';
 import { creditKey, runSession, saveClaudeToken } from './sessions.ts';
 import {
   claim, dispatchAgent, dropBatch, escalateToHuman, getGateResults, getTaskStatus, listTasks, pause, recordDecision, release, report, requeue, sessionEnded,
@@ -94,6 +94,8 @@ const ASYNC_COMMANDS: Record<string, (args: Args) => Promise<Outcome>> = {
   batches: async () => ok(await batchesRun()),
   // Collects the review website's answers and sends it what waits; the tick starts it, once a minute.
   reviewSite: async () => ok(await reviewSiteRun()),
+  // The devices whose signature a sign-off there needs, each confirmed here by its code. Mason's.
+  reviewPasskeys: async (a) => ok(await reviewPasskeys(a)),
   saveClaudeToken: async (a) => ok(await saveClaudeToken(a._[0])),
   // Studios' requests that Mason approved on the platform site, each filed as a Finding (platform.ts). Both his.
   savePlatformToken: async (a) => ok(await savePlatformToken(a)),

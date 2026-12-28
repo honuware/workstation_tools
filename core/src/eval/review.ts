@@ -1,13 +1,16 @@
-// Scenarios 21 to 23: what's answered on the review website, checked by this PC. No session runs in them, so they cost
+// Scenarios 21 to 24: what's answered on the review website, checked by this PC. No session runs in them, so they cost
 // nothing: the real site, on this machine, and the kernel's half against the scratch vault. `review.test.ts` runs the
-// same three in every gate.
+// same four in every gate.
 import fs from 'node:fs';
 import path from 'node:path';
 import { getItem, prop } from '../items.ts';
 import { siteId } from '../review-page.ts';
 import { answersLog, reviewSite } from '../review-site.ts';
-import { Browser, localSite, MASON, setPeople, STRANGER, useSite, writePacket } from '../testing/review-world.ts';
+import { outboxPath } from '../paths.ts';
+import { Browser, localSite, MASON, PHONE, setPasskeys, setPeople, signOffBy, STRANGER, useSite, writePacket } from '../testing/review-world.ts';
 import type { LocalSite } from '../testing/review-world.ts';
+import { StandInDevice } from '../testing/stand-in-device.ts';
+import type { Answer } from '../../../site/src/protocol.ts';
 import { asBool, getSection, readText } from '../vault.ts';
 import { check } from './checks.ts';
 import type { Check } from './checks.ts';
@@ -15,7 +18,7 @@ import type { Ctx } from './eval.ts';
 import { builtItem, phase } from './scenario.ts';
 import type { Scenario } from './scenario.ts';
 
-/** What the three need of their world: a finished item, and a way to change its code. */
+/** What the four need of their world: a finished item, and a way to change its code. */
 export interface ReviewPlace {
   root: string;
   item: string;
@@ -84,7 +87,10 @@ export const bothAtOnce = (place: ReviewPlace): Promise<Check[]> => withSite(pla
 export const notOnTheList = (place: ReviewPlace): Promise<Check[]> => withSite(place, async (site, _phone, id) => {
   const before = readText(getItem(place.item).path);
   site.github.who = STRANGER;
-  const stranger = new Browser(site.origin);
+  // Theirs is confirmed: what stops them is the list.
+  const device = new StandInDevice(STRANGER.id);
+  setPasskeys([PHONE.passkey, device.passkey]);
+  const stranger = new Browser(site.origin, device);
   const refused = (await stranger.signIn()).status;
   const page = (await stranger.open(`/items/${id}`)).status;
   // The site's copy has them, as a site someone else had got into would.
@@ -95,6 +101,7 @@ export const notOnTheList = (place: ReviewPlace): Promise<Check[]> => withSite(p
   await reviewSite();
   const comment = site.store.answersOn(id)[0];
   site.store.setPeople([MASON, STRANGER]);
+  site.store.setPasskeys([PHONE.passkey, device.passkey]);
   await stranger.signIn();
   await stranger.answer(id, { do: 'sign-off' });
   await reviewSite();
@@ -105,6 +112,39 @@ export const notOnTheList = (place: ReviewPlace): Promise<Check[]> => withSite(p
     check('C2', "this PC refuses their comment and their sign-off, and the note doesn't change", readText(getItem(place.item).path) === before && !signedOff(place.item)),
     check('C3', 'the site has the reason for each', [comment, signOff].every((a) => a?.result === 'refused' && a.reason.includes("isn't on the list")) && signOff?.kind === 'sign-off', `${comment?.reason} | ${signOff?.reason}`),
     check('C4', "this PC's own record says who tried", kept.length === 2 && kept.every((k) => !k.done && k.answer.login === STRANGER.login), JSON.stringify(kept)),
+  ];
+});
+
+/** 24: someone has taken over the site's server, and signs off in Mason's name with whatever it has. */
+export const madeUpByTheSite = (place: ReviewPlace): Promise<Check[]> => withSite(place, async (site, phone, id) => {
+  const commit = site.store.item(id)!.page.commit;
+  const older = commit.replace(/^./, (c) => (c === 'a' ? 'b' : 'a'));
+  const sign = (device: StandInDevice, signs: Partial<Answer> = {}): Answer => signOffBy(device, site.origin, { item: id, commit }, signs);
+  const handOver = async (a: Answer): Promise<string> => {
+    site.store.addAnswers(id, MASON, commit, [{ kind: 'sign-off', step: '', text: '', id: a.id, proof: a.proof ?? undefined }]);
+    await reviewSite();
+    const kept = site.store.answersOn(id).find((x) => x.id === a.id);
+    return `${kept?.result}: ${kept?.reason}`;
+  };
+  const none = await handOver({ ...sign(PHONE), proof: null });
+  // Its own key, which its own page calls confirmed.
+  const own = new StandInDevice(MASON.id, 'Phone');
+  site.store.setPasskeys([PHONE.passkey, own.passkey]);
+  const itsOwn = await handOver(sign(own));
+  // Two that Mason really made, for something else.
+  const others = [await handOver(sign(PHONE, { item: 'another-item' })), await handOver(sign(PHONE, { commit: older }))];
+  const stillOff = !signedOff(place.item);
+  const quiet = !fs.existsSync(outboxPath()) || !readText(outboxPath()).includes('site-sign-off:');
+  const page = await phone.text(`/items/${id}`);
+  await phone.answer(id, { do: 'sign-off' });
+  await reviewSite();
+  const told = (fs.existsSync(outboxPath()) ? readText(outboxPath()) : '').split('\n').filter((l) => l.includes('site-sign-off:')).map((l) => JSON.parse(l) as { text: string });
+  return [
+    check('C1', 'a sign-off with no signature is refused', none.startsWith('refused:') && none.includes("without a passkey's signature"), none),
+    check('C2', "one signed by a passkey the site added by itself is refused", itsOwn.startsWith('refused:') && itsOwn.includes("isn't confirmed"), itsOwn),
+    check('C3', "Mason's own signature for another item or an older commit is refused", others.every((o) => o.startsWith('refused:') && o.includes('another item, another version')), others.join(' | ')),
+    check('C4', "signed_off stays unticked, nobody is told of a sign-off, and the item's page has each reason", stillOff && quiet && (page.match(/class="refused"/g) ?? []).length === 4),
+    check('C5', "his own sign-off is made, and he's told which item it was", signedOff(place.item) && told.length === 1 && told[0].text.includes(place.item), told[0]?.text ?? 'no message'),
   ];
 });
 
@@ -135,3 +175,4 @@ const scenario = (id: string, title: string, n: string, body: (place: ReviewPlac
 export const s21 = scenario('21', "A sign-off on a page that's out of date", '1.21', outOfDate);
 export const s22 = scenario('22', 'The same note changed in Obsidian and on the site', '1.22', bothAtOnce);
 export const s23 = scenario('23', "An answer from someone who isn't on the list", '1.23', notOnTheList);
+export const s24 = scenario('24', 'A sign-off the site makes up by itself', '1.24', madeUpByTheSite);
