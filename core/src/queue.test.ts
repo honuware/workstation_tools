@@ -525,14 +525,14 @@ describe('two jobs at once (Mason, 12/19)', () => {
     expect(namedContainers(`github-job-own\t${NETWORK}`, () => false)).toEqual(['github-job-own']);
   });
 
-  it.runIf(process.platform === 'linux')('asks docker for the names and networks, and what runs in a GitHub runner (a stand-in docker)', () => {
+  it.runIf(process.platform === 'linux')('asks docker for the names and networks, and what runs in a GitHub runner (a stand-in docker)', async () => {
     const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-docker-'));
     fs.writeFileSync(path.join(bin, 'docker'), `#!/bin/sh
 [ "$1 $2 $3" = 'ps --format {{.Names}}\t{{.Networks}}' ] && printf 'github-runner\\tbridge\\nabc_postgres131_d47154\\t${NETWORK}\\n' && exit
 [ "$1 $2" = 'top github-runner' ] && echo '1001 4410 /home/runner/bin/Runner.Worker spawnclient 119 122' && exit
 exit 1
 `, { mode: 0o755 });
-    withEnv({ PATH: `${bin}${path.delimiter}${process.env.PATH}` }, () => {
+    await withEnv({ PATH: `${bin}${path.delimiter}${process.env.PATH}` }, () => {
       expect(dockerContainers()).toEqual(['github-runner', 'job in github-runner', 'github-job-abc_postgres131_d47154']);
     });
   });
