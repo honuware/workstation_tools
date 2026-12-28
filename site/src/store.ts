@@ -2,13 +2,18 @@
 // answers with who gave each, when, and on which commit. All of it but the answers not yet collected can be sent again.
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import type { Answer, Kind, Page, Person } from './protocol.ts';
+import type { Answer, Kind, Page, Passkey, Person, Proof } from './protocol.ts';
 import { mediaOf } from './protocol.ts';
 
 export interface StoredItem { id: string; version: string; page: Page }
 export interface StoredAnswer extends Answer { name: string; itemName: string; result: 'waiting' | 'done' | 'refused'; reason: string }
 /** `form` goes in each form this session is shown, and has to come back with it. */
 export interface Session { person: Person; form: string }
+
+/** One that isn't confirmed on the PC yet waits a day for it. */
+export interface StoredPasskey extends Passkey { confirmed: boolean }
+/** An answer as it's given. A sign-off comes with the id its signature names. */
+export interface Given { kind: Kind; step: string; text: string; id?: string; proof?: Proof }
 
 const hash = (text: string): string => createHash('sha256').update(text).digest('hex');
 const DAY = 24 * 60 * 60_000;
@@ -35,7 +40,10 @@ export class Store {
         n INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, item TEXT NOT NULL, item_name TEXT NOT NULL, kind TEXT NOT NULL,
         person INTEGER NOT NULL, login TEXT NOT NULL, name TEXT NOT NULL, at INTEGER NOT NULL, commit_id TEXT NOT NULL,
         step TEXT NOT NULL, text TEXT NOT NULL, result TEXT NOT NULL DEFAULT 'waiting', reason TEXT NOT NULL DEFAULT '');
+      CREATE TABLE IF NOT EXISTS passkeys (id TEXT PRIMARY KEY, person INTEGER NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL, at INTEGER NOT NULL, confirmed INTEGER NOT NULL);
     `);
+    // A file made before sign-offs were signed.
+    if (!this.all('PRAGMA table_info(answers)').some((c) => c.name === 'proof')) this.db.exec("ALTER TABLE answers ADD COLUMN proof TEXT NOT NULL DEFAULT ''");
   }
 
   close(): void {
@@ -100,6 +108,26 @@ export class Store {
     this.run('DELETE FROM sessions WHERE token = ?', hash(token));
   }
 
+  // ---------------------------------------------------------------- passkeys
+
+  /** The PC's list replaces the confirmed ones here, so one removed there is gone. The others wait a day at most. */
+  setPasskeys(confirmed: Passkey[]): void {
+    this.together(() => {
+      this.run('DELETE FROM passkeys WHERE confirmed = 1 OR at < ? OR person NOT IN (SELECT id FROM people)', Date.now() - DAY);
+      for (const p of confirmed) this.run('INSERT OR REPLACE INTO passkeys VALUES (?, ?, ?, ?, ?, 1)', p.id, p.person, p.key, p.name, Date.parse(p.at));
+    });
+  }
+
+  /** Keeps one that was just added, to be confirmed on the PC. False when it's here already. */
+  addPasskey(p: Omit<Passkey, 'at'>): boolean {
+    return this.run('INSERT OR IGNORE INTO passkeys VALUES (?, ?, ?, ?, ?, 0)', p.id, p.person, p.key, p.name, Date.now()) > 0;
+  }
+
+  /** Everyone's, oldest first. */
+  passkeys(): StoredPasskey[] {
+    return this.all('SELECT * FROM passkeys ORDER BY at, id').map((r) => ({ id: String(r.id), person: Number(r.person), key: String(r.key), name: String(r.name), at: new Date(Number(r.at)).toISOString(), confirmed: r.confirmed === 1 }));
+  }
+
   // ---------------------------------------------------------------- items and their files
 
   items(): StoredItem[] {
@@ -150,21 +178,26 @@ export class Store {
   }
 
   /** Keeps the answers given in one go, all or none. The same thing asked twice before the PC has read it is one answer. */
-  addAnswers(item: string, person: Person, commit: string, given: { kind: Kind; step: string; text: string }[]): void {
+  addAnswers(item: string, person: Person, commit: string, given: Given[]): void {
     const name = this.item(item)?.page.name ?? item;
     this.together(() => {
       for (const g of given) {
         if (this.one("SELECT id FROM answers WHERE item = ? AND kind = ? AND commit_id = ? AND step = ? AND text = ? AND result = 'waiting'", item, g.kind, commit, g.step, g.text)) continue;
-        this.run('INSERT INTO answers (id, item, item_name, kind, person, login, name, at, commit_id, step, text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          randomUUID(), item, name, g.kind, person.id, person.login, person.name, Date.now(), commit, g.step, g.text);
+        this.run('INSERT INTO answers (id, item, item_name, kind, person, login, name, at, commit_id, step, text, proof) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          g.id ?? randomUUID(), item, name, g.kind, person.id, person.login, person.name, Date.now(), commit, g.step, g.text, g.proof ? JSON.stringify(g.proof) : '');
       }
     });
+  }
+
+  hasAnswer(id: string): boolean {
+    return !!this.one('SELECT id FROM answers WHERE id = ?', id);
   }
 
   private read(rows: Row[]): StoredAnswer[] {
     return rows.map((r) => ({
       id: String(r.id), item: String(r.item), itemName: String(r.item_name), kind: r.kind as Kind, person: Number(r.person), login: String(r.login), name: String(r.name),
       at: new Date(Number(r.at)).toISOString(), commit: String(r.commit_id), step: String(r.step), text: String(r.text), result: r.result as StoredAnswer['result'], reason: String(r.reason),
+      proof: r.proof ? JSON.parse(String(r.proof)) as Proof : null,
     }));
   }
 

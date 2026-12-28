@@ -247,21 +247,23 @@ pays with your plan signs in with `%USERPROFILE%\.wst\claude_token` when it's th
 
 **Notifications** (`core\src\notify.ts`): when an item is ready for you, merged or blocked,
 when a decision only you can make appears, and after a restart; once per item and reason. Midnight
-to 9 AM nothing is sent but security findings: the rest is held, and the 9 AM summary counts it.
-They go to the desktop, and to your phone once `%LOCALAPPDATA%\workstation_tools\notify.json`
+to 9 AM nothing is sent but security findings and the message after a sign-off on the review website:
+the rest is held, and the 9 AM summary counts it. They go to the desktop, and to your phone once `%LOCALAPPDATA%\workstation_tools\notify.json`
 names an [ntfy](https://ntfy.sh) topic:
 `{ "phone_url": "https://ntfy.sh/<a long random topic>", "phone_token": "<optional access token>" }`.
 
 **The review website** (`site\`, `core\src\review-site.ts`): finished items, read and answered from a phone. It's a
 second way to edit the same notes, on a small server of its own; this PC sends it what waits for you and collects
-your comments, ticks and sign-offs once a minute, checking each one again before it goes into the note. It has no
-npm packages: TypeScript on node 22, SQLite, and Caddy for HTTPS. `site\SETUP.md` has your steps for the domain, the
-instance, the bucket and the GitHub sign-in. With none set up, nothing here changes. The rules are in
+your comments, ticks and sign-offs once a minute, checking each one again before it goes into the note. A sign-off there also needs a passkey: your
+device asks for your fingerprint, face or PIN, and this PC checks what it signed. The site has no npm packages:
+TypeScript on node 22, SQLite, and Caddy for HTTPS. `site\SETUP.md` has your steps for the domain, the instance, the
+bucket, the GitHub sign-in and the passkeys. With none set up, nothing here changes. The rules are in
 `workflow\Workflow.md` § The review website.
 
 ```powershell
 wst saveReviewSite https://honuware.dev                    # makes this PC's token, and prints the hash the site gets
 wst reviewPeople add <login> --id <GitHub's number>        # who may sign in; the list is only on this PC
+wst reviewPasskeys confirm <code>                          # a device that may sign off there (remove <code> stops one)
 wst reviewSite                                             # collect and send now, instead of at the next tick
 node --experimental-strip-types core\scripts\review-local.ts   # the site here, with made-up items
 ```

@@ -2,14 +2,16 @@
 // read this file, so the two can't drift apart. Every call is the PC's: the site never reaches the PC.
 //
 // Each with `Authorization: Bearer <the PC's token>`:
-//   POST   /api/sync                {people, unsent}    -> {items: [{id, version}], answers: [Answer]}, oldest answer first
+//   POST   /api/sync                {people, unsent, passkeys} -> {items: [{id, version}], answers: [Answer]}, oldest answer first
+//   GET    /api/passkeys                                -> {passkeys: [Passkey]}: the ones added there that wait to be confirmed
 //   POST   /api/media/missing       {names}             -> {names}: the ones the site doesn't have
 //   PUT    /api/media/<name>        the file            -> its name is its sha256, checked by the site
 //   PUT    /api/items/<id>          {version, page}     -> replaces the page; 409 while a file it names is missing
 //   DELETE /api/items/<id>                              -> the page is gone, and within the hour the files only it used
 //   POST   /api/answers/<id>/result {done, reason}      -> what became of an answer, shown to who gave it
 //
-// `unsent` names the items whose page the site wouldn't take the last time: the front page says so.
+// `unsent` names the items whose page the site wouldn't take the last time: the front page says so. `passkeys` are the
+// confirmed ones (`wst reviewPasskeys confirm`): the site asks a device for one of those at a sign-off.
 //
 // Checked by hand rather than by a package: the site has none, so anyone can install it with node alone.
 
@@ -24,6 +26,15 @@ export const mayDo = (role: string, kind: Kind): boolean => Object.hasOwn(ROLES,
 
 /** Someone on the list, which is kept on the PC. GitHub's number for them is what counts: a login can be given up and taken by another. */
 export interface Person { id: number; login: string; name: string; role: string }
+
+/**
+ * A device that signs someone's sign-offs. `id` is the device's own name for it, and `key` its public key (SPKI), both in
+ * base64url; `name` is what the person called the device. It counts once it's on the PC's list, and only while it is.
+ */
+export interface Passkey { id: string; person: number; key: string; name: string; at: string }
+
+/** What a device gave when it was asked to sign, in base64url: which passkey, what it signed, and the signature. */
+export interface Proof { passkey: string; client: string; authenticator: string; signature: string }
 
 /** `width` and `height` are 0 when the PC couldn't read them. `caption` says what it is when it isn't the step's own screen: an email. */
 export interface Shot { file: string; width: number; height: number; caption: string }
@@ -73,6 +84,8 @@ export interface Answer {
   step: string;
   /** A comment's words, or the key of what was noticed. */
   text: string;
+  /** A sign-off's signature (passkeys.ts). Null when there's none, and for every other kind. */
+  proof: Proof | null;
 }
 
 export interface SyncAnswer { items: { id: string; version: string }[]; answers: unknown[] }
@@ -89,6 +102,10 @@ export const MEDIA_NAME = /^[0-9a-f]{64}\.(png|jpe?g|webp|gif|mp4|webm)$/;
 export const COMMIT = /^[0-9a-f]{40}(\+[0-9a-f]{40})?$/;
 export const STEP_ID = /^[A-Za-z0-9][A-Za-z0-9.-]{0,15}$/;
 export const ANSWER_ID = /^[0-9a-f-]{36}$/;
+const PASSKEY_ID = /^[A-Za-z0-9_-]{16,1364}$/;
+const PASSKEY_KEY = /^[A-Za-z0-9_-]{40,1500}$/;
+/** What a device is called: one line that can be shown. */
+const PASSKEY_NAME = /^\P{C}{1,40}$/u;
 const NOTICED_KEY = /^[0-9a-f]{16}$/;
 
 // ---------------------------------------------------------------- reading what the other side sent
@@ -98,6 +115,22 @@ const isObject = (v: unknown): v is Raw => !!v && typeof v === 'object' && !Arra
 const isText = (v: unknown): v is string => typeof v === 'string';
 const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.every(isText);
 const every = (v: unknown, check: (x: Raw) => boolean): v is Raw[] => Array.isArray(v) && v.every((x) => isObject(x) && check(x));
+
+/** What a device signed, or null when a part of it is missing or can't be one. */
+export function readProof(v: unknown): Proof | null {
+  if (!isObject(v)) return null;
+  const { passkey, client, authenticator, signature } = v;
+  if (!isText(passkey) || !PASSKEY_ID.test(passkey)) return null;
+  if (![client, authenticator, signature].every((x) => isText(x) && /^[A-Za-z0-9_-]{1,8000}$/.test(x))) return null;
+  return { passkey, client, authenticator, signature } as Proof;
+}
+
+export function readPasskeys(v: unknown): Passkey[] | null {
+  const whole = (p: Raw): boolean => isText(p.id) && PASSKEY_ID.test(p.id) && Number.isSafeInteger(p.person) && isText(p.key) && PASSKEY_KEY.test(p.key)
+    && isText(p.name) && PASSKEY_NAME.test(p.name) && isText(p.at) && !Number.isNaN(Date.parse(p.at));
+  if (!every(v, whole)) return null;
+  return (v as unknown as Passkey[]).map(({ id, person, key, name, at }) => ({ id, person, key, name, at }));
+}
 
 /** An answer the site sent, or null when it isn't one in every part. */
 export function readAnswer(v: unknown): Answer | null {
@@ -110,7 +143,8 @@ export function readAnswer(v: unknown): Answer | null {
   if (!isText(step) || (step && !STEP_ID.test(step)) || !isText(text)) return null;
   if (kind === 'comment' && (!text.trim() || text.length > LONGEST_COMMENT)) return null;
   if (kind === 'file' && !NOTICED_KEY.test(text)) return null;
-  return { id, item, kind, person: person as number, login, at, commit, step, text };
+  // A sign-off with no whole signature is still an answer: it's refused, and says why.
+  return { id, item, kind, person: person as number, login, at, commit, step, text, proof: kind === 'sign-off' ? readProof(v.proof) : null };
 }
 
 export function readPeople(v: unknown): Person[] | null {

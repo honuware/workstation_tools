@@ -1,6 +1,6 @@
 // The review site's own server, on plain node http: Caddy stands in front of it for HTTPS. It shows pages, keeps answers,
 // and holds no key to anything: what an answer leads to is the PC's to decide, when it collects it (protocol.ts).
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -10,9 +10,10 @@ import { FILES, FolderStore, typeOf } from './media.ts';
 import type { MediaStore } from './media.ts';
 import { Pages, short, STYLE } from './pages.ts';
 import type { Again } from './pages.ts';
-import { ANSWER_ID, ITEM_ID, LARGEST_FILE, LARGEST_PAGE, LONGEST_COMMENT, mayDo, MEDIA_NAME, mediaOf, readPage, readPeople } from './protocol.ts';
-import type { Kind } from './protocol.ts';
-import type { Session, Store, StoredItem } from './store.ts';
+import { challengeFor, usableKey, whyNotSigned } from './passkeys.ts';
+import { ANSWER_ID, ITEM_ID, LARGEST_FILE, LARGEST_PAGE, LONGEST_COMMENT, mayDo, MEDIA_NAME, mediaOf, readPage, readPasskeys, readPeople, readProof } from './protocol.ts';
+import type { Answer, Kind } from './protocol.ts';
+import type { Session, Store, StoredItem, StoredPasskey } from './store.ts';
 
 export interface SiteOptions {
   /** The site's own address, `https://…`: where GitHub sends people back to, and the only one its forms are taken from. */
@@ -39,6 +40,9 @@ class Stop extends Error {
     this.status = status;
   }
 }
+
+/** The one script, which only the pages that ask a device for a passkey may run. */
+const SCRIPT = fs.readFileSync(path.join(import.meta.dirname, 'passkey.js'), 'utf8');
 
 const sha256 = (text: string): Buffer => createHash('sha256').update(text).digest();
 
@@ -72,6 +76,8 @@ export function createSite(o: SiteOptions): http.Server {
   const cookieName = (name: string): string => (secure ? `__Host-${name}` : name);
   const back = `${o.origin}/sign-in/back`;
   fs.mkdirSync(o.temp, { recursive: true });
+  const policy = (script: string): string => `default-src 'none'; ${script}style-src 'self'; img-src 'self' ${media.origin}; media-src 'self' ${media.origin}; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`;
+  const withScript = { 'Content-Security-Policy': policy(`script-src ${o.origin}/passkey.js; `) };
 
   const cookie = (req: http.IncomingMessage, name: string): string => {
     const want = `${cookieName(name)}=`;
@@ -134,15 +140,21 @@ export function createSite(o: SiteOptions): http.Server {
     const [, , what, id = '', more = ''] = route.split('/');
     const call = `${req.method} ${what}${more ? `/${more}` : ''}`;
     if (route === '/api/sync' && req.method === 'POST') {
-      const { people: given, unsent = [] } = await readJson(req);
+      const { people: given, unsent = [], passkeys: confirmed = [] } = await readJson(req);
       const people = readPeople(given);
       if (!people) throw new Stop(400, 'That is no list of people.');
       if (!Array.isArray(unsent) || !unsent.every((n) => typeof n === 'string')) throw new Stop(400, 'Those are no names of items.');
+      const passkeys = readPasskeys(confirmed);
+      if (!passkeys) throw new Stop(400, 'That is no list of passkeys.');
       store.setPeople(people);
+      store.setPasskeys(passkeys);
       store.unsent = unsent;
       await clearMedia();
-      const answers = store.waitingAnswers().map(({ id, item, kind, person, login, at, commit, step, text }) => ({ id, item, kind, person, login, at, commit, step, text }));
+      const answers = store.waitingAnswers().map(({ id, item, kind, person, login, at, commit, step, text, proof }) => ({ id, item, kind, person, login, at, commit, step, text, proof }));
       return json(res, 200, { items: store.items().map((i) => ({ id: i.id, version: i.version })), answers });
+    }
+    if (route === '/api/passkeys' && req.method === 'GET') {
+      return json(res, 200, { passkeys: store.passkeys().filter((p) => !p.confirmed).map(({ confirmed: _, ...p }) => p) });
     }
     if (route === '/api/media/missing' && req.method === 'POST') {
       const { names } = await readJson(req);
@@ -216,9 +228,30 @@ export function createSite(o: SiteOptions): http.Server {
 
   const wasSignedOff = (item: StoredItem): boolean => store.waitingAnswers().some((a) => a.item === item.id && a.kind === 'sign-off');
 
+  const passkeysOf = (session: Session): StoredPasskey[] => store.passkeys().filter((p) => p.person === session.person.id);
+  const confirmedPasskeys = (): StoredPasskey[] => store.passkeys().filter((p) => p.confirmed);
+
   function showItem(res: http.ServerResponse, session: Session, item: StoredItem, status = 200, again: Again | null = null): void {
     store.look(item.id, session.person.id, item.version);
-    html(res, status, pages.item(session, item, store.answersOn(item.id), again));
+    // Each showing of the page asks for a signature of its own: the id is the answer's, should it be signed off.
+    const id = randomUUID();
+    const challenge = challengeFor({ id, item: item.id, kind: 'sign-off', commit: item.page.commit, person: session.person.id });
+    const ask = { id, challenge, passkeys: passkeysOf(session).filter((p) => p.confirmed).map((p) => p.id) };
+    html(res, status, pages.item(session, item, store.answersOn(item.id), ask, again), withScript);
+  }
+
+  function showPasskeys(res: http.ServerResponse, session: Session, status = 200, wrong = ''): void {
+    html(res, status, pages.passkeys(session, passkeysOf(session), wrong), withScript);
+  }
+
+  /** Keeps a passkey the device just made. It signs nothing until its code is confirmed on the PC. */
+  async function takePasskey(req: http.IncomingMessage, res: http.ServerResponse, session: Session): Promise<void> {
+    const fields = await readForm(req, session);
+    const name = [...(fields.get('name') ?? '').replace(/\p{C}/gu, ' ').replace(/\s+/g, ' ').trim()].slice(0, 40).join('').trim() || 'A device';
+    const [passkey] = readPasskeys([{ id: fields.get('passkey'), person: session.person.id, key: fields.get('key'), name, at: new Date().toISOString() }]) ?? [];
+    if (!passkey || !usableKey(passkey.key)) return showPasskeys(res, session, 400, "Your device didn't give a passkey this site can use, so nothing was added.");
+    if (!store.addPasskey(passkey)) return showPasskeys(res, session, 409, 'That passkey is here already.');
+    go(res, '/passkeys');
   }
 
   async function takeAnswers(req: http.IncomingMessage, res: http.ServerResponse, session: Session, item: StoredItem): Promise<void> {
@@ -253,13 +286,19 @@ export function createSite(o: SiteOptions): http.Server {
     if (signOff && (page.comments.some((c) => !c.done) || store.waitingAnswers().some((a) => a.item === item.id && a.kind === 'comment'))) {
       return refuse(409, 'There are comments not dealt with yet, so nothing was signed off.');
     }
+    const signed: Pick<Answer, 'id' | 'proof'> = { id: fields.get('answer') ?? '', proof: readProof(Object.fromEntries(fields)) };
+    if (signOff) {
+      if (!ANSWER_ID.test(signed.id) || store.hasAnswer(signed.id)) return refuse(409, 'That was sent once already, so nothing was signed off now. Press Sign off again.');
+      const why = whyNotSigned({ ...signed, item: item.id, kind: 'sign-off', person: session.person.id, login: '', at: '', commit: page.commit, step: '', text: '' }, confirmedPasskeys(), o.origin);
+      if (why) return refuse(403, `Nothing was signed off. ${why}`);
+    }
     const files = [...ticked].filter((k) => page.noticed.some((n) => n.key === k && n.state === 'open'));
     const steps = [...words].filter(([step]) => !step || page.steps.some((s) => s.id === step));
     if (!signOff && !files.length && !steps.length) return refuse(400, 'Nothing was written or ticked, so nothing was sent.');
     store.addAnswers(item.id, session.person, page.commit, [
       ...steps.map(([step, text]) => ({ kind: 'comment' as const, step, text })),
       ...files.map((text) => ({ kind: 'file' as const, step: '', text })),
-      ...(signOff ? [{ kind: 'sign-off' as const, step: '', text: '' }] : []),
+      ...(signOff ? [{ kind: 'sign-off' as const, step: '', text: '', id: signed.id, proof: signed.proof! }] : []),
     ]);
     go(res, `/items/${item.id}#sent`);
   }
@@ -289,13 +328,14 @@ export function createSite(o: SiteOptions): http.Server {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'same-origin');
-    res.setHeader('Content-Security-Policy', `default-src 'none'; style-src 'self'; img-src 'self' ${media.origin}; media-src 'self' ${media.origin}; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`);
+    res.setHeader('Content-Security-Policy', policy(''));
     const url = new URL(req.url ?? '/', 'http://site');
     const route = url.pathname;
     if (route.startsWith('/api/')) return api(req, res, route);
     const reads = req.method === 'GET' || req.method === 'HEAD';
     if (!reads && req.method !== 'POST') throw new Stop(405, 'Not that way.');
     if (reads && route === '/style.css') return send(res, 200, 'text/css; charset=utf-8', STYLE, { 'Cache-Control': 'public, max-age=300' });
+    if (reads && route === '/passkey.js') return send(res, 200, 'text/javascript; charset=utf-8', SCRIPT, { 'Cache-Control': 'public, max-age=300' });
     if (reads && route === '/sign-in/github') return beginSignIn(res, url.searchParams.get('next') ?? '/');
     if (reads && route === '/sign-in/back') return endSignIn(req, res, url.searchParams);
 
@@ -310,6 +350,10 @@ export function createSite(o: SiteOptions): http.Server {
     }
     if (route === '/' && reads) {
       return html(res, 200, pages.front(session, store.items().map((item) => ({ item, looked: store.looked(item.id, item.version), signedOff: wasSignedOff(item) })), store.refusedOf(session.person.id), store.unsent));
+    }
+    if (route === '/passkeys') {
+      if (!mayDo(session.person.role, 'sign-off')) throw new Stop(403, 'Your role here signs nothing off, so it needs no passkey.');
+      return reads ? showPasskeys(res, session) : takePasskey(req, res, session);
     }
     if (reads && route.startsWith(FILES) && media instanceof FolderStore) {
       const file = media.open(route.slice(FILES.length), url.searchParams);

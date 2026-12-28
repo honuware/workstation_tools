@@ -1,7 +1,9 @@
-// The site's pages, for a phone first: plain HTML with no JavaScript. Everything shown goes through `esc` or `rich`.
+// The site's pages, for a phone first: plain HTML. The two that ask a device for a passkey have one small script
+// (passkey.js), and the others none. Everything shown goes through `esc` or `rich`.
+import { codeOf } from './passkeys.ts';
 import { LONGEST_COMMENT, mayDo } from './protocol.ts';
 import type { Person, Step } from './protocol.ts';
-import type { Session, StoredAnswer, StoredItem } from './store.ts';
+import type { Session, StoredAnswer, StoredItem, StoredPasskey } from './store.ts';
 
 export const esc = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -24,6 +26,14 @@ export const short = (commit: string): string => commit.split('+').map((c) => c.
 /** What a page says beside its own content: what was wrong with what was sent, and the words, so none are lost. */
 export interface Again { message: string; words: Map<string, string>; ticked: Set<string> }
 
+/** What a sign-off on this showing of the page has to be signed with: its id, what to sign, and the person's passkeys. */
+export interface Ask { id: string; challenge: string; passkeys: string[] }
+
+const SCRIPT = '<script src="/passkey.js" defer></script>';
+/** Where the script says what went wrong on the device, and what's said when no script runs. */
+const SAYS = '<p class="alert" role="alert" data-says hidden></p><noscript><p class="alert">A passkey needs JavaScript, which is off in this browser.</p></noscript>';
+const hidden = (...names: string[]): string => names.map((n) => `<input type="hidden" name="${n}" value="">`).join('');
+
 export class Pages {
   private timeZone: string;
   constructor(timeZone: string) {
@@ -35,14 +45,14 @@ export class Pages {
     return new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: this.timeZone }).format(new Date(iso));
   }
 
-  private frame(title: string, body: string, session: Session | null): string {
+  private frame(title: string, body: string, session: Session | null, script = ''): string {
     const who = session
-      ? `<form method="post" action="/sign-out"><input type="hidden" name="form" value="${session.form}"><span>${esc(session.person.name)}</span> <button class="quiet">Sign out</button></form>`
+      ? `${mayDo(session.person.role, 'sign-off') ? '<a class="link" href="/passkeys">Passkeys</a>' : ''}<form method="post" action="/sign-out"><input type="hidden" name="form" value="${session.form}"><span>${esc(session.person.name)}</span> <button class="quiet">Sign out</button></form>`
       : '';
     return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><meta name="color-scheme" content="light dark">
-<title>${esc(title)}</title><link rel="stylesheet" href="/style.css"></head>
+<title>${esc(title)}</title><link rel="stylesheet" href="/style.css">${script}</head>
 <body><header><a href="/">Review</a>${who}</header><main>${body}</main></body></html>`;
   }
 
@@ -74,6 +84,23 @@ export class Pages {
     ].join(''), session);
   }
 
+  // -------------------------------------------------------------- passkeys
+
+  passkeys(session: Session, passkeys: StoredPasskey[], wrong: string): string {
+    const { id, login, name } = session.person;
+    const waits = (code: string): string => `<p class="note">Not confirmed yet. On the computer that does the work, in a normal console:<br><code>wst reviewPasskeys confirm <b>${code}</b></code></p><small>Then open this page again in a minute or two. One that isn’t confirmed within a day is dropped.</small>`;
+    const card = (p: StoredPasskey): string => `<li class="card"><strong>${esc(p.name)}</strong><span>${codeOf(p)}</span><small>Added ${this.time(p.at)}</small>${p.confirmed ? '<span class="done">Confirmed: it signs your sign-offs.</span>' : waits(codeOf(p))}</li>`;
+    return this.frame('Passkeys', [
+      '<h1>Passkeys</h1><p>Each sign-off is signed by a device of yours, after your fingerprint, face or PIN. Add each device you sign off from.</p>',
+      wrong ? `<p class="alert" role="alert">${esc(wrong)}</p>` : '',
+      passkeys.length ? `<ul class="cards">${passkeys.map(card).join('')}</ul>` : '<p>You have none yet.</p>',
+      `<form method="post" action="/passkeys" data-passkeys="${passkeys.map((p) => p.id).join(' ')}"><input type="hidden" name="form" value="${session.form}">${hidden('passkey', 'key')}`,
+      '<h2>This device</h2><label for="name">What to call it</label><input id="name" name="name" maxlength="40" placeholder="Phone" autocomplete="off">',
+      `${SAYS}<button data-ask="add" data-person="${id}" data-login="${esc(login)}" data-name="${esc(name)}">Add a passkey</button></form>`,
+      passkeys.some((p) => p.confirmed) ? '<p><small>To remove one, on the computer: <code>wst reviewPasskeys remove</code> and its code.</small></p>' : '',
+    ].join(''), session, SCRIPT);
+  }
+
   // -------------------------------------------------------------- an item's page
 
   /** One answer in words: what it was, who gave it, and what became of it. */
@@ -94,7 +121,7 @@ export class Pages {
     return `<section class="step" id="step-${esc(step.id)}"><h3>${esc(step.id)}</h3><p>${rich(step.text)}</p>${shots}${expects ? `<ul class="expects">${expects}</ul>` : ''}${notes}${box}</section>`;
   }
 
-  item(session: Session, item: StoredItem, answers: StoredAnswer[], again: Again | null): string {
+  item(session: Session, item: StoredItem, answers: StoredAnswer[], ask: Ask, again: Again | null): string {
     const p = item.page;
     const person: Person = session.person;
     const waitingFor = answers.filter((a) => a.result === 'waiting');
@@ -133,7 +160,8 @@ export class Pages {
           : signed ? `Signed off by ${signed.name} at ${this.time(signed.at)}, for ${short(signed.commit)}. It’s passed on as soon as the computer that does the work collects it.` : '';
     const signOff = !may.signOff ? '' : openComments
       ? '<p class="note">There are comments not dealt with yet. The sign-off comes back with the new version.</p>'
-      : `<details class="sign-off"><summary>Sign off…</summary><p>You looked at <code>${short(p.commit)}</code>. Signed off, it’s merged and pushed without another look.</p><button name="do" value="sign-off">Sign off ${short(p.commit)}</button></details>`;
+      : !ask.passkeys.length ? '<p class="note">To sign off here, <a href="/passkeys">add a passkey</a> for this device and confirm it on the computer. Until then, sign off in Obsidian.</p>'
+        : `<details class="sign-off"><summary>Sign off…</summary><p>You looked at <code>${short(p.commit)}</code>. Signed off, it’s merged and pushed without another look. Your device asks for your fingerprint, face or PIN.</p>${SAYS}<input type="hidden" name="answer" value="${ask.id}">${hidden('passkey', 'client', 'authenticator', 'signature')}<button name="do" value="sign-off" data-ask="sign" data-challenge="${ask.challenge}">Sign off ${short(p.commit)}</button></details>`;
     const send = may.comment || may.file ? `<button name="do" value="send">Send ${may.comment ? 'comments' : ''}${may.comment && may.file ? ' and ' : ''}${may.file ? 'ticks' : ''}</button>` : '';
 
     const resend = (a: StoredAnswer): string => {
@@ -152,7 +180,7 @@ export class Pages {
       p.warnings.map((w) => `<p class="alert">${rich(w)}</p>`).join(''),
       p.recording ? `<video controls playsinline preload="metadata" src="/media/${item.id}/${p.recording}"></video>` : '<p class="note">No recording.</p>',
       p.run ? `<p><small>${rich(p.run)}</small></p>` : '',
-      `<form method="post" action="/items/${item.id}/answers"><input type="hidden" name="form" value="${session.form}"><input type="hidden" name="commit" value="${p.commit}">`,
+      `<form method="post" action="/items/${item.id}/answers" data-passkeys="${ask.passkeys.join(' ')}"><input type="hidden" name="form" value="${session.form}"><input type="hidden" name="commit" value="${p.commit}">`,
       steps.length ? `<h2>Step by step</h2>${steps.join('')}` : '',
       list('What changed', p.changed),
       list('Choices made without asking', p.choices),
@@ -164,7 +192,7 @@ export class Pages {
       send,
       signOff,
       '</form>',
-    ].join(''), session);
+    ].join(''), session, may.signOff && ask.passkeys.length ? SCRIPT : '');
   }
 }
 
@@ -177,12 +205,13 @@ html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--page); color: var(--ink); font: 1rem/1.5 system-ui, sans-serif; overflow-wrap: anywhere; }
 header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .25rem 1rem; border-bottom: 1px solid var(--line); background: var(--card); }
 header a { font-weight: 700; padding: .6rem 0; color: var(--ink); text-decoration: none; }
+header .link { font-weight: 400; margin-left: auto; color: var(--act); }
 header form { display: flex; align-items: center; gap: .5rem; }
 main { max-width: 46rem; margin: 0 auto; padding: 1rem 1rem 4rem; }
 h1 { font-size: 1.5rem; line-height: 1.25; margin: .5rem 0; } h2 { font-size: 1.2rem; margin: 2rem 0 .5rem; } h3 { font-size: 1rem; margin: 0 0 .25rem; }
 h3.part { margin: 1.5rem 0 .5rem; color: var(--soft); }
 a { color: var(--act); } small { color: var(--soft); font-size: .875rem; } code { font-size: .9em; background: color-mix(in srgb, var(--ink) 8%, transparent); padding: .1em .3em; border-radius: 4px; }
-ul, ol { padding-left: 1.2rem; } li { margin: .4rem 0; }
+b { white-space: nowrap; } ul, ol { padding-left: 1.2rem; } li { margin: .4rem 0; }
 video, img { display: block; width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--line); background: var(--card); }
 video { max-height: 80vh; } .step a { display: block; margin: .5rem 0; }
 .cards { list-style: none; padding: 0; }
@@ -193,7 +222,7 @@ video { max-height: 80vh; } .step a { display: block; margin: .5rem 0; }
 .refused .refused, .sent .refused { all: unset; display: block; color: var(--bad); } .done { color: var(--good); }
 .expects { margin: .5rem 0; } .expects .broke { color: var(--bad); } .reply { margin: .25rem 0; color: var(--soft); }
 .note, .alert { padding: .7rem 1rem; border-radius: 8px; border: 1px solid var(--line); background: var(--card); } .alert { border-color: var(--bad); color: var(--bad); }
-label { display: block; margin: .5rem 0 .25rem; } textarea { width: 100%; font: inherit; color: inherit; background: var(--page); border: 1px solid var(--soft); border-radius: 8px; padding: .6rem; }
+label { display: block; margin: .5rem 0 .25rem; } textarea, input:not([type]) { width: 100%; font: inherit; color: inherit; background: var(--page); border: 1px solid var(--soft); border-radius: 8px; padding: .6rem; }
 summary { padding: .7rem 0; min-height: 2.75rem; cursor: pointer; color: var(--act); }
 .noticed { list-style: none; padding: 0; } .tick { display: flex; gap: .75rem; align-items: flex-start; padding: .5rem 0; min-height: 2.75rem; } .tick input { flex: none; width: 1.5rem; height: 1.5rem; margin: 0; }
 button, .button { display: inline-block; min-height: 2.75rem; font: inherit; font-weight: 600; padding: .6rem 1.2rem; border-radius: 8px; border: 1px solid var(--act); background: var(--act); color: var(--on-act); text-decoration: none; cursor: pointer; }

@@ -72,28 +72,43 @@ EC2, **Launch instance**:
 
 The list is this PC's. The site gets a copy each minute and can't change it. `wst reviewPeople` shows it, and `wst reviewPeople remove <login>` takes someone off: they're out within a minute or so. The one role today is `owner`, which may do everything.
 
-## 7. Check it
+## 7. A passkey for each device you sign off from
+
+A sign-off is signed by your device, after your fingerprint, face or PIN. Without a passkey you can read, comment and tick, but not sign off. On each device:
+
+1. Sign in on the site, open **Passkeys**, type what to call the device, and press **Add a passkey**. Approve it on the device. Expect: a short code, like `K7QF-2M9X`, and **Not confirmed yet**.
+2. On this PC, in a normal console: `wst reviewPasskeys confirm <the code>`. Expect: **Confirmed**, with your name and the device's.
+3. Open **Passkeys** again in a minute or two. Expect: **Confirmed: it signs your sign-offs.**
+
+Devices that share their passkeys (an iPhone and a Mac with one Apple account, say) need only one. `wst reviewPasskeys` lists the confirmed ones. `wst reviewPasskeys remove <code>` stops one at once: do it for a phone you lose. The list is this PC's: the site gets a copy and can't change it.
+
+## 8. Check it
 
 1. In a private window, open `https://honuware.dev`. Expect: **Sign in**, and nothing else.
 2. Sign in. Expect: what waits for you, within a minute or two. The first time, every waiting item's recording is sent.
 3. Open an item and play its recording. Then copy the video's address (`https://honuware.dev/media/…`) into another private window. Expect: **Sign in**.
 4. Send a comment on an item. Expect: within a minute or two, **Done. It's in the note.** on the page, and the line in the note.
-5. From your phone, with Wi-Fi off: the same, and sign one item off.
+5. From your phone, with Wi-Fi off: the same, and sign one item off. Expect: the phone asks for your fingerprint, face or PIN; within a minute or two **Done. Signed off: it merges next.**, and a message that names the item.
 
 ## Afterwards
 
 - **A new version of the site:** steps 5.2 and 5.3 again. `sudo bash site/setup/setup.sh` with no options keeps every setting; it also takes the newest node 22.
 - **A new GitHub secret:** the same with `--github`. **A new token for this PC:** `wst saveReviewSite` again, then the script with `--pc-token-hash`.
+- **Another address for the site:** a passkey is good for one address only. Remove the old ones, then add and confirm each device again.
 - **What it says when something is wrong:** `journalctl -u review-site -n 50` and `journalctl -u caddy -n 50` on the instance.
-- **Backups:** none are needed. The pages and the list are sent again by this PC, and this PC has its own record of every answer it collected (`review-answers.jsonl`). A new instance starts empty: empty the bucket too, since it no longer knows what's in it.
+- **Backups:** none are needed. The pages and the list are sent again by this PC, and this PC has the list of passkeys and its own record of every answer it collected (`review-answers.jsonl`). A new instance starts empty: empty the bucket too, since it no longer knows what's in it.
 - **To turn it off:** delete `%USERPROFILE%\.wst\review_site.json`. The next tick makes no call, and everything goes on in Obsidian.
 
 ## What it can and can't do
 
 - **The site can't change anything by itself.** This PC collects answers, and checks each one again before it writes it.
-- **What this PC can't check** is that the site tells the truth about who pressed a button. Someone who took over the instance could send answers in your name, for a commit that's really the latest. That's why it has an instance of its own, with no other use, no keys, and updates that install themselves. A passkey asked for at each sign-off would close that too; it isn't built.
+- **It can't sign off by itself.** This PC takes a sign-off only with the signature of a passkey confirmed here, for that item and that commit, and takes each signature once. It works all of that out itself, and never goes by the site's word.
+- **What this PC can't check** is what the site showed you. Your device's prompt doesn't say which item is signed. Someone who took over the instance could show you one item, and ask for the signature on another, while you're signing off. So a message after each sign-off names the item that was taken, at any hour. If it isn't the one you meant, untick `signed_off` in its note at once: its merge starts within minutes.
+- **The code of a new passkey** comes from the site's page too. Someone who already had the instance when you add a device could show you the code of a passkey of theirs. Confirm a code only when you have just added that device yourself. If the device then can't sign off, though its code was confirmed, remove that passkey and look at the instance.
+- **Comments and ticks** need no passkey: someone who took over the instance could send those in your name. A comment is work for Claude, and merges nothing by itself.
+- That's why the site has an instance of its own, with no other use, no keys, and updates that install themselves.
 - **A link to a recording** works for 15 minutes, for anyone who has it. The site gives one only to someone signed in.
 
 ## On this machine, with made-up items
 
-`node --experimental-strip-types core\scripts\review-local.ts` runs the real site at `http://127.0.0.1:8471`, with made-up items and a stand-in for GitHub. `http://127.0.0.1:8472/desk` stands in for this PC: it shows the notes, changes an item's code, and writes a comment as if in Obsidian. It touches nothing real.
+`node --experimental-strip-types core\scripts\review-local.ts` runs the real site at `http://localhost:8471`, with made-up items and a stand-in for GitHub. (At `127.0.0.1` a browser gives no passkey.) `http://127.0.0.1:8472/desk` stands in for this PC: it shows the notes and the messages, confirms a passkey, changes an item's code, writes a comment as if in Obsidian, and has the site make up a sign-off. It touches nothing real.
