@@ -60,7 +60,7 @@ The build queue (`wst gate`, plan 8.3) reads this section: it fills in the place
 | Gate | Platform | Steps (in order, each a command) | Count pattern | Floor | Notes |
 |---|---|---|---|---|---|
 | `ky-linux` | Linux: Docker, image `knottyyoga_build:latest` | The `docker run` in `#### ky-linux`. Inside it `app_gate.sh` runs: `tests` (`server/docker/build_and_test.sh`: build and run `knottyyoga_tests`), then each of the four programs built with `knotty_yoga_build`, then the `HONUWARE` line | gtest | 4800: `GATE_FLOOR` in the script (and `MIN_EXPECTED_TESTS` in `server/docker/build_and_test.sh`, for a filtered or hand run), checked inside the container against gtest's `[==========] Running N tests` line, skipped with a filter. Below it the script exits 1 and the result line ends `exit code 1` | Result label `knottyyoga Linux`. Network `knotty-net` (the Postgres container). The Conan volume `honuware-conan2` is shared by every app and honuware gate |
-| `ky-ui-linux` | Linux: Docker, image `node:22-bookworm` | The `docker run` in `#### ky-ui-linux`. Inside it `angular_gate.sh` runs: `setup` (apt: `rsync`, `chromium`), a copy of `/src` to `/work` without `node_modules` and build output, `npm-ci`, then `test`: `npx ng test --watch=false --browsers=ChromeHeadlessNoSandbox` and `tools`: `npm run test:tools`, `build`: `npx ng build`, and `lint`: `npx ng lint`, which CI requires too (12/17: VAMP 1 was pushed with two lint errors) | Karma | None, as `ky-ui-win`. A failed `setup` or `npm-ci` ends the container before any test, so the log has no count and the gate fails | Result label `knottyyoga ui Linux`. The ui folder is mounted read-only |
+| `ky-ui-linux` | Linux: Docker, image `node:22-bookworm` | The `docker run` in `#### ky-ui-linux`. Inside it `angular_gate.sh` runs: `setup` (apt: `rsync`, `chromium`), a copy of `/src` to `/work` without `node_modules` and build output, `npm-ci`, then `test`: `npx ng test --watch=false --browsers=ChromeHeadlessNoSandbox` and `tools`: `npm run test:tools`, `build`: `npx ng build`, and `lint`: `npx ng lint`, which CI requires too (12/17: VAMP 1 was pushed with two lint errors) | Karma | None, as `ky-ui-win`. A failed `setup` or `npm-ci` ends the container before any test, so the log has no count and the gate fails | Result label `knottyyoga ui Linux`. The ui folder is mounted read-only, and the queue mounts `server` beside it, read-only too (`READ_BESIDE` in `core\src\gates.ts`): `test:tools` compares the UI's copy of the helpdesk's labels with the server's |
 
 An item's gates are the two above (`gates: ky-item`, OQ-40, plan 6e.2): Linux only. Windows runs once a night instead, below.
 
@@ -216,7 +216,7 @@ A group's gates run one at a time, in this order. `wst gate` also takes a comma 
 
 ### What each gate covers
 
-A gate that passed isn't run again for the same item until something in its folders changes: the result counts at the later commit too (`wst gate --again` runs it all the same). A gate that isn't here counts only on the commit it ran on.
+A gate that passed isn't run again for the same item until something in its folders changes: the result counts at the later commit too (`wst gate --again` runs it all the same). A gate that isn't here counts only on the commit it ran on. `ky-ui-linux` also covers the server's helpdesk folders its tests read (`READ_BESIDE` in `core\src\gates.ts`).
 
 | A pass of | Covers |
 |---|---|

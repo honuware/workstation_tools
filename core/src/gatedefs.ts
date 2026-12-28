@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { listRepos } from './items.ts';
 import type { Repo } from './items.ts';
-import { groupMembers } from './gates.ts';
+import { groupMembers, READ_BESIDE } from './gates.ts';
 import { parsePatterns } from './gatelog.ts';
 import type { Patterns } from './gatelog.ts';
 import { toolsDir, workVault, worktreeRoot } from './paths.ts';
@@ -301,6 +301,16 @@ export function ownTestDatabase(lines: string[], lang: 'bat' | 'sh'): string[] {
   });
 }
 
+/**
+ * The folder a gate's tests read beside the one its script mounts (READ_BESIDE), read-only and where they look for it:
+ * angular_gate.sh copies the project to /work, so `../server` is /server. A script that mounts it itself is left as written.
+ */
+export function mountReadBeside(lines: string[], gate: string): string[] {
+  const folder = READ_BESIDE[gate]?.mount;
+  if (!folder || lines.some((l) => l.includes(`:/${folder}:ro`))) return lines;
+  return lines.map((l) => l.replace(/^docker run (?!-d\b)(--rm )?/, (run) => `${run}-v "{repo_folder_docker}/${folder}:/${folder}:ro" `));
+}
+
 /** The script with its placeholders filled in and the machine's rules applied; a placeholder with no value is an error. */
 export function fillScript(catalog: Catalog, gate: GateDef, s: StreamSettings, o: FillOptions = {}): string {
   const note = catalog.notes.get(gate.repo)!;
@@ -375,7 +385,7 @@ export function fillScript(catalog: Catalog, gate: GateDef, s: StreamSettings, o
       lines = out;
     }
   }
-  const text = fill(ownTestDatabase(lines, gate.lang).join('\n'));
+  const text = fill(ownTestDatabase(mountReadBeside(lines, gate.name), gate.lang).join('\n'));
   if (missing.size) throw new VaultError(`${gate.repo}.md: ${gate.name}'s script uses ${[...missing].map((m) => `{${m}}`).join(', ')}, which nothing fills in.`);
   return text;
 }
