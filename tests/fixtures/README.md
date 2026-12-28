@@ -13,6 +13,10 @@ the whole log in `karma_windows_fail.log`), copied byte for byte, colour codes i
 | `vitest_windows_pass.log` | CommunityFinder Angular (Vitest) on Windows, 713 passed |
 | `vitest_linux_pass.log` | CommunityFinder Angular (Vitest) on Linux, 733 passed |
 
+`github-superseded-runs.json` isn't a log: it's what `gh run list` and `gh run view` gave for `server_components`' runs of
+three merges pushed on 12/20/2026, each cancelled by the next but the last, and a nightly one of 12/27, with the fields
+the ci stage reads (`core\src\testing\fake-gh.ts` answers from it).
+
 `slot-server-one-site.json` isn't a log: it's what every `streams\slot-server.mts` command gives docker for a slot
 with one site, recorded by running the code of `3efce36`, before a slot could have several
 (`streams\tests\slot-commands.mts`). `slot-sites.test.mts` there compares today's with it,
