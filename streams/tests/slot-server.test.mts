@@ -7,7 +7,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildCommand } from '../../dev/docker.mts';
-import { databaseCommands, helperArguments, readSlot, schedulerArguments, serverArguments, slotEnvironment, assertStreamDatabase, SCRATCH_SETTINGS } from '../slot-server.mts';
+import { databaseCommands, helperArguments, makeDatabase, readSlot, schedulerArguments, serverArguments, slotEnvironment, slotUrl, assertStreamDatabase, SCRATCH_SETTINGS } from '../slot-server.mts';
 import { containerMailSecrets, runArguments } from '../slot-mail.mts';
 
 function slotFolder(extra: Record<string, unknown> = {}): string {
@@ -74,7 +74,7 @@ test('the database: dropped and made again by name (stream_* only), --install_sc
   assert.deepEqual(commands[2].slice(-2), ['knottyyoga_database_helper', '--install_schema']);
   assert.ok(!commands.flat().includes('--recreate_database'), 'never: it drops "knottyyoga", yours');
   const secrets = commands.slice(3).map((c) => c.slice(-3));
-  assert.deepEqual(secrets.map((s) => s[1]), Object.entries({ ...containerMailSecrets('a'), ...SCRATCH_SETTINGS }).filter(([, v]) => v !== '').map(([k]) => `--key=${k}`), 'an empty value is left out: the helper refuses one');
+  assert.deepEqual(secrets.map((s) => s[1]), [...Object.entries({ ...containerMailSecrets('a'), ...SCRATCH_SETTINGS }).filter(([, v]) => v !== '').map(([k]) => k), 'website_address', 'website_address_login'].map((k) => `--key=${k}`), 'an empty value is left out: the helper refuses one');
   assert.ok(!secrets.some((s) => s[2] === '--value='));
   assert.ok(secrets.some((s) => s[2] === '--value=mailpit-a') && secrets.some((s) => s[2] === '--value=1025'));
   for (const c of commands.slice(2)) assert.ok(after(c, '-e').includes('HONUWARE_DB_NAME=stream_ky_a'));
@@ -113,6 +113,32 @@ test("the creator app's demo site: its own image and volume names, its made-up a
   // The image its server gate uses on a cloud host. A host has CommunityFinder's only with a slot of its (12/23: W6's replays found none).
   assert.equal(build[build.indexOf('bash') - 1], 'knottyyoga_build:latest');
   assert.deepEqual(build.slice(-5), ['cs_build', 'creator_server_tests', 'creator_database_helper', 'creator_test_helper', 'creator_server']);
+});
+
+test("links in a slot's emails open the slot, at the address its walkthroughs use, and never the live site the schema names (12/25)", () => {
+  const slot = readSlot(slotFolder());
+  assert.equal(slotUrl(slot), 'http://localhost:4210');
+  const commands = databaseCommands(slot, {});
+  const valuesOf = (key: string): string[] => commands.filter((c) => c.at(-2) === `--key=${key}`).map((c) => c.at(-1)!);
+  // An email adds its path to the first with a slash of its own, and to the second without one.
+  assert.deepEqual(valuesOf('website_address'), ['--value=http://localhost:4210']);
+  assert.deepEqual(valuesOf('website_address_login'), ['--value=http://localhost:4210/']);
+  // After the schema, which writes the live site's.
+  assert.ok(commands.findIndex((c) => c.includes('--install_schema')) < commands.findIndex((c) => c.includes('--key=website_address')));
+  const said: string[] = [];
+  makeDatabase(slot, (line) => said.push(line), () => '');
+  assert.ok(said.includes('stream_ky_a: blank, with its schema; its mail goes to mailpit-a, with links to http://localhost:4210.'), said.join('\n'));
+});
+
+test("a slot whose repo has no website, UI port 0 in its stream.json, links to its server's port, never to port 0", () => {
+  const server = { port: 20082, bindAddress: '127.0.0.1', database: 'stream_cs_t' };
+  const linuxVolumes = { 'creator-server-pinned': 'creator-studio-server-linux-build-pinned-t' };
+  for (const ui of [{ port: 0, walkthroughPort: 0 }, undefined]) {
+    const slot = readSlot(slotFolder({ slot: 't', repo: 'creator_studio', linuxVolumes, server, ui }));
+    assert.equal(slotUrl(slot), 'http://localhost:20082');
+    const values = databaseCommands(slot, {}).map((c) => c.slice(-2)).filter(([key]) => key.startsWith('--key=website_address'));
+    assert.deepEqual(values, [['--key=website_address', '--value=http://localhost:20082'], ['--key=website_address_login', '--value=http://localhost:20082/']]);
+  }
 });
 
 test('a slot\'s blank database takes the short passwords walkthroughs sign up with (12/24)', () => {

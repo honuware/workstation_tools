@@ -5,7 +5,7 @@
 // Mailpit see no difference, and no knottyyoga or CommunityFinder program runs on Windows from a
 // slot (so the firewall never asks again).
 //
-//   node --experimental-strip-types streams/slot-server.mts database  <slot folder>   builds the programs, then a blank stream_* database, mail to Mailpit
+//   node --experimental-strip-types streams/slot-server.mts database  <slot folder>   builds the programs, then a blank stream_* database, mail to Mailpit, its links to the slot
 //   node --experimental-strip-types streams/slot-server.mts start     <slot folder>   Mailpit, then the server; waits for /api/health
 //   node --experimental-strip-types streams/slot-server.mts scheduler <slot folder>   the scheduler program, signed in to the slot's server
 //   node --experimental-strip-types streams/slot-server.mts stop      <slot folder>   the server, the scheduler, the site worker and Mailpit
@@ -59,7 +59,7 @@ export interface Slot {
   priority: number;
   /** Co-dev: the library checkout its programs build with. */
   honuware?: string;
-  /** The port its pages are served on (`npm run serve:stream`). */
+  /** The port its pages are served on (`npm run serve:stream`); its server's when its repo has no website, which the kernel writes as 0. */
   uiPort: number;
   /** Empty for a slot with one site, as nearly all have. */
   sites: Site[];
@@ -91,7 +91,7 @@ export function readSlotWithOneSite(folder: string): Slot {
   if (stream.honuwareCoDev && !honuware) throw new Error(`${folder}: stream.json says co-dev, and has no repos.server_components.`);
   const priority = [1, 2, 3, 4, 5].includes(stream.priority ?? 0) ? stream.priority! : 3;
   return { priority, honuware, folder, slot: stream.slot, repo: app.name, app, short: app.short, port: stream.server.port, database: stream.server.database, volume, env: stream.env ?? {},
-    uiPort: stream.ui?.port ?? stream.server.port, sites: [] };
+    uiPort: stream.ui?.port || stream.server.port, sites: [] };
 }
 
 export function slotName(slot: Slot): string {
@@ -140,7 +140,8 @@ export function databaseCommands(slot: Slot, from: NodeJS.ProcessEnv = process.e
     psqlArguments(`CREATE DATABASE ${slot.database}`),
     databaseHelper(['--install_schema']),
     ...(slot.app.slotSteps ?? []).map(databaseHelper),
-    ...settings(scratch, slot.database),
+    // Knotty Yoga's schema names the live site's address, which every link in its emails starts with (12/25: a rehearsal opened one).
+    ...settings({ ...scratch, website_address: slotUrl(slot), website_address_login: `${slotUrl(slot)}/` }, slot.database),
     // One site whole before the next: a new studio may take its mailbox from the platform's, which has to be Mailpit by then.
     ...slot.sites.flatMap(({ key, name }, i) => {
       const database = siteDatabase(slot.database, key);
@@ -154,6 +155,11 @@ export function databaseCommands(slot: Slot, from: NodeJS.ProcessEnv = process.e
       ];
     }),
   ];
+}
+
+/** Where a slot's pages open, once `npm run serve:stream` runs: the address the walkthroughs use (WALK_BASE), so whoever is signed in there still is after a link. */
+export function slotUrl(slot: Slot): string {
+  return `http://localhost:${slot.uiPort}`;
 }
 
 /** Where a site's pages open, once `npm run serve:stream` runs. */
@@ -261,7 +267,7 @@ export function makeDatabase(slot: Slot, log: (line: string) => void = console.l
     }
   }
   if (!slot.sites.length) forgetSites(slot.folder);
-  log(`${slot.database}: blank, with its schema; its mail goes to ${containerMailSecrets(slot.slot).mail_server_name}.`);
+  log(`${slot.database}: blank, with its schema; its mail goes to ${containerMailSecrets(slot.slot).mail_server_name}, with links to ${slotUrl(slot)}.`);
   for (const { key, name } of slot.sites) log(`  ${name}: ${siteDatabase(slot.database, key)}, at ${siteUrl(slot, key)}`);
 }
 

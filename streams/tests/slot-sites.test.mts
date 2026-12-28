@@ -56,10 +56,14 @@ function addWorker(folder: string): string {
   return folder;
 }
 
-test('without --sites, every command gives docker word for word what it did before a slot could have several', async () => {
+test("without --sites, every command gives docker word for word what it did before a slot could have several, but for the slot's own address", async () => {
   const before = JSON.parse(readFileSync(new URL('../../tests/fixtures/slot-server-one-site.json', import.meta.url), 'utf8'));
   for (const app of APPS_WITH_SLOTS) {
     const now = await commandsOf(TOOLS, everyCommand(app), app);
+    // Since then a slot's emails link to the slot (12/28): two more settings, the last two.
+    const address = `http://localhost:${app === 'knottyyoga' ? 4210 : '<port>'}`; // the other has no website, so its UI port is 0: its server's
+    const last = before[app].database.at(-1) as string[];
+    before[app].database.push(...[['website_address', address], ['website_address_login', `${address}/`]].map(([key, value]) => [...last.slice(0, -2), `--key=${key}`, `--value=${value}`]));
     assert.deepEqual(Object.keys(now), Object.keys(before[app]));
     for (const command of Object.keys(now)) assert.deepEqual(now[command], before[app][command], `${app}: ${command}`);
   }

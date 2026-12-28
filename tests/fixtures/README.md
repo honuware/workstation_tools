@@ -15,4 +15,5 @@ the whole log in `karma_windows_fail.log`), copied byte for byte, colour codes i
 
 `slot-server-one-site.json` isn't a log: it's what every `streams\slot-server.mts` command gives docker for a slot
 with one site, recorded by running the code of `3efce36`, before a slot could have several
-(`streams\tests\slot-commands.mts`). `slot-sites.test.mts` there compares today's with it.
+(`streams\tests\slot-commands.mts`). `slot-sites.test.mts` there compares today's with it,
+plus the two settings `database` has given since 12/28 (the slot's own address, for the links in its emails).
