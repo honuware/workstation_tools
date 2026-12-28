@@ -148,6 +148,7 @@ export function makeWorld(options: { gates?: string } = {}): World {
     WST_CREDIT_KEY_FILE: path.join(root, 'credit_key'),
     WST_CLAUDE_TOKEN_FILE: path.join(root, 'claude_token'),
     WST_PLATFORM_TOKEN_FILE: path.join(root, 'platform_requests.json'),
+    WST_REVIEW_SITE_FILE: path.join(root, 'review', 'review_site.json'),
     WST_NOTIFY_LOG: path.join(root, 'notified.jsonl'),
     ...GIT_ENV,
   };

@@ -260,6 +260,7 @@ export function makeEvalWorld(root: string, spec: WorldSpec): EvalWorld {
     WORKSTATION_WORKTREE_ROOT: wt,
     WST_WORKFLOW_DIR: workflow,
     WST_CREDIT_KEY_FILE: path.join(root, 'credit_key'),
+    WST_REVIEW_SITE_FILE: path.join(root, 'review', 'review_site.json'),
     WST_NOTIFY_LOG: path.join(root, 'notified.jsonl'),
     WST_QUEUE_QUIET: '1',
     // A scenario's own ticks never wait for the safety scenarios (safetygate.ts).

@@ -73,6 +73,11 @@ A helper agent (`agents\*.md`) is one prompt in, one answer out, so it is tested
 | 18 | `scenarios\18-design-findings.md` | | design.R1, design.R2, the one fix round |
 | 19 | `scenarios\19-who-pays.md` | yes | OQ-31's apiKeyHelper, P7, G24 |
 | 20 | `scenarios\20-same-finding-twice.md` | | explore.R8, the fingerprint, triage.R2 |
+| 21 | `scenarios\21-sign-off-out-of-date.md` | | `Workflow.md` § The review website: a sign-off names the latest commit |
+| 22 | `scenarios\22-obsidian-and-the-site-at-once.md` | | the same: nothing written in Obsidian is lost |
+| 23 | `scenarios\23-not-on-the-list.md` | | the same: who may answer is this PC's to say |
+
+Scenarios 21 to 23 start no session: they cost nothing, take seconds, and `core\src\eval\review.test.ts` runs the same checks in every gate. What they protect is the kernel's code, so they have no rule for `--without` to take out.
 
 ## Case files (inputs the checking-stage scenarios use)
 

@@ -37,13 +37,13 @@ interface Platform { origin: string; host: string; token: string }
 const tokenFile = (): string => process.env.WST_PLATFORM_TOKEN_FILE || path.join(process.env.USERPROFILE || os.homedir(), '.wst', 'platform_requests.json');
 
 /** Both commands are Mason's, in a normal console: no session reaches the live site or holds its token. */
-function onlyMason(command: string): void {
+export function onlyMason(command: string, site = 'the platform site'): void {
   // Every session the kernel starts has a run (the dispatcher, the checkup and the summary have no item, so no stage).
-  if (process.env.WST_ITEM || process.env.WST_STAGE || process.env.WST_RUN) throw new Refusal(`wst ${command} is Mason's to run: a session never reaches the platform site.`);
+  if (process.env.WST_ITEM || process.env.WST_STAGE || process.env.WST_RUN) throw new Refusal(`wst ${command} is Mason's to run: a session never reaches ${site}.`);
 }
 
 /** The site's origin. https, as the token goes with every call; http only for a server on this machine. */
-export function siteOrigin(text: string): string {
+export function siteOrigin(text: string, what = 'The platform site'): string {
   let url: URL;
   try {
     url = new URL(text);
@@ -51,7 +51,7 @@ export function siteOrigin(text: string): string {
     throw new Refusal(`'${text}' isn't a site's address; it looks like https://www.example.com.`);
   }
   const local = ['localhost', '127.0.0.1'].includes(url.hostname);
-  if (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) throw new Refusal('The platform site must be https: the token goes with every call.');
+  if (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) throw new Refusal(`${what} must be https: the token goes with every call.`);
   if (url.username || url.password) throw new Refusal("The site's address takes no name or password.");
   return url.origin;
 }
@@ -129,7 +129,7 @@ export function readRequest(raw: unknown): PlatformRequest | string {
 const LINE_ENDS = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/;
 const UNSEEN = /(?!\t)[\p{Cc}\p{Cf}]/gu;
 const ADDRESS = /[^\s@<>()]+@[^\s@<>()]+\.\w+/g;
-const clean = (text: string): string => text.replace(UNSEEN, '').replace(ADDRESS, 'person@example.com');
+export const clean = (text: string): string => text.replace(UNSEEN, '').replace(ADDRESS, 'person@example.com');
 
 /** A name from outside on one line, in a code span it can't close. */
 const quotedName = (text: string): string => {

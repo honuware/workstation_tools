@@ -26,6 +26,7 @@ import { deliver, isQuiet, queueNotice } from './notify.ts';
 import type { Notice } from './notify.ts';
 import { displayTime, DRY_RUN_MARK, localDate, localStamp, now, runsDir, stateDir, toolsDir, workflowDir, workVault } from './paths.ts';
 import { repoNoteProblems } from './reponotes.ts';
+import { reviewSite, reviewSiteIsSet } from './review-site.ts';
 import { checkAccount } from './cloud.ts';
 import { loadHosts, reachable, runHost, startHost, toRemote, underCap } from './hosts.ts';
 import { remoteGet } from './remote.ts';
@@ -34,7 +35,7 @@ import { safetyHold } from './safetygate.ts';
 import type { SafetyHold } from './safetygate.ts';
 import { fileIssues } from './filed.ts';
 import { carryStrayBranches } from './carry.ts';
-import { coveredByRule, signOffByRule, straightToMerge } from './signoff.ts';
+import { coveredByRule, forgetSiteSignOffs, signOffByRule, straightToMerge } from './signoff.ts';
 import { replayingIn } from './replays.ts';
 import { cantUseSlotSoon, clearPutBack, CO_DEV_REPO, dispatchAgent, machineStatus, mergeSlot, sessionEnded, couldUseSlot, freeSlotsFor, hotClaims, listTasksJson, waitsForMerge, waitsToBeBuiltOn } from './state.ts';
 import { createTask } from './tasks.ts';
@@ -850,7 +851,7 @@ export function pruneRuns(at: Date = now(), dry = false): string[] {
  * after 30 minutes, which no tick takes. A stale lock is renamed aside first, so of two ticks that
  * both find it stale, only one takes it.
  */
-export function tickLock(name: 'tick' | 'batches' = 'tick'): (() => void) | null {
+export function tickLock(name: 'tick' | 'batches' | 'review-site' = 'tick'): (() => void) | null {
   const file = path.join(stateDir(), `${name}.lock`);
   fs.mkdirSync(stateDir(), { recursive: true });
   const mine = JSON.stringify({ pid: process.pid, started: selfStarted() });
@@ -877,6 +878,7 @@ export function tickLock(name: 'tick' | 'batches' = 'tick'): (() => void) | null
       /* gone meanwhile */
     }
     // Batches being sent can take longer, and a second sender would pay for one twice: only a dead one gives way.
+    // So can recordings on their way to the review site.
     const stale = (name === 'tick' && age > 30 * 60_000) || !ownerAlive(Number(holder.pid), holder.started);
     if (!stale) return null;
     const aside = `${file}.${process.pid}.stale`;
@@ -930,7 +932,7 @@ export function dryRunReport(run: string): string[] {
 }
 
 /** Whether a live process has a lock of tickLock's, so there's no point starting another. */
-function lockHeld(name: 'batches'): boolean {
+function lockHeld(name: 'batches' | 'review-site'): boolean {
   try {
     const holder = JSON.parse(readText(path.join(stateDir(), `${name}.lock`)));
     return ownerAlive(Number(holder.pid), holder.started);
@@ -973,6 +975,17 @@ export async function batchesRun(at: Date = now()): Promise<string[]> {
     release();
   }
   return out;
+}
+
+/** `wst reviewSite` (Workflow.md § The review website): collects what was answered there, and sends what waits. One at a time. */
+export async function reviewSiteRun(at: Date = now()): Promise<string[]> {
+  const release = tickLock('review-site');
+  if (!release) return ['The review site is being asked already.'];
+  try {
+    return await reviewSite(at);
+  } finally {
+    release();
+  }
 }
 
 export async function tick(args: Args): Promise<{ code: number; out: string[] }> {
@@ -1033,6 +1046,8 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
     // What Mason ticked to file, and the filed issues he marked ready: before the fingerprint, as a new item is news.
     out.push(...withLock(() => fileIssues(dry)));
     out.push(...withLock(() => settleMergedBases(dry)));
+    // A sign-off of the review site's that Mason unticked, before anything is signed off again.
+    out.push(...withLock(() => forgetSiteSignOffs(dry)));
     // What merges without Mason's look (Workflow.md § Sign-off by rule), before the merges are started.
     out.push(...withLock(() => signOffByRule(dry)));
     // An app item's own honuware commits, once it's signed off: an item of the library that merges them first.
@@ -1105,6 +1120,11 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
       // tick waited for it no item started anywhere (12/23: six slots free and five items ready, for ten minutes).
       if (noStart()) out.push(...await batchesRun(at));
       else if (!lockHeld('batches')) startDetached(['batches']);
+      // The same for the review site, whose recordings take a while to send. With none set up, nothing is started.
+      if (reviewSiteIsSet()) {
+        if (noStart()) await part('the review site', () => reviewSiteRun(at));
+        else if (!lockHeld('review-site')) startDetached(['reviewSite']);
+      }
       saveTick();
     }
     out.push(...withLock(() => maybeExplore(at, dry)));

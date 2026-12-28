@@ -252,6 +252,20 @@ They go to the desktop, and to your phone once `%LOCALAPPDATA%\workstation_tools
 names an [ntfy](https://ntfy.sh) topic:
 `{ "phone_url": "https://ntfy.sh/<a long random topic>", "phone_token": "<optional access token>" }`.
 
+**The review website** (`site\`, `core\src\review-site.ts`): finished items, read and answered from a phone. It's a
+second way to edit the same notes, on a small server of its own; this PC sends it what waits for you and collects
+your comments, ticks and sign-offs once a minute, checking each one again before it goes into the note. It has no
+npm packages: TypeScript on node 22, SQLite, and Caddy for HTTPS. `site\SETUP.md` has your steps for the domain, the
+instance, the bucket and the GitHub sign-in. With none set up, nothing here changes. The rules are in
+`workflow\Workflow.md` § The review website.
+
+```powershell
+wst saveReviewSite https://honuware.dev                    # makes this PC's token, and prints the hash the site gets
+wst reviewPeople add <login> --id <GitHub's number>        # who may sign in; the list is only on this PC
+wst reviewSite                                             # collect and send now, instead of at the next tick
+node --experimental-strip-types core\scripts\review-local.ts   # the site here, with made-up items
+```
+
 Exit codes: 0 done, 1 refused (the reason on stderr), 2 not a command, 3 the night cap held a
 finding. `wst.cmd` is the shim for PowerShell and cmd, `wst` for Git Bash.
 
@@ -291,4 +305,5 @@ they never touch the real queue; the result-line tests read excerpts of real gat
 `tests\fixtures`. The other tests are `node --test` files beside their code
 (`packet\tests`, `checks\*\tests`, `nightly\tests`, `streams\tests`, `dev\tests`), including a
 real two-window recording when Playwright and ffmpeg are on the machine.
+The review website's tests are the kernel's too (`core\src\site.test.ts`, `review-*.test.ts`), so the gate runs them.
 `core\scripts\stop-hook-live.ts` checks the hooks with real Haiku sessions, a few cents a run.

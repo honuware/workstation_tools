@@ -680,7 +680,8 @@ describe('a closer', () => {
     const same = EFFECTS.submitRestack(item('Beta 1'), args('--code-changed', 'false'), '');
     expect(same.values).toMatchObject({ status: 'for-you', stage_state: 'done', resume_stage: '' });
     expect(same.values).not.toHaveProperty('signed_off');
-    expect(EFFECTS.submitRestack(item('Beta 1'), args('--code-changed', 'true'), '').values).toMatchObject({ stage: 'review', signed_off: false });
+    // With changed code the sign-off goes, and with it who made it and for which commit.
+    expect(EFFECTS.submitRestack(item('Beta 1'), args('--code-changed', 'true'), '').values).toMatchObject({ stage: 'review', signed_off: false, signed_off_by: '', signed_off_as: '' });
   });
 
   it('starts one merge at a time in a repo, also before the first has pushed (12/17)', () => {
