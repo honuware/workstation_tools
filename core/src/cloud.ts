@@ -786,7 +786,7 @@ export function cloudSetup(args: Args): string[] {
   if (adding) {
     out.push(`${alias}: already set up; adding ${[...added].join(', ')}, and leaving ${slots.filter((s) => !added.has(s.clone)).map((s) => s.clone).join(', ')} alone.`);
     slots = slots.filter((s) => added.has(s.clone));
-  } else out.push(`${alias}: installed (Docker, Node 22, git, ffmpeg, Claude Code, knotty-net, Postgres 13.1, the clones, workstation_tools, the ${idle}-minute idle power-off).`);
+  } else out.push(`${alias}: installed (Docker, Node 22, git, ffmpeg, Claude Code, knotty-net, Postgres 13.1, the clones, workstation_tools, LayoutLens, the ${idle}-minute idle power-off).`);
 
   const pushes = [...slots, ...libraries];
   for (const p of pushes) {

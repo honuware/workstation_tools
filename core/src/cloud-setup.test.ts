@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { APPS, programs } from '../../dev/apps.mts';
+import { layoutlensExecutable } from '../../packet/checks/layoutlens.mts';
 import { DEFAULT_VOLUMES } from './gatedefs.ts';
 
 const SETUP = path.join(import.meta.dirname, '..', '..', 'cloud', 'setup.sh');
@@ -23,6 +24,14 @@ const STUBS: Record<string, string> = {
   node: '[ "$1" = --version ] && echo v22.11.0',
   npm: '[ "$1" = ci ] && mkdir -p node_modules; exit 0',
   npx: 'exit 0',
+  // python3 -m venv --clear DIR makes the environment's python and playwright; pip then makes layoutlens. PIP_FAILS stops it there.
+  python3: [
+    '[ "$1 $2" = "-m venv" ] || exit 1',
+    'dir="${@: -1}"; rm -rf "$dir"; mkdir -p "$dir/bin"',
+    `printf '#!/bin/bash\\necho "venv-python $*" >> "$STUB_LOG"\\n[ "\${PIP_FAILS:-}" = 1 ] && exit 1\\ntouch "\${0%%/*}/layoutlens"\\n' > "$dir/bin/python"`,
+    `printf '#!/bin/bash\\necho "venv-playwright $*" >> "$STUB_LOG"\\n' > "$dir/bin/playwright"`,
+    'chmod +x "$dir/bin/python" "$dir/bin/playwright"',
+  ].join('\n'),
   pgrep: 'case "$*" in *claude*) [ "${FAKE_CLAUDE:-}" = 1 ];; *sshd*) [ "${FAKE_SSHD:-}" = 1 ];; *) exit 1;; esac',
   // Docker's state is files in FAKE_DOCKER: net-<name>, container-<name>, label-<image> (a build image's), ps (running names).
   docker: [
@@ -82,7 +91,7 @@ beforeEach(() => {
     GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.com',
   };
   box = { root, home, etc, lib: path.join(root, 'lib'), log, docker, env };
-  box.env.WST_TOOLS_REMOTE = repoWith(path.join(root, 'tools-origin'), { 'core/package-lock.json': '{"lockfileVersion":3}\n', 'queue/linux/app_gate.sh': 'exit 0\n' });
+  box.env.WST_TOOLS_REMOTE = repoWith(path.join(root, 'tools-origin'), { 'core/package-lock.json': '{"lockfileVersion":3}\n', 'queue/linux/app_gate.sh': 'exit 0\n', 'checks/python/requirements.txt': 'layoutlens==4.0.0\n', '.gitignore': 'checks/python/.venv/\n' });
 });
 
 function setup(...args: string[]): { code: number; out: string; stdout: string; calls: string[] } {
@@ -108,7 +117,7 @@ describe.skipIf(!onLinux)('setup.sh install', () => {
     const r = setup(...INSTALL);
     expect(r.code, r.out).toBe(0);
     expect(fs.readFileSync(path.join(box.etc, 'apt', 'sources.list.d', 'docker.list'), 'utf8')).toBe('deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable\n');
-    expect(r.calls).toContain('apt-get install -y -qq --no-install-recommends ca-certificates curl gnupg git ffmpeg tar jq');
+    expect(r.calls).toContain('apt-get install -y -qq --no-install-recommends ca-certificates curl gnupg git ffmpeg tar jq python3-venv libatomic1');
     expect(r.calls).toContain('apt-get install -y -qq --no-install-recommends docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin');
     expect(r.calls.some((c) => /^usermod -aG docker \S+$/.test(c))).toBe(true);
     expect(r.calls).toContain('npm install -g --no-audit --no-fund @anthropic-ai/claude-code');
@@ -138,6 +147,42 @@ describe.skipIf(!onLinux)('setup.sh install', () => {
     expect(again.calls.filter((c) => /^docker (network create|run)|^curl .*docker|^npm ci/.test(c))).toEqual([]);
     expect(again.calls).toContain('docker start knotty-postgres-docker');
     expect(again.out).not.toMatch(/made the clone|== workstation_tools/);
+  });
+
+  const python = (): string => path.join(box.home, 'workstation_tools', 'checks', 'python');
+  const forLayoutlens = (calls: string[]): string[] => calls.filter((c) => /^(python3|venv-)/.test(c));
+  const layoutlensSteps = (): string[] => [
+    `python3 -m venv --clear ${python()}/.venv`,
+    `venv-python -m pip install -q --disable-pip-version-check -r ${python()}/requirements.txt`,
+    'venv-playwright install --with-deps chromium',
+  ];
+
+  it("installs LayoutLens where the walkthrough's checks look for it, with its own Chromium, and once", () => {
+    const r = setup(...INSTALL);
+    expect(r.code, r.out).toBe(0);
+    expect(forLayoutlens(r.calls)).toEqual(layoutlensSteps());
+    expect(layoutlensExecutable(python())).toBe(path.join(python(), '.venv', 'bin', 'layoutlens'));
+    const again = setup(...INSTALL);
+    expect(again.code, again.out).toBe(0);
+    expect(forLayoutlens(again.calls)).toEqual([]);
+  });
+
+  it('makes LayoutLens again when its requirements changed, and when the last try stopped part-way', () => {
+    box.env.PIP_FAILS = '1';
+    expect(setup(...INSTALL).code).not.toBe(0);
+    delete box.env.PIP_FAILS;
+    expect(forLayoutlens(setup(...INSTALL).calls)).toEqual(layoutlensSteps());
+    fs.writeFileSync(path.join(python(), 'requirements.txt'), 'layoutlens==4.0.1\n');
+    expect(forLayoutlens(setup(...INSTALL).calls)).toEqual(layoutlensSteps());
+  });
+
+  it('stops, naming the file, when the tools have no LayoutLens requirements, rather than leave it out', () => {
+    expect(setup(...INSTALL).code).toBe(0);
+    fs.rmSync(path.join(python(), 'requirements.txt'));
+    const r = setup(...INSTALL);
+    expect(r.code).not.toBe(0);
+    expect(r.out).toContain('checks/python/requirements.txt');
+    expect(forLayoutlens(r.calls)).toEqual([]);
   });
 
   it('makes clones a push from this machine checks out in place', () => {
@@ -257,7 +302,7 @@ describe.skipIf(!onLinux)('setup.sh warm', () => {
     expect(add.code, add.out).toBe(0);
     expect(add.stdout).toBe('adding wt/cf/f\n');
     // No packages (a newer Docker would restart the running containers), no timer, no npm ci.
-    expect(add.calls.filter((c) => /^(apt-get|systemctl|npm|curl)/.test(c))).toEqual([]);
+    expect(add.calls.filter((c) => /^(apt-get|systemctl|npm|curl|python3|venv-)/.test(c))).toEqual([]);
     push('wt/cf/f');
     expect(setup(...both).stdout).toBe('adding wt/cf/f\n');   // pushed, not warm yet
     const warm = setup('warm', '--slot', 'wt/cf/f');

@@ -337,6 +337,7 @@ describe('wst cloudSetup', () => {
     expect(fs.readFileSync(path.join(clone, 'greeting.txt'), 'utf8')).toBe('hello\n');
     expect(w.git(library, 'rev-parse', 'HEAD')).toBe(w.git(libraryRepo, 'rev-parse', 'master'));
     expect(readNote(hostNotePath('cloud-1')).props.set_up).toMatch(/^\d{4}-\d\d-\d\dT/);
+    expect(out.join('\n')).toContain('workstation_tools, LayoutLens, the 30-minute idle power-off');
     expect(out.join('\n')).toContain('wst-cloud-1: warmed');
   });
 

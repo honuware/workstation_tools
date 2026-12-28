@@ -37,8 +37,9 @@ the profile `wst-cloud` reaches its own account, not the one `knottyyoga-deploy`
 2. **`wst cloudSetup --host cloud-K`**, once per host after `cloudProvision` (30 to 60 minutes the first
    time; the host is started first if it's stopped). Copies `setup.sh` there and runs it: Docker, Node 22,
    git, ffmpeg, Claude Code, Playwright's browsers, the network `knotty-net`, Postgres 13.1, a clone for the
-   slot and one for `server_components`, `workstation_tools` from GitHub, and the timer that powers the
-   machine off after 30 idle minutes. Then it pushes the `master` of each repo in the note's `slots`, and
+   slot and one for `server_components`, `workstation_tools` from GitHub, LayoutLens for the walkthroughs'
+   layout scan (in `checks/python/.venv`, with its own Chromium), and the timer that powers the machine off
+   after 30 idle minutes. Then it pushes the `master` of each repo in the note's `slots`, and
    server_components', from this machine's folders, and warms each slot up with a first Linux build, so the
    first gate isn't cold.
    - **On a host already set up, when its note names a slot the host hasn't,** it makes, pushes and warms only
