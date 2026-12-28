@@ -63,7 +63,7 @@ knottyyoga Windows (pinned a3fd7ef): 6356 passed; knottyyoga_the_server not buil
 | `ky-linux`, `cf-linux` | the same in the app's Linux build image |
 | `hw-win`, `hw-linux` | honuware: build and tests |
 | `ky-ui-win` | knottyyoga Angular: Karma, lint, build |
-| `ky-ui-linux` | knottyyoga Angular on Linux: Karma |
+| `ky-ui-linux` | knottyyoga Angular on Linux: Karma, and the UI's tools tests with the server's source beside them |
 | `cf-ui-win`, `cf-ui-linux` | CommunityFinder Angular: Vitest (and build, on Windows) |
 | `hwui-win`, `hwui-linux` | `@honuware/ui`: Karma, lint, build |
 | `obs-win`, `obs-linux` | creator_studio's `obs_probe`: build and tests |

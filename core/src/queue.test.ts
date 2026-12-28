@@ -7,8 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { fillScript, loadGates, resolveGates, streamSettings } from './gatedefs.ts';
-import { gateLines, gatesPassedOn, groupGates, readGateRows, sameCode } from './gates.ts';
+import { fillScript, gateForCloud, loadGates, mountReadBeside, resolveGates, streamSettings } from './gatedefs.ts';
+import { gateCoverage, gateLines, gatesPassedOn, groupGates, READ_BESIDE, readGateRows, sameCode } from './gates.ts';
 import type { GateRow } from './gates.ts';
 import { runCheck } from './checks.ts';
 import { getFinding, getRepo, prop } from './items.ts';
@@ -332,6 +332,40 @@ describe('one spec file through the queue (12/19: a stage ran Karma by hand to t
   });
 });
 
+describe("what a gate's tests read beside the folder it mounts (12/24: a stale copy of the helpdesk's labels passed the Linux UI gate)", () => {
+  it("gives knottyyoga's UI gate the server's source, read-only, where its tests look, here and on a cloud host", () => {
+    const w = makeWorld();
+    const template = path.join(import.meta.dirname, '..', '..', 'vault', 'template', 'Repos');
+    for (const file of fs.readdirSync(template).filter((x) => x.endsWith('.md'))) fs.copyFileSync(path.join(template, file), path.join(w.vault, 'Repos', file));
+    const c = loadGates();
+    const settings = streamSettings(null);
+    const ky = { ...settings, repos: { ...settings.repos, knottyyoga: 'C:\\wt\\ky\\a' } };
+    const gate = c.gates.get('ky-ui-linux')!;
+    const filled = fillScript(c, gate, ky);
+    expect(filled).toContain('docker run --rm -v "C:/wt/ky/a/server:/server:ro" --name ');
+    expect(filled).toContain(' -v "C:/wt/ky/a/ui:/src:ro" ');
+    const there = fillScript(c, gateForCloud({ ...gate, sh: gate.script.replace('@echo off\n', '') }, 'cloud-1'), { ...ky, repos: { knottyyoga: '/home/u/wt/ky/f' } }, { tools: '/home/u/workstation_tools', onHost: true });
+    expect(there).toContain('docker run --rm -v "/home/u/wt/ky/f/server:/server:ro" --name ');
+    // The tests run in the script's copy of the project, and look for the server beside it.
+    const script = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'queue', 'linux', 'angular_gate.sh'), 'utf8');
+    const copy = script.match(/ \/src\/ (\/\S+)/)![1];
+    expect(filled).toContain(`:${path.posix.join(copy, '..', 'server')}:ro"`);
+    // No other gate changes.
+    for (const name of ['ky-linux', 'cf-ui-linux', 'hwui-linux']) expect(fillScript(c, c.gates.get(name)!, settings), name).not.toContain(':/server:ro');
+  });
+
+  it('names only parts of the folder it mounts', () => {
+    for (const [gate, r] of Object.entries(READ_BESIDE)) for (const f of r.reads) expect(f.startsWith(`${r.mount}/`), `${gate}: ${f}`).toBe(true);
+  });
+
+  it('leaves a script that mounts it itself, another gate, and a container started in the background as written', () => {
+    const own = ['docker run --rm -v "{repo_folder_docker}/server:/server:ro" image'];
+    expect(mountReadBeside(own, 'ky-ui-linux')).toEqual(own);
+    expect(mountReadBeside(['docker run --rm image'], 'cf-ui-linux')).toEqual(['docker run --rm image']);
+    expect(mountReadBeside(['docker run -d image', 'docker run image'], 'ky-ui-linux')).toEqual(['docker run -d image', 'docker run -v "{repo_folder_docker}/server:/server:ro" image']);
+  });
+});
+
 describe("a passed gate, until what it covers changes (the pilot, 12/15: 14 of 28 server runs compiled nothing)", () => {
   const row = (gate: string, commit: string, passed = true): GateRow => ({ started: '2026-12-15 02:05', stream: 'a', gate, passed, line: `${gate} 5 passed`, log: '', item: 'X', branch: '', commit });
 
@@ -370,6 +404,27 @@ describe("a passed gate, until what it covers changes (the pilot, 12/15: 14 of 2
     expect(same('server-gate', tested, w.git(slot, 'rev-parse', 'HEAD'))).toBe(false);
     w.commit(slot, 'server/a.cpp', '1', 'Put back');
     expect(same('server-gate', tested, w.git(slot, 'rev-parse', 'HEAD'))).toBe(true);
+  });
+
+  it("a pass of knottyyoga's UI gate ends when the server's helpdesk text changes, which its tests read, and not with the rest of the server (12/24)", () => {
+    const w = makeWorld();
+    const template = path.join(import.meta.dirname, '..', '..', 'vault', 'template', 'Repos', 'knottyyoga.md');
+    fs.copyFileSync(template, path.join(w.vault, 'Repos', 'knottyyoga.md'));
+    expect(gateCoverage('knottyyoga').get('ky-linux')).toEqual(['server']);
+    const slot = w.slot('a');
+    const server = 'server/knottyyoga_server/src';
+    for (const d of ['ui', `${server}/business_logic/assistant`, `${server}/endpoints/assistant_tools`]) fs.mkdirSync(path.join(slot, d), { recursive: true });
+    const change = (file: string): string => { w.commit(slot, file, file, file); return w.git(slot, 'rev-parse', 'HEAD'); };
+    const same = sameCode(slot, 'knottyyoga');
+    const tested = change('ui/a.html');
+    const elsewhere = change(`${server}/main.cpp`);
+    expect(same('ky-ui-linux', tested, elsewhere)).toBe(true);
+    expect(same('ky-linux', tested, elsewhere)).toBe(false);
+    const labels = change(`${server}/business_logic/assistant/knowledge_text.cpp`);
+    expect(same('ky-ui-linux', elsewhere, labels)).toBe(false);
+    const cart = change(`${server}/endpoints/assistant_tools/cart_lines_fixture.h`);
+    expect(same('ky-ui-linux', labels, cart)).toBe(false);
+    expect(same('ky-ui-linux', cart, change('ui/b.html'))).toBe(false);
   });
 
   it('a run of part of the tests is never an item\'s result', () => {
