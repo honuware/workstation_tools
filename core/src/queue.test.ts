@@ -15,7 +15,7 @@ import { getFinding, getRepo, prop } from './items.ts';
 import { recordFinding } from './tasks.ts';
 import { parseArgs } from './kernel.ts';
 import { effectivePriority, enterQueue, exitQueue, gatesForFilter, isDockerJob, isTwin, jobMinutes, mayJoin, normalizeGateArgs, queueOrder, refuseOtherWindowsGates, removeLeftContainer, replaysGive, runningJobs } from './queue.ts';
-import { busyReasons, ciJobs, heavyWork, inContainer, parseProcesses, processes, quietRules, spareGB, usedGB } from './machine.ts';
+import { busyReasons, ciJobs, heavyWork, inContainer, namedContainers, parseProcesses, processes, quietRules, runnerHasJob, spareGB, usedGB } from './machine.ts';
 import { ownerAlive, selfStarted, setProperties, withLock } from './vault.ts';
 import type { Ticket } from './queue.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
@@ -485,7 +485,7 @@ describe('two jobs at once (Mason, 12/19)', () => {
 
   it('counts a CI job on this machine as one of the two jobs, not as work that stops both (12/21)', () => {
     const rules = quietRules();
-    expect(rules.ciContainers).toEqual(['runner-*-project-*']);
+    expect(rules.ciContainers).toEqual(['runner-*-project-*', 'github-job-*', 'job in github-runner*']);
     const ciA = ['runner-rctvdlgk6-project-19889610-concurrent-0-d967aa5db0c643d8-build', 'runner-rctvdlgk6-project-19889610-concurrent-0-d967aa5db0c643d8-postgres-0'];
     const ciB = ['runner-rctvdlgk6-project-19889610-concurrent-1-67a0638eac758b6c-build'];
     expect(ciJobs([...ciA, ...ciB, 'knotty-postgres-docker'], rules)).toHaveLength(2);
@@ -503,6 +503,54 @@ describe('two jobs at once (Mason, 12/19)', () => {
     expect(busyReasons({ ...base, containers: [...ciA, 'wq-mine'], queueJobs: 0 })).toEqual(['container wq-mine']);
     // With no CI, nothing changes: Windows' free memory decides.
     expect(busyReasons({ ...base, containers: [], queueJobs: 0, freeGB: () => 4 })).toEqual(['only 4.0 GB free, needs 10']);
+  });
+
+  // docker ps as it would be on this machine; the job's names and network are a real run's (server_components' run
+  // 50722637793 on 12/20: its log's docker create lines).
+  const NETWORK = 'github_network_6d22e71ef73048508e809f5f4f8b4978';
+  const GITHUB_JOB = [`b1b22ba8e35b46d487a94320487798cd_gcc1420_f80d2b\t${NETWORK}`, `328c7aa97a5944eb891424eeee3923e6_postgres131_d47154\t${NETWORK}`];
+  const TOP = (busy: boolean): string => ['UID   PID   PPID  C  STIME  TTY  TIME      CMD', '1001  2310  2290  0  12:01  ?    00:00:02  /home/runner/bin/Runner.Listener run',
+    ...(busy ? ['1001  4410  2310  9  12:07  ?    00:00:11  /home/runner/bin/Runner.Worker spawnclient 119 122'] : [])].join('\n');
+
+  it("knows a GitHub runner's job by its process, and the containers GitHub made for it by their network", () => {
+    expect([runnerHasJob(TOP(true)), runnerHasJob(TOP(false)), runnerHasJob('')]).toEqual([true, false, false]);
+    const ps = ['github-runner\tbridge', ...GITHUB_JOB, 'github-job-nightly-tests\tknotty-net', 'knotty-postgres-docker\tbridge,knotty-net', ''].join('\r\n');
+    const asked: string[] = [];
+    expect(namedContainers(ps, (r) => { asked.push(r); return true; })).toEqual([
+      'github-runner', 'job in github-runner', 'github-job-b1b22ba8e35b46d487a94320487798cd_gcc1420_f80d2b', 'github-job-328c7aa97a5944eb891424eeee3923e6_postgres131_d47154',
+      'github-job-nightly-tests', 'knotty-postgres-docker',
+    ]);
+    expect(asked).toEqual(['github-runner']);   // no docker top for the others
+    expect(namedContainers('github-runner\tbridge\ngithub-runner-2\tbridge', (r) => r === 'github-runner-2')).toEqual(['github-runner', 'github-runner-2', 'job in github-runner-2']);
+    expect(namedContainers(`github-job-own\t${NETWORK}`, () => false)).toEqual(['github-job-own']);
+  });
+
+  it("counts a GitHub job on this machine as one of the two jobs, as it does GitLab's", () => {
+    const rules = quietRules();
+    const base = { procs: [], rules, ignorePids: new Set<number>(), windowsJob: false, minFreeGB: 10, freeGB: () => 30, dockerRoomGB: () => 20 };
+    // The runner waiting for work holds nothing up, a Windows job included.
+    const idle = namedContainers('github-runner\tbridge', () => false);
+    expect(ciJobs(idle, rules)).toEqual([]);
+    for (const windowsJob of [false, true]) expect(busyReasons({ ...base, containers: idle, queueJobs: 0, windowsJob })).toEqual([]);
+    // One job, with its own container and its Postgres, or running inside the runner: one of the two.
+    const own = namedContainers(['github-runner\tbridge', ...GITHUB_JOB, 'github-job-tests\tbridge'].join('\n'), () => true);
+    const inside = namedContainers('github-runner\tbridge', () => true);
+    for (const containers of [own, inside]) {
+      expect(ciJobs(containers, rules)).toEqual(['job in github-runner']);
+      expect(busyReasons({ ...base, containers, queueJobs: 0 })).toEqual([]);
+      expect(busyReasons({ ...base, containers, queueJobs: 0, dockerRoomGB: () => 9 })).toEqual(["Docker has 9.0 GB its containers don't use, a second job needs 14"]);
+      expect(busyReasons({ ...base, containers, queueJobs: 1 })).toContain('container job in github-runner');
+      expect(busyReasons({ ...base, containers, queueJobs: 0, windowsJob: true })).toContain('container job in github-runner');
+    }
+    // Two runners at work, or GitHub's beside GitLab's (both are there during the move): both lanes are taken.
+    const two = namedContainers('github-runner\tbridge\ngithub-runner-2\tbridge', () => true);
+    expect(ciJobs(two, rules)).toHaveLength(2);
+    expect(busyReasons({ ...base, containers: two, queueJobs: 0 })).toEqual(['container job in github-runner', 'container job in github-runner-2']);
+    expect(ciJobs([...own, 'runner-rctvdlgk6-project-19889610-concurrent-0-d967aa5db0c643d8-build'], rules)).toHaveLength(2);
+    // What a job left behind with no runner at work is one job, however many containers.
+    expect(ciJobs(namedContainers(GITHUB_JOB.join('\n'), () => false), rules)).toEqual(['github-job']);
+    // A container a workflow's step started under a name of its own is stray work, and says so.
+    expect(busyReasons({ ...base, containers: [...inside, 'nostalgic_volhard'], queueJobs: 0 })).toEqual(['container nostalgic_volhard']);
   });
 
   it("reads a process whose command line has a symbol PowerShell wrote as a control character (12/22)", () => {

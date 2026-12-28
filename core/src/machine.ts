@@ -50,9 +50,32 @@ export function processes(cgroup: (pid: number) => string = cgroupOf): Proc[] {
   }).filter((p): p is Proc => !!p && !inContainer(cgroup(p.pid)));
 }
 
+/** The GitHub runner's own container, always running; a second one would be `github-runner-2`. */
+const GITHUB_RUNNER = /^github-runner(-|$)/;
+
+/** Whether `docker top` of a GitHub runner shows a job: it starts one `Runner.Worker` for each, and none between jobs. */
+export const runnerHasJob = (top: string): boolean => /\bRunner\.Worker\b/.test(top);
+
+/**
+ * The containers' names from `docker ps` (name, tab, networks), with GitHub's jobs under names the CI line of
+ * Workflow.md can hold. GitLab's runner names its jobs' containers after itself, GitHub's doesn't: a job's own container
+ * and its services are `<32 hex digits>_postgres131_d47154`, on a network `github_network_…` made for the job, so each is
+ * listed as `github-job-<its name>`. A job without a container runs inside the runner's, which looks the same as when it
+ * waits: it's listed as `job in <the runner>`.
+ */
+export function namedContainers(ps: string, hasJob: (runner: string) => boolean): string[] {
+  return ps.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).flatMap((l) => {
+    const [name, networks = ''] = l.split('\t');
+    if (GITHUB_RUNNER.test(name)) return hasJob(name) ? [name, `job in ${name}`] : [name];
+    return [networks.split(',').some((n) => n.startsWith('github_network_')) && !name.startsWith('github-job-') ? `github-job-${name}` : name];
+  });
+}
+
+const topOf = (container: string): string => spawnSync('docker', ['top', container], { encoding: 'utf8', windowsHide: true, timeout: 30_000 }).stdout ?? '';
+
 export function dockerContainers(): string[] {
-  const r = spawnSync('docker', ['ps', '--format', '{{.Names}}'], { encoding: 'utf8', windowsHide: true, timeout: 30_000 });
-  return r.status === 0 ? r.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean) : [];
+  const r = spawnSync('docker', ['ps', '--format', '{{.Names}}\t{{.Networks}}'], { encoding: 'utf8', windowsHide: true, timeout: 30_000 });
+  return r.status === 0 ? namedContainers(r.stdout, (runner) => runnerHasJob(topOf(runner))) : [];
 }
 
 export const freeMemoryGB = (): number => Math.round((os.freemem() / 1024 ** 3) * 10) / 10;
@@ -76,10 +99,17 @@ export function quietRules(dir = workflowDir()): QuietRules {
   };
 }
 
-/** The CI jobs running now: one per runner job, whose build container and services share a name up to its hash. */
+/**
+ * The CI jobs running now. GitLab's: one per runner job, whose build container and services share a name up to its hash.
+ * GitHub's: one per runner with a job, as a runner takes one at a time, and what the job started belongs to it; its
+ * containers with no runner seen at work (one that ended without clearing up) are one job together.
+ */
 export function ciJobs(containers: string[], rules: QuietRules): string[] {
   const jobs = new Set<string>();
-  for (const c of containers) if (rules.ciContainers.some((s) => like(c, s))) jobs.add(c.match(/^(.*-concurrent-\d+)-/)?.[1] ?? c);
+  const ci = containers.filter((c) => rules.ciContainers.some((s) => like(c, s)));
+  const github = ci.filter((c) => c.startsWith('github-job-'));
+  for (const c of ci) if (!github.includes(c)) jobs.add(c.match(/^(.*-concurrent-\d+)-/)?.[1] ?? c);
+  if (github.length && !ci.some((c) => c.startsWith('job in '))) jobs.add('github-job');
   return [...jobs];
 }
 
