@@ -74,6 +74,11 @@ export function listPeople(): Person[] {
 /** `wst reviewPeople`, `… add <GitHub login> --id <GitHub's number> --name "<name>" [--role owner]`, `… remove <login>`. */
 export function reviewPeople(args: Args): string[] {
   onlyMason('reviewPeople', 'the review site');
+  return withLock(() => changePeople(args));
+}
+
+/** Under the caller's lock, as every change to either list is, so that no two commands undo each other. */
+function changePeople(args: Args): string[] {
   const [what = '', login = ''] = args._;
   const people = listPeople();
   const show = (list: Person[]): string[] => (list.length ? list.map((p) => `${p.name}: ${p.login} (${p.id}), ${p.role}`) : ['Nobody is on the list, so nobody can sign in.']);
@@ -125,18 +130,21 @@ const savePasskeys = (passkeys: Passkey[]): void => writeText(passkeysFile(), JS
 export async function reviewPasskeys(args: Args): Promise<string[]> {
   onlyMason('reviewPasskeys', 'the review site');
   const [what = '', typed = ''] = args._;
-  const people = listPeople();
   const passkeys = listPasskeys();
-  const line = (p: Passkey): string => `${codeOf(p)}: ${people.find((x) => x.id === p.person)?.name ?? `nobody on the list (${p.person})`}, "${clean(p.name)}", added ${displayTime(new Date(p.at))}`;
+  const line = (p: Passkey): string => `${codeOf(p)}: ${listPeople().find((x) => x.id === p.person)?.name ?? `nobody on the list (${p.person})`}, "${clean(p.name)}", added ${displayTime(new Date(p.at))}`;
   if (!what) return passkeys.length ? passkeys.map(line) : ['No passkey is confirmed, so nothing can be signed off on the site.'];
   const code = String(typed).toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1').replace(/^(.{4})(.{4})$/, '$1-$2');
   if (!['confirm', 'remove'].includes(what) || args._.length !== 2 || code.length !== 9) throw new Refusal('reviewPasskeys takes confirm or remove, and a code like K7QF-2M9X.', 2);
   const has = (p: Passkey): boolean => codeOf(p) === code;
   if (what === 'remove') {
-    const gone = passkeys.filter(has);
-    if (!gone.length) throw new Refusal(`No confirmed passkey has the code ${code}: \`wst reviewPasskeys\` lists them.`);
-    savePasskeys(passkeys.filter((p) => !has(p)));
-    return [...gone.map((p) => `Removed. ${line(p)}`), 'A sign-off with it is refused from now on.'];
+    return withLock(() => {
+      const latest = listPasskeys();
+      const gone = latest.filter(has);
+      if (!gone.length) throw new Refusal(`No confirmed passkey has the code ${code}: \`wst reviewPasskeys\` lists them.`);
+      const removed = gone.map((p) => `Removed. ${line(p)}`);
+      savePasskeys(latest.filter((p) => !has(p)));
+      return [...removed, 'A sign-off with it is refused from now on.'];
+    });
   }
   if (passkeys.some(has)) return ['That one is confirmed already.'];
   const waiting = readPasskeys((await call(readSite(), 'GET', '/api/passkeys')).passkeys);
@@ -145,11 +153,16 @@ export async function reviewPasskeys(args: Args): Promise<string[]> {
   if (!found.length) throw new Refusal(`No passkey with the code ${code} waits on the site. Check it against the page on your device; one that waited a day is dropped, and can be added again.`);
   if (found.length > 1) throw new Refusal(`${found.length} passkeys have the code ${code}, which doesn't happen by chance: confirm none, and look at who can sign in.`);
   const [passkey] = found;
-  if (!people.some((p) => p.id === passkey.person)) throw new Refusal("That passkey is for someone who isn't on the list of people (`wst reviewPeople`).");
   if (!usableKey(passkey.key)) throw new Refusal("That passkey's key is of no kind this PC can check.");
-  if (passkeys.some((p) => p.id === passkey.id)) throw new Refusal('Another passkey with the same id is confirmed already: remove that one first.');
-  savePasskeys([...passkeys, passkey]);
-  return [`Confirmed. ${line(passkey)}`, 'Not yours? `wst reviewPasskeys remove` and the code. The site has it from the next tick on.'];
+  // Both lists are read again now: the site may take a minute to answer, and what was removed meanwhile stays removed.
+  return withLock(() => {
+    const latest = listPasskeys();
+    if (latest.some(has)) return ['That one is confirmed already.'];
+    if (!listPeople().some((p) => p.id === passkey.person)) throw new Refusal("That passkey is for someone who isn't on the list of people (`wst reviewPeople`).");
+    if (latest.some((p) => p.id === passkey.id)) throw new Refusal('Another passkey with the same id is confirmed already: remove that one first.');
+    savePasskeys([...latest, passkey]);
+    return [`Confirmed. ${line(passkey)}`, 'Not yours? `wst reviewPasskeys remove` and the code. The site has it from the next tick on.'];
+  });
 }
 
 interface Site { origin: string; token: string }

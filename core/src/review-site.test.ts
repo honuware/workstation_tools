@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fileIssues } from './filed.ts';
 import { getItem, openTweaks, prop } from './items.ts';
 import { parseArgs, writeItem } from './kernel.ts';
-import { localStamp, outboxPath, stateDir } from './paths.ts';
+import { localStamp, lockPath, outboxPath, stateDir } from './paths.ts';
 import { siteId } from './review-page.ts';
 import { addComment, answersLog, applyAnswer, commentLine, listPasskeys, listPeople, reviewPasskeys, reviewPeople, reviewSite, saveReviewSite } from './review-site.ts';
 import { Browser, localSite, MASON, PC_TOKEN, PHONE, setPasskeys, setPeople, signOffBy, STRANGER, useSite, writePacket } from './testing/review-world.ts';
@@ -526,6 +526,57 @@ describe('a passkey added on the site', () => {
     offers([other]);
     await expect(run('confirm', codeOf(other))).rejects.toThrow('same id');
     expect(listPasskeys()).toEqual([good]);
+  });
+
+  describe('while the site is slow to answer a confirm', () => {
+    const tablet = new StandInDevice(MASON.id, 'Tablet').passkey;
+    /** Confirms the tablet, with `meanwhile` done in another console before the site has answered. */
+    async function confirmDuring(meanwhile: () => unknown, passkey = tablet): Promise<string[]> {
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+        await meanwhile();
+        return new Response(JSON.stringify({ passkeys: [passkey] }));
+      });
+      return run('confirm', codeOf(passkey));
+    }
+
+    it('a passkey removed stays removed', async () => {
+      setPasskeys([PHONE.passkey]);
+      expect((await confirmDuring(() => run('remove', codeOf(PHONE.passkey))))[0]).toContain('Confirmed.');
+      expect(listPasskeys()).toEqual([tablet]);
+    });
+
+    it("a person removed stays removed, with their passkeys, and theirs isn't confirmed", async () => {
+      const theirs = new StandInDevice(STRANGER.id);
+      const removed = (): unknown => reviewPeople(parseArgs(['remove', 'stranger']));
+      setPeople([MASON, STRANGER]);
+      setPasskeys([theirs.passkey]);
+      await confirmDuring(removed);
+      expect(listPasskeys()).toEqual([tablet]);
+      setPeople([MASON, STRANGER]);
+      await expect(confirmDuring(removed, new StandInDevice(STRANGER.id).passkey)).rejects.toThrow("isn't on the list of people");
+      expect(listPasskeys()).toEqual([tablet]);
+    });
+
+    it('one confirmed in both consoles is there once', async () => {
+      expect(await confirmDuring(() => setPasskeys([tablet]))).toEqual(['That one is confirmed already.']);
+      expect(listPasskeys()).toEqual([tablet]);
+    });
+  });
+
+  it("is written to the list only under wst's lock, so that no two commands undo each other", async () => {
+    const real = fs.renameSync;
+    const locked: boolean[] = [];
+    vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (String(to).endsWith('review_passkeys.json')) locked.push(fs.existsSync(lockPath()));
+      real(from, to);
+    });
+    const device = new StandInDevice(MASON.id);
+    const code = await add(device);
+    await run('confirm', code);
+    await run('remove', code);
+    setPasskeys([device.passkey]);
+    reviewPeople(parseArgs(['remove', 'mason-test']));
+    expect(locked).toEqual([true, true, true]);
   });
 
   it("goes with its person, and no answer is taken while the list can't be read", async () => {
