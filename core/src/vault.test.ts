@@ -83,6 +83,17 @@ describe('the lock', () => {
     expect(withLock(() => 'mine')).toBe('mine');
   });
 
+  it('takes over an empty lock, whose holder was stopped before it wrote its name, but not one just made (12/28)', () => {
+    process.env.WORKSTATION_TOOLS_STATE = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-lock-'));
+    const file = path.join(process.env.WORKSTATION_TOOLS_STATE, 'wst.lock');
+    fs.writeFileSync(file, '');
+    const made = Date.now();
+    fs.utimesSync(file, new Date(made - 9_000), new Date(made - 9_000));
+    expect(withLock(() => 'mine')).toBe('mine');
+    expect(Date.now() - made).toBeGreaterThan(500);
+    expect(fs.existsSync(file)).toBe(false);
+  });
+
   it('is gone afterwards too when the first tries to remove it fail (12/23: a lock left behind held everything up for five minutes)', () => {
     process.env.WORKSTATION_TOOLS_STATE = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-lock-'));
     const file = path.join(process.env.WORKSTATION_TOOLS_STATE, 'wst.lock');

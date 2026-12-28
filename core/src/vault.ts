@@ -251,9 +251,14 @@ export function ownerAlive(pid: number, started?: number): boolean {
   return actual === null || Math.abs(actual - started) < 10_000;
 }
 
-/** The lock's holder is gone (its process ended) or it has held it for five minutes. */
+/**
+ * The lock's holder is gone (its process ended) or it has held it for five minutes. An empty lock is one just made, its
+ * holder's name about to be written; after ten seconds, one whose holder was stopped before it wrote it, which nobody
+ * could take over (12/28).
+ */
 function isStale(content: string, ageMs: number): boolean {
   if (ageMs > LOCK_STALE_MS) return true;
+  if (!content) return ageMs > 10_000;
   try {
     const pid = Number(JSON.parse(content).pid);
     return Number.isInteger(pid) && pid > 0 && !pidAlive(pid);
@@ -292,7 +297,7 @@ export function withLock<T>(fn: () => T): T {
     try {
       const content = fs.readFileSync(file, 'utf8');
       const age = Date.now() - fs.statSync(file).mtimeMs;
-      if (content && isStale(content, age)) {
+      if (isStale(content, age)) {
         // Take the stale lock aside under a unique name; if what we took isn't what we judged
         // stale (another command took the lock over in between), give it back.
         const aside = `${file}.${process.pid}.stale`;
