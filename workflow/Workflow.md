@@ -193,7 +193,7 @@ Only the kernel pushes, in `submitMerge`, and only when all of these hold. Other
 4. `git rev-list origin/{main}..HEAD` lists only the merge commit, the item's own commits and fix-up commits made by the merge stage on top. Anything else (Mason's unpushed commits, say) holds the push.
 5. Mason's checkout was fast-forwarded to it, or the merge is kept on `{branch}-merged`.
 
-Then: `git push origin <commit>:refs/heads/{main}`, never with `--force`, never a tag. A refused push (the remote moved) isn't retried: the item is blocked with git's message. The pushed commit is recorded as `pushed_commit`, the item holds the claim `merge:{repo}` until its `ci` stage is green. The next merge in that repo doesn't wait for the green (12/18): it starts once this one is pushed, and its own push's pipeline covers both, GitLab cancelling the older one; the `ci` stage then judges a superseded push by the newest `{main}` pipeline that contains it. A push whose CI is red, or that's blocked, does hold the next merge.
+Then: `git push origin <commit>:refs/heads/{main}`, never with `--force`, never a tag. A refused push (the remote moved) isn't retried: the item is blocked with git's message. The pushed commit is recorded as `pushed_commit`, the item holds the claim `merge:{repo}` until its `ci` stage is green. The next merge in that repo doesn't wait for the green (12/18): it starts once this one is pushed, and its own push's pipeline covers both, the older one cancelled (by GitLab, and by GitHub where the workflow's `concurrency` says so); the `ci` stage then judges a superseded push by the newest `{main}` pipeline that contains it. A push whose CI is red, or that's blocked, does hold the next merge.
 
 ### An app item's own honuware commits (12/21, VAMP 12)
 
@@ -223,6 +223,26 @@ One merge session merges several signed-off items of a repo, one after another, 
 **When a batch can't be merged together**, the session calls `wst dropBatch --reason "…"`. When it's clear which item breaks it, it takes out only that one first (`--only "<item>"`; an item of the batch stacked on it goes out with it), and merges the rest again. Otherwise the whole batch goes back: the slot is reset to `{main}`, detached; every item is at `active / merge`, pending, with `merge_alone: true` and no `merge_batch`; nothing counts as an attempt or a put-back; and the line merges them one at a time, in its order. `merge_alone` is cleared once the item has merged. `dropBatch` is refused outside a batch's merge session.
 
 **When the lead's merge stops before the push** (its session ended, it was blocked or escalated, the push was held), the tick sends the others back to Mason as they were: `for-you`, signed off, out of the batch. The line takes them again; once Mason puts the lead back, its merge picks its batch again. **Merges already in his checkout and not pushed** *(12/23: a session that ran out of turns after its fast-forward was followed by one with another ten items, which could push neither)*: the next merge is exactly those items, in the order they were merged, past the setting if they are more, and every other merge in the repo waits for it (`unpushedMerges`).
+
+## Moving a repo to another address
+
+A repo's address is written in its repo note (`remote`, `host`, `ci`, and what a push starts in `## Git`) and in the note's copy in `workstation_tools\vault\template\Repos\`. Git keeps it in the repo's own folder, whose settings every slot shares. The build hosts keep none: their clones have no `origin`, as this PC pushes to them and does every push and CI check itself.
+
+Mason, or a session he's in, does this; no stage does. In order:
+
+1. **Stop new work** once no item of the repo is in `merge` or `ci` (`wst listTasks`), a `blocked` one too: put back to `active`, its CI check would look for the push at the new address. Then `wst pause`, then look again. One that got there in between stays there while paused, as its CI checks don't start either: `wst resume`, wait for it to finish, and pause again.
+2. **Sign in to the new host** on this PC: `gh auth status` (or `glab auth status`).
+3. **Change the checkout's `origin`,** once the new address has the same main branch and tags. The note is still the old one, so nothing starts in the repo until step 5.
+4. **Write what a push starts** in a text file, read from the workflows in the repo: which run, where, and what deploys. The `ci` stage goes by it: if it says a push starts CI and no run is found, the item is red.
+5. **Change the notes:**
+   ```
+   wst moveRepo knottyyoga --remote https://github.com/honuware/knottyyoga.git --host GitHub --ci "GitHub Actions: checks on GitHub's machines, the nightly and releases on this PC (runner github-runner)" --starts-file starts.txt
+   ```
+   `--dry-run` first says what it would change. It refuses while `origin` is another address or an item is in `merge` or `ci` (one that's `blocked` or `waiting-decision` there too), and changes both notes or neither. It then checks the repo notes (`wst check repos`), and lists each line that still names the old host.
+6. **Read the lines it lists,** and the `## Git` row above it (what a tag starts), and put right what's no longer so.
+7. **Commit the copy** in `workstation_tools`.
+8. **A runner on this PC** runs in a container named `github-runner` (**Build queue**), or its jobs count as stray heavy work.
+9. **Start work again:** `wst resume`. The first item to merge shows that the push and the `ci` stage work.
 
 ## Budgets
 
@@ -440,14 +460,15 @@ At most **2** heavy jobs at once on this machine, for every session and every re
 - **A quiet machine first.** Before a job starts, it waits until none of this runs outside the queue, and says what it's waiting for. It waits first in line, without taking the queue, so a higher-priority job that comes meanwhile still goes first:
   - programs: `cl`, `link`, `ninja`, `knottyyoga_tests`, `honuware_test_runner`, `communityfinder_tests`, `obs_probe_tests`, `creator_tests`;
   - `node` running `ng test`, `ng build`, `ng lint`, Karma, vitest or `playwright test` (not `ng serve`);
-  - any Docker container except the ones always running: `gitlab-runner`, `knotty-postgres-docker`, `mailpit-*`, `wst-server-*`, `wst-scheduler-*`, `wst-worker-*`, `wst-scratch-*`, `wst-app-drive-*` (a slot's or `wst dev`'s servers, its site worker and Mailpit, a test's throwaway database, and the demo app a walkthrough drives, which mostly waits for its next command: on 12/26 one left open while its session waited for a gate kept every gate on that host from starting, its own too);
+  - any Docker container except the ones always running: `gitlab-runner`, `github-runner*`, `knotty-postgres-docker`, `mailpit-*`, `wst-server-*`, `wst-scheduler-*`, `wst-worker-*`, `wst-scratch-*`, `wst-app-drive-*` (a slot's or `wst dev`'s servers, its site worker and Mailpit, a test's throwaway database, and the demo app a walkthrough drives, which mostly waits for its next command: on 12/26 one left open while its session waited for a gate kept every gate on that host from starting, its own too);
   - a program inside a container isn't counted by itself, only its container is: a cloud host's process list shows both (12/24: a gate's own `creator_tests` kept the second job from starting there);
   - and at least **10 GB** of memory free. For a job that runs in Docker (`*-linux`, `*-asan`, `*-replay`, `*-build`, `dev-*`), what Docker already holds and its containers don't use counts as free too, less 2 GB for Docker itself (12/27: builds waited with 8 GB free while Docker held 14 GB and its containers used under 1). A Windows job needs it all free in Windows.
   - **A second job beside a running one:** the queue's own containers don't count as work outside it:
   - the queue's own containers: `wq-*`, `wst-build-*`, `wst-dev-*`, `wst-db-*`, `wst-helper-*`;
   - instead of Windows' free memory, at least **14 GB** of Docker's memory not used by its containers (`docker info` less `docker stats`), since Docker's share is capped and mostly cache;
   - and a Windows job (`*-win`) runs alone: it never starts beside another job, and none starts beside it.
-  - a CI job on this machine (the GitLab runner's containers, `runner-*-project-*`) is one of the two jobs, not work that stops both (12/21: a merge's pipeline, often near 3 hours, left both lanes empty). Beside one, a job needs the second job's Docker memory above; with two CI jobs, or one and a queue job, nothing more starts; and a Windows job still waits for it to end.
+  - a CI job on this machine (the GitLab runner's containers, `runner-*-project-*`; the GitHub runner's, `github-job-*` and `job in github-runner*`) is one of the two jobs, not work that stops both (12/21: a merge's pipeline, often near 3 hours, left both lanes empty). Beside one, a job needs the second job's Docker memory above; with two CI jobs, or one and a queue job, nothing more starts; and a Windows job still waits for it to end.
+    - **GitHub's runner** runs in a container named `github-runner` (a second one, `github-runner-2`), and takes one job at a time. `docker top` shows a `Runner.Worker` in it while it has one: the queue lists that as `job in github-runner`. The containers GitHub makes for a job have names of no fixed form, so the queue knows them by their network, `github_network_…`, and lists each as `github-job-<its name>`. **A container a workflow's own step starts** (`docker run`) has neither: the step names it `github-job-…`, or the queue takes it for stray heavy work and nothing starts beside it.
   It gives up after **3 hours** of waiting, with what was still busy.
 - **One log per job**, kept 30 days, and one result line in `results.log`: time, gate, repo, branch, commit, result, counts, log path. `wst getGateResults` reads it.
 

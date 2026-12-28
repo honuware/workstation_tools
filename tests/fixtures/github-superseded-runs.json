@@ -1,0 +1,84 @@
+[
+  {
+    "databaseId": 50719633129,
+    "workflowName": "CI",
+    "headBranch": "master",
+    "headSha": "89d76e7f098053b8dce8bdb0ea1148149c110676",
+    "event": "push",
+    "status": "completed",
+    "conclusion": "cancelled",
+    "createdAt": "2026-12-21T03:13:29Z",
+    "url": "https://github.com/honuware/server_components/actions/runs/50719633129",
+    "jobs": [
+      {
+        "databaseId": 156508639704,
+        "name": "Linux build + component tests",
+        "status": "completed",
+        "conclusion": "cancelled"
+      }
+    ]
+  },
+  {
+    "databaseId": 50721109742,
+    "workflowName": "CI",
+    "headBranch": "master",
+    "headSha": "4e9ace691f99c382f2645ab9d7f175ccec2b50f5",
+    "event": "push",
+    "status": "completed",
+    "conclusion": "cancelled",
+    "createdAt": "2026-12-21T03:25:55Z",
+    "url": "https://github.com/honuware/server_components/actions/runs/50721109742",
+    "jobs": [
+      {
+        "databaseId": 156513510371,
+        "name": "Linux build + component tests",
+        "status": "completed",
+        "conclusion": "cancelled"
+      }
+    ]
+  },
+  {
+    "databaseId": 50722637793,
+    "workflowName": "CI",
+    "headBranch": "master",
+    "headSha": "6caccfd4d77dd7ec5b929620093c2dbecd831a2b",
+    "event": "push",
+    "status": "completed",
+    "conclusion": "success",
+    "createdAt": "2026-12-21T03:39:11Z",
+    "url": "https://github.com/honuware/server_components/actions/runs/50722637793",
+    "jobs": [
+      {
+        "databaseId": 156518316825,
+        "name": "Linux build + component tests",
+        "status": "completed",
+        "conclusion": "success"
+      }
+    ]
+  },
+  {
+    "databaseId": 52140425736,
+    "workflowName": "CI",
+    "headBranch": "master",
+    "headSha": "e43ca464a7f6e55a83d47d0a4085451ce61f270d",
+    "event": "schedule",
+    "status": "completed",
+    "conclusion": "success",
+    "createdAt": "2026-12-27T16:50:30Z",
+    "url": "https://github.com/honuware/server_components/actions/runs/52140425736",
+    "jobs": [
+      {
+        "databaseId": 161227850171,
+        "name": "Linux build + component tests",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "databaseId": 161227852421,
+        "name": "Push to master (full run is nightly)",
+        "status": "completed",
+        "conclusion": "skipped"
+      }
+    ]
+  }
+]

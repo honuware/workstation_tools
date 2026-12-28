@@ -271,6 +271,9 @@ wst reviewSite                                             # collect and send no
 node --experimental-strip-types core\scripts\review-local.ts   # the site here, with made-up items
 ```
 
+**A repo that moves to another address** (`core\src\move-repo.ts`): `wst moveRepo` changes the repo note and its copy
+in `vault\template` at once. The steps around it are in `workflow\Workflow.md` § Moving a repo to another address.
+
 Exit codes: 0 done, 1 refused (the reason on stderr), 2 not a command, 3 the night cap held a
 finding. `wst.cmd` is the shim for PowerShell and cmd, `wst` for Git Bash.
 
