@@ -176,6 +176,12 @@ describe("the judge's tool-calls.txt", () => {
     expect(walkthrough).toMatch(/^ +1\. \*\*In the background, with `timeout` 7200000\*\*[^\n]*walkthrough\.mjs/m);
   });
 
+  it("has the blank database and the rehearsal started in the background too, one at a time (two of A14's shared a database on 12/29)", () => {
+    const walkthrough = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', 'walkthrough.md'), 'utf8');
+    expect(walkthrough).toMatch(/^2\. \*\*A blank database\*\*[^\n]*in the background with `timeout` 7200000[^\n]*never start a second/m);
+    expect(walkthrough).toMatch(/^6\. \*\*Rehearse it first,\*\* in the background with `timeout` 7200000/m);
+  });
+
   it('adds the files the session wrote in its run folder, not the kernel\'s', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-run-'));
     for (const f of ['breakit.md', 'surface.md', 'prompt.md', 'start-note.md', 'finding.md', 'wst.jsonl']) fs.writeFileSync(path.join(dir, f), 'x');
