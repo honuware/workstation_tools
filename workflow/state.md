@@ -77,7 +77,7 @@ The kernel checks every write against this file's tables: a property not listed,
 | title line, **Plan:**, **Touches:** | createTask | `templates\Work item.md` |
 | the stack notice (between `stack:start` and `stack:end`) | the restack and build stages | `templates\sections\stack-notice.md` |
 | `## Options` | the build stage (via `requestOptions`'s text), then the choose stage | `templates\sections\options.md` |
-| `## Decision needed` | any stage, before `escalateToHuman` | `templates\sections\decision-needed.md` |
+| `## Decision needed` | any stage adds to it, with its default, whether it then closes or calls `escalateToHuman --decision`; none changes or removes a line that was there when it started | `templates\sections\decision-needed.md` |
 | `## What I did and why` | walkthrough (tweaks adds) | `templates\sections\what-i-did-and-why.md` |
 | `## Anything you'd like different?` | **Mason** writes the lines, here or on the review website (the kernel copies those in, `A3: ` first when it's about a step); the tweaks stage ticks them and writes under each | `templates\sections\tweaks.md` |
 | `## Walkthrough` | walkthrough, tweaks, breakit-fix, design-fix (each fix stage when it shows a visible change again) | `templates\sections\walkthrough.md` |
