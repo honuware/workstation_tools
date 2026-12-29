@@ -318,6 +318,17 @@ export function runFilesWritten(run: string): string[] {
 /** The workflow's own reference files a criterion or its rule judges by (`Personas.md` § What counts as a finding). */
 const REFERENCE_FILES = ['Personas.md', 'Design rules.md', 'Proposed rules.md'];
 
+/** The commit this run of the stage started at (its start.json), or '' when there's none or a rebase left it behind. */
+function stageStartHead(ctx: StageContext): string {
+  if (!ctx.run || !ctx.folder || !fs.existsSync(ctx.folder)) return '';
+  try {
+    const head = String(JSON.parse(readText(path.join(ctx.run, 'start.json'))).head ?? '');
+    return head && git(ctx.folder, 'merge-base', '--is-ancestor', head, 'HEAD').code === 0 ? head : '';
+  } catch {
+    return '';
+  }
+}
+
 function evidence(ctx: StageContext, calls: ToolCall[], judgedBy = ''): string[] {
   const dir = path.join(ctx.run || fs.mkdtempSync(path.join(os.tmpdir(), 'wst-judge-')), 'evidence');
   fs.mkdirSync(dir, { recursive: true });
@@ -327,6 +338,12 @@ function evidence(ctx: StageContext, calls: ToolCall[], judgedBy = ''): string[]
     files.push(path.join(dir, name));
   };
   if (ctx.values.base_commit && fs.existsSync(ctx.folder)) write('diff.patch', git(ctx.folder, 'diff', `${ctx.values.base_commit}..HEAD`).stdout);
+  // What this stage itself changed, for a criterion that asks about that: with only the whole branch's diff, a judge refused
+  // A12's tweaks as it couldn't tell them from the work before them (12/29).
+  if (/\bsince the (stage|review) started\b/i.test(judgedBy)) {
+    const started = stageStartHead(ctx);
+    if (started) write('stage.patch', git(ctx.folder, 'diff', `${started}..HEAD`).stdout);
+  }
   if (ctx.item) write('note.md', readText(ctx.item.path));
   const doc = ctx.values.doc;
   if (doc && fs.existsSync(doc) && ctx.values.phase) {

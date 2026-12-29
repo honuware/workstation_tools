@@ -171,6 +171,11 @@ describe("the judge's tool-calls.txt", () => {
     expect(walkthrough).toMatch(/one entry for each code commit you made in step 7[^\n]*a change to the doc's steps or to `walkthrough\.mjs` is not one/);
   });
 
+  it("has the full walkthrough run started in the background, with the long timeout (A12's was stopped part-way on 12/29)", () => {
+    const walkthrough = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', 'walkthrough.md'), 'utf8');
+    expect(walkthrough).toMatch(/^ +1\. \*\*In the background, with `timeout` 7200000\*\*[^\n]*walkthrough\.mjs/m);
+  });
+
   it('adds the files the session wrote in its run folder, not the kernel\'s', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-run-'));
     for (const f of ['breakit.md', 'surface.md', 'prompt.md', 'start-note.md', 'finding.md', 'wst.jsonl']) fs.writeFileSync(path.join(dir, f), 'x');

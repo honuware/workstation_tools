@@ -34,7 +34,7 @@ function runFolder(n: number, verdicts: Record<string, unknown>[], start: Record
   return dir;
 }
 /** Asks a judge that answers `says`; what it was asked, and its verdict. */
-function ask(run: string, base: string, says = 'VERDICT: pass'): { asked: string; verdict: Verdict } {
+function ask(run: string, base: string, says = 'VERDICT: pass', criterion = c): { asked: string; verdict: Verdict } {
   const seen = path.join(root, 'stdin.txt');
   const fake = path.join(root, 'fake-claude.mjs');
   fs.writeFileSync(fake, `import fs from 'node:fs';\nfs.writeFileSync(${JSON.stringify(seen)}, fs.readFileSync(0, 'utf8'));\nprocess.stdout.write(${JSON.stringify(`${says}\n`)});\n`);
@@ -44,7 +44,7 @@ function ask(run: string, base: string, says = 'VERDICT: pass'): { asked: string
   const note = path.join(root, 'Toy 1.md');
   fs.writeFileSync(note, '# Toy 1\n');
   const ctx: StageContext = { item: { name: 'Toy 1', path: note, props: {} } as unknown as Item, stage: 'build', closer: 'requestReview', promptFile: prompt, run, folder: repo, values: { base_commit: base }, conditions: new Set() };
-  const verdict = runJudge(c, ctx, []);
+  const verdict = runJudge(criterion, ctx, []);
   return { asked: fs.readFileSync(seen, 'utf8'), verdict };
 }
 
@@ -93,6 +93,35 @@ describe('a judge that ends without a verdict', () => {
   });
   it('is never asked again after a real verdict', () => {
     expect(askInTurn('VERDICT: fail: no test', 'VERDICT: pass')).toMatchObject({ times: 1, verdict: { ok: false, why: 'no test' } });
+  });
+});
+
+describe('a criterion about the diff since the stage started', () => {
+  const c5 = parseDoneWhen('## Done when\n- C5 *(judge)* The diff since the stage started does what the ticked lines ask, and nothing they don\'t.')[0];
+
+  it("gives the judge the stage's own diff beside the whole one (A12's tweaks, 12/29)", () => {
+    const base = commit('base.txt');
+    const head = commit('before.txt');
+    const run = runFolder(1, [], { head });
+    commit('tweak.txt');
+    expect(ask(run, base, undefined, c5).asked).toContain('stage.patch`');
+    const own = fs.readFileSync(path.join(run, 'evidence', 'stage.patch'), 'utf8');
+    expect(own).toContain('tweak.txt');
+    expect(own).not.toContain('before.txt');
+    expect(fs.readFileSync(path.join(run, 'evidence', 'diff.patch'), 'utf8')).toContain('before.txt');
+  });
+
+  it("gives none to another criterion, or when a rebase left the stage's start behind", () => {
+    const base = commit('base.txt');
+    const head = commit('before.txt');
+    const other = runFolder(1, [], { head });
+    ask(other, base);
+    expect(fs.existsSync(path.join(other, 'evidence', 'stage.patch'))).toBe(false);
+    git('reset', '-q', '--hard', base);
+    commit('other.txt');
+    const rebased = runFolder(2, [], { head });
+    ask(rebased, base, undefined, c5);
+    expect(fs.existsSync(path.join(rebased, 'evidence', 'stage.patch'))).toBe(false);
   });
 });
 
