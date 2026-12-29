@@ -225,7 +225,8 @@ export function loadState(dir = workflowDir()): StateRules {
     const owner = r.cells.Owner;
     return {
       section,
-      stages: stageNames.filter((s) => new RegExp(`(?<![\\w-])${s}(?![\\w-])`).test(owner)),
+      // `any stage` is every one of them (Decision needed): read as no stage's name, it refused 18 closes from 12/20 to 12/29.
+      stages: /^any stage\b/.test(owner) ? stageNames : stageNames.filter((s) => new RegExp(`(?<![\\w-])${s}(?![\\w-])`).test(owner)),
       kernel: /\bkernel\b/.test(owner),
       mason: /\bMason\b/.test(owner),
       line: r.line,

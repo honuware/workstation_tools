@@ -645,6 +645,21 @@ describe('a closer', () => {
     expect(message).toMatch(/Ownership: `## Review findings` changed, and it isn't the build stage's/);
   });
 
+  it('lets any stage add a question under Decision needed and close, but not change what was there', () => {
+    task('Beta 1');
+    const { folder, run } = startBuild('Beta 1');
+    w.gate('Beta 1', w.commit(folder, 'greeting.txt', 'hi\n', 'Say hi'), 'app-win', true);
+    const file = item('Beta 1').path;
+    const before = fs.readFileSync(file, 'utf8');
+    const start = path.join(run, 'start-note.md');
+    fs.writeFileSync(start, setSection(fs.readFileSync(start, 'utf8'), 'Decision needed', ['Red or blue? My default: red.', '', 'Mason- blue']));
+    fs.writeFileSync(file, setSection(before, 'Decision needed', ['Red or blue? My default: red.']));
+    expect(() => close('requestReview', args())).toThrow(/Ownership: `## Decision needed` lost or changed a line that was there when the stage started \("Mason- blue"\)/);
+    fs.writeFileSync(file, setSection(fs.readFileSync(file, 'utf8'), 'Decision needed', ['Red or blue? My default: red.', '', 'Mason- blue', '- → **Decided: blue**', '', 'Big or small? My default: big.']));
+    close('requestReview', args());
+    expect(prop(item('Beta 1'), 'stage')).toBe('review');
+  });
+
   it("doesn't blame a running stage for what the dispatcher's session had the kernel write (the pilot's 12.4a, 12/15)", () => {
     task('Beta 1');
     const { folder, run } = startBuild('Beta 1');

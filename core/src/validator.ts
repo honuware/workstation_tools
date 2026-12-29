@@ -670,6 +670,11 @@ function noteProblems(item: Item, run: string, stage: string, doc: string, phase
     if (!rule) problems.push(`the note gained or changed \`## ${section}\`, which state.md doesn't list.`);
     else if (!rule.stages.includes(ctx.stage) && !rule.mason) {
       problems.push(`\`${section.startsWith('(') ? section : `## ${section}`}\` changed, and it isn't the ${ctx.stage} stage's (state.md line ${rule.line}: ${rule.stages.join(', ') || 'not a stage'}'s).`);
+    } else if (section === 'Decision needed') {
+      // Any stage adds to it, and none takes away: an earlier stage's question, and Mason's answer, stay as written.
+      const kept = new Set((partsNow.get(section) ?? '').split('\n').map((l) => l.trim()));
+      const gone = (partsBefore.get(section) ?? '').split('\n').map((l) => l.trim()).find((l) => l && !kept.has(l));
+      if (gone) problems.push(`\`## Decision needed\` lost or changed a line that was there when the stage started ("${gone.slice(0, 120)}"): a stage only adds to it.`);
     }
   }
 
