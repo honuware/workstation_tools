@@ -19,6 +19,14 @@ export function parseProcesses(json: string): Proc[] {
   return (Array.isArray(list) ? list : [list]).map((p) => ({ pid: p.ProcessId, name: p.Name ?? '', path: p.ExecutablePath ?? '', commandLine: p.CommandLine ?? '' }));
 }
 
+/**
+ * The PowerShell that lists the processes, in ASCII only. Its console's code page turns a curly quote of a command line
+ * into a plain one, which ends the JSON's text early: on 12/28 that stopped the gates of four sessions. So each
+ * character outside ASCII is written as JSON's own `\uXXXX`.
+ */
+export const PROCESS_LIST = "$j = Get-CimInstance Win32_Process -Property ProcessId,Name,ExecutablePath,CommandLine | Select-Object ProcessId,Name,ExecutablePath,CommandLine | ConvertTo-Json -Compress; "
+  + "[regex]::Replace($j, '[^\\x00-\\x7f]', { param($m) '\\u{0:x4}' -f [int][char]$m.Value })";
+
 /** Whether a Linux process runs in a Docker container, by its `/proc/<pid>/cgroup`. */
 export const inContainer = (cgroup: string): boolean => /\/docker[-/][0-9a-f]{12,}/.test(cgroup);
 
@@ -37,9 +45,8 @@ function cgroupOf(pid: number): string {
  */
 export function processes(cgroup: (pid: number) => string = cgroupOf): Proc[] {
   if (process.platform === 'win32') {
-    const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-      'Get-CimInstance Win32_Process -Property ProcessId,Name,ExecutablePath,CommandLine | Select-Object ProcessId,Name,ExecutablePath,CommandLine | ConvertTo-Json -Compress'],
-    { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+    const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', PROCESS_LIST],
+      { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
     if (r.status !== 0 || !r.stdout.trim()) return [];
     return parseProcesses(r.stdout);
   }

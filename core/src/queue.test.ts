@@ -15,7 +15,7 @@ import { getFinding, getRepo, prop } from './items.ts';
 import { recordFinding } from './tasks.ts';
 import { parseArgs } from './kernel.ts';
 import { effectivePriority, enterQueue, exitQueue, gatesForFilter, isDockerJob, isTwin, jobMinutes, mayJoin, normalizeGateArgs, queueOrder, refuseOtherWindowsGates, removeLeftContainer, replaysGive, runningJobs } from './queue.ts';
-import { busyReasons, ciJobs, dockerContainers, heavyWork, inContainer, namedContainers, parseProcesses, processes, quietRules, runnerHasJob, spareGB, usedGB } from './machine.ts';
+import { busyReasons, ciJobs, dockerContainers, heavyWork, inContainer, namedContainers, PROCESS_LIST, parseProcesses, processes, quietRules, runnerHasJob, spareGB, usedGB } from './machine.ts';
 import { ownerAlive, selfStarted, setProperties, withLock } from './vault.ts';
 import type { Ticket } from './queue.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
@@ -570,6 +570,23 @@ exit 1
     expect(() => JSON.parse(line('\u001a'))).toThrow(/control character/);
     expect(parseProcesses(line('\u001a'))).toEqual([{ pid: 7, name: 'node.exe', path: '', commandLine: 'node a   b' }]);
   });
+
+  it('lists the processes in ASCII, so a curly quote in a command line stays inside its JSON text (12/28)', () => {
+    // What the console's code page made of it, and what the list writes instead.
+    expect(() => parseProcesses('[{"ProcessId":7,"Name":"node.exe","ExecutablePath":null,"CommandLine":"node "a" b"}]')).toThrow(/JSON/);
+    expect(parseProcesses(String.raw`[{"ProcessId":7,"Name":"node.exe","ExecutablePath":null,"CommandLine":"node \u201ca\u201d b"}]`)[0].commandLine).toBe('node “a” b');
+    expect(PROCESS_LIST).toMatch(/ConvertTo-Json -Compress; \[regex\]::Replace\(\$j, '\[\^\\x00-\\x7f\]', \{ param\(\$m\) '\\u\{0:x4\}' -f \[int\]\[char\]\$m\.Value \}\)$/);
+  });
+
+  it.runIf(process.platform === 'win32')('reads a running process with curly quotes and other symbols in its command line (12/28)', async () => {
+    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)', 'say “hello” → é'], { windowsHide: true, stdio: 'ignore' });
+    try {
+      await new Promise((resolve) => { child.once('spawn', resolve); });
+      expect(processes().find((p) => p.pid === child.pid)?.commandLine).toContain('say “hello” → é');
+    } finally {
+      child.kill();
+    }
+  }, 60_000);
 
   it('counts the memory Docker holds and does not use for a job in Docker, never for a Windows one (12/27)', () => {
     expect(spareGB(14.3 * 1024 ** 3, 0.7)).toBe(11.6);
