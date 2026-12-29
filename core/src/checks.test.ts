@@ -312,6 +312,37 @@ describe('wst check, after a break-it fix', () => {
     expect(missed.lines.join(' ')).toContain('Expect "**Pay** is on." isn\'t in run-1');
   });
 
+  it("expects --rehearsal: the rehearsal is compared with the plan before a full run, and never stands in for one (12/29: a lost full stop cost A14 a 40-minute run)", async () => {
+    const w = makeWorld();
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'walkthrough' });
+    fs.writeFileSync(w.doc, fs.readFileSync(w.doc, 'utf8').replace('Change the greeting.', 'Change the greeting.\n- Expect: The page opens.\n- Expect: **Pay** is on.\n- Expect: It says "Paid".\n'));
+    const dir = path.join(w.vault, 'media', 'Beta 1', 'rehearsal');
+    const rehearse = (texts: string[], rehearsal = true): void => {
+      fs.mkdirSync(dir, { recursive: true });
+      const expects = texts.map((text) => ({ text, ok: true }));
+      fs.writeFileSync(path.join(dir, 'walkthrough.json'), JSON.stringify({ started: new Date().toISOString(), rehearsal, steps: [{ id: 'A1', text: 'Open it', expects }] }));
+    };
+    const check = (...more: string[]): ReturnType<typeof runCheck> => runCheck('expects', parseArgs(['--item', 'Beta 1', ...more]));
+
+    expect((await check('--rehearsal')).lines.join(' ')).toContain('No finished rehearsal.');
+    // Every Expect that differs is named at once, and one between them that is right isn't.
+    rehearse(['The page opens', '**Pay** is on.', 'It says "Paid"']);
+    const differs = await check('--rehearsal');
+    expect(differs.ok).toBe(false);
+    expect(differs.lines.join(' ')).toContain('"The page opens."; "It says "Paid"."');
+    expect(differs.lines.join(' ')).not.toContain('**Pay**');
+
+    rehearse(['The page opens.', '**Pay** is on.', 'It says "Paid".']);
+    expect((await check('--rehearsal')).ok).toBe(true);
+    // Closing asks without the flag: a rehearsal, however right, is no run.
+    const closing = await check();
+    expect(closing.ok).toBe(false);
+    expect(closing.lines.join(' ')).toContain('No finished walkthrough run.');
+    // What a full run left in that folder is no rehearsal.
+    rehearse(['The page opens.', '**Pay** is on.', 'It says "Paid".'], false);
+    expect((await check('--rehearsal')).ok).toBe(false);
+  });
+
   it.each([
     ['- **Expect:**', null],
     ['- *Expect:*  ', null],

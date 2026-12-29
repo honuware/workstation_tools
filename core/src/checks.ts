@@ -169,6 +169,14 @@ export function latestRun(item: string, vault = workVault(), previous = false): 
   return { number: n, folder, embed: `media/${item}/run-${n}`, data: JSON.parse(readText(path.join(folder, 'walkthrough.json'))) };
 }
 
+/** The item's rehearsal (`media/<item>/rehearsal`), or null when none has finished there. It's never the item's run. */
+function latestRehearsal(item: string, vault = workVault()): WalkthroughJson | null {
+  const file = path.join(vault, 'media', item, 'rehearsal', 'walkthrough.json');
+  if (!fs.existsSync(file)) return null;
+  const data = JSON.parse(readText(file));
+  return data.rehearsal === true ? data : null;
+}
+
 /** The text of the plan doc's phase now, or null when the doc has no such phase (or no phase is named). */
 function phaseText(doc: string, phase: string | undefined): string | null {
   if (!phase) return null;
@@ -642,9 +650,27 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
       const lines = readText(doc).split(/\r?\n/);
       const s = phaseSection(lines, phase);
       const wanted = lines.slice(s.start, s.end).map(expectText).filter((x): x is string => !!x);
+      const texts = (data: WalkthroughJson): string[] => (data.steps ?? []).flatMap((st) => (st.expects ?? []).map((e) => e.text));
+      if (args.rehearsal) {
+        // Before the full run: a word copied wrong from the plan is then a minute's rehearsal, not another full run (A14, 12/29).
+        // Closing asks without the flag, so a rehearsal never stands in for the run. Every one is named, to be put right at once.
+        const rehearsal = latestRehearsal(c.item.name);
+        if (!rehearsal) return unmet('No finished rehearsal.');
+        const said = texts(rehearsal);
+        const missing: string[] = [];
+        let from = 0;
+        for (const w of wanted) {
+          const i = said.indexOf(w, from);
+          if (i < 0) missing.push(w);
+          else from = i + 1;
+        }
+        return missing.length
+          ? unmet(`Not in the rehearsal word for word (after the ones before it): ${missing.map((w) => `"${w}"`).join('; ')}.`)
+          : met(`${wanted.length} Expects of the phase are in the rehearsal, in order.`);
+      }
       const run = latestRun(c.item.name);
       if (!run) return unmet('No finished walkthrough run.');
-      const have = (run.data.steps ?? []).flatMap((st) => (st.expects ?? []).map((e) => e.text));
+      const have = texts(run.data);
       let at = 0;
       for (const w of wanted) {
         const i = have.indexOf(w, at);
