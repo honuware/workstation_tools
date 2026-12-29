@@ -3,11 +3,11 @@ fileClass: Repo
 project: "[[Knotty Yoga]]"
 short_name: ky
 folder: C:\Users\mason\source\repos\knottyyoga
-remote: https://gitlab.com/knotty-yoga/knottyyoga.git
-host: GitLab
+remote: https://github.com/honuware/knottyyoga.git
+host: GitHub
 main_branch: master
 git_access: commit
-ci: GitLab CI on the self-hosted runner (tag knottyyoga-local)
+ci: "GitHub Actions: checks on GitHub's machines, the nightly and releases on this PC (runner github-runner)"
 gates: ky-item
 slots: 2
 server_port: 18080
@@ -446,5 +446,5 @@ Lighthouse's budget for the public pages (`night-public-pages`): the lowest allo
 
 | Rule | knottyyoga |
 |---|---|
-| **What Claude may do in git** | In a slot's worktree: commit on `claude/...` branches as each step lands, rebase them onto `master` and rerun the gates; merge into `master` only after you tick `signed_off`, with the gates rerun on the merged tree; delete a merged `claude/...` branch. **Push `master` after sign-off** (OQ-27): done by the kernel's `submitMerge` only, never by a session, never forced. No tags (a tag starts packaging and the deploy buttons) and no other branch pushed. In this repo's own folder Claude only reads git; you commit and push. |
-| **What a push to `master` starts** | CI only, on the self-hosted GitLab runner on this workstation (`.gitlab-ci.yml` lines 33–37, `tags: [knottyyoga-local]`). Branch pipelines run `build:server`, `test:backend` (runs `server/docker/build_and_test.sh` against a Postgres sidecar, floor 4800), `test:deploy-scripts`, `test:frontend`, `lint:frontend` and `build:frontend` (`.skip-on-tags`, lines 129–133). `image:builder` runs by itself only when `server/docker/Dockerfile` changed (lines 170–172), and then rebuilds `knottyyoga_build:latest` in this machine's Docker, the image `ky-linux` uses; otherwise it waits as a manual job (lines 175–176). **Nothing packages, publishes or deploys:** `verify:green-commit`, `package:server`, `package:ui` and `release:gitlab` are tag-only (`.tag-only`, lines 121–123), and `deploy-manual:ec2` and `deploy-manual:ui` need a tag and a press of Play (lines 581–584 and 689–692). Worth knowing for the queue: the push compiles on this workstation, two jobs at `JOBS: "12"` each (lines 63–68), outside the build queue. |
+| **What Claude may do in git** | In a slot's worktree: commit on `claude/...` branches as each step lands, rebase them onto `master` and rerun the gates; merge into `master` only after you tick `signed_off`, with the gates rerun on the merged tree; delete a merged `claude/...` branch. **Push `master` after sign-off** (OQ-27): done by the kernel's `submitMerge` only, never by a session, never forced. No tags (a `v*` tag starts the Release run, which packages; deploying is a run by hand on that tag) and no other branch pushed. In this repo's own folder Claude only reads git; you commit and push. |
+| **What a push to `master` starts** | GitHub Actions, one run named **Checks** (`.github/workflows/checks.yml`): the deploy and backup scripts' own tests and a check of the workflow files, on GitHub's machines, usually done within two minutes. It doesn't build or run the full tests: the merge's Linux gates did that on the same commit. When `server/docker/Dockerfile` changed, it also rebuilds `knottyyoga_build:latest`, the image `ky-linux` uses, on this workstation (runner container `github-runner`, label `knottyyoga-local`). Nightly (`nightly.yml`, 11 PM Pacific or by hand) runs the full build and tests on this workstation; no push starts it. **Nothing packages, publishes or deploys:** `release.yml` runs only on a `v*` tag, and `deploy.yml` only by hand on such a tag. |
