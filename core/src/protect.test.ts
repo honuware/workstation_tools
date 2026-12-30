@@ -369,6 +369,16 @@ describe('wst checkSetup and wst useRules', () => {
     expect(() => use('general')).toThrow(/Nothing was switched/);
   });
 
+  it.each(['guard.md', 'state.md'])("isn't finished with no rules\\%s in this version of workstation_tools", (file) => {
+    const dir = path.join(w.root, 'workflow');
+    fs.cpSync(workflowDir(), dir, { recursive: true });
+    process.env.WST_WORKFLOW_DIR = dir;
+    expect(setupProblems()).toEqual([]);
+    fs.rmSync(path.join(dir, 'rules', file));
+    expect(setupProblems()).toEqual([`${path.join(dir, 'rules', file)} is missing.`]);
+    expect(() => use('general')).toThrow(/Nothing was switched/);
+  });
+
   it('switches by one setting, keeps the file as it was, and goes back', async () => {
     const was = JSON.parse(fs.readFileSync(config(), 'utf8'));
     expect(use('general', '--dry-run').join()).toMatch(/would set `rules` to general/);

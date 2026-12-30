@@ -10,7 +10,7 @@ import { resetTime, stopFailureHook } from './hooks.ts';
 import { parseArgs } from './kernel.ts';
 import { getItem, readStatus } from './items.ts';
 import { recordFinding } from './tasks.ts';
-import { makeWorld, writeItemNote } from './testing/world.ts';
+import { makeWorld, writeItemNote, writeOwner } from './testing/world.ts';
 import { setSection, withLock } from './vault.ts';
 
 type Finding = StepChecks['live'][number];
@@ -46,6 +46,20 @@ describe("the walkthrough's step checks", () => {
     const r = run([{ id: 'A1', checks: checks([]) }]);
     r.data.steps![0].checks!.line = 'Checks: all fine, honestly';
     expect(stepProblems(r, '')[0]).toMatch(/isn't the kit's own/);
+  });
+});
+
+describe('wst check opportunities', () => {
+  it.each([['Mason', 'Robin'], ['Robin', 'Mason']])("wants an entry for each line of the owner's own, by the name in owner.config: %s's and not %s's", async (name, other) => {
+    const w = makeWorld();
+    writeOwner(w.state, { work_vault: w.vault, repos: w.root, worktrees: w.wt }, { name });
+    const file = writeItemNote(w, 'Beta 1', { status: 'active', stage: 'tweaks', stage_state: 'running' }, 'Active');
+    fs.writeFileSync(file, setSection(fs.readFileSync(file, 'utf8'), 'What I did and why', ['- A choice.', `  - ${name}- not at checkout`, `  - ${other}- somebody else's line`]));
+    const run = () => runCheck('opportunities', parseArgs(['--item', 'Beta 1']));
+    const missing = await run();
+    expect(missing.lines).toEqual([`No entry quotes "${name}- not at checkout".`]);
+    fs.writeFileSync(file, setSection(fs.readFileSync(file, 'utf8'), 'Opportunities for improvement', [`- "${name}- not at checkout"`]));
+    expect((await run()).lines.join()).toMatch(/1 lines quoted/);
   });
 });
 

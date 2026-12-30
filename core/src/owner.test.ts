@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadOwner, ownerFile, ownerName, ownersLine, parseOwner, refusedProfiles, waitsForOwner, reposFolder, settingsReport, stateFolder, testDatabase, worktreesFolder, workVaultFolder } from './owner.ts';
+import { assertCloudProfile } from './hosts.ts';
 import { makeWorld } from './testing/world.ts';
 import { useOwner } from './testing/guard-cases.ts';
 import { main } from './wst.ts';
@@ -53,6 +54,7 @@ describe('owner.config', () => {
     expect(problem({ ...example(), machine: { cpus_per_build: '4' } })).toMatch(/`machine\.cpus_per_build` must be a whole number, 1 or more/);
     expect(problem({ ...example(), machine: { cpus_per_build: 0 } })).toMatch(/1 or more/);
     expect(problem({ ...example(), name: ' ' })).toMatch(/`name` must be a text that isn't empty/);
+    for (const rules of ['General', 'mine', '', true]) expect(problem({ ...example(), rules })).toMatch(/`rules` must be `general` or `original`/);
     expect(problem({ ...example(), packs: 'honuware' })).toMatch(/`packs` must be a list of names/);
     expect(problem({ ...example(), slot_env: { A: 1 } })).toMatch(/`slot_env` must be names, each with a text value/);
     expect(problem({ ...example(), test_database: { network: 'n' } })).toMatch(/`test_database\.container` is missing.*`test_database\.host` is missing.*`test_database\.image` is missing/);
@@ -159,6 +161,12 @@ describe('a kernel with a setting missing or wrong', () => {
     try {
       useOwner('example');
       expect(refusedProfiles()).toEqual(['corner-shop-live', 'default']);
+      // Every AWS call for a host goes through this, whichever profile it was given.
+      for (const p of ['corner-shop-live', 'Corner-Shop-Live', 'default', 'another']) expect(() => assertCloudProfile(p), p).toThrow(/never corner-shop-live or default/);
+      expect(() => assertCloudProfile('wst-cloud')).not.toThrow();
+      // And wst config shows the owner their lists.
+      expect(settingsReport().find((s) => s.key === 'never_touch.databases')).toMatchObject({ value: 'corner_shop', from: ownerFile() });
+      expect(settingsReport().find((s) => s.key === 'rules')).toMatchObject({ value: 'general' });
       useOwner('example', { rules: 'original', never_touch: undefined });
       expect(refusedProfiles()).toEqual(['default']);
     } finally {

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addFileBoxes, fileIssues, knownIssues, noticedBullets, outsideLines, tickedComments, titleFrom } from './filed.ts';
 import { getItem, list, listItems, openTweaks, prop } from './items.ts';
-import { makeWorld, writeItemNote, writeLibraryNote } from './testing/world.ts';
+import { makeWorld, writeItemNote, writeLibraryNote, writeOwner } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 import { ownershipProblems } from './validator.ts';
 import { fileWorkItemLine, readNote, setProperties, setSection, withLock } from './vault.ts';
@@ -94,6 +94,13 @@ describe("a comment Mason ticked under Anything you'd like different", () => {
     expect(plan.props).toMatchObject({ ready: false, filed_from: '[[Beta 1]]' });
     expect(plan.text).toContain(ASK);
     expect(withLock(() => fileIssues())).toEqual([]);
+  });
+
+  it.each(['Mason', 'Robin'])('is filed in the words of the owner owner.config names: %s', (name) => {
+    writeOwner(w.state, { work_vault: w.vault, repos: w.root, worktrees: w.wt }, { name });
+    commented({ signed_off: true }, [`- [x] ${ASK}`], 0);
+    withLock(() => fileIssues());
+    expect(readNote(filed(titleFrom(ASK))).text).toContain(`${name} asked, under "Anything you'd like different?": "${ASK}"`);
   });
 
   it('is not filed twice when a note already quotes it, nor from an item that has ended', () => {
