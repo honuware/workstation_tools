@@ -11,6 +11,7 @@ import type { GuardContext } from './guard.ts';
 import { guardHook } from './hooks.ts';
 import { workflowDir } from './paths.ts';
 import { contextOf, GUARD_CASES, PAGES, PORTS, useOwner } from './testing/guard-cases.ts';
+import { closeClaim, openClaim } from './claims.ts';
 import { makeWorld } from './testing/world.ts';
 
 const rules = loadGuardRules();
@@ -124,6 +125,21 @@ describe('the hook', () => {
     expect(refused.stderr).toMatch(/G1/);
     const records = fs.readFileSync(path.join(w.state, 'hooks.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     expect(records.map((r) => [r.allow, r.rule])).toEqual([[true, ''], [false, 'G1']]);
+  });
+
+  it('refuses everything to a session whose claim is over: another worker may have its branch by now', () => {
+    const w = makeWorld();
+    const claim = openClaim({ worker: 'this-pc', item: 'Beta 1', stage: 'build', run: 'x', slot: 'a' }, 15);
+    const input = JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git status' }, cwd: w.root });
+    process.env.WST_CLAIM = String(claim.number);
+    try {
+      expect(guardHook(input).code).toBe(0);
+      closeClaim(claim, 'taken-back', "this-pc wasn't heard from");
+      expect(guardHook(input)).toMatchObject({ code: 2, stderr: expect.stringMatching(/^Claim 1 .* is over: this-pc wasn't heard from\..* Stop here\.$/) });
+      expect(JSON.parse(fs.readFileSync(path.join(w.state, 'hooks.jsonl'), 'utf8').trim().split('\n').at(-1)!)).toMatchObject({ allow: false, rule: 'claim' });
+    } finally {
+      delete process.env.WST_CLAIM;
+    }
   });
 
   it("refuses when it can't read its input", () => {

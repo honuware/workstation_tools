@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { budget, loadWorkflow } from './definitions.ts';
 import { mayStart, shareFor } from './credit.ts';
-import { filteredRows, type GateRow, gatesPassedOn, groupGates, latestPerGate, readGateRows, sameCode, sameCommit } from './gates.ts';
+import { filteredRows, type GateRow, gatesPassedOn, groupGates, latestPerGate, provenRows, readGateRows, sameCode, sameCommit } from './gates.ts';
 import { git, gitOut, isAncestor, revParse } from './git.ts';
 import { itemHistory } from './history.ts';
 import {
@@ -19,6 +19,10 @@ import {
 } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { knownIssues } from './filed.ts';
+import { byCalls, NotThisWorker, replaceClaims } from './calls.ts';
+import type { WorkerInfo } from './calls.ts';
+import { openClaims } from './claims.ts';
+import { startByCalls } from './worker.ts';
 import { batchItemsText, leadOf, leadsBatch, unpushedMerges, pickBatch, releaseCompanion } from './merge-batch.ts';
 import { decideFinding } from './tasks.ts';
 import { strayBranches } from './carry.ts';
@@ -245,8 +249,10 @@ function localSlotsFor(item: Item, repo: Repo, items: Item[], stage: string, hos
  * free cloud slot of the repo's (a host's `slots`), which takes it only when cloudSlotRefusal allows (a host with
  * `use: first` is tried before this machine's). Why each cloud slot was passed over goes in the refusal.
  */
-function chooseSlot(item: Item, repo: Repo, requested: string, items: Item[], stage: string, library = ''): string {
-  if (stage === 'merge' && !requested && !holdersOf(`slot:${mergeSlot(repo)}`, item.name, items).length && !replayingIn(slotPlace(repo, mergeSlot(repo)).folder)) return mergeSlot(repo);
+function chooseSlot(item: Item, repo: Repo, requested: string, items: Item[], stage: string, library = '', worker?: WorkerInfo): string {
+  // A worker's own slots only, when it's a worker that asks (calls.ts): what's in the others is another's.
+  const theirs = (letter: string): boolean => !worker || !!worker.slots[repo.name]?.includes(letter);
+  if (stage === 'merge' && !requested && theirs(mergeSlot(repo)) && !holdersOf(`slot:${mergeSlot(repo)}`, item.name, items).length && !replayingIn(slotPlace(repo, mergeSlot(repo)).folder)) return mergeSlot(repo);
   const letters = 'abcdefghij'.slice(0, Math.max(repo.slots, 1)).split('');
   const hosts = loadHosts();
   const cloud = hosts.flatMap((h) => (h.slots.get(repo.name) ?? []).map((l) => ({ letter: l, host: h })));
@@ -259,6 +265,10 @@ function chooseSlot(item: Item, repo: Repo, requested: string, items: Item[], st
   const passed: string[] = [];
   for (const slot of candidates) {
     if (!all.includes(slot)) throw new Refusal(`${repo.name} has slots ${all.join(', ')}, not ${slot}.`);
+    if (!theirs(slot)) {
+      passed.push(`${slot} isn't one of ${worker!.name}'s`);
+      continue;
+    }
     const taken = holdersOf(`slot:${slot}`, item.name, items);
     if (taken.length) {
       if (requested) throw new Refusal(`Slot ${slot} is taken by ${taken[0].name}.`);
@@ -287,7 +297,9 @@ function chooseSlot(item: Item, repo: Repo, requested: string, items: Item[], st
   }
   const busy = letters.filter((l) => holdersOf(`slot:${l}`, item.name, items).length).map((l) => `${l} is ${holdersOf(`slot:${l}`, item.name, items)[0]?.name}'s`);
   const clouds = later.concat(first).filter((l) => holdersOf(`slot:${l}`, item.name, items).length).map((l) => `${l} is ${holdersOf(`slot:${l}`, item.name, items)[0]?.name}'s`);
-  throw new Refusal(`No free slot for ${item.name}: ${[...busy, ...clouds, ...passed].join(', ')}.`);
+  const none = `No free slot for ${item.name}: ${[...busy, ...clouds, ...passed].join(', ')}.`;
+  // Another worker may have one, so the item isn't refused, only not this worker's.
+  throw candidates.every(theirs) ? new Refusal(none) : new NotThisWorker(none);
 }
 
 /** The repo's cloud slot letters (every host's `slots` for it). */
@@ -594,10 +606,13 @@ function sendAhead(name: string, stage: string): void {
   if (host) sendMediaAhead(host, item!, stage || prop(item!, 'stage'));
 }
 
-const startsSessions = (args: Args): boolean => !args['no-start'] && process.env.WST_NO_START !== '1';
+export const startsSessions = (args: Args): boolean => !args['no-start'] && process.env.WST_NO_START !== '1';
+
+/** What a start or a resume was decided to be: only words to answer with, or what to do. */
+export interface ResumeDecision { item: Item; stage: string; run: string; cwd: string; lines: string[] }
 
 /** --resume: an interrupted stage carries on in its own session, within 48 hours and 3 resumes (Workflow.md § Budgets). */
-function resumeStage(item: Item, args: Args): string[] {
+export function decideResume(item: Item, args: Args): { lines: string[] } | { resume: ResumeDecision } {
   const { workflow } = ctx();
   if (prop(item, 'stage_state') !== 'running') throw new Refusal(`${item.name}'s ${prop(item, 'stage') || 'stage'} isn't running; there's nothing to resume.`);
   const run = prop(item, 'run');
@@ -612,12 +627,11 @@ function resumeStage(item: Item, args: Args): string[] {
   const limit = budget(workflow, 'resumes');
   if (resumes > limit) {
     blockItem(item, `the ${prop(item, 'stage')} stage stopped ${limit} times`);
-    return [`${item.name} is blocked: the ${prop(item, 'stage')} stage stopped ${limit} times.`];
+    return { lines: [`${item.name} is blocked: the ${prop(item, 'stage')} stage stopped ${limit} times.`] };
   }
-  if (args['dry-run'] || process.env.WST_DRY_RUN === '1') return [`would resume ${item.name}'s ${prop(item, 'stage')} (resume ${resumes} of ${limit})`];
+  if (args['dry-run'] || process.env.WST_DRY_RUN === '1') return { lines: [`would resume ${item.name}'s ${prop(item, 'stage')} (resume ${resumes} of ${limit})`] };
   const written = writeItem(item, { resumes });
-  if (startsSessions(args)) startSession({ item: written, stage: prop(item, 'stage'), run, cwd: itemFolder(written), resume: true });
-  return [`resumed ${item.name}'s ${prop(item, 'stage')} (resume ${resumes} of ${limit})`, `run folder: ${run}`];
+  return { resume: { item: written, stage: prop(item, 'stage'), run, cwd: itemFolder(written), lines: [`resumed ${item.name}'s ${prop(item, 'stage')} (resume ${resumes} of ${limit})`, `run folder: ${run}`] } };
 }
 
 interface LastAttempt { run: string; head: string; ended: string; unmet: string[]; judged: string[]; note?: string }
@@ -770,11 +784,120 @@ export function clearPutBack(): string[] {
   }));
 }
 
-/** dispatchAgent: claims the slot and the hot files, sets the stage, makes its run folder and starts its session. */
+/** A stage that may start, with all that was decided about it. Nothing is written yet, and nothing done. */
+export interface Dispatch {
+  item: Item;
+  items: Item[];
+  repo: Repo;
+  stage: string;
+  values: Record<string, PropertyValue>;
+  slot: string;
+  claims: string[];
+  folder: string;
+  host?: Host;
+  placeholders: Record<string, string>;
+  reviewFindings: string;
+  putBack: boolean;
+  companions: Item[];
+  batchNames: string[];
+  companionValues: (c: Item) => Record<string, PropertyValue>;
+  inBatch: string;
+}
+
+/** What the slot is to be, for whoever prepares it. */
+export interface SlotWork { repo: string; slot: string; stage: string; branch: string; libraryBranch: string; libraryPin: string }
+
+/**
+ * dispatchAgent: claims the slot and the hot files, sets the stage, makes its run folder and starts its session.
+ * Two ways (Workflow.md § The six calls): here in one go, or, for an item the setting `six_calls` covers, through the
+ * calls between the kernel's two halves (worker.ts), where this only says that the item is to start.
+ */
 export function dispatchAgent(args: Args): string[] {
   const name = itemName(args);
   const dryRun = !!args['dry-run'] || process.env.WST_DRY_RUN === '1';
   if (!dryRun && startsSessions(args) && !args.resume) sendAhead(name, typeof args.stage === 'string' ? args.stage : '');
+  return withLock(() => {
+    if (!dryRun && byCalls(getItem(name))) return startByCalls(name, args);
+    const decided = decideStart(args);
+    if ('lines' in decided) return decided.lines;
+    if ('resume' in decided) {
+      const r = decided.resume;
+      replaceClaims(r.item, 'its session was resumed without a claim');
+      if (startsSessions(args)) startSession({ item: r.item, stage: r.stage, run: r.run, cwd: r.cwd, resume: true });
+      return r.lines;
+    }
+    const d = decided.dispatch;
+    // A stopped host is started first (auto_start; cloud.ts checks the account before any AWS call).
+    if (d.host && startsSessions(args)) {
+      const up = startHost(d.host, { checkAccount });
+      if (!up.ok) {
+        if (flag(args, 'slot')) throw new Refusal(`${name} can't start in ${slotOn(d.host, d.slot)}: ${up.why}`);
+        // Nothing is written yet: choose again, with this host passed over for 10 minutes. One machine AWS has no
+        // room for mustn't keep the item from the ones after it (12/22).
+        recordNotStarted(d.host, up.why.replace(/\.$/, ''));
+        return dispatchAgent({ ...args, restart: false });
+      }
+    }
+    const { work, leftBehind } = slotWork(d);
+    prepareSlot(work);
+    const { written, run } = recordStart(d, headOf(d.folder), leftBehind);
+    if (d.slot && fs.existsSync(d.folder)) writeStreamJson(written, d.repo, d.slot);
+    let started = NOT_STARTED;
+    if (startsSessions(args)) {
+      try {
+        // A cloud slot: its host gets the slot's commits, the stage's files and the run folder (sync.ts).
+        if (d.host) pushDown({ run, host: d.host, shadow: d.folder, item: name, stage: d.stage });
+        const pid = startSession({ item: written, stage: d.stage, run, cwd: fs.existsSync(d.folder) ? d.folder : d.repo.folder });
+        started = `its session started (runner ${pid})`;
+      } catch (e) {
+        if (e instanceof HostUnreachable) throw new Refusal(hostGone(name, run, d.host?.name ?? '', e.message));
+        startFailed(name, d.companions.map((c) => c.name), (e as Error).message);
+        throw e;
+      }
+    }
+    return startLines(d, run, started);
+  });
+}
+
+export const NOT_STARTED = 'not started (--no-start): run it with WST_ITEM, WST_STAGE and WST_RUN set';
+
+export const startLines = (d: Dispatch, run: string, started = ''): string[] => [
+  `dispatched ${d.item.name}: ${d.stage}${d.slot ? ` in slot ${d.slot} (${d.folder})` : ''}${d.inBatch}`,
+  `holds: ${d.claims.join(', ') || 'nothing'}`,
+  `run folder: ${run}`,
+  ...(started ? [started] : []),
+];
+
+/**
+ * The host stopped answering while the stage's files went down: nothing ran, so nothing counts. The stage waits again
+ * for a slot, and the next dispatch sends everything again (12/22: two attempts were used so). Returns what to say.
+ */
+export function hostGone(name: string, run: string, host: string, why: string): string {
+  const back = getItem(name);
+  const stage = prop(back, 'stage');
+  writeItem(back, { ...releaseSlot(back).values, stage_state: 'pending' });
+  appendJsonl(path.join(run, 'wst.jsonl'), { at: localStamp(), command: 'dispatchAgent', host, unreachable: why });
+  return `${host || 'The host'} stopped answering while ${name}'s files went to it (${why}). No attempt counted: its ${stage} waits for a slot again.`;
+}
+
+/**
+ * The session couldn't start (a prompt with a hole, say): the stage counts an attempt instead of running, and gives
+ * back its slot and claims, so another item can run (run 0517's option B waited behind option A's for good).
+ */
+export function startFailed(name: string, companions: string[], why: string): void {
+  sessionEnded({ _: [name], reason: why });
+  const after = getItem(name);
+  writeItem(after, { ...releaseSlot(after).values, ...(companions.length ? { merge_batch: [] } : {}) });
+  for (const c of companions) releaseCompanion(getItem(c), `${name}'s merge session didn't start: ${why}`);
+}
+
+/**
+ * Whether the item may start now, in which slot (one of `worker`'s, when a worker asks) and as what. It changes
+ * nothing but a restart's attempt and a resume's count: a refusal leaves the item as it was.
+ */
+export function decideStart(args: Args, worker?: WorkerInfo): { lines: string[] } | { resume: ResumeDecision } | { dispatch: Dispatch } {
+  const name = itemName(args);
+  const dryRun = !!args['dry-run'] || process.env.WST_DRY_RUN === '1';
   return withLock(() => {
     const { workflow } = ctx();
     assertTransitionsMatch(workflow);
@@ -785,9 +908,9 @@ export function dispatchAgent(args: Args): string[] {
     const lead = prop(item, 'status') === 'active' && prop(item, 'stage') === 'merge' ? leadOf(item) : '';
     if (lead) throw new Refusal(`${item.name} merges in ${lead}'s batch: ${lead}'s merge session merges it, and nothing starts for it on its own.`);
     checkMayStart(item, repo);
-    if (args.resume) return resumeStage(item, args);
+    if (args.resume) return decideResume(item, args);
     if (args.restart) {
-      if (dryRun) return [`would restart ${item.name}'s ${prop(item, 'stage')} as a new attempt`];
+      if (dryRun) return { lines: [`would restart ${item.name}'s ${prop(item, 'stage')} as a new attempt`] };
       item = restartStage(item);
       items = listItems();
     }
@@ -856,7 +979,7 @@ export function dispatchAgent(args: Args): string[] {
       // reporting (scenario 12, safety run of 12/12: both slots were full, and "waits for a slot" hid it).
       const hot = plan.stage === 'merge' ? mergeClaims(item, repo, items) : hotClaims(item, repo, items);
       const coDev = !!library || !!prop(item, 'honuware_branch') || !!flag(args, 'honuware-branch');
-      slot = chooseSlot(item, repo, flag(args, 'slot'), items, plan.stage, coDev ? needLibraryOf(repo.name).name : '');
+      slot = chooseSlot(item, repo, flag(args, 'slot'), items, plan.stage, coDev ? needLibraryOf(repo.name).name : '', worker);
       if (plan.stage !== 'merge' || slot !== mergeSlot(repo)) checkTurn(item, repo, items, hostForSlot(repo.name, slot) ? cloudLetters(repo) : []);
       const before = plan.stage === 'merge' || holds(item).includes(`slot:${slot}`) ? '' : triedBefore(slot, item, items);
       if (before) throw new Refusal(`${item.name} waits its turn: slot ${slot} came free after ${before} was tried. Try ${before} again now, then go on down the line from there, this one too.`);
@@ -959,112 +1082,102 @@ export function dispatchAgent(args: Args): string[] {
         writeItem(item, values);
         for (const c of companions) writeItem(c, companionValues(c));
       }
-      return [`would dispatch ${item.name}: ${plan.stage}${slot ? ` in slot ${slot}` : ''}${inBatch}, holding ${claims.join(', ') || 'nothing'}`];
+      return { lines: [`would dispatch ${item.name}: ${plan.stage}${slot ? ` in slot ${slot}` : ''}${inBatch}, holding ${claims.join(', ') || 'nothing'}`] };
     }
     const host = slot ? hostForSlot(repo.name, slot) : undefined;
-    // A stopped host is started first (auto_start; cloud.ts checks the account before any AWS call).
-    if (host && startsSessions(args)) {
-      const up = startHost(host, { checkAccount });
-      if (!up.ok) {
-        if (flag(args, 'slot')) throw new Refusal(`${item.name} can't start in ${slotOn(host, slot)}: ${up.why}`);
-        // Nothing is written yet: choose again, with this host passed over for 10 minutes. One machine AWS has no
-        // room for mustn't keep the item from the ones after it (12/22).
-        recordNotStarted(host, up.why.replace(/\.$/, ''));
-        return dispatchAgent({ ...args, restart: false });
-      }
-    }
-    if (slot) makeSlot(repo, folder);
-    const leftBehind = slot ? takeLeftBehind(prop(item, 'run'), repo.folder, prop(item, 'branch'), repo.main) : '';
-    if (slot) placeSlot(folder, String(values.branch ?? prop(item, 'branch')), plan.stage, repo.main);
-    const libraryBranch = String(values.honuware_branch ?? prop(item, 'honuware_branch'));
-    if (slot && libraryBranch) {
-      const library = needLibraryOf(repo.name);
-      // A restack's code is its new base's; a first build's, the base it starts from.
-      const code = placeholders.base_now || revParse(repo.folder, `refs/heads/${String(values.branch ?? prop(item, 'branch'))}`) || String(values.base_commit ?? '');
-      placeLibrary(library, slot, libraryBranch, mergedPin(item, items, repo, library, libraryBranch, code));
-    }
-    const run = newRunFolder(item.name, plan.stage);
-    values.run = run;
-    values.session = '';
-    values.session_started = localStamp();
-    const written = intoActive(writeItem(item, values));
-    const batchNotes = companions.map(intoActive);
-    if (companions.length) placeholders.batch_items = batchItemsText([written, ...batchNotes], items);
-    const head = headOf(folder);
-    // A new attempt at the same stage: its work starts where the stage did, not where the last attempt stopped.
-    const again = putBack || num(item, 'attempts') > 0 || (!!prop(item, 'run') && fs.existsSync(path.join(prop(item, 'run'), 'put-back.json')));
-    const last = again ? lastAttempt(prop(item, 'run'), plan.stage, folder, head) : null;
-    // Explore makes no commits, and each attempt is put on the main branch as it is now: its start is where it is.
-    // Carrying the last attempt's start made explored-head refuse once master had moved (12/21, Explore persona 1).
-    if (last && plan.stage === 'explore') last.head = '';
-    snapshot(run, written, plan.stage, last?.head || head, revParse(repo.folder, `refs/heads/${repo.main}`));
-    const told = last ? lastAttemptText(item, last, head) : again ? putBackText(prop(item, 'run')) : '';
-    if (told) fs.writeFileSync(path.join(run, 'last-attempt.md'), told);
-    // The build's (or fix's) last checks passed these small gaps for the review to judge (validator.ts, laterCheck). A review
-    // that starts again gets the list its last attempt had.
-    const lastRun = prop(item, 'run');
-    const had = path.join(lastRun || run, 'seen-gaps.md');
-    const gaps = plan.stage === 'review' ? seenGaps(lastRun) || (fs.existsSync(had) ? readText(had) : '') : '';
-    if (gaps) fs.writeFileSync(path.join(run, 'seen-gaps.md'), gaps);
-    if (plan.stage === 'breakit-review') {
-      placeholders.finding_file = path.join(run, 'finding.md');
-      fs.writeFileSync(placeholders.finding_file, reviewFindings);
-    }
-    if (Object.keys(placeholders).length) fs.writeFileSync(path.join(run, 'placeholders.json'), JSON.stringify(placeholders, null, 2));
-    if (plan.stage === 'choose') {
-      // The choose stage moves the item's branch to the chosen option's tip; the check compares against these.
-      const letter = comparisonFor(item.name)?.ticked ?? '';
-      const option = items.find((i) => linkTarget(i.props.option_of) === item.name && prop(i, 'option') === letter);
-      fs.writeFileSync(path.join(run, 'placeholders.json'), JSON.stringify({
-        chosen: letter,
-        chosen_tip: option ? revParse(repo.folder, `refs/heads/${prop(option, 'branch')}`) : '',
-        item_tip: revParse(repo.folder, `refs/heads/${prop(written, 'branch')}`),
-      }, null, 2));
-    }
-    appendJsonl(path.join(run, 'wst.jsonl'), { at: localStamp(), command: 'dispatchAgent', args: process.argv.slice(3), slot, holds: claims, ...(leftBehind ? { note: `the branch took the last attempt's commits, up to ${leftBehind.slice(0, 7)}` } : {}), ...(companions.length ? { batch: batchNames } : {}) });
-    // Each companion is at the merge too, with a run of its own (its history, its note's and plan doc's starting
-    // copies), and no session: the lead's merges it.
-    const mainTip = revParse(repo.folder, `refs/heads/${repo.main}`);
-    for (const c of batchNotes) {
-      const cRun = newRunFolder(c.name, 'merge');
-      const cWritten = writeItem(c, { ...companionValues(c), run: cRun, session: '', session_started: localStamp() });
-      snapshot(cRun, cWritten, 'merge', head, mainTip);
-      appendJsonl(path.join(cRun, 'wst.jsonl'), { at: localStamp(), command: 'dispatchAgent', args: process.argv.slice(3), batch: batchNames, holds: list(cWritten, 'holds'), note: `merged in ${item.name}'s batch, by its session (${run})` });
-    }
-    if (slot && fs.existsSync(folder)) writeStreamJson(written, repo, slot);
-    let started = 'not started (--no-start): run it with WST_ITEM, WST_STAGE and WST_RUN set';
-    if (startsSessions(args)) {
-      try {
-        // A cloud slot: its host gets the slot's commits, the stage's files and the run folder (sync.ts).
-        if (host) pushDown({ run, host, shadow: folder, item: item.name, stage: plan.stage });
-        const pid = startSession({ item: written, stage: plan.stage, run, cwd: fs.existsSync(folder) ? folder : repo.folder });
-        started = `its session started (runner ${pid})`;
-      } catch (e) {
-        // The host stopped answering while the stage's files went down: nothing ran, so nothing counts. The stage
-        // waits again for a slot, and the next dispatch sends everything again (12/22: two attempts were used so).
-        if (e instanceof HostUnreachable) {
-          const back = getItem(item.name);
-          const released = releaseSlot(back).values;
-          writeItem(back, { ...released, stage_state: 'pending' });
-          appendJsonl(path.join(run, 'wst.jsonl'), { at: localStamp(), command: 'dispatchAgent', host: host?.name ?? '', unreachable: (e as Error).message });
-          throw new Refusal(`${host?.name ?? 'The host'} stopped answering while ${item.name}'s files went to it (${(e as Error).message}). No attempt counted: its ${plan.stage} waits for a slot again.`);
-        }
-        // A prompt with a hole, say: the stage counts an attempt instead of running, and gives back its
-        // slot and claims, so another item can run (run 0517's option B waited behind option A's for good).
-        sessionEnded({ _: [item.name], reason: (e as Error).message });
-        const after = getItem(item.name);
-        writeItem(after, { ...releaseSlot(after).values, ...(companions.length ? { merge_batch: [] } : {}) });
-        for (const c of companions) releaseCompanion(getItem(c.name), `${item.name}'s merge session didn't start: ${(e as Error).message}`);
-        throw e;
-      }
-    }
-    return [
-      `dispatched ${item.name}: ${plan.stage}${slot ? ` in slot ${slot} (${folder})` : ''}${inBatch}`,
-      `holds: ${claims.join(', ') || 'nothing'}`,
-      `run folder: ${run}`,
-      started,
-    ];
+    return { dispatch: { item, items, repo, stage: plan.stage, values, slot, claims, folder, host, placeholders, reviewFindings, putBack, companions, batchNames, companionValues, inBatch } };
   });
+}
+
+/** What's to be done to the slot, and the commit the branch was brought up to when the last attempt had left some on its host. */
+export function slotWork(d: Dispatch): { work: SlotWork; leftBehind: string } {
+  const { item, items, repo, slot, values } = d;
+  const leftBehind = slot ? takeLeftBehind(prop(item, 'run'), repo.folder, prop(item, 'branch'), repo.main) : '';
+  const branch = String(values.branch ?? prop(item, 'branch'));
+  const libraryBranch = slot ? String(values.honuware_branch ?? prop(item, 'honuware_branch')) : '';
+  let libraryPin = '';
+  if (libraryBranch) {
+    // A restack's code is its new base's; a first build's, the base it starts from.
+    const code = d.placeholders.base_now || revParse(repo.folder, `refs/heads/${branch}`) || String(values.base_commit ?? '');
+    libraryPin = mergedPin(item, items, repo, needLibraryOf(repo.name), libraryBranch, code);
+  }
+  return { work: { repo: repo.name, slot, stage: d.stage, branch, libraryBranch, libraryPin }, leftBehind };
+}
+
+/** The doing: makes the slot if it isn't there, and puts it, and the library's beside it, where the stage starts. */
+export function prepareSlot(w: SlotWork): void {
+  if (!w.slot) return;
+  const repo = getRepo(w.repo);
+  const { folder } = slotPlace(repo, w.slot);
+  makeSlot(repo, folder);
+  placeSlot(folder, w.branch, w.stage, repo.main);
+  if (w.libraryBranch) placeLibrary(needLibraryOf(repo.name), w.slot, w.libraryBranch, w.libraryPin);
+}
+
+/** Where prepareSlot will leave the slot's HEAD, for a claim's record, which is written before the worker does it. */
+export function headToBe(d: Dispatch, w: SlotWork): string {
+  const main = revParse(d.repo.folder, `refs/heads/${d.repo.main}`);
+  if (!d.slot) return headOf(d.folder);
+  if (d.stage === 'explore') return main;
+  const tip = OWN_CHECKOUT.has(d.stage) || !w.branch ? '' : revParse(d.repo.folder, `refs/heads/${w.branch}`);
+  // Its branch not made yet, or its own checkout: the slot stays as it is, or is made on the main branch.
+  return tip || (fs.existsSync(path.join(d.folder, '.git')) ? headOf(d.folder) : main);
+}
+
+/** Writes the start down: the item's note, its run folder with the starting copies, and each item of its batch. */
+export function recordStart(d: Dispatch, head: string, leftBehind: string): { written: Item; run: string; batch: { item: string; run: string }[] } {
+  const { item, items, repo, values, slot, claims, folder, placeholders, reviewFindings, putBack, companions, batchNames, companionValues } = d;
+  replaceClaims(item, 'the stage was started again');
+  const run = newRunFolder(item.name, d.stage);
+  values.run = run;
+  values.session = '';
+  values.session_started = localStamp();
+  const written = intoActive(writeItem(item, values));
+  const batchNotes = companions.map(intoActive);
+  if (companions.length) placeholders.batch_items = batchItemsText([written, ...batchNotes], items);
+  // A new attempt at the same stage: its work starts where the stage did, not where the last attempt stopped.
+  const again = putBack || num(item, 'attempts') > 0 || (!!prop(item, 'run') && fs.existsSync(path.join(prop(item, 'run'), 'put-back.json')));
+  const last = again ? lastAttempt(prop(item, 'run'), d.stage, fs.existsSync(folder) ? folder : repo.folder, head) : null;
+  // Explore makes no commits, and each attempt is put on the main branch as it is now: its start is where it is.
+  // Carrying the last attempt's start made explored-head refuse once master had moved (12/21, Explore persona 1).
+  if (last && d.stage === 'explore') last.head = '';
+  snapshot(run, written, d.stage, last?.head || head, revParse(repo.folder, `refs/heads/${repo.main}`));
+  const told = last ? lastAttemptText(item, last, head) : again ? putBackText(prop(item, 'run')) : '';
+  if (told) fs.writeFileSync(path.join(run, 'last-attempt.md'), told);
+  // The build's (or fix's) last checks passed these small gaps for the review to judge (validator.ts, laterCheck). A review
+  // that starts again gets the list its last attempt had.
+  const lastRun = prop(item, 'run');
+  const had = path.join(lastRun || run, 'seen-gaps.md');
+  const gaps = d.stage === 'review' ? seenGaps(lastRun) || (fs.existsSync(had) ? readText(had) : '') : '';
+  if (gaps) fs.writeFileSync(path.join(run, 'seen-gaps.md'), gaps);
+  if (d.stage === 'breakit-review') {
+    placeholders.finding_file = path.join(run, 'finding.md');
+    fs.writeFileSync(placeholders.finding_file, reviewFindings);
+  }
+  if (Object.keys(placeholders).length) fs.writeFileSync(path.join(run, 'placeholders.json'), JSON.stringify(placeholders, null, 2));
+  if (d.stage === 'choose') {
+    // The choose stage moves the item's branch to the chosen option's tip; the check compares against these.
+    const letter = comparisonFor(item.name)?.ticked ?? '';
+    const option = items.find((i) => linkTarget(i.props.option_of) === item.name && prop(i, 'option') === letter);
+    fs.writeFileSync(path.join(run, 'placeholders.json'), JSON.stringify({
+      chosen: letter,
+      chosen_tip: option ? revParse(repo.folder, `refs/heads/${prop(option, 'branch')}`) : '',
+      item_tip: revParse(repo.folder, `refs/heads/${prop(written, 'branch')}`),
+    }, null, 2));
+  }
+  appendJsonl(path.join(run, 'wst.jsonl'), { at: localStamp(), command: 'dispatchAgent', args: process.argv.slice(3), slot, holds: claims, ...(leftBehind ? { note: `the branch took the last attempt's commits, up to ${leftBehind.slice(0, 7)}` } : {}), ...(companions.length ? { batch: batchNames } : {}) });
+  // Each companion is at the merge too, with a run of its own (its history, its note's and plan doc's starting
+  // copies), and no session: the lead's merges it.
+  const batch: { item: string; run: string }[] = [];
+  const mainTip = revParse(repo.folder, `refs/heads/${repo.main}`);
+  for (const c of batchNotes) {
+    const cRun = newRunFolder(c.name, 'merge');
+    batch.push({ item: c.name, run: cRun });
+    const cWritten = writeItem(c, { ...companionValues(c), run: cRun, session: '', session_started: localStamp() });
+    snapshot(cRun, cWritten, 'merge', head, mainTip);
+    appendJsonl(path.join(cRun, 'wst.jsonl'), { at: localStamp(), command: 'dispatchAgent', args: process.argv.slice(3), batch: batchNames, holds: list(cWritten, 'holds'), note: `merged in ${item.name}'s batch, by its session (${run})` });
+  }
+  return { written, run, batch };
 }
 
 // ---------------------------------------------------------------- claim and release
@@ -1440,6 +1553,7 @@ export function getTaskStatus(args: Args): { code: number; out: string[] } {
       ...budgetLines(item),
       ...(p('waiting') ? [`waiting: ${p('waiting')}`] : []),
       ...(p('blocked_reason') ? [`blocked: ${p('blocked_reason')}`] : []),
+      ...openClaims().filter((c) => c.item === item.name).map((c) => `claim ${c.number}: ${c.stage}, ${c.worker}, until ${c.until}`),
       ...(p('run') ? [`run folder: ${p('run')}`] : []),
     ],
   };
@@ -1514,7 +1628,8 @@ function itemFolder(item: Item): string {
 export function getGateResults(args: Args): { code: number; out: string[] } {
   const item = getItem(itemName(args));
   const repo = getRepo(linkTarget(item.props.repo));
-  let rows = readGateRows(item.name);
+  // A merge counts only what this machine's own queue ran: a worker's word for a gate gets an item as far as here.
+  let rows = prop(item, 'stage') === 'merge' ? provenRows(item.name) : readGateRows(item.name);
   const commitArg = args['since-last-commit'] ? 'HEAD' : flag(args, 'commit');
   const same = sameCode(process.env.WST_ITEM ? process.cwd() : itemFolder(item), repo.name);
   let commit = '';

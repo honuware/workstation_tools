@@ -13,6 +13,8 @@ import type { World } from './testing/world.ts';
 import { stateDir } from './paths.ts';
 import { budget, loadWorkflow } from './definitions.ts';
 import { browserSession, buildPrompt, modelName } from './sessions.ts';
+import { answer, askFor } from './calls.ts';
+import { openClaims, readClaim } from './claims.ts';
 import { dispatchAgent } from './state.ts';
 import { afterDispatch, batchesFile, batchesRun, folderFor, maybeExplore, mediaCleanup, nightChecksDue, openFindings, pruneRuns, settleMergedBases, stagesNow, syncFolders, tick, tickFingerprint, tickLock, waitsForItsApp, windowsNightDue } from './tick.ts';
 import { readNote, setProperties, withLock } from './vault.ts';
@@ -21,7 +23,7 @@ const WST = path.join(import.meta.dirname, 'wst.ts');
 const WIN = process.platform === 'win32';
 
 afterEach(() => {
-  for (const k of ['WST_NOW', 'WST_WORKFLOW_DIR', 'WST_CLAUDE', 'FAKE_CLAUDE_OUT']) delete process.env[k];
+  for (const k of ['WST_NOW', 'WST_WORKFLOW_DIR', 'WST_CLAUDE', 'WST_SIX_CALLS', 'FAKE_CLAUDE_OUT']) delete process.env[k];
   process.env.WST_NO_START = '1';
 });
 
@@ -796,4 +798,42 @@ describe('a tick killed at any point (C4)', () => {
     const sent = lines(w.env.WST_NOTIFY_LOG).map((l) => JSON.parse(l)).map((n) => `${n.at}|${n.key}|${n.text}`);
     expect(new Set(sent).size).toBe(sent.length);
   }, 240_000);
+});
+
+describe("the tick and the claims (Workflow.md § The six calls)", () => {
+  const quiet = (): void => withLock(() => writeStatus({ fingerprint: tickFingerprint(), last_summary: '12/11/2026', last_cleanup: '2026-12-11' }));
+
+  it("keeps up this PC's own before it looks for late ones: hours without a tick take nothing back, whatever the setting is", async () => {
+    const w = makeWorld();
+    process.env.WST_NOW = '2026-12-11T09:00:00';
+    process.env.WST_SIX_CALLS = '2';
+    writeItemNote(w, 'Beta 1', {});
+    dispatchAgent(parseArgs(['Beta 1']));
+    quiet();
+    process.env.WST_SIX_CALLS = '0';
+    process.env.WST_NOW = '2026-12-11T14:00:00';
+    // A dry run says nothing and takes nothing.
+    await tick(parseArgs(['--dry-run']));
+    expect(readClaim(1)?.until).toBe('2026-12-11T09:15:00');
+    await tick(parseArgs([]));
+    expect(readClaim(1)).toMatchObject({ state: 'open', until: '2026-12-11T14:15:00' });
+    expect(getItem('Beta 1').props).toMatchObject({ stage_state: 'running' });
+  });
+
+  it("takes back another worker's that wasn't heard, and says so", async () => {
+    const w = makeWorld();
+    process.env.WST_NOW = '2026-12-11T09:00:00';
+    writeItemNote(w, 'Beta 1', {});
+    expect(answer({ call: 'join', worker: { name: 'laptop', slots: { app: ['a'] }, merges: false, memoryGB: 16, docker: true }, holding: [] }).ok).toBe(true);
+    askFor('Beta 1', parseArgs(['Beta 1']));
+    answer({ call: 'claim', worker: 'laptop', holding: [] });
+    quiet();
+    process.env.WST_NOW = '2026-12-11T09:16:00';
+    expect((await tick(parseArgs([]))).out).toContain("Beta 1's build waits for a worker again: laptop wasn't heard from after 2026-12-11T09:00:00 (claim 1)");
+    expect(openClaims()).toEqual([]);
+    // The same tick starts what waits, so it has a new run already.
+    expect(readClaim(1)?.state).toBe('taken-back');
+    expect(getItem('Beta 1').props).toMatchObject({ stage: 'build', stage_state: 'running', resumes: 1, attempts: 0 });
+    expect(prop(getItem('Beta 1'), 'run')).not.toBe(readClaim(1)?.run);
+  });
 });

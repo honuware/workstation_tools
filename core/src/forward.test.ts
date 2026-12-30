@@ -36,7 +36,7 @@ beforeEach(() => {
     "const stdin = fs.readFileSync(0, 'utf8');",
     "if (command === 'sleep') { await new Promise((r) => setTimeout(r, Number(rest[0]))); fs.writeFileSync(rest[1], 'done'); process.exit(0); }",
     'const e = process.env;',
-    "const seen = JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), item: e.WST_ITEM, stage: e.WST_STAGE, run: e.WST_RUN, key: e.WST_FORWARD_KEY ?? null, stdin });",
+    "const seen = JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), item: e.WST_ITEM, stage: e.WST_STAGE, run: e.WST_RUN, claim: e.WST_CLAIM, key: e.WST_FORWARD_KEY ?? null, stdin });",
     // What it ran with goes to a file too: what comes back to the host is mapped to the host's paths.
     `fs.writeFileSync(${JSON.stringify(path.join(w.root, 'seen.json'))}, seen);`,
     "process.stdout.write(seen + '\\n');",
@@ -116,8 +116,19 @@ describe('the wst forwarder', () => {
       child.stdout.on('data', (d) => { out += d; });
       const code = await new Promise<number | null>((r) => child.on('exit', r));
       expect(code).toBe(0);
-      expect(seen()).toMatchObject({ item: 'Beta 1', stage: 'build', run, key: null });
+      expect(seen()).toMatchObject({ item: 'Beta 1', stage: 'build', run, claim: '', key: null });
       expect(JSON.parse(out).run).toBe(`${cloud.root}/wst-state/runs/2026-12-21/beta-1-build-1`);
+    } finally {
+      await f.close();
+    }
+  });
+
+  it("runs each call under the run's claim, whatever claim the environment here names", async () => {
+    fs.writeFileSync(path.join(run, 'session.json'), JSON.stringify({ item: 'Beta 1', stage: 'build', claim: 7 }));
+    const f = await startForwarder(options({ env: { WST_CLAIM: '3' } }));
+    try {
+      expect((await call(f.port, ['getTaskStatus'])).code).toBe(0);
+      expect(seen().claim).toBe('7');
     } finally {
       await f.close();
     }

@@ -585,5 +585,12 @@ describe('wst check summary', () => {
     const r = await runCheck('summary', parseArgs(['--item', 'Beta 1']));
     expect(r.lines.join(' ')).toMatch(/in order/);
     expect(r.ok).toBe(true);
+    // A gate a worker says it ran isn't asked for in it; one run here is.
+    const merge = w.git(slot, 'rev-parse', 'HEAD');
+    fs.mkdirSync(path.join(w.state, 'queue'), { recursive: true });
+    fs.appendFileSync(path.join(w.state, 'queue', 'results.log'), ['2026-12-30 10:00', 'laptop', 'app-win', 0, 0, 'app-win: 9 passed (reported by laptop)', '', 'Beta 1', 'claude/b/beta-1', merge, '', 'laptop'].join('\t') + '\n');
+    expect((await runCheck('summary', parseArgs(['--item', 'Beta 1']))).ok).toBe(true);
+    w.gate('Beta 1', merge, 'app-win', true);
+    expect((await runCheck('summary', parseArgs(['--item', 'Beta 1']))).lines.join(' ')).toMatch(/The gate line "app-win: 10 passed" isn't in it/);
   });
 });

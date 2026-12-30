@@ -31,6 +31,7 @@ import { npmInstallIfChanged, refreshSpent } from './remote.ts';
 import { pullUp, pushSessionFiles } from './sync.ts';
 import { recordUsageLimit, sessionEnded } from './state.ts';
 import { afterDispatch } from './tick.ts';
+import { sessionOver } from './worker.ts';
 import { laterItemsText, laterPhaseItems, placeholderValues } from './validator.ts';
 import { asList, getSection, linkTarget, ownerAlive, phaseSection, readNote, readText, selfStarted, withLock } from './vault.ts';
 
@@ -448,6 +449,8 @@ export interface SessionRecord {
   host?: string;
   remoteCwd?: string;
   remoteRun?: string;
+  /** The claim it runs under (Workflow.md § The six calls); none for one started the present way. */
+  claim?: number;
 }
 
 /** The host of the item's slot, when it's a cloud slot. */
@@ -484,6 +487,9 @@ export interface StartOptions {
   resume?: boolean;
   dryRun?: boolean;
   env?: Record<string, string>;
+  /** The prompt that came with a claim; else it's made here. */
+  prompt?: string;
+  claim?: number;
   /** Run the runner in this process and wait (tests, C2); otherwise it's started detached. */
   wait?: boolean;
 }
@@ -504,6 +510,14 @@ export function sessionBegan(run: string): boolean {
   return fs.existsSync(file) && readText(file).split(/\r?\n/).some((l) => l.trim() && !l.includes('"startup_failure_reason"'));
 }
 
+/** A stage's whole prompt: its brief, and what the last attempt left. The orchestrator makes it for a claim (calls.ts). */
+export function sessionPrompt(stage: string, item: Item | null, run: string, extra?: Record<string, string>): string {
+  const workflow = loadWorkflow();
+  const def = workflow.stages.get(stage) ?? workflow.sessions.get(stage);
+  if (!def) throw new Refusal(`Workflow.md § Stages has no stage or session ${stage}.`);
+  return buildPrompt(def, item, run, extra, sessionHost(item)) + lastAttemptNote(run);
+}
+
 /** Writes the run's prompt.md, command.json and session.json, then starts the runner. Returns its process id. */
 export function startSession(o: StartOptions): number {
   const workflow = loadWorkflow();
@@ -520,7 +534,7 @@ export function startSession(o: StartOptions): number {
   const prompt = resume
     ? 'You were interrupted (a restart, a low-memory stop or the usage limit) and are resumed now. Follow common.R16 before anything else: run `git status` and `wst getTaskStatus`, then carry on with your stage and end with its closer.\n'
     : o.resume && fs.existsSync(first) ? readText(first)
-    : buildPrompt(def, o.item, o.run, o.extra, host) + lastAttemptNote(o.run) + (o.dryRun ? DRY_RUN_NOTE : '');
+    : (o.prompt ?? sessionPrompt(o.stage, o.item, o.run, o.extra)) + (o.dryRun ? DRY_RUN_NOTE : '');
   fs.writeFileSync(path.join(o.run, resume ? `prompt-resume-${Date.now()}.md` : 'prompt.md'), prompt);
   const c = claudeProgram();
   const own = sessionArgs(def, o.run, model, effort, { sessionId, resume });
@@ -530,6 +544,7 @@ export function startSession(o: StartOptions): number {
     name: o.item?.name ?? o.stage, stage: o.stage, item: o.item?.name ?? '', cwd: o.cwd, program: host ? 'claude' : c.program, args,
     paysWith: def.paysWith, sessionId, resume, started: localStamp(), dryRun: o.dryRun, env: o.env,
     ...(host ? { host: host.name, remoteCwd: toRemote(host, o.cwd), remoteRun: toRemote(host, o.run) } : {}),
+    ...(o.claim ? { claim: o.claim } : {}),
   };
   fs.writeFileSync(path.join(o.run, 'session.json'), JSON.stringify(record, null, 2));
   fs.rmSync(path.join(o.run, 'end.json'), { force: true });
@@ -543,7 +558,7 @@ export function startSession(o: StartOptions): number {
     return process.pid;
   }
   const child = spawn(process.execPath, ['--no-warnings', '--experimental-strip-types', path.join(toolsDir(), 'core', 'src', 'wst.ts'), 'runSession', o.run], {
-    detached: true, stdio: 'ignore', windowsHide: true, cwd: o.cwd, env: { ...process.env, WST_ITEM: '', WST_STAGE: '', WST_RUN: '' },
+    detached: true, stdio: 'ignore', windowsHide: true, cwd: o.cwd, env: { ...process.env, WST_ITEM: '', WST_STAGE: '', WST_RUN: '', WST_CLAIM: '' },
   });
   child.unref();
   // The runner rewrites it with the same process id when it starts; written here so there's never a gap.
@@ -603,6 +618,8 @@ export function runSession(run: string): void {
   const def = workflow.stages.get(record.stage) ?? workflow.sessions.get(record.stage)!;
   const base: NodeJS.ProcessEnv = {
     ...process.env, WST_ITEM: record.item, WST_STAGE: record.item ? record.stage : '', WST_RUN: run,
+    // Each of its wst commands is a call under this claim, refused once it's over (wst.ts).
+    WST_CLAIM: record.claim ? String(record.claim) : '',
     PATH: `${toolsDir()}${path.delimiter}${process.env.PATH ?? ''}`,
     PLAYWRIGHT_CLI_SESSION: browserSession(run),
   };
@@ -615,7 +632,7 @@ export function runSession(run: string): void {
   } catch (e) {
     fs.writeFileSync(path.join(run, 'end.json'), JSON.stringify({ at: localStamp(), exit: 1, reason: (e as Error).message, interrupted: false, turns: 0, spend: 0, paidWith: 'none' }, null, 2));
     fs.rmSync(path.join(run, 'runner.json'), { force: true });
-    if (record.item) endedWithoutCloser(record.item, run, (e as Error).message);
+    if (record.item) stageSessionOver(record, run, (e as Error).message);
     return;
   }
   appendJsonl(path.join(run, 'wst.jsonl'), { at: localStamp(), command: '(session start)', paidWith: pay.paidWith, why: pay.why, resume: record.resume });
@@ -671,7 +688,7 @@ export function runSession(run: string): void {
   fs.rmSync(path.join(run, 'runner.json'), { force: true });
   if (record.item) {
     // A host that stopped answering leaves the stage running, to be resumed there (the tick, once it answers).
-    if (!usageLimit && !hostLost) endedWithoutCloser(record.item, run, reason);
+    if (!usageLimit && !hostLost) stageSessionOver(record, run, reason);
   } else if (record.stage === 'dispatcher' && !record.dryRun) {
     withLock(() => {
       if (String(readStatus().dispatcher_running ?? '') === run) afterDispatch(run);
@@ -754,6 +771,12 @@ function runOnHost(run: string, record: SessionRecord, pay: Payment, prompt: str
 
 function latestResumePrompt(run: string): string {
   return fs.readdirSync(run).filter((f) => f.startsWith('prompt-resume-')).sort().pop() ?? 'prompt.md';
+}
+
+/** A session under a claim says so to the orchestrator, which looks for itself; one without is looked at here. */
+function stageSessionOver(record: SessionRecord, run: string, reason: string): void {
+  if (record.claim) sessionOver(record.claim, run, reason);
+  else endedWithoutCloser(record.item, run, reason);
 }
 
 /** The session ended: if its stage is still running in this run, the closer never ran, so one attempt is counted. */

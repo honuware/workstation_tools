@@ -3,6 +3,7 @@
 // to tell the owner, and giving a slot back.
 import fs from 'node:fs';
 import path from 'node:path';
+import { ownClaimProblem } from './claims.ts';
 import { checkWrite, loadState, loadWorkflow } from './definitions.ts';
 import type { Owner, Workflow } from './definitions.ts';
 import { git } from './git.ts';
@@ -126,6 +127,9 @@ export function newRunFolder(name: string, stage: string): string {
  * in the dispatcher's, and the running build was refused for it (the pilot's 12.4a, 12/15).
  */
 export function writeItem(item: Item, values: Record<string, PropertyValue>, writer: Owner = 'kernel', also: Owner[] = []): Item {
+  // Under the lock, so a claim taken back while a closer checked its criteria still stops the write.
+  const over = ownClaimProblem();
+  if (over) throw new Refusal(over);
   const { stages } = ctx();
   checkWrite(loadState().item, values, writer, stages, also);
   const current = readText(item.path);

@@ -7,7 +7,7 @@ import { stepLine } from '../../packet/checks/summary.mts';
 import type { StepChecks } from '../../packet/checks/summary.mts';
 import { readTroubles, reportProblems } from './checkup.ts';
 import { loadWorkflow } from './definitions.ts';
-import { gateLines, gatesPassedOn, groupGates, latestPerGate, readGateRows, sameCode } from './gates.ts';
+import { gateLines, gatesPassedOn, groupGates, latestPerGate, provenRows, readGateRows, sameCode } from './gates.ts';
 import { git, isAncestor, parents, revParse } from './git.ts';
 import { runHost, toRemote } from './hosts.ts';
 import { remotePorts, remoteStatus } from './remote.ts';
@@ -100,7 +100,7 @@ function summaryProblems(c: CheckContext, item: Item, doc: string, phase: string
   if (walkthrough.length && !mentions) problems.push('The note has a walkthrough run, so the first line ends "has the screenshots and recording for a month):".');
   if (!walkthrough.length && mentions) problems.push('The note has no walkthrough run (its ## Walkthrough is the placeholder), so the first line ends at the link: "…](<link>)):".');
   const same = sameCode(c.folder, c.values.repo);
-  const gateRows = latestPerGate(readGateRows(c.item.name).filter((r) => same(r.gate, r.commit, head)));
+  const gateRows = latestPerGate(provenRows(c.item.name).filter((r) => same(r.gate, r.commit, head)));
   for (const r of gateRows) if (!summary.includes(r.line)) problems.push(`The gate line "${r.line}" isn't in it.`);
   const after = body.slice(at).findIndex((l, i) => i > 0 && !/^(- |  - |\s*$)/.test(l));
   if (after > 0) problems.push('Something follows the summary inside the phase.');

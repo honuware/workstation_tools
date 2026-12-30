@@ -2,6 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { closeClaim, openClaim } from './claims.ts';
 import { makeWorld } from './testing/world.ts';
 
 const WST = path.join(import.meta.dirname, 'wst.ts');
@@ -67,5 +68,24 @@ describe('wst', () => {
     const r = wst('dispatchAgent', 'No such item');
     expect(r.code).toBe(1);
     expect(r.stderr).toMatch(/No such item/);
+  });
+
+  it('lists the claims, and refuses every command of a session whose claim is over', () => {
+    makeWorld();
+    expect(wst('claims')).toMatchObject({ code: 0, stdout: expect.stringMatching(/^No claim is open\./) });
+    const claim = openClaim({ worker: 'laptop', item: 'Beta 1', stage: 'build', run: 'x', slot: 'a' }, 15);
+    expect(wst('claims').stdout).toMatch(/^claim 1: Beta 1's build, laptop, slot a, until 20/);
+    process.env.WST_CLAIM = '1';
+    try {
+      expect(wst('listTasks').code).toBe(0);
+      closeClaim(claim, 'taken-back', "laptop wasn't heard from");
+      for (const command of ['listTasks', 'gate', 'requestReview', 'check']) {
+        const r = wst(command);
+        expect(r.code, command).toBe(1);
+        expect(r.stdout + r.stderr, command).toMatch(/Claim 1 \(Beta 1's build\) is over: .* This session has nothing more to do: end it\./);
+      }
+    } finally {
+      delete process.env.WST_CLAIM;
+    }
   });
 });

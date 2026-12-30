@@ -102,7 +102,7 @@ export interface Forwarder { port: number; close: () => Promise<void> }
 
 const sameKey = (a: string, b: string): boolean => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
-function sessionRecord(run: string): { item?: string; stage?: string } {
+function sessionRecord(run: string): { item?: string; stage?: string; claim?: number } {
   try {
     return JSON.parse(fs.readFileSync(path.join(run, 'session.json'), 'utf8'));
   } catch {
@@ -192,7 +192,7 @@ export async function startForwarder(o: ForwarderOptions): Promise<Forwarder> {
     const stem = path.join(outDir, `${process.pid}-${++calls}`);
     fs.writeFileSync(`${stem}.in`, stdin);
     const fds = [fs.openSync(`${stem}.in`, 'r'), fs.openSync(`${stem}.out`, 'w'), fs.openSync(`${stem}.err`, 'w')];
-    const env: NodeJS.ProcessEnv = { ...process.env, ...o.env, WST_ITEM: item, WST_STAGE: stage, WST_RUN: o.run, PATH: `${toolsDir()}${path.delimiter}${process.env.PATH ?? ''}` };
+    const env: NodeJS.ProcessEnv = { ...process.env, ...o.env, WST_ITEM: item, WST_STAGE: stage, WST_RUN: o.run, WST_CLAIM: record.claim ? String(record.claim) : '', PATH: `${toolsDir()}${path.delimiter}${process.env.PATH ?? ''}` };
     delete env.WST_FORWARD_KEY;
     delete env.WST_FORWARD_PORT;
     const child = spawn(wst.program, [...wst.prefix, ...argv], { cwd: call.cwd, env, detached: true, stdio: fds, windowsHide: true });
