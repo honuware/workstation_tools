@@ -10,7 +10,7 @@ import { separatorAfter } from './criteria.ts';
 import type { Criterion } from './criteria.ts';
 import { loadWorkflow } from './definitions.ts';
 import { fillScript, gateForCloud, loadGates, settingsOnHost, streamSettings } from './gatedefs.ts';
-import { HostUnreachable, machineLimits, notStartedLately, toRemote } from './hosts.ts';
+import { HostUnreachable, machineLimits, notStartedLately, readingsFile, toRemote } from './hosts.ts';
 import { getItem, getRepo, listItems, num, prop, SLOT_LETTERS } from './items.ts';
 import { parseArgs, releaseSlot, writeItem } from './kernel.ts';
 import { outboxPath, toolsDir } from './paths.ts';
@@ -853,10 +853,13 @@ describe('a machine at home', () => {
     const state: Parameters<typeof cloudTick>[1] = {};
     const at = new Date();
     const tickAt = (minutes: number): string[] => cloudTick([], state, new Date(at.getTime() + minutes * 60_000), false, () => undefined);
+    const readings = (): { at: string; freeGb: number }[] => fs.readFileSync(readingsFile(home.host()), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     expect(tickAt(0)).toEqual([]);
+    expect(readings()).toEqual([expect.objectContaining({ at: at.toISOString(), freeGb: expect.any(Number) })]);   // each tick keeps one
     home.down();
     expect(tickAt(1)).toEqual(["build-1 doesn't answer; Mason told"]);
     expect(tickAt(2)).toEqual([]);
+    expect(readings()).toHaveLength(1);
     expect(notices('host-down:')).toEqual([expect.objectContaining({ text: "build-1 doesn't answer: it's off, or this PC can't reach it. The queue goes on with this PC's slots, and uses build-1 again once it answers." })]);
 
     writeItemNote(w, 'Goes on', {});
@@ -866,6 +869,7 @@ describe('a machine at home', () => {
 
     home.up();
     expect(tickAt(3)).toEqual(["build-1 answers again: it's used again"]);
+    expect(readings()).toHaveLength(2);
     expect(notStartedLately(home.host())).toBe('');
     writeItemNote(w, 'Back', {});
     expect(dispatch('Back').join('\n')).toMatch(/in slot n /);

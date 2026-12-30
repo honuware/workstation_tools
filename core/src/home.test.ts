@@ -3,13 +3,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cloudSetup, hostNotePath, setupScriptPath } from './cloud.ts';
+import { cloudSetup, hostNotePath, setupScriptPath, warmMinutes } from './cloud.ts';
 import { freeLetters, homeKey, homeSshBlock, hostAdd, hostSetup, routerBetween, sameNetwork } from './home.ts';
 import { getHost, hostProblems, loadHosts } from './hosts.ts';
 import { listRepos } from './items.ts';
 import { parseArgs } from './kernel.ts';
 import { makeCloud } from './testing/cloud-host.ts';
-import { makeWorld } from './testing/world.ts';
+import { addLibrary, makeWorld } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 import { readNote, readText, setNoteProperties } from './vault.ts';
 
@@ -107,6 +107,16 @@ describe('wst hostAdd', () => {
     expect(getHost('build-1').slots).toEqual(new Map([['app', ['n', 'o', 'p']]]));
   });
 
+  it('gives the library its apps are built with the same slots, without being asked', () => {
+    addLibrary(w);
+    const library = path.join(w.vault, 'Repos', 'server_components.md');
+    fs.writeFileSync(library, readText(library).replace('cloud_images:\n', ''));   // a library has no images of its own
+    expect(readText(library)).not.toContain('cloud_images');
+    const out = add();
+    expect(getHost('build-1').slots).toEqual(new Map([['app', ['n', 'o', 'p']], ['server_components', ['n', 'o', 'p']]]));
+    expect(out).toContain('with slots n, o, p for app, server_components.');
+  });
+
   it('refuses a name or an address it cannot use, and the note of a cloud host', () => {
     for (const name of ['cloud-3', 'cloud', 'Build 1', '../x']) expect(() => hostAdd(args('--host', name, '--address', '192.168.1.50')), name).toThrow(/takes --host with a name/);
     expect(() => hostAdd(args('--host', 'build-1'))).toThrow(/takes --address .* not nothing/);
@@ -180,6 +190,18 @@ describe('wst hostSetup', () => {
     expect(out).toContain('it stays on, with no idle power-off');
     expect(out).not.toMatch(/cloud|Account/);
     expect(hostProblems()).toEqual([]);
+  });
+
+  it("says which of a slot's gates it can't run, by its own name", () => {
+    const note = path.join(w.vault, 'Repos', 'app.md');
+    fs.writeFileSync(note, readText(note).replace(/^gates: .*$/m, 'gates: app-win') + ['', '### The gates', '', '| Gate | Result label | Notes |', '|---|---|---|', '| `app-win` | `app Windows` | |', '', '#### app-win', '', '```bat', '@echo off', '```', ''].join('\n'));
+    added();
+    expect(setUp()).toContain(`Careful: app-win has only a bat script in app.md, so an item in a slot on build-1 can't run it.`);
+  });
+
+  it('has an hour for each slot it warms, when that is more than a cloud host gets', () => {
+    expect([1, 2, 3, 4].map((n) => warmMinutes(n, true))).toEqual([150, 150, 180, 240]);
+    expect([1, 4].map((n) => warmMinutes(n, false))).toEqual([150, 150]);
   });
 
   it('asks about the ports its slots use', () => {

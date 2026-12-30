@@ -739,6 +739,9 @@ export function cloudSetup(args: Args): string[] {
   return setUpMachine({ name, file, alias, root, command: `wst cloudSetup --host ${name}`, out });
 }
 
+/** The minutes the warm-up of so many slots may take. A cloud host has a slot or two; a machine at home's three or more each build once. */
+export const warmMinutes = (slots: number, home: boolean): number => (home ? Math.max(150, 60 * slots) : 150);
+
 /**
  * What setting up either kind of machine does once it answers: setup.sh there, the pushes, the warm-up, the note's
  * set_up. `home` (home.ts): a machine in the house, which never powers itself off. Its `check` runs once setup.sh is
@@ -809,7 +812,7 @@ export function setUpMachine(m: { name: string; file: string; alias: string; roo
     out.push(`${alias}: pushed ${path.basename(p.folder)} ${p.branch} to ${root}/${p.clone}.`);
   }
 
-  const warm = sshRun(alias, ['bash ~/wst-setup/setup.sh warm', ...slotArgs()].join(' '), { timeoutMs: (m.home ? Math.max(150, 60 * slots.length) : 150) * 60_000, show: true });
+  const warm = sshRun(alias, ['bash ~/wst-setup/setup.sh warm', ...slotArgs()].join(' '), { timeoutMs: warmMinutes(slots.length, !!m.home) * 60_000, show: true });
   if (warm.code !== 0) throw new Refusal(`${alias}: setup.sh warm failed (exit ${warm.code}). It can be run again: \`${m.command}\`.${warm.stdout ? `\n${warm.stdout.trim().split(/\r?\n/).slice(-20).join('\n')}` : ''}`);
   out.push(`${alias}: warmed (the build image, a first Linux build, the UI's packages and Playwright's browsers).`);
 

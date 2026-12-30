@@ -417,6 +417,9 @@ describe('a machine at home', () => {
     expect(line).toMatch(/^build-1 \(wst-build-1, at home\): app n; use first; up to 3 heavy jobs at once, 10 processors each; answers: [\d.]+ of [\d.]+ GB memory free, \d+ GB disk free, load [\d.]+ on \d+ processors; running: At work \(build, slot n\)$/);
     expect(line).not.toMatch(/cloud|USD/);
     expect(rest).toEqual([]);   // no cap to report
+    for (const [hoursAgo, freeGb] of [[5, 9.4], [1, 21]]) recordReading(home.host(), { freeGb, totalGb: 62, diskFreeGb: 800, load: 1, cpus: 32 }, new Date(Date.now() - hoursAgo * 3_600_000));
+    expect(hostsReport()[0]).toMatch(/ processors; least memory free in the last 5 h: 9\.4 GB; running: At work \(build, slot n\)$/);
+    fs.rmSync(readingsFile(home.host()));
     home.down();
     expect(hostsReport()[0]).toMatch(/; doesn't answer; running: At work \(build, slot n\)$/);
   });
