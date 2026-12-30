@@ -260,11 +260,20 @@ test("the night worktree is in the owner's worktrees folder, and its builds use 
     const owner = JSON.parse(readFileSync(config, 'utf8'));
     writeFileSync(process.env.WST_OWNER_CONFIG, JSON.stringify({ ...owner, folders: { ...owner.folders, worktrees }, machine: { cpus_per_build: 6 } }));
     mkdirSync(join(worktrees, 'ky'), { recursive: true });
-    await runNight({ vault: s.vault, state: s.state, held: s.held, repos: ['ky'], worktrees: {}, force: false, dryRun: false, runGate: (g) => ({ stdout: `${g}: 3 passed\n`, status: 0 }) }, () => undefined);
+    const run = () => runNight({ vault: s.vault, state: s.state, held: s.held, repos: ['ky'], worktrees: {}, force: true, dryRun: false, runGate: (g) => ({ stdout: `${g}: 3 passed\n`, status: 0 }) }, () => undefined);
+    await run();
     const night = join(worktrees, 'ky', 'night');
     assert.equal(git(night, 'rev-parse', 'HEAD'), s.head);
     const stream = JSON.parse(readFileSync(join(night, 'stream.json'), 'utf8'));
     assert.deepEqual([stream.cpus, stream.repos], [6, { knottyyoga: night }]);
+    // A changed setting reaches the worktree the next night; a slot's own stream.json is left as it is.
+    writeFileSync(process.env.WST_OWNER_CONFIG, JSON.stringify({ ...owner, folders: { ...owner.folders, worktrees }, machine: { cpus_per_build: 3 } }));
+    await run();
+    assert.deepEqual(JSON.parse(readFileSync(join(night, 'stream.json'), 'utf8')), { ...stream, cpus: 3 });
+    const slots = JSON.stringify({ name: 'a', slot: 'a', cpus: 6 });
+    writeFileSync(join(night, 'stream.json'), slots);
+    await run();
+    assert.equal(readFileSync(join(night, 'stream.json'), 'utf8'), slots);
   } finally {
     process.env.WST_OWNER_CONFIG = config;
     rmSync(s.root, { recursive: true, force: true });

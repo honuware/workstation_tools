@@ -204,7 +204,7 @@ export function parseOptions(argv: string[]): Options {
   };
 }
 
-/** The night worktree: made detached at the ref the first night; a slot's stream.json is never replaced, a night worktree's is written so `wst gate` runs it at priority 5. */
+/** The night worktree: made detached at the ref the first night; a slot's stream.json is never replaced; a night worktree's is written each night, so `wst gate` runs it at priority 5 and with the processors owner.config gives a build now. */
 function prepareWorktree(note: RepoNote, folder: string, commit: string, log: (l: string) => void): void {
   if (!existsSync(folder)) {
     log(`  making the night worktree ${folder}`);
@@ -215,7 +215,7 @@ function prepareWorktree(note: RepoNote, folder: string, commit: string, log: (l
     git(folder, ['checkout', '--detach', '--force', '--quiet', commit]);
   }
   const streamFile = join(folder, 'stream.json');
-  if (!existsSync(streamFile)) {
+  if (!existsSync(streamFile) || (JSON.parse(readFileSync(streamFile, 'utf8').replace(/^\uFEFF/, '')) as { slot?: string }).slot === 'night') {
     writeFileSync(streamFile, JSON.stringify({ name: 'night', slot: 'night', repo: note.name, priority: PRIORITY, repos: { [note.name]: folder }, honuwareCoDev: false, cpus: loadOwner().machine.cpus_per_build }, null, 2));
   }
 }

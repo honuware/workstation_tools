@@ -364,7 +364,10 @@ export function argsFor(args: string[], pay: Payment, def: StageDef, run: string
 
 // ---------------------------------------------------------------- stream.json
 
-/** The slot's stream.json, before each stage (Workflow.md § Slots and ports), keeping what else is in it. */
+/**
+ * The slot's stream.json, before each stage (Workflow.md § Slots and ports), keeping what else is in it. What comes
+ * from a setting is written again each time, so a changed one reaches a slot that has been used.
+ */
 export function writeStreamJson(item: Item, repo: Repo, slot: string): string {
   const place = slotPlace(repo, slot);
   const file = path.join(place.folder, 'stream.json');
@@ -397,7 +400,7 @@ export function writeStreamJson(item: Item, repo: Repo, slot: string): string {
   const next = {
     ...current,
     name: slot, slot, repo: repo.name, project: linkTarget(item.props.project), item: item.name, branch: prop(item, 'branch'), priority,
-    repos, honuwareCoDev: !!library, linuxVolumes: { ...(current.linuxVolumes ?? {}), ...volumes }, cpus: current.cpus ?? owner.machine.cpus_per_build,
+    repos, honuwareCoDev: !!library, linuxVolumes: { ...(current.linuxVolumes ?? {}), ...volumes }, cpus: owner.machine.cpus_per_build,
     server: { ...(current.server ?? {}), port: place.serverPort, bindAddress: '127.0.0.1', database: place.database },
     env: { ...(current.env ?? {}), PORT: String(place.serverPort), ...slotEnv },
     ui: { ...(current.ui ?? {}), port: place.ngServePort, walkthroughPort: place.walkthroughPort },

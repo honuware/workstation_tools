@@ -97,6 +97,14 @@ describe('a made-up owner, with the made-up repo of the vault template', () => {
     const stream = fs.readFileSync(writeStreamJson(getItem('Till 1'), repo, 'b'), 'utf8');
     expect(JSON.parse(stream)).toMatchObject({ repo: 'corner_shop', cpus: 4, honuwareCoDev: false });
     expect(notTheirs(stream.replace(/"honuwareCoDev"/, ''))).toEqual([]);
+    // A changed `cpus_per_build` reaches the slot's gates at its next stage, though the slot has been used before.
+    const config = path.join(w.state, 'owner.config');
+    const was = fs.readFileSync(config, 'utf8');
+    const cpusNow = (): number => streamSettings(writeStreamJson(getItem('Till 1'), repo, 'b')).cpus;
+    fs.writeFileSync(config, JSON.stringify({ ...JSON.parse(was), machine: { cpus_per_build: 2 } }));
+    expect(cpusNow()).toBe(2);
+    fs.writeFileSync(config, was);
+    expect(cpusNow()).toBe(4);
 
     const catalog = loadGates();
     const gates = resolveGates(catalog, ['shop-item']);

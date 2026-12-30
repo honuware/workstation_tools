@@ -142,7 +142,7 @@ setting's name and the file's path, and no value is ever taken from somebody els
 | `folders.work_vault` | the vault with the work items and the repo notes |
 | `folders.repos` | the folder your own checkouts are in |
 | `folders.worktrees` | the folder the slots' worktrees are made in |
-| `machine.cpus_per_build` | the processors one build or gate may use |
+| `machine.cpus_per_build` | the processors one build or gate may use (a change reaches a slot at its next stage) |
 | `machine.aws_session_plugin` | only with cloud hosts: where the AWS Session Manager plugin is |
 | `test_database` | only when gates share a Postgres that's always running: its `network`, `container`, `host` and `image` |
 | `slot_env` | what every slot's programs get in their environment (`{database}` is the slot's own) |

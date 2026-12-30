@@ -501,7 +501,7 @@ As many slots as the repo note's `slots` says: `a`, `b` and `c` for Knotty Yoga 
 | Linux volumes | each of `linux_volumes` + `-a` | + `-b` |
 | Listening address | `127.0.0.1` | `127.0.0.1` |
 
-`sessions` writes the slot's `stream.json` from these before each stage (its fields: `name`, `slot`, `repo`, `project`, `item`, `branch`, `priority`, `repos`, `honuwareCoDev`, `linuxVolumes`, `cpus` 12, `server`, `env`, `ui`), so the gates and the repos' own tools pick up the slot's numbers.
+`sessions` writes the slot's `stream.json` from these before each stage (its fields: `name`, `slot`, `repo`, `project`, `item`, `branch`, `priority`, `repos`, `honuwareCoDev`, `linuxVolumes`, `cpus` (owner.config's `machine.cpus_per_build`), `server`, `env`, `ui`), so the gates and the repos' own tools pick up the slot's numbers.
 
 Letters run `a` to `z`: this machine's slots and the merges' letter first (`a` to `e`, for every repo), then the hosts' (the cloud hosts' from `f` on, a machine at home's from `n` on, each named in a host note; **Cloud slots**). A host's slot's numbers come from the same table, on its host.
 
