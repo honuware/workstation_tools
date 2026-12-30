@@ -10,8 +10,9 @@ import path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { containerName, fillScript, gateForCloud, loadGates, ownTestDatabase, runsInCloud, streamSettings } from './gatedefs.ts';
 import type { TestDatabase } from './owner.ts';
+import { repoNoteProblems } from './reponotes.ts';
 import { useGitBash } from './testing/cloud-host.ts';
-import { makeWorld } from './testing/world.ts';
+import { makeWorld, writeOwner } from './testing/world.ts';
 
 const LINUX = path.join(import.meta.dirname, '..', '..', 'queue', 'linux').replace(/\\/g, '/');
 const TEMPLATE = path.join(import.meta.dirname, '..', '..', 'owners', 'first-owner', 'Repos');
@@ -62,10 +63,9 @@ describe('a gate on the shared Postgres network', () => {
     expect(withOwn(own, 'bat')).toEqual(own);
     const named = [RUN.replace('--network knotty-net', '--network knotty-net -e HONUWARE_DB_HOST=elsewhere')];
     expect(withOwn(named, 'sh')).toEqual(named);
-    // Another network whose name starts the same, and an owner with no test database at all.
+    // Another network whose name starts the same.
     const other = [RUN.replace('knotty-net', 'knotty-net-2')];
     expect(withOwn(other, 'sh')).toEqual(other);
-    expect(ownTestDatabase([RUN], 'sh', undefined, { name: 'repo', variable: 'HONUWARE_DB_HOST' })).toEqual([RUN]);
     // A container left running on the network (a database, a server) isn't a test run.
     const detached = ['docker run -d --rm --name pg --network knotty-net postgres:13.1'];
     expect(withOwn(detached, 'sh')).toEqual(detached);
@@ -77,6 +77,30 @@ describe('a gate on the shared Postgres network', () => {
     // One that can't reach the shared Postgres needs none.
     const alone = ['docker run --rm --name {container} image npm test'];
     expect(ownTestDatabase(alone, 'sh', SHARED, none)).toEqual(alone);
+  });
+
+  it('is refused, naming test_database and the file, when owner.config has none', () => {
+    const shop = { name: 'shop', variable: 'SHOP_DB_HOST' };
+    const says = /owner.*\.config: `test_database` is missing, and a gate of shop's runs its tests on the network knotty-net:/;
+    for (const lang of ['bat', 'sh'] as const) expect(() => ownTestDatabase(['echo start', RUN], lang, undefined, shop)).toThrow(says);
+    // One with no network to a Postgres, one that arranges its own, and a repo whose tests need no server are left as written.
+    const fine = [
+      ['docker run --rm --name {container} --network none image npm test'], ['docker run --rm image npm test'], [RUN.replace('--rm', '--rm -e SHOP_DB_HOST=elsewhere')],
+      [`${RUN} -e GATE_TEST_DATABASES=wst-scratch-{container}`], ['docker run -d --name pg --network knotty-net postgres:13.1'],
+    ];
+    for (const lines of fine) expect(ownTestDatabase(lines, 'sh', undefined, shop)).toEqual(lines);
+    expect(ownTestDatabase([RUN], 'sh', undefined, { name: 'shop', variable: '' })).toEqual([RUN]);
+  });
+
+  it("stops the first owner's own gates without test_database, and `wst check repos` says so", () => {
+    const w = makeWorld();
+    for (const file of fs.readdirSync(TEMPLATE).filter((x) => x.endsWith('.md'))) fs.copyFileSync(path.join(TEMPLATE, file), path.join(w.vault, 'Repos', file));
+    const about = (): string[] => repoNoteProblems().filter((p) => p.includes('test_database'));
+    expect(about()).toEqual([]);
+    writeOwner(w.state, { work_vault: w.vault, repos: w.root, worktrees: w.wt }, { test_database: undefined });
+    const c = loadGates();
+    expect(() => fillScript(c, c.gates.get('cs-server-linux')!, streamSettings(null))).toThrow(`${path.join(w.state, 'owner.config')}: \`test_database\` is missing`);
+    expect(about()).toEqual(expect.arrayContaining([expect.stringMatching(/^creator_studio: \S+ can't run\. .*owner\.config: `test_database` is missing/)]));
   });
 
   it("never tests in the shared Postgres, whichever repo's gate it is, and two slots' gates never in the same one", () => {

@@ -13,7 +13,7 @@ import { labelFor, libraryOf, needLibraryOf } from './libraries.ts';
 import { libraryPatterns, parsePatterns } from './gatelog.ts';
 import type { Patterns } from './gatelog.ts';
 import type { CoDevLibrary } from './libraries.ts';
-import { loadOwner } from './owner.ts';
+import { loadOwner, ownerFile } from './owner.ts';
 import type { TestDatabase } from './owner.ts';
 import { toolsDir, workVault, worktreeRoot } from './paths.ts';
 import { asList, codeWords, getSection, readNote, splitRow, VaultError } from './vault.ts';
@@ -290,6 +290,20 @@ export const hostCpus = (cpus: number): string => `$(( $(nproc) < ${cpus} ? $(np
 /** A shell expression for a lane's own processors, `each` of them: 0-9 in the first lane, 10-19 in the second. */
 const laneCpus = (each: number): string => `$(( (\${WST_QUEUE_LANE:-1} - 1) * ${each} ))-$(( \${WST_QUEUE_LANE:-1} * ${each} - 1 ))`;
 
+/** A script line that starts the gate's own database, or names its host. */
+const arrangesItsOwn = (line: string, variable: string): boolean => /wst-scratch-|GATE_TEST_DATABASES/.test(line) || (!!variable && line.includes(variable));
+
+/**
+ * What's wrong with a gate whose repo's tests are told their database server (`database_host_variable`) and whose script
+ * runs them on a named Docker network, when owner.config has no `test_database`; '' when nothing is. Nothing then says
+ * whether that network has a Postgres every gate shares, and the gate would test in it without a word.
+ */
+export function testDatabaseMissing(lines: string[], repo: { name: string; variable: string }): string {
+  if (!repo.variable || lines.some((l) => arrangesItsOwn(l, repo.variable))) return '';
+  const network = lines.map((l) => l.match(/^docker run (?!-d\b).*?--network[ =](?!(?:none|host|bridge)(?!\S))(\S+)/)?.[1]).find(Boolean);
+  return network ? `${ownerFile()}: \`test_database\` is missing, and a gate of ${repo.name}'s runs its tests on the network ${network}: without it the gate gets no database of its own, and would test in one that other gates use too.` : '';
+}
+
 /**
  * Its own test database for every gate that could reach the shared one (12/23: creator_studio's server gate
  * stopped twice with "database test_creator_studio_linux is being accessed by other users", another slot's gate
@@ -302,8 +316,12 @@ const laneCpus = (each: number): string => `$(( (\${WST_QUEUE_LANE:-1} - 1) * ${
  * line of each repo note so that a gate written tomorrow can't leave it out.
  */
 export function ownTestDatabase(lines: string[], lang: 'bat' | 'sh', database: TestDatabase | undefined, repo: { name: string; variable: string }): string[] {
-  if (!database) return lines;
-  if (lines.some((l) => /wst-scratch-|GATE_TEST_DATABASES/.test(l) || (repo.variable && l.includes(repo.variable)))) return lines;
+  if (!database) {
+    const missing = testDatabaseMissing(lines, repo);
+    if (missing) throw new VaultError(missing);
+    return lines;
+  }
+  if (lines.some((l) => arrangesItsOwn(l, repo.variable))) return lines;
   // The network the Postgres that is always running is on: a container on it can reach the database every gate would share.
   const shared = new RegExp(`--network ${database.network.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w.-])`);
   const reaches = (line: string): boolean => /^docker run (?!-d\b)/.test(line) && shared.test(line);

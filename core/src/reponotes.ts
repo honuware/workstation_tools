@@ -3,11 +3,12 @@
 // lines into Status.md's `repo_problems`, and dispatchAgent refuses a repo named in one.
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadGates } from './gatedefs.ts';
+import { loadGates, testDatabaseMissing } from './gatedefs.ts';
 import { git } from './git.ts';
 import { listRepos, slotPlace } from './items.ts';
 import type { Repo } from './items.ts';
 import { coDevLibraries } from './libraries.ts';
+import { loadOwner } from './owner.ts';
 import { workVault } from './paths.ts';
 import { asList, asString, readNote } from './vault.ts';
 
@@ -65,6 +66,10 @@ export function repoNoteProblems(vault = workVault()): string[] {
     if (r.databasePrefix && !r.databasePrefix.startsWith('stream_')) problems.push(`${r.name}: database_prefix must start with stream_ (only those may be dropped unattended, D8), not '${r.databasePrefix}'.`);
     if (catalog) for (const g of r.gates.split(',').map((s) => s.trim()).filter(Boolean)) {
       if (!catalog.gates.has(g) && !catalog.groups.has(g)) problems.push(`${r.name}: gates '${g}' is neither a gate nor a group in any repo note's ## Gates.`);
+    }
+    if (catalog && !loadOwner().test_database) for (const g of catalog.gates.values()) {
+      const missing = g.repo === r.name ? [g.script, g.sh ?? ''].map((s) => testDatabaseMissing(s.split('\n'), { name: r.name, variable: r.databaseHostVariable })).find(Boolean) : '';
+      if (missing) { problems.push(`${r.name}: ${g.name} can't run. ${missing}`); break; }
     }
     if (r.gates && !/^## Git\s*$/m.test(x.text)) problems.push(`${r.name}: no ## Git section (what Claude may do in git, and what a push to the main branch starts).`);
     if (!r.folder) { problems.push(`${r.name}: no folder.`); continue; }
