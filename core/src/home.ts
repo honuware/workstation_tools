@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { mailPorts } from '../../streams/slot-mail.mts';
-import { CLOUD_LETTERS, hostNotePath, replaceMarkedBlock, setUpMachine, shq, sshDir, sshPath, sshRun } from './cloud.ts';
+import { CLOUD_LETTERS, databaseArgs, hostNotePath, replaceMarkedBlock, setUpMachine, shq, sshDir, sshPath, sshRun } from './cloud.ts';
 import { GB_PER_SLOT, hostLetters, loadHosts, machineLimits, programFor, sshProgram } from './hosts.ts';
 import type { Host } from './hosts.ts';
 import { getRepo, listRepos, SLOT_LETTERS, slotPlace } from './items.ts';
@@ -217,7 +217,7 @@ export function hostSetup(args: Args): string[] {
   if (between) out.push(between);
 
   const check = (): void => {
-    const r = sshRun(host.ssh, ['bash ~/wst-setup/setup.sh check --home', ...slotPorts(host.slots).map((p) => `--port ${p}`)].join(' '), { timeoutMs: 5 * 60_000 });
+    const r = sshRun(host.ssh, ['bash ~/wst-setup/setup.sh check --home', ...slotPorts(host.slots).map((p) => `--port ${p}`), ...databaseArgs()].join(' '), { timeoutMs: 5 * 60_000 });
     if (r.code !== 0) throw new Refusal(`${name}: setup.sh check failed (exit ${r.code}). ${r.stderr.trim().split(/\r?\n/).pop() ?? ''}`);
     const said = (word: string): string[] => [...r.stdout.matchAll(new RegExp(`^${word} (.+?)\\r?$`, 'gm'))].map((m) => m[1]);
     const number = (key: string): number => Number(said('machine')[0]?.match(new RegExp(`\\b${key}=(\\d+)`))?.[1] ?? 0);

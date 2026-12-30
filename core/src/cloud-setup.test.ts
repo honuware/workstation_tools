@@ -101,9 +101,13 @@ beforeEach(() => {
   box.env.WST_TOOLS_REMOTE = repoWith(path.join(root, 'tools-origin'), { 'core/package-lock.json': '{"lockfileVersion":3}\n', 'queue/linux/app_gate.sh': 'exit 0\n', 'checks/python/requirements.txt': 'layoutlens==4.0.0\n', '.gitignore': 'checks/python/.venv/\n' });
 });
 
-function setup(...args: string[]): { code: number; out: string; stdout: string; calls: string[] } {
+/** The first owner's test database, as wst passes it to every command of setup.sh. */
+const DATABASE = ['--network', 'knotty-net', '--postgres', 'knotty-postgres-docker', '--postgres-host', 'postgresql', '--postgres-image', 'postgres:13.1'];
+const setup = (...args: string[]): ReturnType<typeof setupWith> => setupWith(DATABASE, ...args);
+
+function setupWith(database: string[], ...args: string[]): { code: number; out: string; stdout: string; calls: string[] } {
   fs.rmSync(box.log, { force: true });
-  const r = spawnSync('bash', [SETUP, ...args], { encoding: 'utf8', env: box.env });
+  const r = spawnSync('bash', [SETUP, ...args, ...database], { encoding: 'utf8', env: box.env });
   const calls = fs.existsSync(box.log) ? fs.readFileSync(box.log, 'utf8').trim().split('\n') : [];
   return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, stdout: r.stdout, calls };
 }
@@ -145,6 +149,32 @@ describe.skipIf(!onLinux)('setup.sh install', () => {
     expect(timer).toContain('OnBootSec=5min\nOnUnitActiveSec=5min');
     expect(fs.readFileSync(path.join(box.lib, 'setup.sh'), 'utf8')).toBe(fs.readFileSync(SETUP, 'utf8'));
     expect(r.calls).toContain('systemctl enable --now wst-idle.timer');
+  });
+
+  it("makes the owner's own network and Postgres, warms on that network, and knows that Postgres for idle", () => {
+    const shop = ['--network', 'shop-net', '--postgres', 'shop-postgres', '--postgres-host', 'db', '--postgres-image', 'postgres:16'];
+    const r = setupWith(shop, ...INSTALL);
+    expect(r.code, r.out).toBe(0);
+    expect(r.calls).toContain('docker network create --driver bridge shop-net');
+    expect(r.calls).toContain('docker run -d --name shop-postgres --network shop-net --network-alias db -p 127.0.0.1:5432:5432 -e POSTGRES_USER=docker -e POSTGRES_PASSWORD=docker -v shop-postgres-data:/var/lib/postgresql/data --restart unless-stopped postgres:16');
+    const here = repoWith(path.join(box.root, 'app'), { 'server/docker/Dockerfile': 'FROM ubuntu:24.04\n' });
+    git(here, 'push', '-q', path.join(box.home, 'wt', 'ky', 'f'), 'master:master');
+    const warm = setupWith(shop, 'warm', '--slot', 'wt/ky/f');
+    expect(warm.calls.some((c) => c.startsWith('docker run --rm --name wst-warm-f --network shop-net '))).toBe(true);
+    expect([...r.calls, ...warm.calls].filter((c) => /knotty-(net|postgres)/.test(c))).toEqual([]);
+    // The timer's own command, with that Postgres running and nothing else.
+    const command = /^ExecStart=\/bin\/bash \S+ (.*)$/m.exec(fs.readFileSync(path.join(box.etc, 'systemd', 'system', 'wst-idle.service'), 'utf8'))![1].split(' ');
+    fs.writeFileSync(path.join(box.docker, 'ps'), 'shop-postgres\n');
+    fs.writeFileSync(box.env.WST_IDLE_STATE!, '');
+    fs.utimesSync(box.env.WST_IDLE_STATE!, new Date(Date.now() - 40 * 60_000), new Date(Date.now() - 40 * 60_000));
+    expect(setupWith([], ...command).calls).toContain('systemctl poweroff');
+  });
+
+  it('makes no network or Postgres for an owner with no test database, and refuses half of one', () => {
+    const r = setupWith([], ...INSTALL);
+    expect(r.code, r.out).toBe(0);
+    expect(r.calls.filter((c) => /^docker (network|run|start|container)/.test(c))).toEqual([]);
+    expect(setupWith(['--network', 'shop-net'], ...INSTALL)).toMatchObject({ code: 2, calls: [] });
   });
 
   it('run again, makes nothing twice', () => {

@@ -332,6 +332,21 @@ describe('wst cloudSetup', () => {
     return { clone, library, libraryRepo };
   }
 
+  it("sets the machine up with the owner's own network and Postgres, says only what it was told to install, and passes none when there is none", () => {
+    oneHost();
+    const folders = { work_vault: w.vault, repos: w.root, worktrees: w.wt };
+    writeOwner(w.state, folders, { test_database: { network: 'shop-net', container: 'shop-postgres', host: 'db', image: 'postgres:16' } });
+    const ran = (): string[] => sshCalls().map((c) => c.command).filter((c) => /setup\.sh (install|warm)/.test(c));
+    expect(cloudSetup(args('--host', 'cloud-1')).join('\n')).toContain('Claude Code, shop-net, postgres:16, the clones');
+    expect(ran()).toHaveLength(2);
+    for (const c of ran()) expect(c).toMatch(/ --network 'shop-net' --postgres 'shop-postgres' --postgres-host 'db' --postgres-image 'postgres:16'$/);
+    fs.rmSync(sshLog);
+    writeOwner(w.state, folders, { test_database: undefined });
+    expect(cloudSetup(args('--host', 'cloud-1')).join('\n')).toContain('Claude Code, the clones');
+    expect(ran()).toHaveLength(2);
+    for (const c of ran()) expect(c).not.toMatch(/--network|--postgres/);
+  });
+
   it('copies setup.sh, installs, pushes master to the slot and server_components, warms, and notes it', () => {
     const { clone, library, libraryRepo } = oneHost();
     // What says the machine has this owner.config: a machine just set up hasn't, so the next stage sends it.
@@ -342,9 +357,9 @@ describe('wst cloudSetup', () => {
     expect(fs.readFileSync(path.join(cloud, 'wst-cloud-1', 'wst-setup', 'setup.sh'), 'utf8')).toBe(readText(setupScriptPath()).replace(/\r\n/g, '\n'));
     const commands = sshCalls().map((c) => c.command).filter((c) => c !== 'true');
     expect(commands[0]).toBe('mkdir -p ~/wst-setup && cat > ~/wst-setup/setup.sh');
-    expect(commands[1]).toBe("bash ~/wst-setup/setup.sh install --slot 'wt/ky/f' --repo 'repos/server_components' --git-name 'Kernel Test' --git-email 'kernel-test@example.com' --idle-minutes 30");
+    expect(commands[1]).toBe("bash ~/wst-setup/setup.sh install --slot 'wt/ky/f' --repo 'repos/server_components' --git-name 'Kernel Test' --git-email 'kernel-test@example.com' --idle-minutes 30 --network 'knotty-net' --postgres 'knotty-postgres-docker' --postgres-host 'postgresql' --postgres-image 'postgres:13.1'");
     expect(commands.slice(2, 4)).toEqual(["git-receive-pack '/home/ubuntu/wt/ky/f'", "git-receive-pack '/home/ubuntu/repos/server_components'"]);
-    expect(commands[4]).toBe("bash ~/wst-setup/setup.sh warm --slot 'wt/ky/f'");
+    expect(commands[4]).toBe("bash ~/wst-setup/setup.sh warm --slot 'wt/ky/f' --network 'knotty-net' --postgres 'knotty-postgres-docker' --postgres-host 'postgresql' --postgres-image 'postgres:13.1'");
     expect(sshCalls().every((c) => c.host === 'wst-cloud-1' && c.options.join(' ').includes('ServerAliveInterval=15'))).toBe(true);
     // The pushes checked the branch out there (updateInstead), from this machine's own master.
     expect(w.git(clone, 'rev-parse', 'HEAD')).toBe(w.git(w.repo, 'rev-parse', 'master'));
@@ -404,7 +419,7 @@ describe('wst cloudSetup', () => {
     const commands = setupCommands();
     expect(commands[0]).toMatch(/setup\.sh install --slot 'wt\/ky\/f' --slot 'wt\/cf\/f' --repo 'repos\/server_components' /);
     expect(commands.slice(1, 4)).toEqual(["git-receive-pack '/home/ubuntu/wt/ky/f'", "git-receive-pack '/home/ubuntu/wt/cf/f'", "git-receive-pack '/home/ubuntu/repos/server_components'"]);
-    expect(commands[4]).toBe("bash ~/wst-setup/setup.sh warm --slot 'wt/ky/f' --slot 'wt/cf/f'");
+    expect(commands[4]).toBe("bash ~/wst-setup/setup.sh warm --slot 'wt/ky/f' --slot 'wt/cf/f' --network 'knotty-net' --postgres 'knotty-postgres-docker' --postgres-host 'postgresql' --postgres-image 'postgres:13.1'");
     expect(w.git(cf, 'rev-parse', 'HEAD')).toBe(w.git(cfRepo, 'rev-parse', 'master'));
   });
 
@@ -417,9 +432,9 @@ describe('wst cloudSetup', () => {
     fs.rmSync(sshLog);
     const out = cloudSetup(args('--host', 'cloud-1')).join('\n');
     expect(setupCommands()).toEqual([
-      "bash ~/wst-setup/setup.sh install --slot 'wt/ky/f' --slot 'wt/cf/f' --repo 'repos/server_components' --git-name 'Kernel Test' --git-email 'kernel-test@example.com' --idle-minutes 30",
+      "bash ~/wst-setup/setup.sh install --slot 'wt/ky/f' --slot 'wt/cf/f' --repo 'repos/server_components' --git-name 'Kernel Test' --git-email 'kernel-test@example.com' --idle-minutes 30 --network 'knotty-net' --postgres 'knotty-postgres-docker' --postgres-host 'postgresql' --postgres-image 'postgres:13.1'",
       "git-receive-pack '/home/ubuntu/wt/cf/f'", "git-receive-pack '/home/ubuntu/repos/server_components'",
-      "bash ~/wst-setup/setup.sh warm --slot 'wt/cf/f'",
+      "bash ~/wst-setup/setup.sh warm --slot 'wt/cf/f' --network 'knotty-net' --postgres 'knotty-postgres-docker' --postgres-host 'postgresql' --postgres-image 'postgres:13.1'",
     ]);
     expect(out).toContain('already set up; adding wt/cf/f, and leaving wt/ky/f alone.');
     expect(w.git(clone, 'rev-parse', 'HEAD')).toBe(before);
@@ -429,7 +444,7 @@ describe('wst cloudSetup', () => {
     fs.writeFileSync(path.join(cf, '.git', 'wst-not-warm'), '');
     fs.rmSync(sshLog);
     cloudSetup(args('--host', 'cloud-1'));
-    expect(setupCommands().at(-1)).toBe("bash ~/wst-setup/setup.sh warm --slot 'wt/cf/f'");
+    expect(setupCommands().at(-1)).toBe("bash ~/wst-setup/setup.sh warm --slot 'wt/cf/f' --network 'knotty-net' --postgres 'knotty-postgres-docker' --postgres-host 'postgresql' --postgres-image 'postgres:13.1'");
   });
 
   /** Slot wt/ky/f with master in it and wt/cf/f empty, on a host whose note has no set_up: a first set-up stopped between the two. */
@@ -446,7 +461,7 @@ describe('wst cloudSetup', () => {
     const out = cloudSetup(args('--host', 'cloud-1')).join('\n');
     expect(setupCommands().slice(1)).toEqual([
       "git-receive-pack '/home/ubuntu/wt/ky/f'", "git-receive-pack '/home/ubuntu/wt/cf/f'", "git-receive-pack '/home/ubuntu/repos/server_components'",
-      "bash ~/wst-setup/setup.sh warm --slot 'wt/ky/f' --slot 'wt/cf/f'",
+      "bash ~/wst-setup/setup.sh warm --slot 'wt/ky/f' --slot 'wt/cf/f' --network 'knotty-net' --postgres 'knotty-postgres-docker' --postgres-host 'postgresql' --postgres-image 'postgres:13.1'",
     ]);
     expect(out).not.toContain('already set up; adding');
     expect(w.git(cf, 'rev-parse', 'HEAD')).toBe(w.git(cfRepo, 'rev-parse', 'master'));
@@ -463,7 +478,7 @@ describe('wst cloudSetup', () => {
     expect(r.stdout).toContain('already set up; adding wt/cf/f, and leaving wt/ky/f alone.');
     // The install's own stdout is read, not shown; the warm-up's is shown.
     expect(r.stdout).not.toContain('the stand-in ran: bash ~/wst-setup/setup.sh install');
-    expect(r.stdout).toContain("the stand-in ran: bash ~/wst-setup/setup.sh warm --slot 'wt/cf/f'");
+    expect(r.stdout).toContain("the stand-in ran: bash ~/wst-setup/setup.sh warm --slot 'wt/cf/f' --network 'knotty-net' --postgres 'knotty-postgres-docker' --postgres-host 'postgresql' --postgres-image 'postgres:13.1'");
   });
 
   it('run again with nothing missing, sends every command it sent the first time, and no other', () => {

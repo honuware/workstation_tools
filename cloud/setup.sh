@@ -5,8 +5,10 @@
 #
 #   setup.sh install --slot wt/ky/f [--slot ...] [--repo repos/server_components ...]
 #                    [--git-name NAME] [--git-email EMAIL] [--idle-minutes 30]
+#                    [--network NAME --postgres CONTAINER --postgres-host NAME --postgres-image IMAGE]
 #       Docker (Docker's own apt repo) with ubuntu in the docker group, Node 22, git, ffmpeg, tar,
-#       Claude Code, the network knotty-net, Postgres 13.1 as knotty-postgres-docker, a clone for
+#       Claude Code, the Docker network and the Postgres that owner.config's test_database describes (wst passes
+#       the four to every command here; without them there is neither, and no name is made up), a clone for
 #       each slot and repo that this machine pushes into (receive.denyCurrentBranch updateInstead),
 #       workstation_tools from GitHub with npm ci in core and LayoutLens in checks/python/.venv (the
 #       walkthroughs' layout scan, with its own Chromium), and the idle power-off timer.
@@ -45,8 +47,6 @@ LIB="${WST_SETUP_LIB:-/usr/local/lib/wst-cloud}"
 SUDO="${WST_SETUP_SUDO-sudo}"
 TOOLS_REMOTE="${WST_TOOLS_REMOTE:-https://github.com/honuware/workstation_tools.git}"
 TOOLS="$HOME/workstation_tools"
-# The containers that stay up between stages; anything else running is work.
-IDLE_IGNORE='^(knotty-postgres-docker|mailpit-.*|wst-server-.*|wst-scheduler-.*|wst-worker-.*)$'
 
 say() { echo "== $*" >&2; }
 
@@ -67,6 +67,10 @@ git_email=""
 idle_minutes=30
 at_home=""
 ports=()
+network=""
+postgres=""
+postgres_host=""
+postgres_image=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --slot) slots+=("$2"); shift 2 ;;
@@ -76,9 +80,20 @@ while [ $# -gt 0 ]; do
     --idle-minutes) idle_minutes="$2"; shift 2 ;;
     --home) at_home=1; shift ;;
     --port) ports+=("$2"); shift 2 ;;
+    --network) network="$2"; shift 2 ;;
+    --postgres) postgres="$2"; shift 2 ;;
+    --postgres-host) postgres_host="$2"; shift 2 ;;
+    --postgres-image) postgres_image="$2"; shift 2 ;;
     *) if [ "$command" = idle-check ]; then idle_minutes="$1"; shift; else echo "setup.sh: unknown argument $1" >&2; exit 2; fi ;;
   esac
 done
+
+if [ -n "$network$postgres$postgres_host$postgres_image" ] && { [ -z "$network" ] || [ -z "$postgres" ] || [ -z "$postgres_host" ] || [ -z "$postgres_image" ]; }; then
+  echo "setup.sh: --network, --postgres, --postgres-host and --postgres-image go together" >&2
+  exit 2
+fi
+# The containers that stay up between stages; anything else running is work.
+IDLE_IGNORE="^(${postgres:+$postgres|}mailpit-.*|wst-server-.*|wst-scheduler-.*|wst-worker-.*)\$"
 
 docker_() { $SUDO docker "$@"; }
 apt_install() { $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$@" > /dev/null; }
@@ -163,15 +178,16 @@ install_packages() {
 }
 
 install_docker_pieces() {
-  say "knotty-net and Postgres 13.1"
-  docker_ network inspect knotty-net > /dev/null 2>&1 || docker_ network create --driver bridge knotty-net > /dev/null
-  if docker_ container inspect knotty-postgres-docker > /dev/null 2>&1; then
-    docker_ start knotty-postgres-docker > /dev/null
+  [ -n "$postgres" ] || { say "no shared Postgres: owner.config has no test_database"; return 0; }
+  say "$network and $postgres_image"
+  docker_ network inspect "$network" > /dev/null 2>&1 || docker_ network create --driver bridge "$network" > /dev/null
+  if docker_ container inspect "$postgres" > /dev/null 2>&1; then
+    docker_ start "$postgres" > /dev/null
   else
-    # As server_components' database_server runs it here: user and password docker, the alias postgresql.
-    docker_ run -d --name knotty-postgres-docker --network knotty-net --network-alias postgresql \
+    # As the owner's own machine runs it: user and password docker. Its volume is named after it.
+    docker_ run -d --name "$postgres" --network "$network" --network-alias "$postgres_host" \
       -p 127.0.0.1:5432:5432 -e POSTGRES_USER=docker -e POSTGRES_PASSWORD=docker \
-      -v knotty-postgres-data:/var/lib/postgresql/data --restart unless-stopped postgres:13.1 > /dev/null
+      -v "${postgres%-docker}-data:/var/lib/postgresql/data" --restart unless-stopped "$postgres_image" > /dev/null
   fi
 }
 
@@ -284,8 +300,8 @@ check_machine() {
     if [ -e "$name" ]; then problem "$name is there already: it was set up as a cloud host once, and would power itself off"; fi
   done
   if command -v docker > /dev/null 2>&1 && sudo_ready; then
-    if docker_ container inspect knotty-postgres-docker > /dev/null 2>&1; then problem "a container named knotty-postgres-docker is there already"; fi
-    if docker_ network inspect knotty-net > /dev/null 2>&1; then problem "a Docker network named knotty-net is there already"; fi
+    if [ -n "$postgres" ] && docker_ container inspect "$postgres" > /dev/null 2>&1; then problem "a container named $postgres is there already"; fi
+    if [ -n "$network" ] && docker_ network inspect "$network" > /dev/null 2>&1; then problem "a Docker network named $network is there already"; fi
   fi
   listening="$(ss -ltnH 2> /dev/null | awk '{print $4}' | sed 's/.*://' | sort -u || true)"
   for port in 5432 "${ports[@]}"; do
@@ -303,7 +319,7 @@ Description=Power off a wst cloud slot host after $idle_minutes idle minutes
 
 [Service]
 Type=oneshot
-ExecStart=/bin/bash $LIB/setup.sh idle-check $idle_minutes
+ExecStart=/bin/bash $LIB/setup.sh idle-check $idle_minutes${postgres:+ --network $network --postgres $postgres --postgres-host $postgres_host --postgres-image $postgres_image}
 EOF
   $SUDO tee "$ETC/systemd/system/wst-idle.timer" > /dev/null << EOF
 [Unit]
@@ -339,7 +355,7 @@ warm_slot() {
     say "a first Linux build in $volume"
     # The app's Linux gate's own line (ky-linux, cf-linux: its repo note), on a few tests: it fills Conan's cache,
     # honuware's fetch and the slot's build volume. A failing test here doesn't stop the set-up.
-    docker_ run --rm --name "wst-warm-$letter" --network knotty-net \
+    docker_ run --rm --name "wst-warm-$letter" ${network:+--network "$network"} \
       -v "$dir/server:/src" -v honuware-conan2:/root/.conan2 -v "$volume:/build" -v wst-ccache:/ccache \
       -v "$TOOLS/queue/linux:/tools:ro" -e HONUWARE_DB_SSLMODE=disable -e "GATE_BUILD_FUNCTION=$app_build" \
       -e "GATE_TESTS=$app_tests" -e "GATE_PROGRAMS=$app_programs" \

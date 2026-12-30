@@ -36,7 +36,7 @@ the profile `wst-cloud` reaches its own account, not the one `knottyyoga-deploy`
    - It prints the price it expects per hour and per day.
 2. **`wst cloudSetup --host cloud-K`**, once per host after `cloudProvision` (30 to 60 minutes the first
    time; the host is started first if it's stopped). Copies `setup.sh` there and runs it: Docker, Node 22,
-   git, ffmpeg, Claude Code, Playwright's browsers, the network `knotty-net`, Postgres 13.1, a clone for the
+   git, ffmpeg, Claude Code, Playwright's browsers, the network and Postgres of owner.config's `test_database`, a clone for the
    slot and one for `server_components`, `workstation_tools` from GitHub, LayoutLens for the walkthroughs'
    layout scan (in `checks/python/.venv`, with its own Chromium), and the timer that powers the machine off
    after 30 idle minutes. Then it pushes the `master` of each repo in the note's `slots`, and

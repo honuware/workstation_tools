@@ -728,6 +728,12 @@ function gatesNotForCloud(repos: Set<string>): string[] {
   }
 }
 
+/** What setup.sh is told of owner.config's test database, so that a machine has the network and Postgres its gates are run with; nothing without one. */
+export function databaseArgs(): string[] {
+  const d = loadOwner().test_database;
+  return d ? ['--network', shq(d.network), '--postgres', shq(d.container), '--postgres-host', shq(d.host), '--postgres-image', shq(d.image)] : [];
+}
+
 /** wst cloudSetup --host cloud-K: sets the machine up (cloud/setup.sh), pushes it the code, warms it. */
 export function cloudSetup(args: Args): string[] {
   profileFrom(args);
@@ -798,7 +804,7 @@ export function setUpMachine(m: { name: string; file: string; alias: string; roo
   // others, it makes only those and names them, and only those are pushed to and warmed: the rest may have items at
   // work in them. With nothing missing, the whole set-up runs again, unless something is at work there: then
   // setup.sh changes nothing and says what. A slot taken off the note and put back is such a case: the host still has it.
-  const install = sshRun(alias, ['bash ~/wst-setup/setup.sh install', ...slotArgs(), ...libraryArgs, '--git-name', shq(identity('user.name')), '--git-email', shq(identity('user.email')), ...(m.home ? ['--home'] : ['--idle-minutes', String(idle)])].join(' '), { timeoutMs: 90 * 60_000, show: 'stderr' });
+  const install = sshRun(alias, ['bash ~/wst-setup/setup.sh install', ...slotArgs(), ...libraryArgs, '--git-name', shq(identity('user.name')), '--git-email', shq(identity('user.email')), ...(m.home ? ['--home'] : ['--idle-minutes', String(idle)]), ...databaseArgs()].join(' '), { timeoutMs: 90 * 60_000, show: 'stderr' });
   if (install.code !== 0) throw new Refusal(`${alias}: setup.sh install failed (exit ${install.code}). It can be run again: \`${m.command}\`.${install.stderr ? `\n${install.stderr.trim().split(/\r?\n/).slice(-20).join('\n')}` : ''}`);
   const careful = gatesNotForCloud(slotRepos).map((g) => `Careful: ${g}, so an item in a ${m.home ? `slot on ${name}` : 'cloud slot'} can't run it. Give its "#### ${g.split(' ')[0]}" a second, \`\`\`sh block (cloud\\README.md, "Adding another app's slot").`);
   const atWork = install.stdout.match(/^at work: (.+?)\r?$/m)?.[1];
@@ -823,7 +829,7 @@ export function setUpMachine(m: { name: string; file: string; alias: string; roo
     out.push(`${alias}: pushed ${path.basename(p.folder)} ${p.branch} to ${root}/${p.clone}.`);
   }
 
-  const warm = sshRun(alias, ['bash ~/wst-setup/setup.sh warm', ...slotArgs()].join(' '), { timeoutMs: warmMinutes(slots.length, !!m.home) * 60_000, show: true });
+  const warm = sshRun(alias, ['bash ~/wst-setup/setup.sh warm', ...slotArgs(), ...databaseArgs()].join(' '), { timeoutMs: warmMinutes(slots.length, !!m.home) * 60_000, show: true });
   if (warm.code !== 0) throw new Refusal(`${alias}: setup.sh warm failed (exit ${warm.code}). It can be run again: \`${m.command}\`.${warm.stdout ? `\n${warm.stdout.trim().split(/\r?\n/).slice(-20).join('\n')}` : ''}`);
   out.push(`${alias}: warmed (the build image, a first Linux build, the UI's packages and Playwright's browsers).`);
 
