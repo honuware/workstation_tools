@@ -580,3 +580,20 @@ test('LayoutLens is asked again when its own port is one browsers refuse, and on
   await assert.rejects(scanAgainOnBadPort(async () => { calls++; throw new Error('layoutlens failed: no such file'); }), /no such file/);
   assert.equal(calls, 1);
 });
+
+test("a page's studio checks run only with their pack on, and the others whatever is on", async () => {
+  const { checksThatAreOn } = await import('../checks/capture.mts');
+  const asked = { inlineStyle: true, theme: { fonts: ['Inter'] }, phrases: ['one'], locale: { lang: 'es' } } as unknown as Parameters<typeof checksThatAreOn>[0];
+  assert.deepEqual(checksThatAreOn(asked), asked);
+  const before = process.env.WST_OWNER_CONFIG!;
+  const folder = mkdtempSync(join(tmpdir(), 'packs-'));
+  try {
+    process.env.WST_OWNER_CONFIG = join(folder, 'owner.config');
+    writeFileSync(process.env.WST_OWNER_CONFIG, JSON.stringify({ ...JSON.parse(readFileSync(before, 'utf8')), packs: [] }));
+    const left = checksThatAreOn(asked);
+    assert.deepEqual([left.inlineStyle, left.theme, left.phrases, left.locale], [undefined, undefined, undefined, asked.locale]);
+  } finally {
+    process.env.WST_OWNER_CONFIG = before;
+    rmSync(folder, { recursive: true, force: true });
+  }
+});

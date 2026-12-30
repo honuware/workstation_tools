@@ -503,7 +503,7 @@
   },
   "workstation_tools b": {
    "slot": "b",
-   "folder": "{tools}",
+   "folder": "C:/Users/mason/wt/tools/b",
    "serverPort": 0,
    "ngServePort": 0,
    "walkthroughPort": 0,
@@ -916,10 +916,10 @@
     ]
    ],
    "pairs": [
-    "{root} = /home/ubuntu/Obsidian",
-    "{root}/state = /home/ubuntu/wst-state",
     "C:/Users/mason/source/repos/server_components = /home/ubuntu/repos/server_components",
     "C:/Users/mason/wt = /home/ubuntu/wt",
+    "{root} = /home/ubuntu/Obsidian",
+    "{root}/state = /home/ubuntu/wst-state",
     "{tools} = /home/ubuntu/workstation_tools"
    ]
   },
@@ -933,10 +933,10 @@
     ]
    ],
    "pairs": [
-    "{root} = /home/ubuntu/Obsidian",
-    "{root}/state = /home/ubuntu/wst-state",
     "C:/Users/mason/source/repos/server_components = /home/ubuntu/repos/server_components",
     "C:/Users/mason/wt = /home/ubuntu/wt",
+    "{root} = /home/ubuntu/Obsidian",
+    "{root}/state = /home/ubuntu/wst-state",
     "{tools} = /home/ubuntu/workstation_tools"
    ]
   },
@@ -950,10 +950,10 @@
     ]
    ],
    "pairs": [
-    "{root} = /home/ubuntu/Obsidian",
-    "{root}/state = /home/ubuntu/wst-state",
     "C:/Users/mason/source/repos/server_components = /home/ubuntu/repos/server_components",
     "C:/Users/mason/wt = /home/ubuntu/wt",
+    "{root} = /home/ubuntu/Obsidian",
+    "{root}/state = /home/ubuntu/wst-state",
     "{tools} = /home/ubuntu/workstation_tools"
    ]
   },
@@ -967,10 +967,10 @@
     ]
    ],
    "pairs": [
-    "{root} = /home/ubuntu/Obsidian",
-    "{root}/state = /home/ubuntu/wst-state",
     "C:/Users/mason/source/repos/server_components = /home/ubuntu/repos/server_components",
     "C:/Users/mason/wt = /home/ubuntu/wt",
+    "{root} = /home/ubuntu/Obsidian",
+    "{root}/state = /home/ubuntu/wst-state",
     "{tools} = /home/ubuntu/workstation_tools"
    ]
   },
@@ -984,10 +984,10 @@
     ]
    ],
    "pairs": [
-    "{root} = /home/ubuntu/Obsidian",
-    "{root}/state = /home/ubuntu/wst-state",
     "C:/Users/mason/source/repos/server_components = /home/ubuntu/repos/server_components",
     "C:/Users/mason/wt = /home/ubuntu/wt",
+    "{root} = /home/ubuntu/Obsidian",
+    "{root}/state = /home/ubuntu/wst-state",
     "{tools} = /home/ubuntu/workstation_tools"
    ]
   },
@@ -1001,10 +1001,10 @@
     ]
    ],
    "pairs": [
-    "{root} = /home/ubuntu/Obsidian",
-    "{root}/state = /home/ubuntu/wst-state",
     "C:/Users/mason/source/repos/server_components = /home/ubuntu/repos/server_components",
     "C:/Users/mason/wt = /home/ubuntu/wt",
+    "{root} = /home/ubuntu/Obsidian",
+    "{root}/state = /home/ubuntu/wst-state",
     "{tools} = /home/ubuntu/workstation_tools"
    ]
   },
@@ -1018,10 +1018,10 @@
     ]
    ],
    "pairs": [
-    "{root} = /home/ubuntu/Obsidian",
-    "{root}/state = /home/ubuntu/wst-state",
     "C:/Users/mason/source/repos/server_components = /home/ubuntu/repos/server_components",
     "C:/Users/mason/wt = /home/ubuntu/wt",
+    "{root} = /home/ubuntu/Obsidian",
+    "{root}/state = /home/ubuntu/wst-state",
     "{tools} = /home/ubuntu/workstation_tools"
    ]
   },
@@ -1035,10 +1035,10 @@
     ]
    ],
    "pairs": [
-    "{root} = /home/ubuntu/Obsidian",
-    "{root}/state = /home/ubuntu/wst-state",
     "C:/Users/mason/source/repos/server_components = /home/ubuntu/repos/server_components",
     "C:/Users/mason/wt = /home/ubuntu/wt",
+    "{root} = /home/ubuntu/Obsidian",
+    "{root}/state = /home/ubuntu/wst-state",
     "{tools} = /home/ubuntu/workstation_tools"
    ]
   }
@@ -1563,40 +1563,40 @@
   "explore, server_components, on a host": "5affc1af0d94226b",
   "triage, server_components": "d38817eaf00729c5",
   "triage, server_components, on a host": "e447c1671cfa4ce2",
-  "build, workstation_tools": "bf17a3f06d776b39",
-  "build, workstation_tools, on a host": "4fb78186da521dad",
-  "option, workstation_tools": "abd32629c7d50f83",
-  "option, workstation_tools, on a host": "444184cbe49f87a9",
-  "review, workstation_tools": "4861ef9503229ca1",
-  "review, workstation_tools, on a host": "3c3fd5d9a451d1a9",
-  "fix, workstation_tools": "3e949755e8161c12",
-  "fix, workstation_tools, on a host": "3cf7ad10c2608657",
-  "breakit, workstation_tools": "74ff4d2cd6badd6f",
-  "breakit, workstation_tools, on a host": "fe6d1eb263051e0a",
-  "breakit-fix, workstation_tools": "7054b19fb6ce0418",
-  "breakit-fix, workstation_tools, on a host": "1dcc9a34ddcaa7a9",
-  "breakit-review, workstation_tools": "de4c2a49e06b9535",
-  "breakit-review, workstation_tools, on a host": "2a5b03e48dde0c23",
-  "design, workstation_tools": "8477fac421551587",
-  "design, workstation_tools, on a host": "86c0e1bb68239061",
-  "design-fix, workstation_tools": "1167e2a475dc980b",
-  "design-fix, workstation_tools, on a host": "daf0742648eaad24",
-  "tweaks, workstation_tools": "e7fdf37b5cc4efe8",
-  "tweaks, workstation_tools, on a host": "441b659a08edb34d",
-  "restack, workstation_tools": "2bc9fc25c63db9a0",
-  "restack, workstation_tools, on a host": "1ab7b87c6c6e5866",
-  "merge, workstation_tools": "72a2c8fc6df6dfc3",
-  "merge, workstation_tools, on a host": "7d782a0a43bcb2ce",
-  "ci, workstation_tools": "24b23579945cd6d8",
-  "ci, workstation_tools, on a host": "a2d16f5e8cf9093f",
-  "compare, workstation_tools": "9f17f7c5fabf4df1",
-  "compare, workstation_tools, on a host": "7ec86bfdd9901b0d",
-  "choose, workstation_tools": "6cc60836d5d190a5",
-  "choose, workstation_tools, on a host": "c0c792f666864603",
-  "explore, workstation_tools": "ecbfeddc871d81b5",
-  "explore, workstation_tools, on a host": "ee122a694f8b2d3a",
-  "triage, workstation_tools": "dfb3e215bc1836c3",
-  "triage, workstation_tools, on a host": "6fc35d2308f1d157"
+  "build, workstation_tools": "f76616bc66046038",
+  "build, workstation_tools, on a host": "94358682276e7fe3",
+  "option, workstation_tools": "bad108bb81f24ce5",
+  "option, workstation_tools, on a host": "045e7032be7147a8",
+  "review, workstation_tools": "94064002db4a808e",
+  "review, workstation_tools, on a host": "3026c2ef706cbfc9",
+  "fix, workstation_tools": "04c4a9fc68efdd9a",
+  "fix, workstation_tools, on a host": "a59603f7c54e2fd1",
+  "breakit, workstation_tools": "8e75f508059938e0",
+  "breakit, workstation_tools, on a host": "77bd3a17d03e707e",
+  "breakit-fix, workstation_tools": "8f9020721433a96b",
+  "breakit-fix, workstation_tools, on a host": "86689bca791f7b91",
+  "breakit-review, workstation_tools": "2224bcec151a041d",
+  "breakit-review, workstation_tools, on a host": "5669d27a86028a1a",
+  "design, workstation_tools": "8e8ca9b345ab9b3f",
+  "design, workstation_tools, on a host": "58d45a226b20b185",
+  "design-fix, workstation_tools": "1f38491ce3deb503",
+  "design-fix, workstation_tools, on a host": "5482bf54b4f26e62",
+  "tweaks, workstation_tools": "441001187a356864",
+  "tweaks, workstation_tools, on a host": "22157d88ffbccd24",
+  "restack, workstation_tools": "d33aa55174b4fd2d",
+  "restack, workstation_tools, on a host": "a522c3bf8840bb84",
+  "merge, workstation_tools": "c2d2bdad3f9ef704",
+  "merge, workstation_tools, on a host": "16d01f378f75d422",
+  "ci, workstation_tools": "fbe4b34d4c587f63",
+  "ci, workstation_tools, on a host": "f2ee90cfdc5d566a",
+  "compare, workstation_tools": "4cad47d5efaa5edf",
+  "compare, workstation_tools, on a host": "7284301905289dd6",
+  "choose, workstation_tools": "cf11db03a4e79ba1",
+  "choose, workstation_tools, on a host": "1539cebc6964772b",
+  "explore, workstation_tools": "e59d190622b5ab8d",
+  "explore, workstation_tools, on a host": "00380f2fbc7146ed",
+  "triage, workstation_tools": "34f00e5f237de79e",
+  "triage, workstation_tools, on a host": "6e0127bfe7dbb97c"
  },
  "prompts": {
   "breakit-fix.md": "2882f53203c14b50",

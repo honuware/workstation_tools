@@ -79,7 +79,10 @@ export interface Described {
 export function describeSystem(w: { root: string; vault: string; state: string }, keepText?: (name: string, text: string) => void): Described {
   const plain = (text: string): string => {
     let t = text.replace(/\r\n/g, '\n').replace(/\\/g, '/').replace(/\/\/+/g, '/');
-    for (const [folder, name] of [[w.root, '{root}'], [toolsDir(), '{tools}']]) t = t.replaceAll(folder.replace(/\\/g, '/'), name);
+    // Only a whole folder name: the gate's checkout is /work, which is also how /workstation_tools starts.
+    for (const [folder, name] of [[w.root, '{root}'], [toolsDir(), '{tools}']]) {
+      t = t.replace(new RegExp(`(?<![\\w.-])${folder.replace(/\\/g, '/').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'g'), () => name);
+    }
     return t;
   };
   const plainAll = <T>(value: T): T => JSON.parse(plain(JSON.stringify(value).replace(/\\\\/g, '/'))) as T;
@@ -167,6 +170,6 @@ export function describeSystem(w: { root: string; vault: string; state: string }
   process.env.WORKSTATION_WORKTREE_ROOT = path.join(w.root, 'wt');
   for (const b of BRIEFS) out.streams[b.repo] = plainAll(JSON.parse(fs.readFileSync(writeStreamJson(getItem(b.item), getRepo(b.repo), 'b'), 'utf8')));
   delete process.env.WORKSTATION_WORKTREE_ROOT;
-  for (const h of loadHosts()) out.hosts[h.name] = plainAll({ slots: [...h.slots], pairs: pathPairs(h).map((p) => `${p.local} = ${p.remote}`).sort() });
+  for (const h of loadHosts()) out.hosts[h.name] = plainAll({ slots: [...h.slots], pairs: pathPairs(h).map((p) => plain(`${p.local} = ${p.remote}`)).sort() });
   return out;
 }

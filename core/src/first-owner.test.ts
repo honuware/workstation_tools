@@ -6,8 +6,9 @@
 // When a kept note or a gate's script is changed on purpose, change its line in asItWas.json in the same commit.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadWorkflow } from './definitions.ts';
 import { toolsDir } from './paths.ts';
 import { describeSystem, firstOwnerWorld } from './testing/first-owner.ts';
@@ -16,15 +17,25 @@ import type { Described } from './testing/first-owner.ts';
 type Then = Described & { prompts: Record<string, string> };
 const then = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'testing', 'asItWas.json'), 'utf8')) as Then;
 
+// The kernel reads its own folder's files from a copy in the temporary folder: this checkout can be one the notes name
+// (a slot of this repo, or the repo itself), and then its paths couldn't be told from theirs.
+const TOOLS = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-tools-'));
+vi.mock('./paths.ts', async (original) => {
+  const real = await original<typeof import('./paths.ts')>();
+  return { ...real, toolsDir: () => TOOLS, workflowDir: () => path.join(TOOLS, 'workflow') };
+});
+
 const before = { ...process.env };
 let world: ReturnType<typeof firstOwnerWorld>;
 let now: Described;
 beforeAll(() => {
+  const checkout = path.join(import.meta.dirname, '..', '..');
+  for (const d of ['workflow', 'queue', 'packs', path.join('tests', 'fixtures')]) fs.cpSync(path.join(checkout, d), path.join(TOOLS, d), { recursive: true });
   world = firstOwnerWorld();
   now = describeSystem(world);
 }, 60_000);
 afterAll(() => {
-  fs.rmSync(world.root, { recursive: true, force: true });
+  for (const d of [world.root, TOOLS]) fs.rmSync(d, { recursive: true, force: true });
   for (const k of Object.keys(process.env)) if (!(k in before)) delete process.env[k];
   Object.assign(process.env, before);
 });
