@@ -111,7 +111,7 @@ export function homeNoteText(name: string, h: { address: string; slots: string }
     'A build machine at home. The queue uses it over SSH, and nothing of AWS: it has no price and no cap, and it stays on.',
     '',
     `- **\`use\` is yours to change:** \`first\` fills this machine before this PC's slots, \`when-local-full\` after them, and \`off\` starts nothing new here.`,
-    `- **\`slots\` is yours to change:** each letter is one item at a time, and takes about ${GB_PER_SLOT} GB of memory. After adding a letter, run \`wst hostSetup --host ${name}\` in a normal console.`,
+    `- **\`slots\` is yours to change:** each letter is one item at a time, and takes about ${GB_PER_SLOT} GB of memory. To add a letter, first set \`use: off\`, so nothing starts in the new slot before it's ready; then add the letter, run \`wst hostSetup --host ${name}\` in a normal console, and set \`use\` back when it has ended.`,
     `- \`wst hostSetup\` writes \`cpus\` and \`memory_gb\` from the machine, and the limits on heavy jobs come from them.`,
     `- \`wst hosts\` shows its free memory and disk, its load, the least memory free in the last day, and what runs on it.`,
     `- When its address changes: \`wst hostAdd --host ${name} --address <the new one>\`.`,

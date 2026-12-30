@@ -115,4 +115,14 @@ Both commands run in a **normal console** (no admin) on this PC, from any folder
    - **When a second router stands between the two,** it says so: a mesh unit that gives out its own addresses, say.
 
 `wst hosts` then shows how the machine is doing. In its note, `use` says when it's filled: `first`,
-`when-local-full` or `off`. For a fourth slot, add a letter to `slots` and run `hostSetup` again.
+`when-local-full` or `off`.
+
+**For a fourth slot,** once `wst hosts` shows memory to spare:
+
+1. Open `Hosts\build-1.md`. Write down what `use` says, then set `use: off`, so no new stage starts there during the
+   set-up. Without it, an item could take the new slot before it's ready: `hostSetup` would then find the slot there
+   and not warm it up. A stage already running there carries on.
+2. In the same note, add a letter to each repo in `slots`: `app=n o p` becomes `app=n o p q`.
+3. In a normal console, from any folder: `wst hostSetup --host build-1`. It should say `already set up; adding` and
+   the new slot, and end with a `set_up` line and the `wst hosts` hint. If it stops part-way, run it again.
+4. In `Hosts\build-1.md`, set `use` back to what it was.

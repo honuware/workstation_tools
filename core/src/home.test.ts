@@ -204,6 +204,14 @@ describe('wst hostSetup', () => {
     expect([1, 4].map((n) => warmMinutes(n, false))).toEqual([150, 150]);
   });
 
+  it('has a new slot added with the machine off, so no item takes it before it is warm: in its note and in the README', () => {
+    added();
+    const readme = readText(path.join(import.meta.dirname, '..', '..', 'cloud', 'README.md')).split('**For a fourth slot,**')[1] ?? '';
+    for (const text of [readText(hostNotePath('build-1')).split('\n').find((l) => l.includes('**`slots` is yours')) ?? '', readme]) {
+      expect(text).toMatch(/set `use: off`[^]*add (the|a) letter[^]*`wst hostSetup --host build-1`[^]*set `use` back/);
+    }
+  });
+
   it('asks about the ports its slots use', () => {
     const note = path.join(w.vault, 'Repos', 'app.md');
     fs.writeFileSync(note, readText(note).replace(/^(server_port|walkthrough_port):.*\n/gm, '').replace(/^slots:/m, 'server_port: 18080\nwalkthrough_port: 4300\nslots:'));
