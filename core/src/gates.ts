@@ -1,6 +1,6 @@
 // The build queue's record (results.log, written by gate.ps1 until Phase 8.3's queue): one line per
 // gate run, tab-separated: started, stream, gate, exit code (0 = passed), minutes, result line, log,
-// item, branch, commit, test filter (only for a run of part of the tests).
+// item, branch, commit, test filter (only for a run of part of the tests), worker (only for one a worker reported).
 import fs from 'node:fs';
 import path from 'node:path';
 import { git } from './git.ts';
@@ -17,12 +17,17 @@ export interface GateRow {
   item: string;
   branch: string;
   commit: string;
+  /** The worker whose word it is (calls.ts), when the queue here didn't run it. */
+  reportedBy?: string;
 }
 
 /** An item's gate results. Part of the tests passing says nothing about the rest: never an item's result. */
 export function readGateRows(item: string, file = resultsLog()): GateRow[] {
   return allRows(item, file).filter((r) => !r.filter);
 }
+
+/** The results the queue here ran itself. A merge counts only these, and a gate a worker says it ran is run again. */
+export const provenRows = (item: string, file = resultsLog()): GateRow[] => readGateRows(item, file).filter((r) => !r.reportedBy);
 
 /** An item's runs, those of part of the tests (`filter`) too. */
 function allRows(item: string, file: string): (GateRow & { filter: string })[] {
@@ -31,7 +36,7 @@ function allRows(item: string, file: string): (GateRow & { filter: string })[] {
   for (const text of readText(file).split(/\r?\n/)) {
     const f = text.split('\t');
     if (f.length < 10 || f[7] !== item) continue;
-    rows.push({ started: f[0], stream: f[1], gate: f[2], passed: f[3] === '0', line: f[5], log: f[6], item: f[7], branch: f[8], commit: f[9], filter: f[10] ?? '' });
+    rows.push({ started: f[0], stream: f[1], gate: f[2], passed: f[3] === '0', line: f[5], log: f[6], item: f[7], branch: f[8], commit: f[9], filter: f[10] ?? '', ...(f[11] ? { reportedBy: f[11] } : {}) });
   }
   return rows;
 }

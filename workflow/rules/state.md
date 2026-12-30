@@ -24,6 +24,7 @@ The kernel checks every write against this file's tables: a property not listed,
 | `depends_on` | createTask | links to work items | Built on, or waits for (D15) |
 | `priority` | owner | empty, or `1 Urgent` … `5 Someday` | Empty means the project's |
 | `size` | owner | empty, `small` or `full` | `small`: the light path (Workflow.md § Small items). createTask sets it for an item made from a finding or a filed bug |
+| `six_calls` | owner | `true`, `false`, or empty | `true`: with the setting `six_calls` at 1, its stages start through the six calls (`Workflow.md` § The six calls) |
 | `hot_files` | createTask | names from the Touches line, or `everything` | D7 |
 | `append_only` | createTask | a subset of `hot_files` | The ones it only adds to |
 | `walkthrough` | owner | empty, `website`, `app` or `none` | What the item's walkthrough is of (`Workflow.md` § Stages); empty means its repo note's. createTask sets it from `--walkthrough` or a filed note |
@@ -233,6 +234,8 @@ Made by `skills\new-slot`. Properties: `repo`, `slot`, `folder`, `server_port`, 
 | The review website's address and this PC's token for it | `%USERPROFILE%\.wst\review_site.json` | owner (`wst saveReviewSite`). No file, no review website. No session may read it (G24) |
 | Who may sign in there, and their role | `%USERPROFILE%\.wst\review_people.json` | owner (`wst reviewPeople`). The site is sent a copy and can't change it |
 | The passkeys that sign a sign-off there: whose each is, its public key and its name | `%USERPROFILE%\.wst\review_passkeys.json` | owner (`wst reviewPasskeys`). The site is sent a copy and can't change it. No file, no sign-off from the site |
+| The claims of the six calls | `claims\` in the state folder: `open\` and `closed\` (a file for each number), `last.json` (the last number given), `workers.json`, and `asked\` (chosen, and not yet taken by a worker) | `wst dispatchAgent`, the tick, and each `wst` command of a session that has one |
+| The claims this PC's worker holds, by its own account | `worker\this-pc.json` in the state folder | the same |
 | Every answer collected from it | `review-answers.jsonl` in the state folder: who, when, the commit, what they said, a sign-off's signature, and what became of it | `wst reviewSite` |
 | What `wst reviewSite` remembers | `review-site.json` in the state folder: each media file's hash, since when the site hasn't answered, and the items it hasn't taken | `wst reviewSite` |
 | A sign-off from it that's being written, with its message to the owner | `review-signing.json` in the state folder: there only meanwhile, or when that was cut off; the next run then sends the message | `wst reviewSite` |

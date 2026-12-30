@@ -3,6 +3,7 @@
 // called its closer, and the StopFailure hook that records a usage limit.
 import fs from 'node:fs';
 import path from 'node:path';
+import { ownClaimProblem } from './claims.ts';
 import { guardCommand } from './guard.ts';
 import { getItem, list, prop } from './items.ts';
 import { appendJsonl, tell, writeItem } from './kernel.ts';
@@ -67,6 +68,12 @@ export function guardHook(stdin: string): HookResult {
     return { code: 2, stdout: '', stderr: "The stream guard couldn't read the hook's input, so it refuses the command." };
   }
   const command = input.tool_input?.command ?? '';
+  // Another worker may have the stage by now, on the same branch: a session whose claim is over does nothing more.
+  const over = ownClaimProblem();
+  if (over) {
+    record({ hook: 'guard', tool: input.tool_name ?? '', command, allow: false, rule: 'claim' }, input);
+    return { code: 2, stdout: '', stderr: `${over} Stop here.` };
+  }
   const verdict = guardCommand({ command, stage: process.env.WST_STAGE ?? '', item: process.env.WST_ITEM ?? '', check: process.env.WST_CHECK ?? '', cwd: input.cwd || process.cwd() });
   record({ hook: 'guard', tool: input.tool_name ?? '', command, allow: verdict.allow, rule: verdict.rule }, input);
   if (verdict.allow) return { code: 0, stdout: '', stderr: '' };
@@ -101,6 +108,11 @@ export function stopHook(stdin: string): HookResult {
   const name = process.env.WST_ITEM;
   const stage = process.env.WST_STAGE;
   if (!name || !stage) return { code: 0, stdout: '', stderr: '' };
+  const over = ownClaimProblem();
+  if (over) {
+    record({ hook: 'stop', allow: true, why: over }, input);
+    return { code: 0, stdout: '', stderr: '' };
+  }
   let item;
   try {
     item = getItem(name);

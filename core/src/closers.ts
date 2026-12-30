@@ -6,7 +6,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { budget, loadWorkflow } from './definitions.ts';
-import { groupGates, readGateRows } from './gates.ts';
+import { ownClaimProblem } from './claims.ts';
+import { groupGates, provenRows } from './gates.ts';
 import { git, revParse } from './git.ts';
 import { comparisonFor, getItem, getRepo, list, listFindings, listItems, num, prop, readStatus, signedOff, slotPlace, walkthroughOf } from './items.ts';
 import type { Item } from './items.ts';
@@ -381,6 +382,9 @@ export function close(closer: string, args: Args): string[] {
  * session had ended and later ones had run, and counted its refusal against the item's next stage.
  */
 function assertNotMovedOn(fresh: Item, was: { stage: string; run: string }): void {
+  // Before anything is pushed, not only before the note is written.
+  const over = ownClaimProblem();
+  if (over) throw new Refusal(over);
   if (prop(fresh, 'stage') === was.stage && prop(fresh, 'stage_state') === 'running' && prop(fresh, 'run') === was.run) return;
   throw new Refusal(`${fresh.name} changed while its criteria were checked (${prop(fresh, 'status')} / ${prop(fresh, 'stage')}); nothing was written.`);
 }
@@ -503,7 +507,8 @@ function submitMerge(item: Item): string[] {
     branch: prop(item, 'branch'),
     signedOff: signedOff(item),
     ...(companions.length ? { batch: batch.map((b) => ({ name: b.name, branch: prop(b, 'branch'), signedOff: signedOff(b) })) } : {}),
-    gateRows: readGateRows(item.name),
+    // What this machine's own queue ran, never a worker's word for it.
+    gateRows: provenRows(item.name),
     requiredGates: groupGates(repo.name, repo.gates),
     repo: repo.name,
   });

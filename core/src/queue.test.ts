@@ -773,6 +773,9 @@ describe('wst gate', () => {
     expect(jobMinutes('quick', file)).toBe(120);
     fs.writeFileSync(file, [row('quick', 0, 1.4), row('quick', 1, 18.7), row('usual', 0, 5.1), row('usual', 0, 13.3), row('long', 0, 37), row('never', 1, 3)].join('\n') + '\n');
     expect(['quick', 'usual', 'long', 'never', 'new'].map((g) => jobMinutes(g, file))).toEqual([20, 54, 120, 120, 120]);
+    // A run a worker reported (calls.ts) says nothing of how long one takes here.
+    fs.appendFileSync(file, [row('usual', 0, 25), '', 'laptop'].join('\t') + '\n');
+    expect(jobMinutes('usual', file)).toBe(54);
   });
 
   it('refuses an unknown gate', async () => {

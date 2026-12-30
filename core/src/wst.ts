@@ -5,7 +5,9 @@
 // arguments. 3: createTask held a finding's item for the night cap.
 import fs from 'node:fs';
 import path from 'node:path';
+import { answer, claimsReport } from './calls.ts';
 import { CHECKS, runCheck } from './checks.ts';
+import { ownClaim, readClaim } from './claims.ts';
 import { mergeCheckup, putBack } from './checkup.ts';
 import { close, closersKnown, DEFERRED_CLOSERS } from './closers.ts';
 import { cloudProvision, cloudSetup, cloudStatus, cloudStop } from './cloud.ts';
@@ -59,6 +61,8 @@ const COMMANDS: Record<string, (args: Args, argv: string[]) => Outcome> = {
   dropBatch: (a) => ok(dropBatch(a)),
   getTaskStatus: (a) => getTaskStatus(a),
   listTasks: (a) => ok(listTasks(a)),
+  // The six calls (calls.ts): who has joined, and which claims hold.
+  claims: () => ok(claimsReport()),
   getGateResults: (a) => getGateResults(a),
   requeue: (a) => ok(requeue(a)),
   putBack: (a) => ok(putBack(a)),
@@ -192,6 +196,12 @@ export async function main(argv: string[]): Promise<Outcome> {
   }
   // Nothing runs on settings that are missing or wrong: the message names the setting and the file. (adoptOwner makes them.)
   if (command !== 'adoptOwner') checkOwner();
+  // A session that runs under a claim: each command is the call `command`, which a claim that's over is refused.
+  if (process.env.WST_CLAIM) {
+    const claim = ownClaim();
+    const a = answer({ call: 'command', worker: readClaim(claim)?.worker ?? '', claim, argv });
+    if (!a.ok) return { code: 1, out: [`${a.why} This session has nothing more to do: end it.`] };
+  }
   if (command === 'check') {
     const name = args._[0] ?? '';
     const r = await runCheck(name, { ...args, _: args._.slice(1) });

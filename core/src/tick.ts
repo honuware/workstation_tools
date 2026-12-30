@@ -22,7 +22,9 @@ import type { Item } from './items.ts';
 import { appendJsonl, newRunFolder, parseArgs, Refusal, releaseSlot, writeItem } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { libraryOf } from './libraries.ts';
+import { takeBackLate } from './calls.ts';
 import { leadOf, lineOrder, settleBatches } from './merge-batch.ts';
+import { keepUp } from './worker.ts';
 import { deliver, isQuiet, queueNotice } from './notify.ts';
 import type { Notice } from './notify.ts';
 import { ownerFile } from './owner.ts';
@@ -1049,6 +1051,9 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
       out.push(`back after a restart: ${interrupted.length} stage(s) to resume`);
     }
     if (!dry) withLock(() => writeStatus({ last_tick: localStamp(at), last_boot: boot }));
+    // The six calls (Workflow.md): this PC's worker says what it still has, whatever the setting is now; then what no
+    // worker was heard about in its time waits for one again. In that order, so a restart never takes back this PC's own.
+    if (!dry) out.push(...keepUp(at), ...takeBackLate(at));
     out.push(...cloudTick(interrupted, state, at, dry, saveTick));
     out.push(...neverStarted(at, dry));
 

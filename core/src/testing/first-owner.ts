@@ -47,7 +47,7 @@ export function firstOwnerWorld(): { root: string; vault: string; state: string 
   for (const d of ['Queued', 'Active', 'For you', 'Completed', 'Findings', 'media']) fs.mkdirSync(path.join(vault, d), { recursive: true });
   fs.mkdirSync(state, { recursive: true });
   fs.copyFileSync(path.join(FIRST_OWNER, 'owner.config'), path.join(state, 'owner.config'));
-  for (const k of ['WORKSTATION_WORKTREE_ROOT', 'WST_WORKFLOW_DIR', 'WST_ITEM', 'WST_STAGE', 'WST_RUN', 'WST_CHECK', 'WST_SESSION_MANAGER_PLUGIN']) delete process.env[k];
+  for (const k of ['WORKSTATION_WORKTREE_ROOT', 'WST_WORKFLOW_DIR', 'WST_ITEM', 'WST_STAGE', 'WST_RUN', 'WST_CLAIM', 'WST_CHECK', 'WST_SESSION_MANAGER_PLUGIN']) delete process.env[k];
   Object.assign(process.env, { WORKSTATION_WORK_VAULT: vault, WORKSTATION_TOOLS_STATE: state, WST_OWNER_CONFIG: '', WST_NO_START: '1', WST_NOW: '2026-12-30T10:00:00' });
   return { root, vault, state };
 }

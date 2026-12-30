@@ -148,6 +148,8 @@ export function makeWorld(options: { gates?: string } = {}): World {
     WST_ITEM: '',
     WST_STAGE: '',
     WST_RUN: '',
+    // A session's claim is of the real state folder: here there's none by its number, and every write would be refused.
+    WST_CLAIM: '',
     WST_CHECK: '',
     // Scripted: dispatchAgent doesn't start sessions (a test that wants one sets WST_CLAUDE and clears this),
     // the queue doesn't wait for the machine, the credit key and the phone are the world's own.

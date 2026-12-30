@@ -274,6 +274,8 @@ The owner, or a session he's in, does this; no stage does. In order:
 | The turn rule's count *(OQ-43, the owner 12/21)*: 1 counts only started items that hold one of the repo's slots or whose next stage needs one and is pending; 0 counts every started item | `turn_counts_only_slot_users` | 1 | not a budget: the setting for **Finish before starting** (**Priority**) |
 | An item keeps its slot until For you *(the owner, 12/22: "why not just hold a machine until completion?")*: 1 keeps it from its build on, also while it waits for break it's triage or the design answer, whatever else waits, but not while it can't go on until the branch under it has and something ready has no slot (12/23: Helpdesk 10 and 11 held two for hours, and Helpdesk 7, which they waited for, had none); 0 gives it back at each batch, and to higher-priority work | `hold_slot_until_for_you` | 1 | not a budget: the setting for **Priority**'s *An item keeps its slot* |
 | The kernel puts waiting items in free slots itself, each tick *(12/22)*: 1 does (§ Free slots at once); 0 leaves it to the dispatcher | `kernel_fills_slots` | 1 | nothing: a setting |
+| Stages start through the six calls between the kernel's two halves (§ The six calls): 0 none do, the present way; 1 those of the items marked `six_calls: true`; 2 all do | `six_calls` | 0 | nothing: a setting. It may be changed at any time, either way |
+| Minutes a worker's claim holds after it was last heard | `claim_minutes` | 15 | the stage waits for a worker again. No attempt counts; it counts as one of the stage's `resumes` |
 | Fixes and library halves merge without the owner's look *(the owner, 12/23)*: 1 signs them off by rule (§ Sign-off by rule); 0 leaves every sign-off to him | `sign_off_by_rule` | 1 | nothing: a setting |
 | This machine's slots run their Linux gates on the cloud hosts *(the owner, 12/22: "Why should my computer be the bottleneck?")*: 1 sends them there, 0 keeps them here | `local_gates_on_hosts` | 1 | not a budget: the setting for **Cloud slots**' *They lend their CPUs* |
 | The most items in one merge batch *(OQ-45, the owner 12/22; 8 from 12/22, "merge as many as possible together"; 10 from 12/23, "batch a lot of merges")*: one merge session merges up to this many signed-off items of a repo, runs the gates once, and pushes once; 1 merges every item alone | `merge_batch_size` | 10 | not a budget: the setting for **Merge batches** (**Pushing**) |
@@ -295,6 +297,28 @@ The owner, 12/18: a stage waited a median 5 minutes for the dispatcher to start 
 **Merges too** *(12/23: nine signed-off items stood still behind a dispatcher 40 minutes into its round, which had tried only a merge that a hot file held)*: each tick, in each repo with no merge running, the kernel starts the next one itself (`startMerges`), with its batch: the signed-off items built on the main branch with no open tweaks, and a merge `pending` again, in dispatcher.R6's order, the first `dispatchAgent` doesn't refuse. The same setting turns it off.
 
 **CI checks too** *(12/23: six merges whose CI was green within seconds stood in `ci` for more than half an hour behind a dispatcher's round, and signed-off items built on them couldn't merge)*: each tick, first, the kernel starts the `ci` stage of each pushed merge that is `pending` and due (`startCiChecks`). The same setting turns it off.
+
+## The six calls
+
+The kernel has two halves (*One orchestrator and many execution nodes*, Phase 2). The **orchestrator** (`core\src\calls.ts`) decides what starts, keeps the notes and the claims, and pushes. A **worker** (`core\src\worker.ts`) prepares a slot, runs the session in it, and says what came of it. This PC is the first worker, `this-pc`, with every slot it drives, the cloud and home hosts' too. The setting `six_calls` (**Budgets**) says which items start this way. At 0, `dispatchAgent` does both halves in one go, as before.
+
+The worker always calls, never the orchestrator:
+
+| Call | What it says | What comes back |
+|---|---|---|
+| join | who it is, its slots, whether it may merge, and the claims it holds | |
+| claim | it wants work, and the claims it holds | the first stage chosen that suits it: the claim's number and time limit, the prompt, the slot and branch, `guard.md`, and the caps on turns and spend |
+| still here | a claim's number, each tick | its new time limit |
+| command | a `wst` command of the claim's session | whether it may run |
+| upload | the session's record, screenshots and recordings, and any gate it ran itself | |
+| finish, or give up | the session ended, or couldn't be started, and why | what became of the stage |
+
+- **What is chosen, and in what order, is as before:** the tick and the dispatcher call `dispatchAgent`, which now asks for a worker. It is decided again when the worker claims it, by the same rules.
+- **Each claim has a number,** never used twice, and is a file in the state folder (`claims\open`, then `claims\closed` with why it ended). `wst claims` lists those that hold. One that's over is refused in every call, the session's `wst` commands included; the guard refuses that session's shell commands, and the worker stops it.
+- **A worker that isn't heard for `claim_minutes`** loses its claims: the stage waits again and carries on from what was committed. It counts as one of the stage's `resumes`, not an attempt. This PC speaks before the late claims are looked at, so a restart doesn't lose its own.
+- **What a worker says isn't proof.** A gate it reports is written as its word ("reported by"). That can close a build, but a merge counts only the gates this machine's queue ran, and `wst gate` runs a reported one again. That a session ended is an attempt, unless the note shows its closer ran.
+- **A worker that can't start a stage** gives it back: the item is as it was before the claim, but for anything edited in its note since, which stays.
+- **Going back to 0** changes nothing for what's running: its claims are kept up until its sessions end, and the next stage starts the present way. An interrupted session started one way may be resumed the other way.
 
 ## Small items
 

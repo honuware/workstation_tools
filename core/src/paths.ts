@@ -64,6 +64,13 @@ export function localStamp(d: Date = now()): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
+/** 2026-12-11T09:05:00-08:00: local time that reads back as the same moment, in the hour the clocks go back too. */
+export function offsetStamp(d: Date = now()): string {
+  const east = -d.getTimezoneOffset();
+  const size = Math.abs(east);
+  return `${localStamp(d)}${east < 0 ? '-' : '+'}${pad(Math.floor(size / 60))}:${pad(size % 60)}`;
+}
+
 /** 2026-12-11, local. */
 export function localDate(d: Date = now()): string {
   return localStamp(d).slice(0, 10);

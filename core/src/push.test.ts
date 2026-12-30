@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { readGateRows } from './gates.ts';
+import { provenRows, readGateRows } from './gates.ts';
 import { pushMerge } from './push.ts';
 import type { PushInput } from './push.ts';
 import { makeWorld } from './testing/world.ts';
@@ -59,6 +59,19 @@ describe('the push', () => {
     w.gate(ITEM, merge, 'app-linux', true);
     expect(pushMerge({ ...input, gateRows: readGateRows(ITEM), requiredGates: ['app-win', 'app-linux', 'app-ui'] }).why.join(' ')).toMatch(/not run on .*app-ui/);
     expect(remoteMaster(w)).toBe(before);
+  });
+
+  it("counts no gate that only a worker says passed: the rows it's given (closers.ts) leave those out", () => {
+    const { w, input, merge } = ready();
+    fs.rmSync(path.join(w.state, 'queue', 'results.log'));
+    for (const gate of ['app-win', 'app-linux']) fs.appendFileSync(path.join(w.state, 'queue', 'results.log'), ['2026-12-30 10:00', 'laptop', gate, 0, 0, `${gate}: 10 passed (reported by laptop)`, '', ITEM, BRANCH, merge, '', 'laptop'].join('\t') + '\n');
+    expect(readGateRows(ITEM).map((r) => [r.passed, r.reportedBy])).toEqual([[true, 'laptop'], [true, 'laptop']]);
+    expect(provenRows(ITEM)).toEqual([]);
+    const before = remoteMaster(w);
+    expect(pushMerge({ ...input, gateRows: provenRows(ITEM) }).why.join(' ')).toMatch(/no gate has run/);
+    expect(remoteMaster(w)).toBe(before);
+    w.gate(ITEM, merge, 'app-win', true);
+    expect(provenRows(ITEM).map((r) => r.gate)).toEqual(['app-win']);
   });
 
   it("refuses when master has a commit that isn't the item's (Mason's unpushed work)", () => {

@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { putBack } from './checkup.ts';
-import { close, EFFECTS } from './closers.ts';
+import { closeClaim, openClaim } from './claims.ts';
+import { close, EFFECTS, refuse } from './closers.ts';
 import { getFinding, getItem, getRepo, list, listItems, num, openTweaks, prop, readStatus, slotPlace } from './items.ts';
 import { parseArgs, Refusal, today, writeItem, writeNoteBody } from './kernel.ts';
 import { stopHook } from './hooks.ts';
@@ -567,7 +568,8 @@ describe('a closer', () => {
     expect(buildPrompt(loadWorkflow().stages.get('option')!, option, prop(option, 'run'))).toContain('Where the greeting goes');
   });
 
-  it('gives the slot back when a dispatched session cannot start', () => {
+  it.each([['the present way', '0'], ['through the six calls', '2']])('gives the slot back when a dispatched session cannot start (%s)', (_way, setting) => {
+    process.env.WST_SIX_CALLS = setting;
     task('Beta 1');
     const { folder } = startBuild('Beta 1');
     w.commit(folder, 'greeting.txt', 'hi\n', 'Say hi so far');
@@ -580,8 +582,9 @@ describe('a closer', () => {
       expect(() => dispatchAgent(args('Beta 1 option A'))).toThrow(/has no value for \{question\}/);
     } finally {
       process.env.WST_NO_START = '1';
+      delete process.env.WST_SIX_CALLS;
     }
-    expect(item('Beta 1 option A').props).toMatchObject({ slot: null, stage_state: 'pending' });
+    expect(item('Beta 1 option A').props).toMatchObject({ slot: null, stage_state: 'pending', attempts: 1 });
     expect(list(item('Beta 1 option A'), 'holds')).toEqual([]);
     // So option B gets the slot.
     expect(dispatchAgent(args('Beta 1 option B')).join(' ')).toMatch(/in slot a/);
@@ -2219,4 +2222,68 @@ describe('the next stage at once (Mason, 12/18)', () => {
     writeItemNote(w, 'Beta 4', { status: 'queued', priority: '1 Urgent' });
     expect(names()).toEqual([]);
   }));
+});
+
+describe("a session whose claim is over (Workflow.md § The six calls)", () => {
+  /** Beta 1's build under a claim, as its session's own process has it. */
+  function underClaim(): { over: () => void } {
+    task('Beta 1');
+    const { run } = startBuild('Beta 1');
+    const claim = openClaim({ worker: 'this-pc', item: 'Beta 1', stage: 'build', run, slot: 'a' }, 15);
+    process.env.WST_CLAIM = String(claim.number);
+    return { over: () => closeClaim(claim, 'taken-back', "this-pc wasn't heard from") };
+  }
+  afterEach(() => {
+    delete process.env.WST_CLAIM;
+  });
+
+  it('changes nothing in a note, though it did while the claim held', () => {
+    const { over } = underClaim();
+    withLock(() => writeItem(item('Beta 1'), { gate_runs: 1 }));
+    over();
+    expect(() => withLock(() => writeItem(item('Beta 1'), { gate_runs: 2 }))).toThrow(/Claim \d \(Beta 1's build\) is over/);
+    expect(num(item('Beta 1'), 'gate_runs')).toBe(1);
+  });
+
+  it('is let stop, with its stage unclosed', () => {
+    const { over } = underClaim();
+    expect(stopHook('{}').stdout).toMatch(/block/);
+    over();
+    expect(stopHook('{}')).toEqual({ code: 0, stdout: '', stderr: '' });
+  });
+
+  it("can't close its stage, whenever in the closing the claim ended", () => {
+    const { over } = underClaim();
+    w.commit(slotPlace(getRepo('app'), 'a').folder, 'greeting.txt', 'hi\n', 'Say hi');
+    fs.writeFileSync(w.doc, fs.readFileSync(w.doc, 'utf8').replace('- [ ] Change it.', '- [x] Change it. *As built:* it says hi.'));
+    const file = item('Beta 1').path;
+    fs.writeFileSync(file, setSection(fs.readFileSync(file, 'utf8'), 'Hand-over', ['**Build, 12/30/2026:** it says hi.']));
+    over();
+    const text = fs.readFileSync(file, 'utf8');
+    expect(() => close('requestReview', args())).toThrow(/is over/);
+    expect(fs.readFileSync(file, 'utf8')).toBe(text);
+    // The claim taken back while the criteria were being checked: the refusal is the claim's, and no attempt is counted.
+    const was = { stage: 'build', run: prop(item('Beta 1'), 'run') };
+    expect(() => refuse('Beta 1', 'requestReview', { verdicts: [], ownership: [], judgesPending: [] }, was)).toThrow(/is over: this-pc wasn't heard from/);
+    expect(num(item('Beta 1'), 'attempts')).toBe(0);
+  });
+});
+
+describe("a gate a worker says passed", () => {
+  it('shows as its word, and counts for a build but not for a merge', () => {
+    const word = (commit: string): void => {
+      fs.mkdirSync(path.join(w.state, 'queue'), { recursive: true });
+      for (const gate of ['app-win', 'app-linux']) fs.appendFileSync(path.join(w.state, 'queue', 'results.log'), ['2026-12-30 10:00', 'laptop', gate, 0, 0, `${gate}: 9 passed (reported by laptop)`, '', 'Beta 1', 'claude/ky/beta-1', commit, '', 'laptop'].join('\t') + '\n');
+    };
+    const commit = w.git(w.repo, 'rev-parse', 'master');
+    writeItemNote(w, 'Beta 1', { status: 'active', stage: 'build', stage_state: 'running' }, 'Active');
+    const asked = (): ReturnType<typeof getGateResults> => getGateResults(args('--item', 'Beta 1', '--commit', commit, '--passed'));
+    word(commit);
+    expect(asked()).toMatchObject({ code: 0 });
+    expect(getGateResults(args('--item', 'Beta 1', '--commit', commit)).out.join('\n')).toMatch(/app-win: 9 passed \(reported by laptop\)/);
+    fs.writeFileSync(item('Beta 1').path, setProperties(fs.readFileSync(item('Beta 1').path, 'utf8'), { stage: 'merge' }));
+    expect(asked().code).toBe(1);
+    for (const gate of ['app-win', 'app-linux']) w.gate('Beta 1', commit, gate, true);
+    expect(asked()).toMatchObject({ code: 0 });
+  });
 });

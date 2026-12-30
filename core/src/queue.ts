@@ -13,7 +13,7 @@ import { budget } from './definitions.ts';
 import { containerName, fillScript, findStreamFile, gateForCloud, loadGates, nightFolder, resolveGates, settingsOnHost, streamSettings } from './gatedefs.ts';
 import type { Catalog, GateDef, StreamSettings } from './gatedefs.ts';
 import { formatGateResult, readGateLog } from './gatelog.ts';
-import { latestPerGate, readGateRows, sameCode } from './gates.ts';
+import { latestPerGate, provenRows, sameCode } from './gates.ts';
 import { git, gitOut } from './git.ts';
 import { machineLimits, reachable, streamHost, toRemote } from './hosts.ts';
 import type { Host } from './hosts.ts';
@@ -264,7 +264,7 @@ export function jobMinutes(gate: string, file = resultsLog()): number {
   const set = Number(process.env.WST_GATE_MINUTES);
   if (set) return set;
   if (!fs.existsSync(file)) return 120;
-  const passed = readText(file).split(/\r?\n/).map((l) => l.split('\t')).filter((f) => f[2] === gate && f[3] === '0').map((f) => Number(f[4]) || 0);
+  const passed = readText(file).split(/\r?\n/).map((l) => l.split('\t')).filter((f) => f[2] === gate && f[3] === '0' && !f[11]).map((f) => Number(f[4]) || 0);
   return passed.length ? Math.min(120, Math.max(20, Math.ceil(4 * Math.max(...passed)))) : 120;
 }
 export const STOPPED_AT_LIMIT = 124;
@@ -468,7 +468,7 @@ export function runGates(names: string[], o: { stream?: string; filter?: string;
   // The shadow of a cloud slot is always clean: the host's clone is asked.
   const dirty = !!commit && (host ? remoteStatus(host, toRemote(host, folder)).dirty.length > 0 : !!git(folder, 'status', '--porcelain', '--untracked-files=no').stdout.trim());
   const same = sameCode(folder ?? process.cwd(), settings.repo ?? '');
-  const rows = item && commit && !dirty && !o.filter && !o.again ? readGateRows(item) : [];
+  const rows = item && commit && !dirty && !o.filter && !o.again ? provenRows(item) : [];
   const out: GateResultLine[] = [];
   let counted = false;
   for (const name of gates) {
