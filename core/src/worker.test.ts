@@ -63,6 +63,26 @@ describe('this PC as the first worker', () => {
     expect(getTaskStatus(args('Beta 1')).out.join('\n')).toMatch(/claim 1: build, this-pc, until 20/);
   });
 
+  it("records where the stage starts before the slot is prepared, and that's where the worker leaves it", () => {
+    const slot = path.join(w.wt, 'ky', 'a');
+    const start = (): string => JSON.parse(readText(path.join(run(), 'start.json'))).head;
+    // The slot isn't there yet: it's made on the main branch.
+    dispatchAgent(args('Beta 1'));
+    expect(start()).toBe(w.git(slot, 'rev-parse', 'HEAD'));
+    expect(start()).toBe(w.git(w.repo, 'rev-parse', 'master'));
+    // The next stage starts at the branch's tip, wherever the slot was left.
+    w.git(slot, 'checkout', '-q', '-b', 'claude/ky/beta-1');
+    const tip = w.commit(slot, 'greeting.txt', 'hi\n', 'Say hi');
+    w.git(slot, 'checkout', '-q', '--detach', 'master');
+    write(run(), 'end.json', { interrupted: false });
+    const file = getItem('Beta 1').path;
+    fs.writeFileSync(file, setProperties(readText(file), { stage: 'review', stage_state: 'pending' }));
+    dispatchAgent(args('Beta 1'));
+    expect(prop(getItem('Beta 1'), 'stage')).toBe('review');
+    expect(start()).toBe(tip);
+    expect(w.git(slot, 'rev-parse', 'HEAD')).toBe(tip);
+  });
+
   it('says why a stage was refused, as the present way does', () => {
     dispatchAgent(args('Beta 1'));
     expect(() => dispatchAgent(args('Beta 1'))).toThrow(/already running/);
