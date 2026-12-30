@@ -201,5 +201,5 @@ export async function wholeWay(way: Way): Promise<Told> {
   // By the commit's place in the item's story, as its name holds the time.
   const commits = [...new Set(readGateRows(ITEM).map((r) => r.commit))];
   const gates = readGateRows(ITEM).map((r) => ({ gate: r.gate, passed: r.passed, line: r.line, branch: r.branch, commit: commits.indexOf(r.commit), reportedBy: r.reportedBy }));
-  return { w, after, gates, verdicts, pushed: w.git(w.remote, 'log', '--format=%s', 'master').split('\n') };
+  return { w, after, gates, verdicts, pushed: w.git(w.remote, 'log', '--topo-order', '--format=%s', 'master').split('\n') };
 }
