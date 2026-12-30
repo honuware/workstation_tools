@@ -42,7 +42,7 @@ Others, as they read in the property:
 
 ```markdown
 blocked_reason: the fix stage ended 3 times without meeting its criteria
-blocked_reason: "the push to master was held: Neither master in C:\\Users\\mason\\source\\repos\\knottyyoga nor claude/ky/beta-12.4f-merged is at 9d41b7e."
+blocked_reason: "the push to master was held: Neither master in C:\\Users\\you\\code\\knottyyoga nor claude/ky/beta-12.4f-merged is at 9d41b7e."
 blocked_reason: CI failed on 9d41b7e after the push
 ```
 

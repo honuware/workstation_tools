@@ -1,6 +1,6 @@
 # Build option {option} of {option_of}'s decision
 
-Mason has a choice to make by looking (plan D10): **{question}**
+{owner} has a choice to make by looking (plan D10): **{question}**
 
 You build **option {option}: {option_text}**, on `{branch}`, which starts from `{base}` at `{base_commit}`: the item's branch, with everything its build has done so far. Other sessions build the other options the same way, and a comparison note then puts their walkthroughs side by side.
 
@@ -8,8 +8,8 @@ You build **option {option}: {option_text}**, on `{branch}`, which starts from `
 
 1. **Into the slot:** in `{folder}`, `git status --porcelain --untracked-files=no` prints nothing; `git checkout -b {branch} {base_commit}` (or `git checkout {branch}` if it exists).
 2. **Read** the phase **{phase}** in `{doc}`, the item's `## Options` and `## Hand-over` (in `{vault}`, the note for **{option_of}**), and the repo's `CLAUDE.md`.
-3. **Build this option only as far as the difference shows:** enough for the phase's walkthrough to run and its screenshots to show this option. No refactoring, and nothing the other options would also need: the item's build does that after Mason picks.
-4. **Tests only for what you changed,** run directly (a `--gtest_filter`, the spec files). No full gates: they run on the option Mason picks.
+3. **Build this option only as far as the difference shows:** enough for the phase's walkthrough to run and its screenshots to show this option. No refactoring, and nothing the other options would also need: the item's build does that after {owner} picks.
+4. **Tests only for what you changed,** run directly (a `--gtest_filter`, the spec files). No full gates: they run on the option {owner} picks.
 5. **Commit.** Write `## Hand-over` in this option's note: what this option changes, which files, and what the walkthrough should know (`hand-over.md`).
 6. **Close:** `wst submitOption`. The walkthrough stage comes next, with no review.
 

@@ -1,6 +1,6 @@
 # Proposed rules
 
-What Mason's tweaks suggest as new rules (plan D18 §2b, 6c.1). **Mason edits this file:** he ticks a proposal to accept it, or crosses it out to decline it. A change to it reruns scenarios 14 and 18 (`evals\README.md`) once it has been added to `Design rules.md` or a prompt.
+What the owner's tweaks suggest as new rules (plan D18 §2b, 6c.1). **The owner edits this file:** he ticks a proposal to accept it, or crosses it out to decline it. A change to it reruns scenarios 14 and 18 (`evals\README.md`) once it has been added to `Design rules.md` or a prompt.
 
 This file is the **starting copy**. At the switch (Phase 10.2) it is copied to the work vault's top as `Proposed rules.md`, and that copy is the one the proposals are written to; until then they go in this one. It is empty now. The first run, `prompts\opportunities.md` over the Beta feedback doc's tweaks, fills it.
 
@@ -10,7 +10,7 @@ This file is the **starting copy**. At the switch (Phase 10.2) it is copied to t
 - Each other entry becomes one line under **Proposed**, with a checkbox.
 - **Ticked,** the next session that edits `workflow\` adds it: a design rule to `Design rules.md` (next free `DR` number), a house rule as a check (a card in the repo note's gate table or the house-rule list), a workflow change to the prompt or `Workflow.md` rule it names. It moves the line to **Accepted** with where it went, and names the tweak it came from in the new rule's *Source*.
 - **Crossed out** (`~~…~~`), it moves to **Declined** and the same idea isn't proposed again: the sorting request is given this list and drops a proposal that restates a declined one.
-- A proposal that would **contradict a rule that exists** says so on its line (`Contradicts:`), naming the rule, and leaves the choice to Mason. It is never added without him.
+- A proposal that would **contradict a rule that exists** says so on its line (`Contradicts:`), naming the rule, and leaves the choice to the owner. It is never added without him.
 
 ## Format of a proposal
 

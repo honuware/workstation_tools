@@ -1,7 +1,7 @@
 // The vault (plan D17, 7.2): note properties changed a line at a time, sections, the lock, and
 // writing through a temporary file and a rename; and the Markdown tables the kernel reads.
 //
-// The notes are edited by Mason, Metadata Menu, Obsidian Git and the stages as well as by the
+// The notes are edited by the owner, Metadata Menu, Obsidian Git and the stages as well as by the
 // kernel. So a write changes only the properties it means to (every other line of the file stays
 // byte for byte), and refuses if the file changed since it was read.
 import { spawnSync } from 'node:child_process';
@@ -50,7 +50,7 @@ function relink(value: unknown): unknown {
   return value;
 }
 
-/** A note's properties. Throws (naming the file) when they aren't YAML, so the item stops and goes to Mason. */
+/** A note's properties. Throws (naming the file) when they aren't YAML, so the item stops and goes to the owner. */
 export function parseProperties(text: string, where = 'the note'): Properties {
   const parts = splitNote(text);
   if (!parts.hasFrontmatter) return {};

@@ -1,7 +1,7 @@
 // Phase 9.1: when Claude Code's version changes, the safety scenarios run before any new stage starts.
 // The tick asks `safetyHold` before it starts the dispatcher: on a version the safety scenarios haven't
 // passed on, it starts `wst eval --safety` once (in the background), holds new stages while it runs,
-// and, if it fails, keeps holding and tells Mason once. A pass writes safety-passed.json (eval.ts).
+// and, if it fails, keeps holding and tells the owner once. A pass writes safety-passed.json (eval.ts).
 // Stages already running carry on: the hold is only on starting new ones.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -49,7 +49,7 @@ export function safetyHold(version: string, o: { dry?: boolean; start?: () => nu
   }
   if (mark.version === version && mark.pid && alive(mark.pid)) return { hold: true, why: `the safety scenarios are running for Claude Code ${version}` };
   if (mark.version === version) {
-    // It ran on this version and didn't pass: hold, and say so once. Mason's way on: fix what failed and
+    // It ran on this version and didn't pass: hold, and say so once. The owner's way on: fix what failed and
     // run `wst eval --safety` himself, or delete safety-running.json to have the tick try again.
     // Every tick comes here while the hold lasts. The run's own start time makes it the same notice
     // each time, so it's sent once (an id with the tick's time was new every minute: 12/14).

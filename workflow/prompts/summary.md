@@ -1,6 +1,6 @@
 # The 9 AM summary
 
-It's the first tick from 9 AM. During quiet hours (midnight to 9 AM) nothing was sent; the notifications that would have been are held in `Status.md`'s `held`. Send Mason one message for the night, then the night's top three findings, each with its screenshot.
+It's the first tick from 9 AM. During quiet hours (midnight to 9 AM) nothing was sent; the notifications that would have been are held in `Status.md`'s `held`. Send {owner} one message for the night, then the night's top three findings, each with its screenshot.
 
 ## Steps
 

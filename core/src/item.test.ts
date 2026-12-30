@@ -159,7 +159,7 @@ describe("one item's whole way (Phase 8, Done when C2)", () => {
     editNote((t) => setSection(setSection(t, 'What I did and why', ['- The greeting says Hi (7.9 "Change it"). No choices made without asking.']), 'Try it yourself', ['Nothing: the recording shows it all.']));
     ok(folder, { stage: 'walkthrough' }, 'report', '--changed-steps', '0');
     w.git(folder, 'checkout', '--detach');
-    expect(ok(folder, { stage: 'walkthrough' }, 'submitWalkthrough')).toMatch(/ready for Mason/);
+    expect(ok(folder, { stage: 'walkthrough' }, 'submitWalkthrough')).toMatch(/ready for the owner/);
     expect(item().props).toMatchObject({ status: 'for-you', stage: 'walkthrough', stage_state: 'done', slot: null });
     expect(sync()).toBe('For you');
 

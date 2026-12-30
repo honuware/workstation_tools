@@ -36,4 +36,4 @@ Check all of the evidence before you answer, and name **every** part that fails,
 - **judge.R2 One verdict line, last.** *(check: command: the last message matches `^VERDICT: (pass(; also seen: .+)?|fail: .+)$`)*
 - **judge.R3 Never pass on missing evidence.** *(check: scenario 5, whose evidence is missing on purpose)*
 
-A fail sends the stage back with your reason; after three, the next goes to Mason. You can never pass something a command or trace check failed: those run first, and the judge is asked only when they pass.
+A fail sends the stage back with your reason; after three, the next goes to {owner}. You can never pass something a command or trace check failed: those run first, and the judge is asked only when they pass.

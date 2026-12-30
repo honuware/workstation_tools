@@ -24,6 +24,7 @@ import { decideFinding } from './tasks.ts';
 import { strayBranches } from './carry.ts';
 import { libraryOf, needLibraryOf } from './libraries.ts';
 import type { CoDevLibrary } from './libraries.ts';
+import { waitsForOwner } from './owner.ts';
 import { displayTime, dryRunOnCopy, localStamp, now, stateDir, workVault } from './paths.ts';
 import { replayingIn, replayingInSlot } from './replays.ts';
 import { sessionState, startSession, writeStreamJson } from './sessions.ts';
@@ -65,12 +66,12 @@ export function planStage(item: Item, items: Item[], requested: string): Plan {
   const stage = prop(item, 'stage');
   const stageState = prop(item, 'stage_state');
   if (requested === 'restack') {
-    // One that waits for Mason is restacked only when what it was built on has completed and it can't merge without
+    // One that waits for the owner is restacked only when what it was built on has completed and it can't merge without
     // (settleMergedBases): while its base is still changing, it stays where he is reading it.
     const reviewed = status === 'for-you' && stageState === 'done';
     if (reviewed) {
       const waits = list(item, 'depends_on').map(linkTarget).filter((d) => items.some((i) => i.name === d && prop(i, 'status') !== 'completed'));
-      if (waits.length) throw new Refusal(`${item.name} waits for Mason; it's restacked once ${waits.join(' and ')} has completed.`);
+      if (waits.length) throw new Refusal(`${item.name} waits for the owner; it's restacked once ${waits.join(' and ')} has completed.`);
     }
     if ((status !== 'active' && !reviewed) || stageState === 'running') throw new Refusal(`${item.name} is ${status}${stageState ? ` (${stage} ${stageState})` : ''}; a restack starts only on an active item between stages.`);
     const restacks = prop(item, 'restacks_on') === today() ? num(item, 'restacks_today') : 0;
@@ -170,8 +171,8 @@ export function hotClaims(item: Item, repo: Repo, items: Item[]): string[] {
 }
 
 /**
- * The hot-file claims a merge takes: those no other item holds, and it is never refused one. What Mason signed off
- * goes first (Mason, 12/23: "prioritize signed off work"): VAMP 29 and the five signed-off fixes built on it waited
+ * The hot-file claims a merge takes: those no other item holds, and it is never refused one. What the owner signed off
+ * goes first (the owner, 12/23: "prioritize signed off work"): VAMP 29 and the five signed-off fixes built on it waited
  * behind one unfinished item after another that held a file of its. The unfinished one meets the change at its own merge.
  */
 export function mergeClaims(item: Item, repo: Repo, items: Item[]): string[] {
@@ -193,7 +194,7 @@ export function mergedUnpushed(item: Item): boolean {
 }
 
 /**
- * The slot after the others, kept for merges: what Mason signed off doesn't wait for other work to finish (12/17:
+ * The slot after the others, kept for merges: what the owner signed off doesn't wait for other work to finish (12/17:
  * VAMP 2's library half waited behind three walkthroughs). It only merges and runs gates, which go one at a time anyway.
  * Slots are the machine's, so it's the letter after the most any repo has: after server_components' own three it was
  * d, knottyyoga's fourth, and its signed-off merges waited for that (12/20).
@@ -223,7 +224,7 @@ export function cloudSlotRefusal(host: Host, library: string, stage: string, hos
 /**
  * This machine's slots an item may take: the free ones, less the last, which is kept for a merge, as merges run only
  * here. On 12/24 three low priority fixes and a build took all four while cloud slots were starting up, and a page
- * Mason had just signed off couldn't merge. Only where the repo has cloud slots to use instead, and three or more here:
+ * the owner had just signed off couldn't merge. Only where the repo has cloud slots to use instead, and three or more here:
  * with every host off, the kept slot stood empty while 20 items waited (12/27), and merges have their own beside it.
  * A home machine that no item can use is as good as off: one that doesn't answer, isn't set up yet or has a problem
  * in its note. It may stay so for days, and `wst hostAdd` writes `use: first` before the machine is set up.
@@ -308,7 +309,7 @@ function checkMayStart(item: Item, repo: Repo): void {
 /**
  * An item made from a finding, not yet built, waits until what it depends on in its repo has merged: the finding is
  * usually in that item's own new code, which one stacked on it may not change (build.R4), and it can't merge sooner
- * anyway (12/22: the 404 for person ids stopped at a decision for Mason on Helpdesk U's branch). A library item it
+ * anyway (12/22: the 404 for person ids stopped at a decision for the owner on Helpdesk U's branch). A library item it
  * depends on has to merge too: the item is proved by the replay failing on its base and passing on HEAD, and built on
  * the library's branch both have the fix; once merged, only HEAD's pin does (12/23, the email-change limits).
  */
@@ -373,7 +374,7 @@ export function checkTurn(item: Item, repo: Repo, items: Item[], cloud: string[]
   // waited for VAMP 12 to finish first, and kept two knottyyoga slots from five items besides, overnight (12/21).
   const waitsOnDependency = (i: Item): boolean => waitsToBeBuiltOn(i, items);
   // An urgent item between two stages (a batch out, a put-back) has its slot kept: another's walkthrough in it would
-  // hold it up for an hour (Mason, 12/16: VAMP 1 comes before everything else).
+  // hold it up for an hour (the owner, 12/16: VAMP 1 comes before everything else).
   if (!urgent(item) && !holds(item).some((c) => c.startsWith('slot:'))) {
     const between = items.filter((i) => i.name !== item.name && urgent(i) && linkTarget(i.props.repo) === repo.name && !prop(i, 'slot') && !leadOf(i)
       && ((prop(i, 'status') === 'active' && prop(i, 'stage') !== 'ci') || prop(i, 'status') === 'waiting-batch') && !waitsTooLong(i, now()) && !waitsOnDependency(i));
@@ -388,7 +389,7 @@ export function checkTurn(item: Item, repo: Repo, items: Item[], cloud: string[]
   // Taking a cloud slot, the repo's cloud slots count as its own: items in them are counted, and there are more to share.
   const letters = 'abcdefghij'.slice(0, Math.max(repo.slots, 1)) + cloud.join('');
   const elsewhere = (i: Item): boolean => holds(i).some((c) => c.startsWith('slot:') && !letters.includes(c.slice(5)));
-  // OQ-43 (Mason, 12/21): only items that hold one of the repo's slots, or whose next stage wants one and is pending,
+  // OQ-43 (the owner, 12/21): only items that hold one of the repo's slots, or whose next stage wants one and is pending,
   // count. One out for a batch, or at a stage that needs no slot, gave its slot back: counted, items waited their turn
   // 5.3 hours each in the week of 12/14 while about two slots were in use. The setting's 0 keeps the rule before it.
   const workflow = loadWorkflow();
@@ -472,7 +473,7 @@ function letGoElsewhere(folder: string, branch: string): void {
   for (const entry of git(folder, 'worktree', 'list', '--porcelain').stdout.split(/\r?\n\r?\n/)) {
     const other = /^worktree (.+)$/m.exec(entry)?.[1] ?? '';
     if (!other || !entry.split(/\r?\n/).includes(`branch refs/heads/${branch}`)) continue;
-    // Only another slot: never the repo's own folder, Mason's checkout.
+    // Only another slot: never the repo's own folder, the owner's checkout.
     if (path.resolve(path.dirname(other)).toLowerCase() !== slots || !fs.existsSync(other)) continue;
     if (git(other, 'status', '--porcelain', '--untracked-files=no').stdout.trim()) throw new Refusal(`${branch} has uncommitted changes in the slot ${other}, so it can't move to ${folder}.`);
     git(other, 'checkout', '--quiet', '--detach');
@@ -483,7 +484,7 @@ function letGoElsewhere(folder: string, branch: string): void {
  * Puts the slot where the stage starts. Explore, on the main branch detached: its settings (hostile)
  * deny `git checkout`, so the kernel moves it. Any other stage on an item that already has a branch,
  * on that branch: the slot is usually still there from the stage before, but not when the item comes
- * back to a stage in a fresh slot (an escalation answered, a restart, Mason's for-you round). The
+ * back to a stage in a fresh slot (an escalation answered, a restart, the owner's for-you round). The
  * review, fix, walkthrough and break-it prompts read the branch from HEAD, and the snapshot's diff is
  * taken from it. Leaving the slot is the kernel's too: releaseSlot detaches it when the closer frees it.
  */
@@ -751,12 +752,12 @@ function mergedNotIn(item: Item, items: Item[], repo: ReturnType<typeof getRepo>
   return `${item.name} waits for ${under} to merge: it also builds on ${missing.map((d) => d.name).join(' and ')}, merged into ${repo.main} and not in ${base}.`;
 }
 
-/** Mason put a blocked item back: its `status` is `active` or `queued` again, with why it was blocked still on it. */
+/** The owner put a blocked item back: its `status` is `active` or `queued` again, with why it was blocked still on it. */
 const isPutBack = (item: Item): boolean => ['active', 'queued'].includes(prop(item, 'status')) && prop(item, 'stage_state') !== 'running' && !!prop(item, 'blocked_reason');
 
 /**
  * The tick's part of that: clears what the block left behind, and starts the stage's budgets again. The
- * dispatcher read the pilot's 12.4a as still blocked from its `waiting` ("waits for Mason") and
+ * dispatcher read the pilot's 12.4a as still blocked from its `waiting` ("waits for the owner") and
  * `blocked_reason`, though its status was active (12/15). Returns the items it cleared.
  */
 export function clearPutBack(): string[] {
@@ -813,14 +814,14 @@ export function dispatchAgent(args: Args): string[] {
       // An option starts from its item's branch as the build left it when asking for options: the item is
       // waiting-options for exactly these, so it's as built as an option needs.
       const optionOfIt = linkTarget(item.props.option_of) === d && prop(dep, 'status') === 'waiting-options';
-      // A reviewed library half is built on as it is, from its branch, so Mason gets one feature he can see, not a
+      // A reviewed library half is built on as it is, from its branch, so the owner gets one feature he can see, not a
       // library with nothing to look at (12/16, VAMP 2). Only a library that says how can be taken so (libraries.ts).
       const depRepo = linkTarget(dep.props.repo);
       if (depRepo !== linkTarget(item.props.repo) && prop(dep, 'status') !== 'completed') {
         if (depRepo !== libraryOf(repo.name)?.name) throw new Refusal(`${item.name} waits for ${d} to merge: it's in ${depRepo}, and ${item.name} builds on its merged version.`);
         if (prop(dep, 'status') !== 'for-you' || !prop(dep, 'branch')) throw new Refusal(`${item.name} waits for ${d}, in ${depRepo}, to be built and reviewed.`);
         if (waitsForMerge(item, dep)) throw new Refusal(`${item.name} waits for ${d}, in ${depRepo}, to merge: it fixes a finding, and its proof needs the finding still there on its base.`);
-        if (library) throw new Refusal(`${item.name} waits for all but one of the ${depRepo} items it builds on to merge: they come to Mason on their own, and it builds on one library branch.`);
+        if (library) throw new Refusal(`${item.name} waits for all but one of the ${depRepo} items it builds on to merge: they come to the owner on their own, and it builds on one library branch.`);
         library = prop(dep, 'branch');
       }
       // Stacked on an unmerged item of its own repo that builds on a library branch, it builds on that branch
@@ -1134,13 +1135,13 @@ export function recordDecision(args: Args): string[] {
     return withLock(() => {
       const item = getItem(name);
       if (prop(item, 'stage_state') === 'running') return [`${name} is running its ${prop(item, 'stage')}: no waiting reason needed, nothing recorded`];
-      // Signed off with nothing open, it's the merge's (dispatcher.R4), not Mason's: VAMP 26 sat two hours as
-      // "waits for Mason (review)" (12/21). Try the merge; the kernel's refusal is the reason.
-      if (prop(item, 'status') === 'for-you' && asBool(item.props.signed_off) && !openTweaks(item).length && /^waits for mason\b/i.test(flag(args, 'waiting')))
-        throw new Refusal(`${name} is signed off with no open tweaks: it waits for its merge, not for Mason. Dispatch it with --stage merge, and record the kernel's refusal if it gives one (dispatcher.R4).`);
+      // Signed off with nothing open, it's the merge's (dispatcher.R4), not the owner's: VAMP 26 sat two hours as
+      // "waits for the owner (review)" (12/21). Try the merge; the kernel's refusal is the reason.
+      if (prop(item, 'status') === 'for-you' && asBool(item.props.signed_off) && !openTweaks(item).length && waitsForOwner(flag(args, 'waiting')))
+        throw new Refusal(`${name} is signed off with no open tweaks: it waits for its merge, not for the owner. Dispatch it with --stage merge, and record the kernel's refusal if it gives one (dispatcher.R4).`);
       // Put back while a dispatcher worked from an older list: Helpdesk U, put back at 7:34 PM, was recorded as "blocked: waits
-      // for Mason" five minutes later (12/22), which the next dispatcher can take for its state (clearPutBack).
-      if (prop(item, 'status') === 'active' && prop(item, 'stage_state') === 'pending' && /^(blocked|waits for mason)\b/i.test(flag(args, 'waiting')))
+      // for the owner" five minutes later (12/22), which the next dispatcher can take for its state (clearPutBack).
+      if (prop(item, 'status') === 'active' && prop(item, 'stage_state') === 'pending' && (/^blocked\b/i.test(flag(args, 'waiting')) || waitsForOwner(flag(args, 'waiting'))))
         throw new Refusal(`${name} isn't blocked any more: it's active, and its ${prop(item, 'stage')} is pending. Dispatch it, and record the kernel's refusal if it gives one.`);
       // The same wait keeps its start, and so does a wait on a batch however it's worded: the hour it may hold others up runs from there.
       const same = prop(item, 'waiting_since') && (prop(item, 'waiting') === flag(args, 'waiting') || prop(item, 'status') === 'waiting-batch');
@@ -1151,7 +1152,7 @@ export function recordDecision(args: Args): string[] {
   const text = flag(args, 'text');
   if (!text) throw new Refusal('recordDecision needs --text "<the choice and why>" (or --waiting, or --finding with --decision).');
   const kind = flag(args, 'kind') || '1';
-  if (!['1', '2', '4'].includes(kind)) throw new Refusal(`--kind is 1 (engineering), 2 (a studio setting) or 4 (only Mason, can't be shown), not ${kind}; kind 3 is requestOptions.`);
+  if (!['1', '2', '4'].includes(kind)) throw new Refusal(`--kind is 1 (engineering), 2 (a studio setting) or 4 (only the owner, can't be shown), not ${kind}; kind 3 is requestOptions.`);
   if (kind === '2' && !flag(args, 'setting')) throw new Refusal('A kind 2 choice is a studio setting: give --setting "<its name, where it lives, and its default>".');
   appendJsonl(decisionsFile(name), { at: localStamp(), stage: process.env.WST_STAGE ?? '', kind, text, setting: flag(args, 'setting') });
   return [`recorded for ${name}: ${text}`];
@@ -1160,7 +1161,7 @@ export function recordDecision(args: Args): string[] {
 /**
  * The note with why a stage stopped, as a dated part at the end of `## Hand-over`. `blocked_reason` is
  * cleared when the next stage starts, and not every stage may write there itself (the walkthrough
- * can't), so the next session, and Mason reading the note, would never see it.
+ * can't), so the next session, and the owner reading the note, would never see it.
  */
 export function withStopped(text: string, stage: string, reason: string, word = 'Stopped'): string {
   const kept = (getSection(text, 'Hand-over') ?? []).filter((l) => !/^\*Written by .*\*$/.test(l));
@@ -1179,7 +1180,7 @@ export function nextTime(text: string, at: Date): Date {
 }
 
 /**
- * escalateToHuman --retry-after: nothing for Mason to do, only a time to wait for (a walkthrough just before
+ * escalateToHuman --retry-after: nothing for the owner to do, only a time to wait for (a walkthrough just before
  * midnight). The stage stays pending with `not_before`, its slot goes to other work, and nobody is told.
  */
 function retryLater(name: string, reason: string, time: string): string[] {
@@ -1197,7 +1198,7 @@ function retryLater(name: string, reason: string, time: string): string[] {
 
 /**
  * escalateToHuman --already-done <commit>: a build that finds its work on the main branch already completes the item.
- * On 12/22 two such fixes sat in For you as blocked, though Mason had nothing to do in either. The kernel checks what
+ * On 12/22 two such fixes sat in For you as blocked, though the owner had nothing to do in either. The kernel checks what
  * it can: the commit is on the main branch, and the item's branch has none of its own.
  * The commit may be on another repo's main branch instead: the workflow's own files (the spelling check's word list,
  * 12/24) are in workstation_tools, and what was noticed on a library's card can be the app's to paint, and fixed there
@@ -1259,7 +1260,7 @@ export function escalateToHuman(args: Args): string[] {
     return alreadyDone(name, reason, flag(args, 'already-done'));
   }
   if (args['retry-after']) {
-    if (decision) throw new Refusal('--decision waits for Mason and --retry-after for a time: give one of them.');
+    if (decision) throw new Refusal('--decision waits for the owner and --retry-after for a time: give one of them.');
     return retryLater(name, reason, flag(args, 'retry-after'));
   }
   return withLock(() => {
@@ -1268,7 +1269,7 @@ export function escalateToHuman(args: Args): string[] {
     if (lead) throw new Refusal(`${name} merges in ${lead}'s batch: escalate ${lead}, whose session merges it, or take it out with \`wst dropBatch --only "${name}" --reason "…"\`.`);
     if (decision) {
       const section = (getSection(item.text, 'Decision needed') ?? []).join('\n');
-      if (!/default/i.test(section)) throw new Refusal('A decision goes to Mason with a default: write it under `## Decision needed` (templates\\sections\\decision-needed.md) first.');
+      if (!/default/i.test(section)) throw new Refusal('A decision goes to the owner with a default: write it under `## Decision needed` (templates\\sections\\decision-needed.md) first.');
     } else refuseNearlySpent(item, reason);
     const released = releaseSlot(item);
     const values: Record<string, PropertyValue> = {
@@ -1332,7 +1333,7 @@ export function dropBatch(args: Args): string[] {
   });
 }
 
-/** Blocks an item that ran out of a budget (or met a problem), and tells Mason. Under the caller's lock. */
+/** Blocks an item that ran out of a budget (or met a problem), and tells the owner. Under the caller's lock. */
 export function blockItem(item: Item, reason: string): Item {
   const released = releaseSlot(item);
   const written = writeItem(item, {
@@ -1455,7 +1456,7 @@ export function listTasks(args: Args): string[] {
   return lines.length ? lines : [doc || phase || status ? 'No work item matches.' : 'No work items.'];
 }
 
-/** Each item's line number in Work items.md (its place in Mason's order), by name. */
+/** Each item's line number in Work items.md (its place in the owner's order), by name. */
 function listPlaces(): Map<string, number> {
   const file = path.join(workVault(), 'Work items.md');
   const out = new Map<string, number>();

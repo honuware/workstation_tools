@@ -1,4 +1,4 @@
-// wst: the kernel's command line (D17). Every command a session or Mason runs comes through here;
+// wst: the kernel's command line (D17). Every command a session or the owner runs comes through here;
 // each is recorded in the run's wst.jsonl with what came back. Run from source:
 //   node --no-warnings --experimental-strip-types core\src\wst.ts <command> …
 // (wst.cmd does this). Exit 0: done. 1: refused, with why on stderr. 2: not a command, or bad
@@ -10,6 +10,7 @@ import { mergeCheckup, putBack } from './checkup.ts';
 import { close, closersKnown, DEFERRED_CLOSERS } from './closers.ts';
 import { cloudProvision, cloudSetup, cloudStatus, cloudStop } from './cloud.ts';
 import { adoptOwner, checkOwner, configReport } from './config.ts';
+import { checkSetup, useRules } from './protect.ts';
 import { loadWorkflow } from './definitions.ts';
 import { recordDocEdit } from './doc-edits.ts';
 import { guardHook, stopFailureHook, stopHook } from './hooks.ts';
@@ -77,20 +78,23 @@ const COMMANDS: Record<string, (args: Args, argv: string[]) => Outcome> = {
   creditKey: () => ok(creditKey()),
   // Cloud slot hosts (Hosts\cloud-<n>.md): each one's slots and spend, the cap, problems; --reach asks each over ssh.
   hosts: (a) => ok(hostsReport({ reach: !!a.reach })),
-  // The cloud slots' hosts (Phase 12.3): Mason's, in a normal console, through the wst-cloud profile only.
+  // The cloud slots' hosts (Phase 12.3): the owner's, in a normal console, through the wst-cloud profile only.
   cloudProvision: (a) => ok(cloudProvision(a)),
   cloudStatus: (a) => ok(cloudStatus(a)),
   cloudSetup: (a) => ok(cloudSetup(a)),
   cloudStop: (a) => ok(cloudStop(a)),
-  // A build machine at home (home.ts): its note and SSH entry, then its set-up. Mason's, in a normal console; no AWS.
+  // A build machine at home (home.ts): its note and SSH entry, then its set-up. The owner's, in a normal console; no AWS.
   hostAdd: (a) => ok(hostAdd(a)),
   hostSetup: (a) => ok(hostSetup(a)),
   // Every setting, its value and where it came from; and an owner's kept configuration put in use (the owner's own).
   config: () => ok(configReport()),
   adoptOwner: (a) => ok(adoptOwner(a)),
-  // A repo's new address, in its note and the note's template copy at once. Mason's.
+  // Whether set-up is finished, and the switch to the rules for any owner and back (the owner's own).
+  checkSetup: () => { const r = checkSetup(); return { code: r.ok ? 0 : 1, out: r.lines }; },
+  useRules: (a) => ok(useRules(a)),
+  // A repo's new address, in its note and the note's template copy at once. The owner's.
   moveRepo: (a) => ok(moveRepo(a)),
-  // The review website: its address and this PC's token, and the people who may sign in there. Both Mason's.
+  // The review website: its address and this PC's token, and the people who may sign in there. Both the owner's.
   saveReviewSite: (a) => ok(saveReviewSite(a)),
   reviewPeople: (a) => ok(reviewPeople(a)),
   runSession: (a) => {
@@ -106,10 +110,10 @@ const ASYNC_COMMANDS: Record<string, (args: Args) => Promise<Outcome>> = {
   batches: async () => ok(await batchesRun()),
   // Collects the review website's answers and sends it what waits; the tick starts it, once a minute.
   reviewSite: async () => ok(await reviewSiteRun()),
-  // The devices whose signature a sign-off there needs, each confirmed here by its code. Mason's.
+  // The devices whose signature a sign-off there needs, each confirmed here by its code. The owner's.
   reviewPasskeys: async (a) => ok(await reviewPasskeys(a)),
   saveClaudeToken: async (a) => ok(await saveClaudeToken(a._[0])),
-  // Studios' requests that Mason approved on the platform site, each filed as a Finding (platform.ts). Both his.
+  // Studios' requests that the owner approved on the platform site, each filed as a Finding (platform.ts). Both his.
   savePlatformToken: async (a) => ok(await savePlatformToken(a)),
   fetchPlatformRequests: () => fetchPlatformRequests(),
   sendBatch: (a) => sendBatchCommand(a),

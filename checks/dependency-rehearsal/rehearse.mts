@@ -5,7 +5,7 @@
 //   node --experimental-strip-types --no-warnings checks/dependency-rehearsal/rehearse.mts \
 //        --repo <dir> [--package-dir ui] [--run "<command>"] [--keep] [--json] [--registry-file <json>]
 //
-//   --repo <dir>            a git repository (Mason's checkout is only read: `git worktree add` from it)
+//   --repo <dir>            a git repository (the owner's checkout is only read: `git worktree add` from it)
 //   --package-dir <dir>     the folder holding package.json inside the repo (default: the repo root)
 //   --run "<command>"       run this in the bumped worktree's package folder (e.g. the gate wrapper pointed at the
 //                           worktree); its exit code and output tail go in the report

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parseDoneWhen } from './criteria.ts';
 import type { Item } from './items.ts';
 import { workflowDir } from './paths.ts';
+import { useOwner } from './testing/guard-cases.ts';
 import { laterItemsText, laterPhaseItems, runJudge } from './validator.ts';
 
 let root = '';
@@ -61,6 +62,31 @@ describe("a judge's evidence", () => {
     expect(fs.readFileSync(note1, 'utf8')).toContain('PUT with text dates');
     expect(fs.readFileSync(replay1, 'utf8')).toContain("'hello'");
     expect(fs.readdirSync(evidence).filter((f) => f.startsWith('finding-'))).toEqual(['finding-1-replay.mjs.txt', 'finding-1.md']);
+  });
+
+  it("is asked with the owner's name filled in, and with settings of its own once the general rules are on", () => {
+    const run = path.join(root, 'run');
+    fs.mkdirSync(run, { recursive: true });
+    const seen = path.join(root, 'judge.json');
+    const fake = path.join(root, 'fake-claude.mjs');
+    fs.writeFileSync(fake, `import fs from 'node:fs';\nfs.writeFileSync(${JSON.stringify(seen)}, JSON.stringify({ args: process.argv.slice(2), asked: fs.readFileSync(0, 'utf8') }));\nprocess.stdout.write('VERDICT: pass\\n');\n`);
+    const prompt = path.join(root, 'prompt.md');
+    fs.writeFileSync(prompt, '# Build\n');
+    process.env.WST_CLAUDE = fake;
+    const was = process.env.WST_OWNER_CONFIG;
+    process.env.WORKSTATION_WORK_VAULT ??= path.join(root, 'vault');
+    try {
+      useOwner('example');
+      const c = parseDoneWhen('## Done when\n- C1 *(judge)* It is done.')[0];
+      expect(runJudge(c, { item: null, stage: 'build', closer: 'requestReview', promptFile: prompt, run, folder: '', values: {}, conditions: new Set() }, []).ok).toBe(true);
+      const { args, asked } = JSON.parse(fs.readFileSync(seen, 'utf8')) as { args: string[]; asked: string };
+      expect(asked).toContain('Robin');
+      expect(asked).not.toContain('{owner}');
+      expect(args[args.indexOf('--settings') + 1]).toBe(path.join(run, 'judge-settings.json'));
+      expect(fs.readFileSync(path.join(run, 'judge-settings.json'), 'utf8')).toContain('live-settings.json');
+    } finally {
+      process.env.WST_OWNER_CONFIG = was;
+    }
   });
 
   it("holds the current Personas.md when the criterion judges by it, and no reference file it doesn't name (12/22)", () => {

@@ -59,7 +59,7 @@ describe('state.md', () => {
   it('knows each property, its owner and its values', () => {
     expect(s.item.get('status')).toMatchObject({ owner: 'kernel' });
     expect(s.item.get('status')?.values).toContain('waiting-batch');
-    expect(s.item.get('signed_off')).toMatchObject({ owner: 'Mason' });
+    expect(s.item.get('signed_off')).toMatchObject({ owner: 'owner' });
     expect(s.item.get('attempts')).toMatchObject({ wholeNumber: true });
     expect(s.finding.get('fingerprint')).toMatchObject({ owner: 'recordFinding' });
     expect(s.sections.find((x) => x.section === 'Review findings')?.stages).toContain('review');
@@ -72,7 +72,7 @@ describe('state.md', () => {
     expect(() => checkWrite(s.item, { attempts: 'three' }, 'kernel', stages)).toThrow(/attempts/);
     expect(() => checkWrite(s.item, { stage: 'lunch' }, 'kernel', stages)).toThrow(/lunch/);
     expect(() => checkWrite(s.item, { signed_off: true }, 'kernel', stages)).toThrow(/signed_off/);
-    expect(() => checkWrite(s.item, { signed_off: false }, 'kernel', stages, ['Mason'])).not.toThrow();
+    expect(() => checkWrite(s.item, { signed_off: false }, 'kernel', stages, ['owner'])).not.toThrow();
     expect(() => checkWrite(s.item, { status: 'active' }, 'stage', stages)).toThrow(/status/);
   });
 });

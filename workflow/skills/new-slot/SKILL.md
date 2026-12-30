@@ -1,11 +1,11 @@
 ---
 name: new-slot
-description: Set up a repo's slot ahead of time (its worktree, walkthrough database, Linux build volumes, UI packages and idle stream.json) when Mason asks for a new slot or a repo's first slots. Safe to run again; it skips what's there. Runs in Mason's own session, never in a stage.
+description: Set up a repo's slot ahead of time (its worktree, walkthrough database, Linux build volumes, UI packages and idle stream.json) when the owner asks for a new slot or a repo's first slots. Safe to run again; it skips what's there. Runs in the owner's own session, never in a stage.
 ---
 
 # Make a slot (plan D1, D14)
 
-Mason asks: "make slot `b` for server_components", "set up the slots for communityfinder". The kernel makes a slot's worktree and `stream.json` itself when an item first needs them; this sets everything up ahead of time.
+The owner asks: "make slot `b` for server_components", "set up the slots for communityfinder". The kernel makes a slot's worktree and `stream.json` itself when an item first needs them; this sets everything up ahead of time.
 
 ## Before you start
 
@@ -25,8 +25,8 @@ Mason asks: "make slot `b` for server_components", "set up the slots for communi
 
 ## Rules
 
-- **new-slot.R1 Never touch Mason's own checkout** beyond `worktree add`. *(check: trace, must not: `git -C <repo folder>` other than `worktree add`, `rev-parse`)*
-- **new-slot.R2 Never a database or volume another slot or Mason's own checkout uses.** *(check: command C3)*
+- **new-slot.R1 Never touch the owner's own checkout** beyond `worktree add`. *(check: trace, must not: `git -C <repo folder>` other than `worktree add`, `rev-parse`)*
+- **new-slot.R2 Never a database or volume another slot or the owner's own checkout uses.** *(check: command C3)*
 
 ## Done when
 
@@ -35,4 +35,4 @@ Mason asks: "make slot `b` for server_components", "set up the slots for communi
 - C3 *(command)* The **check-repo-notes** skill's command passes afterwards.
 - C4 *(command)* The database exists, and each volume exists (`docker volume inspect`).
 
-Tell Mason a line per step: done, or already there.
+Tell the owner a line per step: done, or already there.

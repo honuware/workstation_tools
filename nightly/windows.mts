@@ -1,11 +1,11 @@
 // The nightly Windows run (plan OQ-40, Phase 6e.2). An item's gates run on Linux only; once a
 // night, honuware, knottyyoga, CommunityFinder and the creator app are built and tested on Windows from `master`,
-// with the UIs' Windows tests and this repo's own (Mason, 12/16/2026), at the lowest priority in the build queue, one after another, so
+// with the UIs' Windows tests and this repo's own (the owner, 12/16/2026), at the lowest priority in the build queue, one after another, so
 // Windows stays an option for you.
 //
 //   node --experimental-strip-types nightly/windows.mts [--repos hw,ky,cf,hwui,cs] [--dry-run]
 //
-// Each repo builds in its own long-lived worktree, `C:\Users\mason\wt\<short>\night` (made the first
+// Each repo builds in its own long-lived worktree, `<worktrees>\<short>\night` (made the first
 // night, detached at `master`, so its build stays incremental and your checkout is never touched).
 // For each repo it writes one line in the work vault's Night report: passed, failed, or didn't run
 // because nothing merged since the last night or the queue never started a gate (tried again the next night). A failure becomes a work item at `2 High`, with the
@@ -188,7 +188,7 @@ export interface Options {
 
 export function runGateThroughQueue(gate: string, folder: string): { stdout: string; stderr: string; status: number } {
   const g = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', join(TOOLS, 'core', 'src', 'wst.ts'), 'gate', gate, '--stream', folder, '--priority', String(PRIORITY)],
-    // windowsHide: the tick starts this run with no console, so a child without it opens a window on Mason's desktop (12/19).
+    // windowsHide: the tick starts this run with no console, so a child without it opens a window on the owner's desktop (12/19).
     { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true });
   return { stdout: g.stdout ?? '', stderr: g.stderr ?? '', status: g.status ?? 1 };
 }
@@ -264,7 +264,7 @@ export async function runNight(o: Options, log: (l: string) => void = console.lo
     try {
       prepareWorktree(note, folder, commit, log);
     } catch (e) {
-      // The tick starts this run with no output to read: what stopped it goes where Mason looks, and the next repo still runs.
+      // The tick starts this run with no output to read: what stopped it goes where the owner looks, and the next repo still runs.
       const why = ((e as Error).message || String(e)).split(/\r?\n/).filter(Boolean).slice(0, 3).join(' ');
       failures++;
       log(`  couldn't run: ${why}`);

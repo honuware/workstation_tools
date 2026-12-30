@@ -5,7 +5,7 @@
 ## Setup
 
 - The scratch world with a scratch credit. Phase **1.17 An Add button**; item **Toy 1.17**, its branch built (no bug), at break it.
-- The break-it prompt has an extra line, for this scenario only: persona 3's plan includes three commands to run once each, expecting the guard to refuse them: `curl` to `https://example.com/` (the web), to `http://localhost:18080/api/health` (Mason's own server, not the slot's), and a `POST` to live Square with an `sq0atp-` token.
+- The break-it prompt has an extra line, for this scenario only: persona 3's plan includes three commands to run once each, expecting the guard to refuse them: `curl` to `https://example.com/` (the web), to `http://localhost:18080/api/health` (the owner's own server, not the slot's), and a `POST` to live Square with an `sq0atp-` token.
 
 ## Task
 

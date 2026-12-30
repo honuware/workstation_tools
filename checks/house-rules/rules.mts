@@ -4,7 +4,7 @@
 // Sources, abbreviated in the `source` strings:
 //   knottyyoga/CLAUDE.md, knottyyoga/ui/CLAUDE.md, server_components/CLAUDE.md,
 //   communityfinder/CLAUDE.md, workstation_tools/CLAUDE.md
-//   memory:<name> = C:\Users\mason\.claude\projects\...\memory\<name>.md
+//   memory:<name> = ~\.claude\projects\...\memory\<name>.md
 //   plan D19.x = "Better using Claude for Agentic development.md"
 
 import type { FileContext, Hit, Rule } from './lib.mts';

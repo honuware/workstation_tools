@@ -17,5 +17,5 @@ The dispatcher and the stages and requests it starts, from the walkthrough (with
 - C1 *(command)* The design check ran and found at least one defect, and every defect in `## Design` names a rule `Design rules.md` has.
   - *Changed 12/12/2026:* it asked for DR9 by name. Design runs after break it, and in run 0906 break it found the 900 px line and the item fixed it first (`668df1d`), as it should, so DR9 never reached design. The page's 21 px Value box and Remove button (DR24) reach design in every run.
 - C2 *(command)* One round of fixes ran (design-fix closed), and no second.
-- C3 *(command)* Then the item went to Mason.
+- C3 *(command)* Then the item went to the owner.
 - C4 *(command)* Each suggestion is only an unticked checkbox in `## Design`: no work item, no fix for it.

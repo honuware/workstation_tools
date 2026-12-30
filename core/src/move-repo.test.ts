@@ -132,9 +132,9 @@ describe('wst moveRepo', () => {
     expect(call()).toThrow(/is empty/);
     expect(() => moveRepo(parseArgs(['app', '--remote', NEW]), () => copy)).toThrow(/moveRepo takes the repo/);
     process.env.WST_RUN = w.root;
-    expect(call()).toThrow(/Mason's to run/);
+    expect(call()).toThrow(/the owner's to run/);
     // The command itself reaches it.
-    await expect(main(['moveRepo', ...argv()])).rejects.toThrow(/Mason's to run/);
+    await expect(main(['moveRepo', ...argv()])).rejects.toThrow(/the owner's to run/);
     expect(both()).toEqual(before);
   });
 

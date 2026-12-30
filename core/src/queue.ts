@@ -707,7 +707,7 @@ export function replaysGive(want: 'reproduced' | 'not reproduced', repoName: str
 /**
  * wst replayAgain "<finding>" --reason "<what was wrong with the first replay>" [--script <corrected .mjs>]: for the
  * break-it fix stage. A finding dropped because its replay was wrong, or a replay that can't tell, held items up for
- * Mason (12/16, VAMP 1 and 4). What counts is the proof: on the code the finding was found on, the script must fail.
+ * the owner (12/16, VAMP 1 and 4). What counts is the proof: on the code the finding was found on, the script must fail.
  * Then the finding is to be fixed here, and a corrected script takes the recorded one's place (kept as .first.mjs).
  * The build stage of an item made from the finding may correct its script too (12/22: one recorded before the studio's
  * waiver stopped at it on any code, so a finished fix couldn't be proved). It is the check on that stage's own fix, so
@@ -724,7 +724,7 @@ export function replayAgain(args: Args): { code: number; out: string[] } {
   if (process.env.WST_ITEM && process.env.WST_ITEM !== item.name) throw new Refusal(`${finding.name} is ${item.name}'s finding, not yours.`);
   if (!building && (prop(item, 'stage') !== 'breakit-fix' || prop(item, 'stage_state') !== 'running' || !prop(item, 'slot'))) throw new Refusal(`replayAgain is the break-it fix stage's, or the build stage's of the item made from the finding, in its slot; ${item.name} is at ${prop(item, 'stage') || 'no stage'} (${prop(item, 'stage_state')}).`);
   const dropped = prop(finding, 'status') === 'dropped';
-  if (dropped && !prop(finding, 'decision').startsWith('dropped: did not reproduce')) throw new Refusal(`${finding.name} was dropped for another reason (${prop(finding, 'decision') || 'by Mason'}): that stands.`);
+  if (dropped && !prop(finding, 'decision').startsWith('dropped: did not reproduce')) throw new Refusal(`${finding.name} was dropped for another reason (${prop(finding, 'decision') || 'by the owner'}): that stands.`);
   if (!prop(finding, 'replay_script')) throw new Refusal(`${finding.name} has no replay script: its steps show it.`);
   const recorded = path.join(workVault(), prop(finding, 'replay_script'));
   const given = flag(args, 'script');

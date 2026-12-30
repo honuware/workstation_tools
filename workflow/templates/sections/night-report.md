@@ -9,7 +9,7 @@ The note `Night reports\<yyyy-MM-dd>.md`, one a night (plan D18 §4, Phase 6b.5)
 3. **A check's line** is one bullet, in this form and nothing else: ``- <h:mm AM/PM> **<check name>** (<repo>, `<commit>`): <passed|failed|didn't run>: <the result in one line>``, then, for a failure, ` Finding: [[<the finding note's name>]]`.
 4. **The check name** is the repo note's gate table's name for it: `permission matrix`, `monkey crawl`, `tests in random order`, `sanitizers`, `static checks`, `passive security scan`, `slow queries`, `public pages`, `spelling`, `mutation`, `clock edges`, `live site`, and the others 6d adds. A check run on more than one repo has a line for each.
 5. **The result** is the check's own summary, from its output, with numbers: `312 routes, 0 without a row`, `12 pages crawled, 0 console errors, 1 blank page`, `ten slowest queries, none slower than last week's by more than 20%`. A check that didn't run says why: `waited behind a gate for 3 hours` or `the memory check never passed`.
-6. **A failed line always has a finding.** A check that fails and can't name a finding (it crashed) says `Finding: none, the check crashed: <first error line>`, and the kernel tells Mason in the 9 AM summary.
+6. **A failed line always has a finding.** A check that fails and can't name a finding (it crashed) says `Finding: none, the check crashed: <first error line>`, and the kernel tells the owner in the 9 AM summary.
 7. The note is never edited after the night; a rerun adds a line and says `rerun` after the time.
 8. Never anyone's email address; never a raw `<` outside a code span (`\<`); commits 7 characters in backticks.
 

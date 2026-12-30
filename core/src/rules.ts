@@ -11,7 +11,7 @@ import { loadGuardRules } from './definitions.ts';
 import { workflowDir } from './paths.ts';
 
 const RULE = /^\s*- \*\*([a-z-]+\.R\d+|DR\d+) /;
-const STABLE = new Set(['design_rules', 'house_rules', 'proposed_decided']);
+const STABLE = new Set(['owner', 'design_rules', 'house_rules', 'proposed_decided']);
 const NO_DONE_WHEN = new Set(['common.md', 'dispatcher.md', 'judge.md']);
 /** Prompts of batch requests: their Done when is the kernel's closer's (8.5), not a session's. */
 const BATCH_PROMPTS = new Set(['design.md', 'frames.md', 'opportunities.md', 'platform-text.md', 'screenshot-haiku.md', 'screenshot-sonnet.md', 'triage.md', 'words.md', 'summary.md']);
@@ -54,6 +54,15 @@ export function checkWorkflowRules(root = workflowDir(), known: { checks: string
       guardIds = new Set(loadGuardRules(root).map((r) => r.id));
     } catch (e) {
       problems.push(`guard.md: ${(e as Error).message}`);
+    }
+  }
+  // The rules for any owner have every rule the prompts cite, too.
+  if (guardIds.size && fs.existsSync(path.join(root, 'rules', 'guard.md'))) {
+    try {
+      const general = new Set(loadGuardRules(path.join(root, 'rules')).map((r) => r.id));
+      for (const id of guardIds) if (!general.has(id)) problems.push(`rules/guard.md has no ${id}, which guard.md has`);
+    } catch (e) {
+      problems.push(`rules/guard.md: ${(e as Error).message}`);
     }
   }
   for (const file of files) {

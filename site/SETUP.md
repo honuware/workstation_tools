@@ -1,6 +1,6 @@
 # Setting up the review website
 
-For Mason, with Claude, in an ordinary session: a work item's session can't use AWS. Nothing here has been run against AWS yet. It takes one small instance, one private bucket, the domain `honuware.dev`, and a GitHub sign-in. Until step 6 the pipeline behaves as it always has.
+For the owner, with Claude, in an ordinary session: a work item's session can't use AWS. Nothing here has been run against AWS yet. It takes one small instance, one private bucket, the domain `honuware.dev`, and a GitHub sign-in. Until step 6 the pipeline behaves as it always has.
 
 Write down as you go: the **region**, the **bucket's name**, and the instance's **address**.
 
@@ -68,7 +68,7 @@ EC2, **Launch instance**:
 ## 6. Who may sign in
 
 1. Open `https://api.github.com/users/<your login>` and copy the number after `"id"`.
-2. On this PC: `wst reviewPeople add <your login> --id <the number> --name Mason`.
+2. On this PC: `wst reviewPeople add <your login> --id <the number> --name <your name>`.
 
 The list is this PC's. The site gets a copy each minute and can't change it. `wst reviewPeople` shows it, and `wst reviewPeople remove <login>` takes someone off: they're out within a minute or so. The one role today is `owner`, which may do everything.
 

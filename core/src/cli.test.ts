@@ -49,7 +49,7 @@ describe('wst', () => {
     process.env.WST_RUN = path.join(w.root, 'run');
     const session = wst('reviewPasskeys');
     delete process.env.WST_RUN;
-    expect(session).toMatchObject({ code: 1, stderr: expect.stringContaining("is Mason's to run") });
+    expect(session).toMatchObject({ code: 1, stderr: expect.stringContaining("is the owner's to run") });
   });
 
   it('has the two commands for a machine at home, which say what they need', () => {

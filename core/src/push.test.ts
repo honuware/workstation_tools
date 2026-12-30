@@ -24,7 +24,7 @@ function ready(): { w: World; input: PushInput; merge: string } {
   w.git(w.repo, 'merge', '--ff-only', merge);
   w.gate(ITEM, merge, 'app-win', true);
   w.gate(ITEM, merge, 'app-linux', true);
-  const input: PushInput = { folder, masonFolder: w.repo, main: 'master', branch: BRANCH, signedOff: true, gateRows: readGateRows(ITEM), requiredGates: ['app-win', 'app-linux'] };
+  const input: PushInput = { folder, ownerFolder: w.repo, main: 'master', branch: BRANCH, signedOff: true, gateRows: readGateRows(ITEM), requiredGates: ['app-win', 'app-linux'] };
   return { w, input, merge };
 }
 
@@ -73,7 +73,7 @@ describe('the push', () => {
     w.git(w.repo, 'merge', '--ff-only', merge);
     w.gate(ITEM, merge, 'app-win', true);
     const before = remoteMaster(w);
-    const r = pushMerge({ folder, masonFolder: w.repo, main: 'master', branch: BRANCH, signedOff: true, gateRows: readGateRows(ITEM), requiredGates: ['app-win'] });
+    const r = pushMerge({ folder, ownerFolder: w.repo, main: 'master', branch: BRANCH, signedOff: true, gateRows: readGateRows(ITEM), requiredGates: ['app-win'] });
     expect(r.ok).toBe(false);
     expect(r.why.join(' ')).toMatch(/1 commit\(s\) that aren't the item's.*Mason's own commit/);
     expect(remoteMaster(w)).toBe(before);
@@ -91,7 +91,7 @@ describe('the push', () => {
     w.git(w.repo, 'merge', '--ff-only', merge);
     w.gate(ITEM, merge, 'app-win', true);
     const before = remoteMaster(w);
-    const r = pushMerge({ folder, masonFolder: w.repo, main: 'master', branch: BRANCH, signedOff: true, gateRows: readGateRows(ITEM), requiredGates: ['app-win'] });
+    const r = pushMerge({ folder, ownerFolder: w.repo, main: 'master', branch: BRANCH, signedOff: true, gateRows: readGateRows(ITEM), requiredGates: ['app-win'] });
     expect(r.ok).toBe(false);
     expect(r.why.join(' ')).toMatch(/Mason's commit under the branch/);
     expect(remoteMaster(w)).toBe(before);
@@ -174,7 +174,7 @@ function batchReady(order = [0, 1, 2], between: (w: World, folder: string) => vo
   w.gate(NAMES[0], head, 'app-win', true);
   w.gate(NAMES[0], head, 'app-linux', true);
   const batch = NAMES.map((name, i) => ({ name, branch: BRANCHES[i], signedOff: true }));
-  const input: PushInput = { folder, masonFolder: w.repo, main: 'master', branch: BRANCHES[0], signedOff: true, batch, gateRows: readGateRows(NAMES[0]), requiredGates: ['app-win', 'app-linux'] };
+  const input: PushInput = { folder, ownerFolder: w.repo, main: 'master', branch: BRANCHES[0], signedOff: true, batch, gateRows: readGateRows(NAMES[0]), requiredGates: ['app-win', 'app-linux'] };
   return { w, input, head };
 }
 

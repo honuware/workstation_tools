@@ -1,4 +1,4 @@
-// A cloud host lends its CPUs to one of this machine's slots (Mason, 12/22: "Why should my computer be the
+// A cloud host lends its CPUs to one of this machine's slots (the owner, 12/22: "Why should my computer be the
 // bottleneck?"). This machine runs two heavy jobs at once and its gates waited 8 minutes on average, while the
 // hosts' 16 CPUs were nearly idle. So a local slot's Linux gate runs on a host, in a checkout of the slot's own
 // there: its folder by the path map (wt\ky\a is ~/wt/ky/a), which no cloud slot uses, with the slot's own build

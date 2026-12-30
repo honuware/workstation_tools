@@ -1,0 +1,33 @@
+{
+  "permissions": {
+    "deny": [
+      "Read({work_vault}/**)",
+      "Edit({vaults}/**)",
+      "Write({vaults}/**)",
+      "Edit({project_vaults}/**)",
+      "Write({project_vaults}/**)",
+      "Edit({worktrees}/**)",
+      "Write({worktrees}/**)",
+      "Edit({repos}/**)",
+      "Write({repos}/**)",
+      "Bash(git push:*)",
+      "Bash(git -C * push:*)",
+      "PowerShell(git push:*)",
+      "Bash(git commit:*)",
+      "Bash(git merge:*)",
+      "Bash(git rebase:*)",
+      "Bash(git reset:*)",
+      "Bash(git checkout:*)",
+      "Bash(git switch:*)",
+      "Bash(git branch:*)",
+      "Bash(git stash:*)",
+      "Bash(aws:*)",
+      "Bash(ssh:*)",
+      "Read({home}/.wst/**)",
+      "Read({home}/.claude/.credentials.json)",
+      "Read({never_files})",
+      "Edit({owner_config})",
+      "Write({owner_config})"
+    ]
+  }
+}

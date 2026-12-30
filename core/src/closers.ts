@@ -45,7 +45,7 @@ interface Move {
   tellValues?: Record<string, string>;
   variant?: number;
   /** Writer `kernel` may also write these owners' properties (signed_off, cleared by a restack). */
-  also?: ('Mason')[];
+  also?: 'owner'[];
   lines: string[];
   /** Blocks the item with this reason (a budget ran out) instead of moving it. */
   block?: string;
@@ -88,9 +88,9 @@ function readFileArg(args: Args, name: string, run: string): string {
 // ---------------------------------------------------------------- the next check
 
 /**
- * Workflow.md § Transitions, **the next check**: design when steps changed and the credit is there, otherwise Mason.
+ * Workflow.md § Transitions, **the next check**: design when steps changed and the credit is there, otherwise the owner.
  * The item's hours don't come into it: the review is a batch, and no session runs while it's out. They did until 12/17,
- * and as it comes last, every item of VAMP's size went to Mason without one.
+ * and as it comes last, every item of VAMP's size went to the owner without one.
  */
 function nextCheck(item: Item): Move {
   const changed = num(item, 'changed_steps');
@@ -107,7 +107,7 @@ function nextCheck(item: Item): Move {
     key: 'nextCheckForYou',
     values: { status: 'for-you', stage_state: 'done', skipped_checks: skipped, for_you_since: localStamp() },
     variant: changed > 0 && credit === 'spent' ? 1 : 0,
-    lines: [`${item.name} is ready for Mason${changed > 0 ? ` (design skipped: the credit is ${credit === 'none' ? 'not linked yet' : credit})` : ''}.`],
+    lines: [`${item.name} is ready for the owner${changed > 0 ? ` (design skipped: the credit is ${credit === 'none' ? 'not linked yet' : credit})` : ''}.`],
   };
 }
 
@@ -123,7 +123,7 @@ const to = (stage: string, key: TransitionKey, extra: Record<string, PropertyVal
 
 /**
  * The code is reviewed: break it next, or straight to the walkthrough when the item's hours are spent. An item with no
- * website has no page to break or walk through, so it's Mason's next: on 12/16 VAMP 2's library half couldn't start.
+ * website has no page to break or walk through, so it's the owner's next: on 12/16 VAMP 2's library half couldn't start.
  * One of a desktop app goes to its walkthrough: break it and design only know web pages.
  */
 const toBreakit = (item: Item, key: TransitionKey, values: Record<string, PropertyValue> = {}, said = ''): Move => {
@@ -141,7 +141,7 @@ const toBreakit = (item: Item, key: TransitionKey, values: Record<string, Proper
       values: { ...values, status: 'for-you', stage_state: 'done', for_you_since: localStamp(), packet_base_commit: revParse(repo.folder, prop(item, 'base')) || prop(item, 'base_commit'),
         skipped_checks: [...new Set([...list(item, 'skipped_checks'), 'breakit', 'walkthrough', 'design'])] },
       note: `${repo.name} has no website, so there was no break it, walkthrough or design check: the items that use this get them. What was built is under Hand-over, and what the review found under Review findings. If another item uses it, it waits in Active for that one, and you get both together: sign off both.`,
-      lines: [`${said}${item.name} is ready for Mason: ${repo.name} has no website to check.`],
+      lines: [`${said}${item.name} is ready for the owner: ${repo.name} has no website to check.`],
     };
   }
   return overHours(item)
@@ -240,9 +240,9 @@ export const EFFECTS: Record<string, Effect> = {
   },
 
   submitTweaks: (item) => {
-    // One that came to Mason without its design review has it now.
+    // One that came to the owner without its design review has it now.
     const next = list(item, 'skipped_checks').includes('design') && num(item, 'design_fix_rounds') === 0 ? nextCheck(item) : null;
-    if (next?.key === 'nextCheckDesign') return { ...next, due: [{ purpose: 'screenshots' }], lines: [`${item.name}'s tweaks are made; it has its design review before it goes back to Mason.`] };
+    if (next?.key === 'nextCheckDesign') return { ...next, due: [{ purpose: 'screenshots' }], lines: [`${item.name}'s tweaks are made; it has its design review before it goes back to the owner.`] };
     return { key: 'tweaks', due: [{ purpose: 'screenshots' }], values: { status: 'for-you', stage: 'tweaks', stage_state: 'done', for_you_since: localStamp() }, lines: [`${item.name}'s tweaks are made.`] };
   },
 
@@ -259,12 +259,12 @@ export const EFFECTS: Record<string, Effect> = {
     // Restacked before its build was finished (12/23, Helpdesk S): the build goes on, and the review reads it all after.
     if (changed === 'true' && resume !== 'build') {
       const wasSigned = asBool(item.props.signed_off);
-      return { ...to('review', 'restackChanged', { ...counted, signed_off: false, signed_off_by: '', signed_off_as: '' }, `${item.name}'s code changed: back to review.`), also: ['Mason'], key: wasSigned && prop(item, 'signed_off_by') !== BY_RULE ? 'restackChanged' : null };
+      return { ...to('review', 'restackChanged', { ...counted, signed_off: false, signed_off_by: '', signed_off_as: '' }, `${item.name}'s code changed: back to review.`), also: ['owner'], key: wasSigned && prop(item, 'signed_off_by') !== BY_RULE ? 'restackChanged' : null };
     }
     if (!resume) throw new Refusal(`${item.name} has no resume_stage to go back to.`);
-    // It came from Mason and its code is the same: back to him, with his sign-off as it was.
+    // It came from the owner and its code is the same: back to him, with his sign-off as it was.
     if (resume === 'for-you') {
-      return { key: 'restackSame', values: { ...counted, status: 'for-you', stage_state: 'done', resume_stage: '' }, lines: [`${item.name} goes back to Mason${asBool(item.props.signed_off) ? ', signed off: its merge is next' : ''}.`] };
+      return { key: 'restackSame', values: { ...counted, status: 'for-you', stage_state: 'done', resume_stage: '' }, lines: [`${item.name} goes back to the owner${asBool(item.props.signed_off) ? ', signed off: its merge is next' : ''}.`] };
     }
     return to(resume, 'restackSame', { ...counted, resume_stage: '' }, `${item.name} goes back to ${resume}.`);
   },
@@ -300,7 +300,7 @@ export const EFFECTS: Record<string, Effect> = {
     const note = flag(args, 'note');
     if (!note || !fs.existsSync(note)) throw new Refusal('submitComparison takes --note <the comparison note>.');
     const n = listItems().filter((i) => linkTarget(i.props.option_of) === item.name).length;
-    return { key: 'comparison', tellValues: { n: String(n) }, values: { status: 'waiting-choice', stage: 'compare', stage_state: 'done', for_you_since: localStamp() }, lines: [`${item.name} waits for Mason's choice between ${n} options.`] };
+    return { key: 'comparison', tellValues: { n: String(n) }, values: { status: 'waiting-choice', stage: 'compare', stage_state: 'done', for_you_since: localStamp() }, lines: [`${item.name} waits for the owner's choice between ${n} options.`] };
   },
 
   submitChoice: (item, args) => {
@@ -422,11 +422,11 @@ export function refuse(name: string, closer: string, v: Validation, was: { stage
     writeItem(item, { attempts });
     return `attempt ${attempts} of ${budget(workflow, 'attempts')}`;
   });
-  throw new Refusal([`${closer} refused (${outcome}). Unmet:`, ...unmet.map((u) => `- ${u}`), outcome === 'blocked' ? `${name} is blocked; Mason has been told.` : onlyLost ? 'The connection to the host dropped; nothing is wrong with the work. Call it again in a minute.' : MEET_ALL].join('\n'));
+  throw new Refusal([`${closer} refused (${outcome}). Unmet:`, ...unmet.map((u) => `- ${u}`), outcome === 'blocked' ? `${name} is blocked; the owner has been told.` : onlyLost ? 'The connection to the host dropped; nothing is wrong with the work. Call it again in a minute.' : MEET_ALL].join('\n'));
 }
 
 /**
- * Whether an item keeps its slot after a move. Out for break it's triage or the design answer, it does (Mason, 12/22):
+ * Whether an item keeps its slot after a move. Out for break it's triage or the design answer, it does (the owner, 12/22):
  * given back, a new item took it within minutes and the item then waited about an hour for another, and built there
  * from cold. Once its design fixes are in, nothing before For you needs one.
  */
@@ -435,7 +435,7 @@ export function keepsItsSlot(values: Record<string, PropertyValue>, workflow = l
   return values.status === 'active' && !!workflow.stages.get(String(values.stage))?.needsSlot && values.stage_state === 'pending';
 }
 
-/** Writes a move: the section it carries, the values, the slot, the stage budgets, and what Mason is told. */
+/** Writes a move: the section it carries, the values, the slot, the stage budgets, and what the owner is told. */
 function apply(item: Item, move: Move): string[] {
   let current = item;
   if (move.section) {
@@ -498,7 +498,7 @@ function submitMerge(item: Item): string[] {
   const companions = batch.slice(1);
   const result = pushMerge({
     folder,
-    masonFolder: repo.folder,
+    ownerFolder: repo.folder,
     main: repo.main,
     branch: prop(item, 'branch'),
     signedOff: signedOff(item),
@@ -516,7 +516,7 @@ function submitMerge(item: Item): string[] {
     appendJsonl(cRun && path.join(cRun, 'wst.jsonl'), { at: localStamp(), command: 'submitMerge', args: [`(${item.name}'s batch)`], code: result.ok ? 0 : 1, out });
   };
   if (!result.ok) {
-    // The lead goes to Mason. The others go back to him as they were, signed off: once he puts the lead back, its
+    // The lead goes to the owner. The others go back to him as they were, signed off: once he puts the lead back, its
     // merge takes them into its batch again (and merges already in his checkout count, as one item's do).
     const held = `the push of ${item.name}'s merge batch (${batch.map((b) => b.name).join(', ')}) to ${repo.main} was held`;
     for (const c of companions) {
@@ -524,7 +524,7 @@ function submitMerge(item: Item): string[] {
       releaseCompanion(getItem(c.name), held);
     }
     blockItem(companions.length ? writeItem(item, { merge_batch: [] }) : item, `${companions.length ? held : `the push to ${repo.main} was held`}: ${result.why.join(' ')}`);
-    throw new Refusal(`Not pushed; ${item.name} is blocked and Mason has been told:\n${result.why.map((w) => `- ${w}`).join('\n')}`);
+    throw new Refusal(`Not pushed; ${item.name} is blocked and the owner has been told:\n${result.why.map((w) => `- ${w}`).join('\n')}`);
   }
   // Each item moves on by itself: its own merge commit, its own CI check, its own completion and its own sorting.
   batch.forEach((b, k) => {

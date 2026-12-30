@@ -1,11 +1,11 @@
-// The cloud slots' hosts on AWS (agentic plan Phase 12.3, D9.3; OQ-44). Four commands Mason runs in a
+// The cloud slots' hosts on AWS (agentic plan Phase 12.3, D9.3; OQ-44). Four commands the owner runs in a
 // normal console (or Claude runs for him):
 //   wst cloudProvision [--hosts N]   makes what N hosts need (default 8), finding what exists by its tags
 //   wst cloudStatus                  what there is, and what it costs a day
 //   wst cloudSetup --host cloud-K    sets one host up over ssh (cloud/setup.sh), and pushes it the code
 //   wst cloudStop [--host cloud-K]   stops the hosts (never terminates them: their disks are kept)
-// Every AWS call goes through the profile wst-cloud, a separate account. The production profile
-// (knottyyoga-deploy) and the default profile are refused by name, and wst-cloud itself is refused if
+// Every AWS call goes through the profile wst-cloud, a separate account. The profiles owner.config
+// keeps from every session (production's) and the default profile are refused by name, and wst-cloud itself is refused if
 // it reaches the production account. WST_AWS, WST_SSH and WST_SSH_KEYGEN name stand-ins for the tests
 // (a .mjs, .js or .ts runs with node), as WST_CLAUDE does for claude.
 import { spawnSync } from 'node:child_process';
@@ -26,7 +26,6 @@ import { localStamp, now, stateDir, toolsDir, workVault } from './paths.ts';
 import { asNumber, asString, readNote, readText, setNoteProperties, sleep, withLock, writeText } from './vault.ts';
 
 export const CLOUD_PROFILE = 'wst-cloud';
-export const PRODUCTION_PROFILE = 'knottyyoga-deploy';
 export const REGION = 'us-west-2';
 export const INSTANCE_TYPE = 'c7i.4xlarge';
 /**
@@ -89,7 +88,7 @@ function pause(ms: number): void {
 
 /** Refuses every profile but wst-cloud, naming the production and default ones. */
 export function assertCloudProfile(profile: string): void {
-  if (profile === PRODUCTION_PROFILE) throw new Refusal(`${PRODUCTION_PROFILE} is the production account's profile: the cloud slots never use it. They use ${CLOUD_PROFILE}, a separate account. Nothing was done.`);
+  if (loadOwner().never_touch?.aws_profiles.includes(profile)) throw new Refusal(`${profile} is one of the profiles owner.config says nothing may touch (\`never_touch.aws_profiles\`): the cloud slots never use it. They use ${CLOUD_PROFILE}, a separate account. Nothing was done.`);
   if (profile === 'default' || profile === '') throw new Refusal(`The default AWS profile is never used for the cloud slots, so nothing can land in whichever account it points at. They use ${CLOUD_PROFILE}. Nothing was done.`);
   if (profile !== CLOUD_PROFILE) throw new Refusal(`The cloud slots use the AWS profile ${CLOUD_PROFILE} only, not ${profile}. Nothing was done.`);
 }
@@ -140,8 +139,9 @@ function jsonArg(name: string, value: unknown): string {
 }
 
 /**
- * The wst-cloud account's ID, after checking it isn't the production account: when the profile
- * knottyyoga-deploy exists here, the one call made with it is `sts get-caller-identity`, to compare.
+ * The wst-cloud account's ID, after checking it isn't an account the owner keeps from here: the one call made with each
+ * profile of `never_touch.aws_profiles` that exists on this machine is `sts get-caller-identity`, to compare. An
+ * owner.config without that list says nothing about which profile is production, so then every other profile is compared.
  */
 export function checkAccount(): string {
   const mine = aws(['sts', 'get-caller-identity']);
@@ -150,10 +150,11 @@ export function checkAccount(): string {
   if (!/^\d{12}$/.test(account)) throw new Refusal(`aws sts get-caller-identity --profile ${CLOUD_PROFILE} gave no account ID.`);
   const listed = run(awsProgram(), ['configure', 'list-profiles'], { env: awsEnv() });
   const profiles = listed.code === 0 ? listed.stdout.split(/\r?\n/).map((l) => l.trim()) : [];
-  if (profiles.includes(PRODUCTION_PROFILE)) {
-    const prod = run(awsProgram(), ['sts', 'get-caller-identity', '--profile', PRODUCTION_PROFILE, '--output', 'json'], { env: awsEnv() });
+  const kept = loadOwner().never_touch?.aws_profiles ?? profiles.filter((p) => p && p !== CLOUD_PROFILE && p !== 'default');
+  for (const other of kept.filter((p) => profiles.includes(p))) {
+    const prod = run(awsProgram(), ['sts', 'get-caller-identity', '--profile', other, '--output', 'json'], { env: awsEnv() });
     if (prod.code === 0 && String(JSON.parse(prod.stdout).Account ?? '') === account) {
-      throw new Refusal(`The profile ${CLOUD_PROFILE} reaches account ${account}, which is the production account (${PRODUCTION_PROFILE} reaches it too). Nothing was done. ${CLOUD_PROFILE} needs the separate account's keys: run \`aws configure --profile ${CLOUD_PROFILE}\` in a normal console with the wst-cloud user's access key.`);
+      throw new Refusal(`The profile ${CLOUD_PROFILE} reaches account ${account}, which is the production account (${other} reaches it too). Nothing was done. ${CLOUD_PROFILE} needs the separate account's keys: run \`aws configure --profile ${CLOUD_PROFILE}\` in a normal console with the wst-cloud user's access key.`);
     }
   }
   return account;
@@ -383,7 +384,7 @@ export function launchRequest(n: number, o: { image: string; rootDevice: string;
     ImageId: o.image, InstanceType: instanceType, MinCount: 1, MaxCount: 1, KeyName: KEY_NAME,
     SubnetId: o.subnet, SecurityGroupIds: [o.group], IamInstanceProfile: { Name: ROLE },
     // The root disk outlives every stop (a spot interruption included, as its behaviour is "stop"); it
-    // goes only when the instance is terminated, so a host Mason deletes leaves no disk to pay for.
+    // goes only when the instance is terminated, so a host the owner deletes leaves no disk to pay for.
     BlockDeviceMappings: [{ DeviceName: o.rootDevice, Ebs: { VolumeSize: DISK_GB, VolumeType: 'gp3', DeleteOnTermination: true } }],
     InstanceInitiatedShutdownBehavior: 'stop',
     MetadataOptions: { HttpTokens: 'required', HttpEndpoint: 'enabled' },

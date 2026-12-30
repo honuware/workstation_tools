@@ -131,7 +131,7 @@ export function onSlotDatabase(script: string, database: string): string {
 }
 
 /**
- * A script's text with another slot's folder of the same app (`C:/Users/mason/wt/ky/c` run in slot b) named as this
+ * A script's text with another slot's folder of the same app (`C:/Users/me/wt/ky/c` run in slot b) named as this
  * slot's, in either kind of slash: a script that makes its test users with the slot's helper falls back to the folder
  * of the slot that wrote it, and then makes them in that slot's database (12/19: VAMP 10's four replays stopped on a
  * foreign key, read as "reproduced", and failed fix-replays on their fixes). Other folders are left alone.

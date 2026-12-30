@@ -5,8 +5,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { loadOwner, ownerFile, parseOwner, reposFolder, settingsReport, stateFolder, testDatabase, worktreesFolder, workVaultFolder } from './owner.ts';
+import { loadOwner, ownerFile, ownerName, ownersLine, parseOwner, refusedProfiles, waitsForOwner, reposFolder, settingsReport, stateFolder, testDatabase, worktreesFolder, workVaultFolder } from './owner.ts';
 import { makeWorld } from './testing/world.ts';
+import { useOwner } from './testing/guard-cases.ts';
 import { main } from './wst.ts';
 
 const EXAMPLE = path.join(import.meta.dirname, '..', '..', 'owners', 'example', 'owner.config');
@@ -28,8 +29,10 @@ afterEach(() => {
 
 describe('owner.config', () => {
   it('needs only a name, three folders and the processors; everything else is off or empty', () => {
-    expect(parseOwner(fs.readFileSync(EXAMPLE, 'utf8'), EXAMPLE)).toEqual({
-      file: EXAMPLE, name: 'Robin', folders: example().folders, machine: { cpus_per_build: 4, aws_session_plugin: '' }, slot_env: {}, cloud_repos: [], packs: [],
+    const { rules: _rules, never_touch: _never, ...least } = example();
+    expect(parseOwner(JSON.stringify(least), EXAMPLE)).toEqual({
+      // With no folder for all the vaults, it's the one there is.
+      rules: 'original', file: EXAMPLE, name: 'Robin', folders: { ...example().folders, vaults: example().folders.work_vault }, machine: { cpus_per_build: 4, aws_session_plugin: '' }, slot_env: {}, cloud_repos: [], packs: [],
     });
     expect(parseOwner(`\uFEFF${fs.readFileSync(FIRST, 'utf8')}`, FIRST)).toMatchObject({ machine: { cpus_per_build: 12 }, test_database: { host: 'postgresql' }, packs: ['honuware', 'studio-checks', 'platform-requests'] });
   });
@@ -131,6 +134,36 @@ describe('a kernel with a setting missing or wrong', () => {
     }
     fs.writeFileSync(file, JSON.stringify({ ...was, packs: ['honuware'], cloud_repos: ['app'] }));
     expect((await main(['listTasks'])).code).toBe(0);
+  });
+
+  it("knows the owner by the name in it: their answers in a note, and an item that waits for them", () => {
+    const was = process.env.WST_OWNER_CONFIG;
+    try {
+      useOwner('first-owner');
+      // A note written before the code said "the owner" keeps working.
+      expect(ownersLine('Mason- not at checkout')).toBe('Mason- not at checkout');
+      expect(waitsForOwner('waits for Mason: a password')).toBe(true);
+      useOwner('example', { name: 'Robin (she)' });
+      expect(ownerName()).toBe('Robin (she)');
+      expect(ownersLine('  - Robin (she)- blue')).toBe('Robin (she)- blue');
+      for (const line of ['Mason- not at checkout', 'Robin (she) says blue', 'As Robin (she)- said', '- Claude- Robin (she)- x']) expect(ownersLine(line), line).toBe('');
+      for (const why of ['waits for the owner', 'Waits for the owner: a password', 'waits for Robin (she) to answer']) expect(waitsForOwner(why), why).toBe(true);
+      for (const why of ['waits for the owners', 'waits for Mason', 'waits for a gate', 'blocked: waits for the owner']) expect(waitsForOwner(why), why).toBe(false);
+    } finally {
+      process.env.WST_OWNER_CONFIG = was;
+    }
+  });
+
+  it("refuses the profiles in the owner's list and the default one, and without a list only that", () => {
+    const was = process.env.WST_OWNER_CONFIG;
+    try {
+      useOwner('example');
+      expect(refusedProfiles()).toEqual(['corner-shop-live', 'default']);
+      useOwner('example', { rules: 'original', never_touch: undefined });
+      expect(refusedProfiles()).toEqual(['default']);
+    } finally {
+      process.env.WST_OWNER_CONFIG = was;
+    }
   });
 
   it("says so as a process, with no other owner's value in it, and its guard refuses every command", () => {

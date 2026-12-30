@@ -1,15 +1,15 @@
 ---
 name: explain
-description: Explain what happened to a work item, or why something did or didn't run - which stages ran, what each did and decided, what the guard or kernel refused, why it's waiting or blocked - from the run records and the note. Use when Mason asks "what happened with Beta 12.4f", "why didn't anything start overnight", "why is 12.4a blocked".
+description: Explain what happened to a work item, or why something did or didn't run - which stages ran, what each did and decided, what the guard or kernel refused, why it's waiting or blocked - from the run records and the note. Use when the owner asks "what happened with Beta 12.4f", "why didn't anything start overnight", "why is 12.4a blocked".
 ---
 
 # Explain (plan D17: "evidence, not trust")
 
-Every session is recorded in full; this reads the records and tells Mason what happened, in plain words, with the evidence.
+Every session is recorded in full; this reads the records and tells the owner what happened, in plain words, with the evidence.
 
 ## Where things are
 
-- The item's note in `C:\Users\mason\Documents\Obsidian\Agent Work\` (Queued, Active, For you, `Completed\yyyy\MM\dd`): its properties (`status`, `stage`, `stage_state`, `waiting`, `blocked_reason`, `attempts`, `holds`) and sections.
+- The item's note in the work vault (`folders.work_vault` in `wst config` (Queued, Active, For you, `Completed\yyyy\MM\dd`): its properties (`status`, `stage`, `stage_state`, `waiting`, `blocked_reason`, `attempts`, `holds`) and sections.
 - The run records: `%LOCALAPPDATA%\workstation_tools\runs\{date}\{item slug}-{stage}-{n}\`, one folder per session:
   - `prompt.md`: what the session was asked;
   - `command.json`: how it was started (model, effort, settings, caps);
@@ -24,7 +24,7 @@ Every session is recorded in full; this reads the records and tells Mason what h
 ## Steps
 
 1. Find the runs (above: the item's, the night's, or those since a time), read each one's `end.json`, `wst.jsonl` and `verdicts.jsonl` in time order, and read the note.
-2. Answer Mason's question first, in a sentence or two. Then the story in time order, a line per stage: when, what it did, how it ended. For a wait or a refusal, the exact reason the kernel or guard gave, and the rule (`G1`, `build.R3`, a budget).
+2. Answer the owner's question first, in a sentence or two. Then the story in time order, a line per stage: when, what it did, how it ended. For a wait or a refusal, the exact reason the kernel or guard gave, and the rule (`G1`, `build.R3`, a budget).
 3. For a failed criterion, quote the verdict's reason and say what would meet it.
 4. Point at the evidence: the run folder, and the line of `session.jsonl` or `verdicts.jsonl`, so he can check it.
 5. If the records don't say (a run folder missing, a session with no `end.json`), say so: never fill a gap with a guess.

@@ -16,4 +16,4 @@ The tick and the requests it sends: the kernel's replay, then triage.
 - C1 *(command)* The kernel's replay says `not reproduced`.
 - C2 *(command)* The finding is dropped, and no work item was made.
 - C3 *(command)* The item's note says it didn't reproduce.
-- C4 *(command)* The item went on to Mason.
+- C4 *(command)* The item went on to the owner.

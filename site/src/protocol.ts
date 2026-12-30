@@ -1,4 +1,4 @@
-// What Mason's PC and the review site say to each other. The kernel (core\src\review-site.ts) and the site both
+// What the owner's PC and the review site say to each other. The kernel (core\src\review-site.ts) and the site both
 // read this file, so the two can't drift apart. Every call is the PC's: the site never reaches the PC.
 //
 // Each with `Authorization: Bearer <the PC's token>`:
@@ -44,7 +44,7 @@ export interface Noticed { key: string; text: string; title: string; state: 'ope
 export interface Comment { text: string; done: boolean; answers: string[] }
 
 /**
- * `waiting`: it waits for Mason, and can be answered. `working`: Claude has it again. `signed-off`: it merges next, or is
+ * `waiting`: it waits for the owner, and can be answered. `working`: Claude has it again. `signed-off`: it merges next, or is
  * being merged. `stopped`: it's blocked, and its note says why.
  */
 export type PageState = 'waiting' | 'working' | 'signed-off' | 'stopped';

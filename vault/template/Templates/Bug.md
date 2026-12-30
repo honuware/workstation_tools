@@ -26,7 +26,7 @@ work_item:
 *The page, who was signed in, and the steps.*
 - 
 
-### Mason's notes
+### The owner's notes
 *Anything else: what to leave alone, how it should look, choices you've already made. These decide.*
 - 
 
@@ -39,5 +39,5 @@ work_item:
 
 **Done when**
 - C1 *(judge)* What should happen instead, happens; what happened before no longer does.
-- C2 *(judge)* Every one of Mason's notes is followed, or answered in the work item's `## Hand-over`.
+- C2 *(judge)* Every one of the owner's notes is followed, or answered in the work item's `## Hand-over`.
 - C3 *(command)* The repo's gates for an item pass on the branch.

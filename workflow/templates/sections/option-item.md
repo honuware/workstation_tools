@@ -1,6 +1,6 @@
 # Format: an option work item's note
 
-Written when a build asks Mason to choose by looking (D10's third kind): one note per option in `Queued\`, named `<item> option <letter>` (`wst requestOptions`, one `createTask` per option). Its sections are then filled by the option's own stages. It must match this format exactly: the validator compares it against the run record.
+Written when a build asks the owner to choose by looking (D10's third kind): one note per option in `Queued\`, named `<item> option <letter>` (`wst requestOptions`, one `createTask` per option). Its sections are then filled by the option's own stages. It must match this format exactly: the validator compares it against the run record.
 
 ## Rules
 
@@ -10,7 +10,7 @@ Written when a build asks Mason to choose by looking (D10's third kind): one not
    1. `# <item> option <letter>`
    2. ``**Option <letter> of** [[<item>]]'s decision (D10): <question>``
    3. `**This option:** <option text>`
-   4. `*Built on the item's branch, only as far as the difference shows (enough for the walkthrough and its screenshots), with no code review and no full gates: those come if Mason picks it.*`
+   4. `*Built on the item's branch, only as far as the difference shows (enough for the walkthrough and its screenshots), with no code review and no full gates: those come if the owner picks it.*`
    5. `## What I did and why`, `## Walkthrough`, `## Hand-over`, each empty, in that order.
 4. No `## Anything you'd like different?`, no `## Sign-off`, no `## Review findings`: an option is never reviewed or signed off on its own.
 5. The option's build stage writes `## Hand-over` (see `hand-over.md`). Its walkthrough stage writes `## What I did and why` and `## Walkthrough` (see those files) and runs **no gates**; the Gates writer then adds `## Gates` at the end of the note (there's no `## Sign-off` to put it above) with the one line `No gate has run on this item's branch yet.`
@@ -26,7 +26,7 @@ As made (option A of Beta 12.4f):
 fileClass: Work item
 project: "[[Knotty Yoga]]"
 repo: "[[knottyyoga]]"
-doc: C:\Users\mason\Documents\Obsidian\Knotty Yoga\Claude\Beta feedback.md
+doc: C:\Users\you\vaults\Knotty Yoga\Claude\Beta feedback.md
 phase: 12.4f
 depends_on:
   - "[[Beta 12.4f]]"
@@ -44,7 +44,7 @@ queued: 2026-12-10T11:02:37
 
 **This option:** Under the card field, in the card form's error colour
 
-*Built on the item's branch, only as far as the difference shows (enough for the walkthrough and its screenshots), with no code review and no full gates: those come if Mason picks it.*
+*Built on the item's branch, only as far as the difference shows (enough for the walkthrough and its screenshots), with no code review and no full gates: those come if the owner picks it.*
 
 ## What I did and why
 
@@ -98,7 +98,7 @@ After its build and walkthrough (the body from `## What I did and why` on; the f
 No gate has run on this item's branch yet.
 ```
 
-Once Mason has chosen, the option notes are filed in `Completed\` with `status: chosen` (the ticked one) or `status: not-chosen`, `branch` and `migration` emptied and `completed_on: 2026-12-11`; their bodies are not changed.
+Once the owner has chosen, the option notes are filed in `Completed\` with `status: chosen` (the ticked one) or `status: not-chosen`, `branch` and `migration` emptied and `completed_on: 2026-12-11`; their bodies are not changed.
 
 ## Facts it must agree with
 

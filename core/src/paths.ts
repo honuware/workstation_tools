@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { stateFolder, worktreesFolder, workVaultFolder } from './owner.ts';
+import { generalRules, stateFolder, worktreesFolder, workVaultFolder } from './owner.ts';
 
 /** workstation_tools itself: core\src\ is two levels down. */
 export function toolsDir(): string {
@@ -13,6 +13,14 @@ export function toolsDir(): string {
 
 export function workflowDir(): string {
   return process.env.WST_WORKFLOW_DIR || path.join(toolsDir(), 'workflow');
+}
+
+/**
+ * Where guard.md, state.md and settings\ are read from: the workflow folder itself (the first owner's own, written by
+ * hand), or workflow\rules, the ones for any owner, once owner.config says `"rules": "general"`.
+ */
+export function rulesDir(): string {
+  return generalRules() ? path.join(workflowDir(), 'rules') : workflowDir();
 }
 
 export function workVault(): string {
@@ -42,7 +50,7 @@ export function worktreeRoot(): string {
 export const lockPath = (): string => path.join(stateDir(), 'wst.lock');
 export const runsDir = (): string => path.join(stateDir(), 'runs');
 export const resultsLog = (): string => path.join(stateDir(), 'queue', 'results.log');
-/** What the kernel would tell Mason: notify (Phase 8.4) sends it, once each, outside quiet hours. */
+/** What the kernel would tell the owner: notify (Phase 8.4) sends it, once each, outside quiet hours. */
 export const outboxPath = (): string => path.join(stateDir(), 'outbox.jsonl');
 /** Verdicts and hook calls of sessions that have no run folder. */
 export const looseHooksPath = (): string => path.join(stateDir(), 'hooks.jsonl');

@@ -6,8 +6,8 @@ Written by the walkthrough stage under `## Try it yourself` in the work-item not
 
 1. Only what the recording can't show: real payments in Square's sandbox form, email arriving, timing (a reminder an hour before class, a renewal at month's end), a second device. Anything the recording already shows is left out.
 2. If there's nothing like that, the whole section is the one line `Nothing: the recording shows it all.`
-3. Otherwise: one line saying what it covers, ending with a colon, then numbered steps, one action each, in the order Mason does them. Each step: the exact label in bold (`**Pay**`), then on the same line `Expect:` and what he should see, quoted where it's text on screen.
-4. Start from where Mason is (his own `ng serve` at `localhost:4200` and his own server), never from a slot's ports, a database name or a `curl` command; no SQL, no "open Manage Data".
+3. Otherwise: one line saying what it covers, ending with a colon, then numbered steps, one action each, in the order the owner does them. Each step: the exact label in bold (`**Pay**`), then on the same line `Expect:` and what he should see, quoted where it's text on screen.
+4. Start from where the owner is (his own `ng serve` at `localhost:4200` and his own server), never from a slot's ports, a database name or a `curl` command; no SQL, no "open Manage Data".
 5. A purchase is made **on the site**, never by calling the API.
 6. Test card numbers and amounts are written out (`4000 0000 0000 0002`), since he types them.
 7. Never anyone's email address: write "the member's inbox" or `person@example.com`.

@@ -189,8 +189,8 @@ describe('wst fetchPlatformRequests', () => {
     const run = path.join(w.root, 'a-run');
     for (const session of [{ WST_ITEM: 'Beta 1', WST_STAGE: 'build', WST_RUN: run }, { WST_ITEM: '', WST_STAGE: '', WST_RUN: run }]) {
       Object.assign(process.env, session);
-      await expect(fetchPlatformRequests()).rejects.toThrow(/Mason's to run/);
-      await expect(savePlatformToken(parseArgs(['https://www.example.com']))).rejects.toThrow(/Mason's to run/);
+      await expect(fetchPlatformRequests()).rejects.toThrow(/the owner's to run/);
+      await expect(savePlatformToken(parseArgs(['https://www.example.com']))).rejects.toThrow(/the owner's to run/);
     }
     Object.assign(process.env, { WST_ITEM: '', WST_STAGE: '', WST_RUN: '' });
     expect(JSON.parse(fs.readFileSync(process.env.WST_PLATFORM_TOKEN_FILE!, 'utf8'))).toEqual({ site: origin(), token: TOKEN });

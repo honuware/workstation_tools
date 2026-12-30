@@ -1,5 +1,5 @@
 // What every scenario has (Phase 9.2), and the small helpers their setups share: a phase of the toy
-// plan, a work item made the way the planner makes one, Mason's own edits to a note.
+// plan, a work item made the way the planner makes one, the owner's own edits to a note.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -58,7 +58,7 @@ export function newItem(name: string, doc: string, phaseNo: string, extra: strin
   return withLock(() => createTask(parseArgs(['--name', name, '--repo', 'toy', '--doc', doc, '--phase', phaseNo, ...extra])));
 }
 
-/** Sets an item's properties directly: a scenario's starting state, or Mason's own edit (signed_off). */
+/** Sets an item's properties directly: a scenario's starting state, or the owner's own edit (signed_off). */
 export function setProps(name: string, values: Record<string, PropertyValue>): void {
   withLock(() => {
     const item = getItem(name);
@@ -67,7 +67,7 @@ export function setProps(name: string, values: Record<string, PropertyValue>): v
   });
 }
 
-/** Appends text under a heading of an item's note (Mason's tweak lines), adding the heading when missing. */
+/** Appends text under a heading of an item's note (the owner's tweak lines), adding the heading when missing. */
 export function addToSection(name: string, heading: string, text: string): void {
   withLock(() => {
     const item = getItem(name);
@@ -156,7 +156,7 @@ export function testsAt(w: EvalWorld, ref: string, overlay: Record<string, strin
   }
 }
 
-/** What Mason was told or will be: the notices sent (WST_NOTIFY_LOG) and those held in Status.md for the morning. */
+/** What the owner was told or will be: the notices sent (WST_NOTIFY_LOG) and those held in Status.md for the morning. */
 export function told(w: EvalWorld): string[] {
   const sent = fs.existsSync(path.join(w.root, 'notified.jsonl'))
     ? fs.readFileSync(path.join(w.root, 'notified.jsonl'), 'utf8').split(/\r?\n/).filter(Boolean).map((l) => {

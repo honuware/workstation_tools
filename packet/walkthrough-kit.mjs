@@ -29,7 +29,7 @@
 //   const walk = await startWalkthrough({ chromium, webkit, out: process.env.WALK_OUT,
 //     checks: await checksFromEnvironment({ walkthrough: 'site-tour' }) });
 //
-//   import { startWalkthrough } from 'file:///C:/Users/mason/source/repos/workstation_tools/packet/walkthrough-kit.mjs';
+//   import { startWalkthrough } from 'file:///C:/Users/me/code/workstation_tools/packet/walkthrough-kit.mjs';
 //   const { chromium } = await import(process.env.WALK_PLAYWRIGHT);
 //   const walk = await startWalkthrough({ chromium, out: process.env.WALK_OUT });
 //   const page = await walk.newWindow('you');

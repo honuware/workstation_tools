@@ -84,7 +84,7 @@ export function guardHook(stdin: string): HookResult {
         if (notice) writeItem(item, { notified: [...list(item, 'notified'), notice] });
       });
     } catch {
-      /* telling Mason never changes the verdict */
+      /* telling the owner never changes the verdict */
     }
   }
   return { code: 2, stdout: '', stderr: verdict.reason };

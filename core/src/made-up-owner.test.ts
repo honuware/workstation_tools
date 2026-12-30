@@ -8,6 +8,7 @@ import { configReport } from './config.ts';
 import { loadWorkflow } from './definitions.ts';
 import { fillScript, loadGates, resolveGates, streamSettings } from './gatedefs.ts';
 import { gateCoverage } from './gates.ts';
+import { guardCommand } from './guard.ts';
 import { getItem, getRepo, slotPlace } from './items.ts';
 import { reposFolder } from './owner.ts';
 import { repoNoteProblems } from './reponotes.ts';
@@ -116,13 +117,37 @@ describe('a made-up owner, with the made-up repo of the vault template', () => {
 
     expect([...gateCoverage('corner_shop')]).toEqual([['shop-linux', ['shop/', 'tests/', 'tools/']], ['shop-web', ['web/']]]);
 
-    // The words of the prompts are a phase of their own (1b); what this repo is told to run is its own already.
     const build = buildPrompt(loadWorkflow().stages.get('build')!, getItem('Till 1'), path.join(w.root, 'run'), {});
     expect(build).toContain('run `npm ci` there after step 1.2');
     const walkthrough = buildPrompt(loadWorkflow().stages.get('walkthrough')!, getItem('Till 1'), path.join(w.root, 'run'), {});
     for (const command of ['make_database.py --slot ', 'serve.py start --slot ', 'serve.py stop --slot ', 'serve.py log --slot ']) expect(walkthrough).toContain(`${command}${place.folder}\``);
     expect(walkthrough).toContain("`none: the repo's note names no test_helper --command");
     expect(walkthrough).not.toContain('slot-server.mts');
+  });
+
+  it('are named in every brief, with their own folders, and the first owner in none', () => {
+    writeItemNote({ ...w, vault: folders.work_vault }, 'Till 1', { project: '[[Corner shop]]', repo: '[[corner_shop]]', status: 'active', stage: 'build', slot: 'b', branch: 'claude/shop/till-1', base: 'main', base_commit: 'abc1234' }, 'Active');
+    const { stages, sessions } = loadWorkflow();
+    // What a session's own command fills in, for the ones that take more than an item.
+    const given = Object.fromEntries(['option', 'option_of', 'question', 'option_text', 'options', 'chosen', 'fix_base', 'fix_commits', 'finding_file', 'pushed_commit', 'persona', 'persona_text', 'start_data', 'troubles', 'fix_folder', 'fix_branch', 'put_backs', 'name', 'doc', 'phase', 'priority', 'criterion', 'rule', 'evidence', 'later_check'].map((k) => [k, 'x']));
+    const briefs = [...stages.values(), ...sessions.values()].filter((d) => !d.settings.startsWith('(none') && d.name !== 'judge').map((d) => [d.name, buildPrompt(d, stages.has(d.name) ? getItem('Till 1') : null, path.join(w.root, 'run'), given)] as const);
+    expect(briefs.length).toBeGreaterThan(12);
+    for (const [name, brief] of briefs) {
+      expect(brief, name).toMatch(/\bRobin\b/);
+      expect(brief, name).not.toMatch(/\{(owner|repos)\}/);
+      expect(notTheirs(brief).filter((n) => /mason/i.test(n)), name).toEqual([]);
+    }
+    expect(briefs.find(([n]) => n === 'build')![1]).toContain(`${folders.repos}${path.sep}`);
+  });
+
+  it('finish set-up and have a guard that keeps sessions from what is theirs', async () => {
+    const r = await main(['checkSetup']);
+    expect(r.out.join('\n')).toMatch(/Set-up is finished/);
+    expect(r.code).toBe(0);
+    const run = (command: string): string => guardCommand({ command, stage: 'build', item: 'Till 1', check: '', cwd: w.root }).rule;
+    expect(run('curl https://www.cornershop.example/api/health')).toBe('G12');
+    expect(run('psql -d corner_shop')).toBe('G4');
+    expect(run('git status')).toBe('');
   });
 
   it('runs wst config as a program on nothing but the state folder', () => {

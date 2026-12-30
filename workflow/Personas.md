@@ -1,6 +1,6 @@
 # Personas
 
-The people the break-it stage and the explore runs pretend to be (plan D18 §3, 6c.1). **Mason edits this file.** A change to it reruns scenarios 14 and 18 (`evals\README.md`).
+The people the break-it stage and the explore runs pretend to be (plan D18 §3, 6c.1). **The owner edits this file.** A change to it reruns scenarios 14 and 18 (`evals\README.md`).
 
 How they're used:
 - **Break it** (`prompts\breakit.md`), in every item, plays personas **2, 3 and 6** against the pages, endpoints and emails the item changed.
@@ -9,7 +9,7 @@ How they're used:
 
 ## The two databases
 
-Each persona starts from one of these, on a fresh `stream_*` database (never Mason's):
+Each persona starts from one of these, on a fresh `stream_*` database (never the owner's):
 - **Blank:** the schema installed and nothing else (`--install_schema`). It's where onboarding dead ends live: the studio has no classes, no products, no staff, no theme.
 - **Lived-in:** the blank database filled by the repo note's `lived_in_data` command: many rows, long names, several months of bookings, members in every state (active, lapsed, with a declined card). If the repo has none, the persona starts blank and the run says so in its first line.
 
@@ -57,7 +57,7 @@ A finding has a **kind**, and a bug or security finding is **replayed by a scrip
   - call staff and admin endpoints and pages directly.
 - **Starts from:** lived-in.
 - **A finding is:** any of those that works; a field whose pasted text runs, breaks the page, or shows raw; an error that leaks a path, a query, another person's name or a stack; a limit that isn't enforced on the server; a permission that is checked only by hiding a button.
-- **Used by:** break it, and explore. A security finding here is told to Mason at once.
+- **Used by:** break it, and explore. A security finding here is told to the owner at once.
 
 ## 4. Front-desk staff in a hurry
 
@@ -107,7 +107,7 @@ A finding has a **kind**, and a bug or security finding is **replayed by a scrip
   - "I'm sick today" has no single action: the only way is to cancel each session one by one;
   - no way to see all of a client's past sessions with this provider;
   - a shift trade can be requested but the other provider can't decline it with a reason.
-- Gaps go in the one `Gaps.md` note (`templates\sections\gap-note.md`), for Mason to plan from. A gap **never becomes a work item by itself** and is never fixed by break it. A flow that is there but fails is a bug, not a gap; when unsure, record a bug, and triage will say.
+- Gaps go in the one `Gaps.md` note (`templates\sections\gap-note.md`), for the owner to plan from. A gap **never becomes a work item by itself** and is never fixed by break it. A flow that is there but fails is a bug, not a gap; when unsure, record a bug, and triage will say.
 - **Used by:** explore only. Gaps are also reported by other personas when they meet one (a persona 4 who finds no way to refund a walk-in), and go in the same note.
 
 ## Done when

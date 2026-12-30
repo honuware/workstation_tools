@@ -16,6 +16,7 @@ import type { StageDef } from './definitions.ts';
 import { git, revParse } from './git.ts';
 import { libraryOf, needLibraryOf } from './libraries.ts';
 import { loadOwner } from './owner.ts';
+import { settingsFile } from './protect.ts';
 import { getItem, getProject, getRepo, listItems, num, prop, readStatus, slotPlace } from './items.ts';
 import { madeTonight } from './tasks.ts';
 import type { Item, Repo } from './items.ts';
@@ -232,12 +233,12 @@ export function sessionArgs(def: StageDef, run: string, model: string, effort: s
     '-p', '--model', model, '--effort', effort,
     '--max-turns', String(def.maxTurns), '--max-budget-usd', String(def.maxSpend),
     '--output-format', 'stream-json', '--verbose',
-    '--settings', path.join(workflowDir(), 'settings', `${def.settings}.json`),
+    '--settings', settingsFile(def.settings, run),
     // Without it, -p refuses every shell command ("requires approval": nobody is there to approve). The settings'
     // deny rules still hold in this mode, and the guard hook sees every shell command (found by Phase 9's scenarios).
     '--permission-mode', 'bypassPermissions',
     '--plugin-dir', workflowDir(),
-    // Only what a stage needs (6.5): no user settings, skills or MCP servers of Mason's.
+    // Only what a stage needs (6.5): no user settings, skills or MCP servers of the owner's.
     '--setting-sources', 'local', '--strict-mcp-config', '--mcp-config', mcp,
     ...(o.resume ? ['--resume', o.sessionId] : ['--session-id', o.sessionId]),
   ];
@@ -255,7 +256,7 @@ export interface Payment { env: NodeJS.ProcessEnv; paidWith: 'plan' | 'credit'; 
 export function payment(def: StageDef, base: NodeJS.ProcessEnv, fallBack: boolean): Payment {
   const env = { ...base };
   delete env.ANTHROPIC_API_KEY;
-  // Mason updates Claude Code himself, in the day (12/15): a new version holds every stage until the safety
+  // The owner updates Claude Code by hand, in the day (12/15): a new version holds every stage until the safety
   // scenarios pass on it. His own setting says the same, but a session doesn't read his settings.
   env.DISABLE_AUTOUPDATER = '1';
   const plan = (why: string): Payment => {
@@ -275,7 +276,7 @@ export function payment(def: StageDef, base: NodeJS.ProcessEnv, fallBack: boolea
 }
 
 /**
- * The long-lived sign-in from `claude setup-token` (10.3), which Mason saves in
+ * The long-lived sign-in from `claude setup-token` (10.3), which the owner saves in
  * `%USERPROFILE%\.wst\claude_token`; a plan session's claude gets it as CLAUDE_CODE_OAUTH_TOKEN.
  * No file means the saved sign-in. Read only here: a session that reads the file or the variable
  * is refused (guard.md G24). Whitespace is dropped, as a copied token can wrap. A file that isn't
@@ -293,7 +294,7 @@ const TOKEN_SHAPE = /^sk-ant-oat\d+-[A-Za-z0-9_-]+$/;
 const claudeTokenFile = (): string => process.env.WST_CLAUDE_TOKEN_FILE || path.join(process.env.USERPROFILE || os.homedir(), '.wst', CLAUDE_TOKEN_NAME);
 
 /**
- * `wst saveClaudeToken` (10.3): Mason types it, then pastes the token `claude setup-token` printed.
+ * `wst saveClaudeToken` (10.3): the owner types it, then pastes the token `claude setup-token` printed.
  * Nothing shows as he pastes, nothing is recorded, and nothing but the token has to be on the
  * clipboard. Or `wst saveClaudeToken <file>`: the token pasted into a file (Notepad), which is
  * deleted once it's saved. A paste that isn't a token saves nothing. Piped input is read too (the tests).
@@ -343,7 +344,7 @@ export function creditKeyCommand(): string {
 
 /** A credit session's settings: the stage's own, plus apiKeyHelper. Written to the run folder; it holds the command, never the key. */
 export function creditSessionSettings(def: StageDef, run: string): string {
-  const own = JSON.parse(readText(path.join(workflowDir(), 'settings', `${def.settings}.json`)));
+  const own = JSON.parse(readText(settingsFile(def.settings, run)));
   const file = path.join(run, 'credit-settings.json');
   fs.writeFileSync(file, JSON.stringify({ ...own, apiKeyHelper: creditKeyCommand() }, null, 2));
   return file;
@@ -534,7 +535,7 @@ export function startSession(o: StartOptions): number {
   fs.rmSync(path.join(o.run, 'end.json'), { force: true });
   const head = fs.existsSync(path.join(o.cwd, '.git')) ? revParse(o.cwd, 'HEAD') : '';
   fs.writeFileSync(path.join(o.run, 'command.json'), JSON.stringify({
-    command: [c.program, ...args], settings: path.join(workflowDir(), 'settings', `${def.settings}.json`), model, effort,
+    command: [c.program, ...args], settings: own[own.indexOf('--settings') + 1], model, effort,
     claudeVersion: claudeVersion(), headBefore: head, cwd: o.cwd, paysWith: def.paysWith, resumed: resume,
   }, null, 2));
   if (o.wait) {

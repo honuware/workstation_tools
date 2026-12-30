@@ -16,7 +16,7 @@ import { mayDo, mediaOf, readAnswer, readPage, readPasskeys, readPeople, readPro
 import type { Page } from '../../site/src/protocol.ts';
 import { placeAfter } from '../../site/src/server.ts';
 import { Store } from '../../site/src/store.ts';
-import { Browser, localSite, MASON, PC_TOKEN, PHONE, signOffBy, STRANGER } from './testing/review-world.ts';
+import { Browser, localSite, OWNER, PC_TOKEN, PHONE, signOffBy, STRANGER } from './testing/review-world.ts';
 import type { LocalSite } from './testing/review-world.ts';
 import { StandInDevice } from './testing/stand-in-device.ts';
 
@@ -47,7 +47,7 @@ beforeEach(async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'review-site-'));
   site = await localSite(root);
   phone = new Browser(site.origin);
-  await pc('POST', '/api/sync', { people: [MASON], passkeys: [PHONE.passkey] });
+  await pc('POST', '/api/sync', { people: [OWNER], passkeys: [PHONE.passkey] });
   await pc('PUT', `/api/media/${RECORDING}`, VIDEO);
   await pc('PUT', `/api/media/${PICTURE}`, SHOT);
   expect((await put('beta', page())).status).toBe(200);
@@ -82,7 +82,7 @@ describe('someone who is not signed in', () => {
     expect(r.status).toBe(403);
     expect(await r.text()).toContain('stranger isn&#39;t on this site');
     expect((await phone.open('/')).status).toBe(401);
-    site.github.who = MASON;
+    site.github.who = OWNER;
     expect((await phone.signIn()).status).toBe(200);
     await pc('POST', '/api/sync', { people: [] });
     expect((await phone.open('/')).status).toBe(401);
@@ -163,7 +163,7 @@ describe('an answer', () => {
     expect(Date.parse(comment.at)).toBeGreaterThanOrEqual(before);
     expect(file).toMatchObject({ kind: 'file', text: KEY, commit: COMMIT });
     // Collected with what the PC needs, and nothing that only this site knows.
-    const sync = await (await pc('POST', '/api/sync', { people: [MASON] })).json() as { answers: unknown[] };
+    const sync = await (await pc('POST', '/api/sync', { people: [OWNER] })).json() as { answers: unknown[] };
     expect(sync.answers.map(readAnswer)).toEqual(sync.answers);
     expect(sync.answers).toHaveLength(2);
     // Sent twice by an impatient thumb, it's one answer.
@@ -228,7 +228,7 @@ describe('an answer', () => {
   });
 
   it("is only a role's that may", async () => {
-    await pc('POST', '/api/sync', { people: [{ ...MASON, role: 'reader' }] });
+    await pc('POST', '/api/sync', { people: [{ ...OWNER, role: 'reader' }] });
     const { html } = await phone.page('beta');
     expect(html).toContain('It says why');
     expect(html).not.toMatch(/<textarea|type="checkbox"|value="sign-off"/);
@@ -239,7 +239,7 @@ describe('an answer', () => {
 });
 
 describe('passkeys', () => {
-  const tablet = new StandInDevice(MASON.id, 'Tablet');
+  const tablet = new StandInDevice(OWNER.id, 'Tablet');
   const add = async (device: StandInDevice, more: Record<string, string> = {}): Promise<Response> => {
     const { hidden } = await phone.page('../passkeys');
     return phone.post('/passkeys', { form: hidden.form, name: device.passkey.name, passkey: device.passkey.id, key: device.passkey.key, ...more });
@@ -264,14 +264,14 @@ describe('passkeys', () => {
     expect(early.status).toBe(403);
     expect(await early.text()).toContain('Nothing was signed off. The passkey that signed it isn&#39;t confirmed');
     expect((await phone.page('beta')).html).toContain(`data-passkeys="${PHONE.passkey.id}"`);
-    await pc('POST', '/api/sync', { people: [MASON], passkeys: [PHONE.passkey, tablet.passkey] });
+    await pc('POST', '/api/sync', { people: [OWNER], passkeys: [PHONE.passkey, tablet.passkey] });
     expect(await waiting()).toEqual([]);
     expect((await phone.answer('beta', { do: 'sign-off' })).status).toBe(303);
   });
 
   it("are gone once the PC's list hasn't them, or nobody confirmed them for a day", async () => {
     await add(tablet);
-    await pc('POST', '/api/sync', { people: [MASON], passkeys: [] });
+    await pc('POST', '/api/sync', { people: [OWNER], passkeys: [] });
     expect(site.store.passkeys().map((p) => p.name)).toEqual(['Tablet']);
     const { html } = await phone.page('beta');
     expect(html).not.toContain('value="sign-off"');
@@ -280,7 +280,7 @@ describe('passkeys', () => {
     // Only a confirmed one is removed on the computer.
     expect(await phone.text('/passkeys')).not.toContain('reviewPasskeys remove');
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 25 * 60 * 60_000);
-    await pc('POST', '/api/sync', { people: [MASON], passkeys: [] });
+    await pc('POST', '/api/sync', { people: [OWNER], passkeys: [] });
     expect(site.store.passkeys()).toEqual([]);
     vi.restoreAllMocks();
     expect(await phone.text('/passkeys')).toContain('You have none yet.');
@@ -288,7 +288,7 @@ describe('passkeys', () => {
 
   it('that wait go with their person, when the PC takes them off the list', async () => {
     await add(tablet);
-    await pc('POST', '/api/sync', { people: [MASON, STRANGER], passkeys: [PHONE.passkey] });
+    await pc('POST', '/api/sync', { people: [OWNER, STRANGER], passkeys: [PHONE.passkey] });
     expect(await waiting()).toHaveLength(1);
     await pc('POST', '/api/sync', { people: [STRANGER], passkeys: [] });
     expect(await waiting()).toEqual([]);
@@ -301,19 +301,19 @@ describe('passkeys', () => {
     expect([unusable.status, await unusable.text()]).toEqual([400, expect.stringContaining('<p class="alert" role="alert">Your device didn&#39;t give a passkey this site can use, so nothing was added.</p>')]);
     expect((await add(tablet, { passkey: '', key: '' })).status).toBe(400);
     expect((await add(tablet, { name: ` a\u202e\n${'b'.repeat(60)}`, person: '999' })).status).toBe(303);
-    expect(site.store.passkeys()[1]).toMatchObject({ person: MASON.id, name: `a ${'b'.repeat(38)}`, confirmed: false });
+    expect(site.store.passkeys()[1]).toMatchObject({ person: OWNER.id, name: `a ${'b'.repeat(38)}`, confirmed: false });
     const twice = await add(tablet);
     expect([twice.status, await twice.text()]).toEqual([409, expect.stringContaining('<p class="alert" role="alert">That passkey is here already.</p>')]);
     expect(await phone.text('/passkeys')).not.toContain('role="alert">That');
-    expect((await add(new StandInDevice(MASON.id), { name: ' ' })).status).toBe(303);
+    expect((await add(new StandInDevice(OWNER.id), { name: ' ' })).status).toBe(303);
     expect(site.store.passkeys().map((p) => p.name)).toContain('A device');
     // Someone else sees none of them, and a role that signs nothing off has no page for it.
-    await pc('POST', '/api/sync', { people: [MASON, STRANGER], passkeys: [PHONE.passkey] });
+    await pc('POST', '/api/sync', { people: [OWNER, STRANGER], passkeys: [PHONE.passkey] });
     site.github.who = STRANGER;
     const other = new Browser(site.origin);
     await other.signIn();
     expect(await other.text('/passkeys')).toContain('You have none yet.');
-    await pc('POST', '/api/sync', { people: [{ ...MASON, role: 'reader' }], passkeys: [PHONE.passkey] });
+    await pc('POST', '/api/sync', { people: [{ ...OWNER, role: 'reader' }], passkeys: [PHONE.passkey] });
     expect((await phone.open('/passkeys')).status).toBe(403);
     expect(await phone.text('/')).not.toContain('href="/passkeys"');
   });
@@ -337,7 +337,7 @@ describe('passkeys', () => {
   });
 
   it('come from the PC as a list, or not at all', async () => {
-    expect((await pc('POST', '/api/sync', { people: [MASON], passkeys: [{ id: 'x' }] })).status).toBe(400);
+    expect((await pc('POST', '/api/sync', { people: [OWNER], passkeys: [{ id: 'x' }] })).status).toBe(400);
     expect(site.store.passkeys()).toHaveLength(1);
     expect((await pc('GET', '/api/passkeys', undefined, 'wrong')).status).toBe(401);
   });
@@ -427,7 +427,7 @@ describe("the page's script", () => {
 
   it('has the device make a passkey for the person signed in, not one it has already, and the site takes it', async () => {
     let asked: { user: { id: Uint8Array; name: string; displayName: string }; excludeCredentials: { id: Uint8Array }[]; pubKeyCredParams: { alg: number }[]; authenticatorSelection: { userVerification: string } } | undefined;
-    const device = new StandInDevice(MASON.id).passkey;
+    const device = new StandInDevice(OWNER.id).passkey;
     const page = run(await phone.text('/passkeys'), 'data-ask', {
       create: async ({ publicKey }: { publicKey: typeof asked }) => {
         asked = publicKey;
@@ -512,7 +512,7 @@ describe("the PC's calls", () => {
     // Sent a moment ago, they may be for a page still on its way.
     expect(files()).toHaveLength(2);
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61 * 60_000);
-    await pc('POST', '/api/sync', { people: [MASON] });
+    await pc('POST', '/api/sync', { people: [OWNER] });
     expect(files()).toEqual([PICTURE]);
     vi.restoreAllMocks();
     await phone.signIn();
@@ -674,7 +674,7 @@ describe('the site as installed', () => {
     for (const bad of [{ id: '../x' }, { key: '' }, { name: 'a\nb' }, { name: '' }, { at: 'now' }, { person: '1' }]) expect(readPasskeys([{ ...PHONE.passkey, ...bad }])).toBeNull();
     for (const bad of [{ kind: 'run' }, { person: '1' }, { commit: 'HEAD' }, { step: 'A 1\n' }, { text: ' ' }, { at: 'now' }, { item: '../x' }, { kind: 'file' }]) expect(readAnswer({ ...a, ...bad })).toBeNull();
     expect(readPage(page())).toEqual(page());
-    expect(readPeople([{ ...MASON, extra: 1 }])).toEqual([MASON]);
+    expect(readPeople([{ ...OWNER, extra: 1 }])).toEqual([OWNER]);
     expect(readPeople('x')).toBeNull();
   });
 });

@@ -19,7 +19,7 @@ Written under `## Review findings` in the work-item note: the code review stage 
 
 8. Under each finding, one nested bullet (two spaces, `- `), starting with one of:
    - ``**Fixed** in `<commit>`:`` what changed, then `Test:` and the test that would have caught it (`TestSuite.TestName`, or the spec file and its `it(...)` text);
-   - `**Not fixed:**` why (not a real problem, outside the phase, or needs Mason's decision, in which case it's also under `## Decision needed`).
+   - `**Not fixed:**` why (not a real problem, outside the phase, or needs the owner's decision, in which case it's also under `## Decision needed`).
 9. The fix stage never edits the finding's own line.
 10. Nothing else is added to the section: the gates go in `## Gates` and the hand-over.
 

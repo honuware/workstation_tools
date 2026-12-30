@@ -23,6 +23,7 @@ import { appendJsonl, parseArgs, Refusal, releaseSlot, STAGE_BUDGETS, tell, writ
 import type { TransitionKey } from './transitions.ts';
 import type { Args } from './kernel.ts';
 import { overHours, overHoursLine } from './hours.ts';
+import { ownerName } from './owner.ts';
 import { runsDir, displayTime, localStamp, now, stateDir, toolsDir, workflowDir, workVault } from './paths.ts';
 import { replaysDir } from './replays.ts';
 import { blockItem, cloudSlotRefusal, mergeSlot, recordDecision } from './state.ts';
@@ -67,8 +68,8 @@ export function requestCost(model: string, u: Usage, prices = batchPrices()): nu
 
 // ---------------------------------------------------------------- a request's text
 
-/** Placeholders that change only when Mason edits a file, so they may sit in the cached part. */
-export const STABLE = new Set(['design_rules', 'house_rules', 'proposed_decided']);
+/** Placeholders that change only when the owner edits a file, so they may sit in the cached part. */
+export const STABLE = new Set(['owner', 'design_rules', 'house_rules', 'proposed_decided']);
 /** Placeholders whose value is image files, one per line: attached after the text. */
 const IMAGES = new Set(['capture', 'contact_sheets', 'frames']);
 
@@ -126,6 +127,7 @@ export function buildRequest(def: RequestDef, customId: string, values: Record<s
   const label = `prompts\\${def.prompt}.md`;
   const parts = promptParts(readText(path.join(workflowDir(), 'prompts', `${def.prompt}.md`)), label);
   const images: string[] = [];
+  values = { owner: ownerName(), ...values };
   const fixed = fill(parts.fixed, values, label, images);
   if (images.length) throw new VaultError(`${label}: an image placeholder sits in the fixed part.`);
   const request = fill(parts.request, values, label, images);
@@ -764,7 +766,7 @@ function noteLine(item: Item, line: string): void {
 /** P6, and a batch not back after its resend: the item goes on without the check, and its note says so. */
 function skipped(item: Item, purpose: Purpose, why: string): void {
   const check = purpose === 'design' ? 'design' : purpose === 'triage' ? 'breakit' : 'screenshots';
-  // A design that won't come counts as answered (with nothing), so the item goes on to Mason.
+  // A design that won't come counts as answered (with nothing), so the item goes on to the owner.
   writeItem(item, { skipped_checks: [...new Set([...list(item, 'skipped_checks'), check])], ...(purpose === 'design' ? { design_answered: 'skipped', design_defects: 0 } : {}) });
   if (purpose === 'design') writeNoteBody(getItem(item.name), (t) => setSection(t, 'Design', [`**Skipped:** ${why}.`]));
   else noteLine(getItem(item.name), `The ${purpose} check was skipped: ${why}.`);
@@ -1123,7 +1125,7 @@ export function applyTriageCalls(finding: string, parsed: TriageAnswer): void {
 
 /**
  * submitTriage (the kernel's closer): checks each answer, then runs its calls. A bad answer (cut off, out of form,
- * or two findings each the other's duplicate) is asked for once more; a second one leaves the finding open, for Mason.
+ * or two findings each the other's duplicate) is asked for once more; a second one leaves the finding open, for the owner.
  */
 export function writeTriageAnswers(r: BatchRecord, byId: Map<string, Answer>): void {
   const cap = budget(loadWorkflow(), 'findings_items_tonight');
@@ -1156,7 +1158,7 @@ export function writeTriageAnswers(r: BatchRecord, byId: Map<string, Answer>): v
       continue;
     }
     // A call the kernel refuses (a work item from a bug no replay reproduced, say) is a bad answer too: it
-    // leaves the finding open for Mason, rather than stopping the tick that collects the batch.
+    // leaves the finding open for the owner, rather than stopping the tick that collects the batch.
     try {
       applyTriageCalls(f.name, parsed);
     } catch (e) {
@@ -1203,7 +1205,7 @@ export function advanceWaiting(at: Date, lines: string[]): void {
     if (stage === 'breakit') {
       // Not sent yet: its replays are running, or a bad answer is to be asked for again.
       if (dueRequests().some((d) => d.due.item === item.name && d.due.purpose === 'triage')) continue;
-      // A triage the credit couldn't pay for (skipped: the findings stay open for Mason) sends no batch to wait on.
+      // A triage the credit couldn't pay for (skipped: the findings stay open for the owner) sends no batch to wait on.
       const triageSkipped = list(item, 'skipped_checks').includes('breakit') && !dueRequests().some((d) => d.due.item === item.name && d.due.purpose === 'triage');
       if (!mine.some((r) => r.purpose === 'triage') && !triageSkipped) continue;
       const fixInItem = mine.filter((r) => r.purpose === 'triage').some((r) => fs.existsSync(path.join(batchesDir(), r.id, 'triage.jsonl'))
@@ -1223,14 +1225,14 @@ export function advanceWaiting(at: Date, lines: string[]): void {
   }
 }
 
-/** Moves a waiting item by its § Transitions row; the row's words, if it has any, go to Mason once. */
+/** Moves a waiting item by its § Transitions row; the row's words, if it has any, go to the owner once. */
 function moveOn(item: Item, values: Record<string, PropertyValue>, key: TransitionKey, lines: string[]): void {
   const records = new Map(allRecords().map((r) => [r.id, r]));
   const keep = list(item, 'batches').filter((id) => records.get(id)?.state === 'open');
   const next: Record<string, PropertyValue> = { batches: keep, ...values };
   if (values.status !== 'waiting-batch') Object.assign(next, { waiting: '', waiting_since: '' });
   if (values.stage !== undefined && values.stage !== prop(item, 'stage')) Object.assign(next, STAGE_BUDGETS);
-  // It kept its slot while it waited (closers.ts apply); with Mason, it needs none.
+  // It kept its slot while it waited (closers.ts apply); with the owner, it needs none.
   let problem = '';
   if (values.status === 'for-you' && prop(item, 'slot')) {
     const released = releaseSlot(item);

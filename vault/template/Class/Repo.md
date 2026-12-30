@@ -31,6 +31,11 @@ fields:
         "2": GitLab
     path: ""
     id: rpHos1
+  - name: production
+    type: Boolean
+    options: {}
+    path: ""
+    id: rpPrd1
   - name: main_branch
     type: Input
     options: {}

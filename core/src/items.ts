@@ -64,7 +64,7 @@ export function isFinished(item: Item): boolean {
 }
 
 /**
- * Mason has signed it off: he ticked its `signed_off`, or it carries an app item's honuware commits (the kernel made
+ * The owner has signed it off: he ticked its `signed_off`, or it carries an app item's honuware commits (the kernel made
  * it, `signed_off_with`, carry.ts) and he ticked the app item's, which covers them. The kernel ticks his box only by the rule he gave it (signoff.ts).
  */
 export function signedOff(item: { props: Properties }, items: Item[] = listItems()): boolean {
@@ -123,6 +123,8 @@ export interface Repo {
   databasePrefix: string;
   migrations: string;
   liveSitePages: string[];
+  /** Whether it runs for real somewhere (`production`); null when its note doesn't say. */
+  production: boolean | null;
   slots: number;
   /** A library: its work is seen through the apps in `used_by` (libraries.ts, which says what the rest are). */
   library: boolean;
@@ -180,6 +182,7 @@ export function listRepos(vault = workVault()): Repo[] {
     databasePrefix: asString(n.props.database_prefix),
     migrations: asString(n.props.migrations),
     liveSitePages: asList(n.props.live_site_pages),
+    production: /^(true|false)$/.test(asString(n.props.production)) ? asBool(n.props.production) : null,
     slots: asNumber(n.props.slots, 2),
     library: asBool(n.props.library),
     usedBy: asList(n.props.used_by).map(linkTarget),
@@ -267,7 +270,7 @@ export function getFinding(name: string, vault = workVault()): Item {
   return f;
 }
 
-/** A finding still stands in the way of the same fingerprint: open, waiting, or dropped by Mason. */
+/** A finding still stands in the way of the same fingerprint: open, waiting, or dropped by the owner. */
 export function blocksFingerprint(finding: Item): boolean {
   const status = prop(finding, 'status');
   if (status === 'fixed' || status === 'done') return false;
@@ -282,12 +285,12 @@ export function findingCounts(finding: Item): boolean {
   return true;
 }
 
-/** Unticked lines Mason wrote under `## Anything you'd like different?`, however many spaces he left after the box. */
+/** Unticked lines the owner wrote under `## Anything you'd like different?`, however many spaces he left after the box. */
 export function openTweaks(item: Item): string[] {
   return (getSection(item.text, "Anything you'd like different?") ?? []).filter((l) => /^\s*- \[ \]\s+\S/.test(l));
 }
 
-/** The comparison note in For you\ for an item's options, and the letter Mason ticked in it (or ''). */
+/** The comparison note in For you\ for an item's options, and the letter the owner ticked in it (or ''). */
 export function comparisonFor(name: string, vault = workVault()): { path: string; ticked: string } | null {
   for (const file of markdownFiles(path.join(vault, 'For you'))) {
     const note = readNote(file);

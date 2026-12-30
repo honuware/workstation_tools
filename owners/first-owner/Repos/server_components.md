@@ -5,6 +5,7 @@ short_name: hw
 folder: C:\Users\mason\source\repos\server_components
 remote: https://github.com/honuware/server_components.git
 host: GitHub
+production: false
 main_branch: master
 git_access: commit-and-push
 ci: GitHub Actions

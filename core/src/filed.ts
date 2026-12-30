@@ -1,20 +1,21 @@
-// Filed issues: what a stage noticed and left alone, made into work by Mason's one tick.
+// Filed issues: what a stage noticed and left alone, made into work by the owner's one tick.
 //   1. In a note's "Noticed, not changed" list he ticks **File work item** and signs off: the kernel makes a plan
-//      note in Filed\, which waits there for his `ready` (Mason, 12/24; for a day they were ready already).
-//      An item the sign-off rule covers he doesn't read, so all of its list is filed, ticked or not (Mason, 12/24:
+//      note in Filed\, which waits there for his `ready` (the owner, 12/24; for a day they were ready already).
+//      An item the sign-off rule covers he doesn't read, so all of its list is filed, ticked or not (the owner, 12/24:
 //      some 490 things noticed in such items had been left in notes nobody opened).
 //      A comment he ticked under "Anything you'd like different?" goes to the tweaks stage, or once he has signed the
 //      item off, into a note here too (12/24).
 //   2. A note with `ready` ticked: the kernel makes a queued work item whose plan is that note, and moves the note to
-//      Started\, so Filed\ holds only what still waits for his `ready` (Mason, 12/22).
+//      Started\, so Filed\ holds only what still waits for his `ready` (the owner, 12/22).
 // He also makes one himself, with QuickAdd from the vault's Templates\Bug.md or Feature.md: step 2 is the same.
-//   3. Once its work is done, the note moves on to its work item's folder in Completed\ (Mason, 12/19).
+//   3. Once its work is done, the note moves on to its work item's folder in Completed\ (the owner, 12/19).
 import fs from 'node:fs';
 import path from 'node:path';
 import { FINISHED, getRepo, listFindings, listItems, prop } from './items.ts';
 import type { Item } from './items.ts';
 import { writeNoteBody } from './kernel.ts';
 import type { Args } from './kernel.ts';
+import { ownerName } from './owner.ts';
 import { displayTime } from './paths.ts';
 import { workVault } from './paths.ts';
 import { coveredByRule } from './signoff.ts';
@@ -69,7 +70,7 @@ const cleanTitle = (title: string): string => title.replace(/[\\/:*?"<>|#^[\]]/g
 
 /**
  * What's already known, for a stage's run folder (`known-issues.md`): the unfinished work items, the filed notes not
- * yet queued, and the open findings. Mason, 12/18: item after item listed the same problems under **Noticed, not
+ * yet queued, and the open findings. The owner, 12/18: item after item listed the same problems under **Noticed, not
  * changed**, each with a box to file it again. A stage names a known one on its `Already known` line instead.
  */
 export function knownIssues(except = ''): string {
@@ -114,7 +115,7 @@ export function knownIssues(except = ''): string {
   ].join('\n');
 }
 
-/** Every bullet of a note that waits for Mason has its checkbox, also one the stage left out. */
+/** Every bullet of a note that waits for the owner has its checkbox, also one the stage left out. */
 export function addFileBoxes(text: string): string {
   const nl = text.includes('\r\n') ? '\r\n' : '\n';
   const lines = text.split(/\r?\n/);
@@ -138,7 +139,7 @@ export function outsideLines(lines: string[]): { line: number; text: string }[] 
 }
 
 /**
- * Mason's own comments under `## Anything you'd like different?` that he ticked and nobody answered: no `Done in`, `Not
+ * The owner's own comments under `## Anything you'd like different?` that he ticked and nobody answered: no `Done in`, `Not
  * done:` or `Filed:` line under them.
  */
 export function tickedComments(lines: string[]): { line: number; end: number; text: string }[] {
@@ -155,11 +156,11 @@ export function tickedComments(lines: string[]): { line: number; end: number; te
   return found;
 }
 
-/** How long a note is left alone after Mason's last change, before a box he ticked is read as an ask: he may be about to sign it off. */
+/** How long a note is left alone after the owner's last change, before a box he ticked is read as an ask: he may be about to sign it off. */
 const SETTLED_MS = 5 * 60_000;
 
 /**
- * Mason ticks a comment to say "I mean this", where the tweaks stage read a tick as answered. 12/24: six follow-ups he had
+ * The owner ticks a comment to say "I mean this", where the tweaks stage read a tick as answered. 12/24: six follow-ups he had
  * asked for that way were never filed, and MB A3's rework would have been skipped. On an item he hasn't signed off, his
  * ticked comment is unticked, so the tweaks stage takes it. On one he has, it's filed as a follow-up and the merge goes on.
  */
@@ -185,7 +186,7 @@ function readTickedComments(dry: boolean): string[] {
       // One the main session or he has filed already quotes his words.
       const quoted = (text: string): string => text.replace(/\\(.)/g, '$1').replace(/\s+/g, ' ');
       const known = filedNotes().find((f) => { const note = readNote(f); return linkTarget(note.props.filed_from) === item.name && quoted(note.text).includes(quoted(c.text)); });
-      const name = known ? path.basename(known, '.md') : fileIssue(item, `Mason asked, under "Anything you'd like different?": "${c.text}"`, title, '');
+      const name = known ? path.basename(known, '.md') : fileIssue(item, `${ownerName()} asked, under "Anything you'd like different?": "${c.text}"`, title, '');
       lines.splice(c.end + 1, 0, `  - Filed: [[${name}]]`);
       out.push(`filed his comment on ${item.name}: ${name}`);
     }
@@ -219,7 +220,7 @@ const madeNow: string[] = [];
 /**
  * Writes the item's note with its links to what was just filed. When something holds the note, those plan notes go
  * again and the item is left for the next tick: on 12/27 VAMP 21's note couldn't be replaced for three ticks, so each
- * filed its two bugs once more, under a new name, and stopped there, before the merge Mason had signed off.
+ * filed its two bugs once more, under a new name, and stopped there, before the merge the owner had signed off.
  */
 function saveFiled(item: Item, text: string, out: string[], from: { said: number; made: number }): void {
   try {
@@ -275,7 +276,7 @@ export function fileIssues(dry = false): string[] {
 }
 
 /**
- * Moves each note whose work item is made from Filed\ to Started\ (Mason, 12/22: 54 of Filed's 60 notes were already
+ * Moves each note whose work item is made from Filed\ to Started\ (the owner, 12/22: 54 of Filed's 60 notes were already
  * work items, and the ones waiting for his `ready` were lost among them). An item whose plan is the note gets the new
  * path, so a note a session is working from waits until its stage ends.
  */
@@ -302,7 +303,7 @@ function moveStarted(dry: boolean): string[] {
 }
 
 /**
- * Moves each filed note whose work is done next to the item that finished it in Completed\. Mason,
+ * Moves each filed note whose work is done next to the item that finished it in Completed\. The owner,
  * 12/19: 73 of Filed's notes were for finished items, and the new ones were hard to find among them. A dropped item
  * is followed to the one its decision names (a duplicate, or one folded into a group): while that one is unfinished,
  * the note stays, as `knownIssues` reads it there. A note named like its item (VAMP 8's note and work item
@@ -345,7 +346,7 @@ function repoExists(name: string): boolean {
   }
 }
 
-/** Each filed issue Mason marked ready becomes a queued work item; one that can't says why in its `problem`. */
+/** Each filed issue the owner marked ready becomes a queued work item; one that can't says why in its `problem`. */
 function queueReady(dry: boolean): string[] {
   if (!fs.existsSync(filedDir())) return [];
   const out: string[] = [];

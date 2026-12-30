@@ -9,7 +9,7 @@ fileClass: Filed issue
 
 **Noticed** while working on [[{{item}}]], {{date}}: {{noticed}}
 
-### Mason's notes
+### The owner's notes
 *Where these differ from what was noticed, these decide.*
 - 
 
@@ -21,6 +21,6 @@ fileClass: Filed issue
 *Written by the build.*
 
 **Done when**
-- C1 *(judge)* What was noticed no longer happens, or what Mason's notes ask for instead is there.
-- C2 *(judge)* Every one of Mason's notes is followed, or answered in the work item's `## Hand-over`.
+- C1 *(judge)* What was noticed no longer happens, or what the owner's notes ask for instead is there.
+- C2 *(judge)* Every one of the owner's notes is followed, or answered in the work item's `## Hand-over`.
 - C3 *(command)* The repo's gates for an item pass on the branch.

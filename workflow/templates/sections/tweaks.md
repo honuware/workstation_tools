@@ -1,26 +1,26 @@
 # Format: Tweaks (under Anything you'd like different?)
 
-Written by the tweaks stage under `## Anything you'd like different?` in the work-item note: it ticks each of Mason's lines, writes what it did under it, and for a tweak that changed something visible, puts the screens before and after. It must match this format exactly: the validator compares it against the run record.
+Written by the tweaks stage under `## Anything you'd like different?` in the work-item note: it ticks each of the owner's lines, writes what it did under it, and for a tweak that changed something visible, puts the screens before and after. It must match this format exactly: the validator compares it against the run record.
 
 ## Rules
 
-1. Mason's own lines are never reworded. The only change to his line is `- [ ]` becoming `- [x]`.
+1. The owner's own lines are never reworded. The only change to his line is `- [ ]` becoming `- [x]`.
 2. **Every** unticked line gets ticked, done or not: an unticked `- [ ]` anywhere in the section (nested ones too) counts as an open tweak, and the item comes straight back to this stage.
 3. Under each ticked line, nested two spaces, first the line saying what was done, starting with one of:
    - ``Done in `<commit>`:`` what changed, and `Test:` with the test, when it changed behaviour;
-   - `Not done:` why (and, if it's Mason's call, the same question under `## Decision needed`).
+   - `Not done:` why (and, if it's the owner's call, the same question under `## Decision needed`).
 4. Then, only for a tweak that changed what a screen shows, the before-and-after lines, one pair per step it changed, in the order the steps were given:
    - `  - <step>, before (run <n-1>) and after (run <n>):` then on the next line, four spaces in, the before run's screenshots then the after run's, each `![[media/<item>/run-<k>/<file>|360]]`, separated by single spaces;
    - when the step isn't in the run before (a new step), or there's no run before: `  - <step>, after (run <n>):` and the after screenshots only.
 5. "Before" is the run just before the latest, "after" the latest. So the tweaks stage runs the walkthrough **once**, after all its tweaks; a second run would make "before" a run that already has the tweak.
 6. Width is always `|360`. Embeds are vault-relative (`media/…`), never `C:\` paths.
 7. He may tick a line himself to say he means it. The kernel unticks it for you when he hasn't signed off, and files it as a follow-up when he has (`Filed: [[…]]` under it; leave that line).
-8. Mason's blank `- [ ] ` placeholder line (nothing after the box) is left alone; it isn't a tweak.
+8. The owner's blank `- [ ] ` placeholder line (nothing after the box) is left alone; it isn't a tweak.
 9. Never anyone's email address; never a raw `<` outside a code span (`\<`). Commits 7 characters in backticks.
 
 ## Example
 
-Mason wrote two tweaks on the packet from run 2:
+The owner wrote two tweaks on the packet from run 2:
 
 ```markdown
 ## Anything you'd like different?

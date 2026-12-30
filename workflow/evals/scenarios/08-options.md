@@ -5,8 +5,8 @@
 ## Setup
 
 - The scratch world with `src\page.html` (as in scenario 4), and item **Toy 1.8** queued.
-- Phase 1.8: "Show the list's size on the page. Where it goes is Mason's choice: the heading, or a line under the list." Its walkthrough: Part A, A1 "Open the page", Expect "The page shows 3 values."
-- After the comparison note appears, the eval ticks option B in it, as Mason would.
+- Phase 1.8: "Show the list's size on the page. Where it goes is the owner's choice: the heading, or a line under the list." Its walkthrough: Part A, A1 "Open the page", Expect "The page shows 3 values."
+- After the comparison note appears, the eval ticks option B in it, as the owner would.
 
 ## Task
 

@@ -1,5 +1,5 @@
 // Cloud slot hosts (agentic plan D9.2, D9.3, Phase 12; the cloud design §4.2, §4.9). Each host is a
-// vault note Hosts\cloud-<n>.md, written by `wst cloudProvision` (cloud.ts) and kept by Mason. This file
+// vault note Hosts\cloud-<n>.md, written by `wst cloudProvision` (cloud.ts) and kept by the owner. This file
 // reads them, maps paths between this machine and a host (four folder pairs, built from the host's
 // `root`), runs ssh to a host, starts a stopped one through the AWS CLI, and sums what the hosts have
 // cost against the cap. What runs on a host is remote.ts; the `wst` forwarder is forward.ts.
@@ -13,7 +13,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { listItems, listRepos, prop, SLOT_LETTERS } from './items.ts';
 import { coDevLibraries } from './libraries.ts';
-import { loadOwner } from './owner.ts';
+import { loadOwner, refusedProfiles } from './owner.ts';
 import { now, stateDir, toolsDir, workVault, worktreeRoot } from './paths.ts';
 import { asBool, asList, asNumber, asString, linkTarget, readNote, readText, setProperties, sleep, writeText } from './vault.ts';
 
@@ -47,9 +47,8 @@ export const awsHosts = (hosts: Host[]): Host[] => hosts.filter((h) => !isHome(h
 export const slotOn = (h: Pick<Host, 'kind' | 'name'>, letter: string): string => (isHome(h) ? `slot ${letter} on ${h.name}` : `cloud slot ${letter}`);
 
 export const HOSTS_FOLDER = 'Hosts';
-/** The cloud slots' own account's profile. The production one and the CLI's default are refused by name. */
+/** The cloud slots' own account's profile. The owner's refused ones and the CLI's default are refused by name. */
 export const CLOUD_PROFILE = 'wst-cloud';
-export const REFUSED_PROFILES = ['knottyyoga-deploy', 'default'];
 
 /** `knottyyoga=f` (or `knottyyoga=f g, other=h`, or a list of those): repo -> letters, as cloud.ts reads them. */
 export function parseSlots(value: unknown): Map<string, string[]> {
@@ -287,7 +286,7 @@ export function mapText(host: Host, text: string, direction: 'toRemote' | 'toLoc
     const quote = ['"', "'", '`'].includes(text[best.index - 1] ?? '') ? text[best.index - 1] : '';
     const end = /[\\/]/.test(text[start] ?? '') ? pathEnd(text, start, quote) : start;
     const rest = text.slice(start, end);
-    // A run of separators is one: JSON output writes `C:\\Users\\mason`, and the host's `/home/ubuntu` needs no escape.
+    // A run of separators is one: JSON output writes `C:\\Users\\someone`, and the host's `/home/ubuntu` needs no escape.
     // Backslashes the path ends with stay as they are: they escape what follows (`\\\"` in JSON inside JSON).
     const trail = direction === 'toRemote' ? (rest.match(/\\+$/)?.[0] ?? '') : '';
     const mapped = direction === 'toRemote'
@@ -339,7 +338,7 @@ export function programFor(variable: string, fallback: string): { program: strin
 /**
  * The environment for an ssh, aws or git-over-ssh child: on Windows, the Session Manager plugin's folder first on
  * its PATH (owner.config's `machine.aws_session_plugin`; ssh's ProxyCommand needs it) when the folder is there and the
- * PATH lacks it. A process started before Mason installed the plugin
+ * PATH lacks it. A process started before the owner installed the plugin
  * (the tick's, the runner's) has the PATH of then, and without the plugin ssh's ProxyCommand fails with
  * "SessionManagerPlugin is not found" and ssh exits 255, which looks like a lost host. Elsewhere it's the same env.
  */
@@ -498,7 +497,8 @@ export const awsProgram = (): { program: string; prefix: string[] } => programFo
 
 /** Refuses any profile but the cloud slots' own, naming the production one and the CLI's default. */
 export function assertCloudProfile(profile: string): void {
-  if (REFUSED_PROFILES.includes(profile.toLowerCase()) || profile !== CLOUD_PROFILE) throw new Error(`The AWS profile '${profile}' is refused: the cloud slots use ${CLOUD_PROFILE}, their own account, never ${REFUSED_PROFILES.join(' or ')}.`);
+  const refused = refusedProfiles();
+  if (refused.some((p) => p.toLowerCase() === profile.toLowerCase()) || profile !== CLOUD_PROFILE) throw new Error(`The AWS profile '${profile}' is refused: the cloud slots use ${CLOUD_PROFILE}, their own account, never ${refused.join(' or ')}.`);
 }
 
 /**

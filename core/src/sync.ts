@@ -57,7 +57,7 @@ const HEAVY = ['\\.(mp4|webm|mkv|mov)$', '(^|/)frames/'];
 /**
  * Not brought back until the session has ended: the raw videos. The finished recording (walkthrough.mp4, 1 to 3 MB)
  * comes with the rest: submitWalkthrough checks it's there while the session still runs, and refused a finished
- * walkthrough for it (12/22, the suggested add-on's fix, which then came to Mason as blocked).
+ * walkthrough for it (12/22, the suggested add-on's fix, which then came to the owner as blocked).
  */
 const LATE = ['\\.(webm|mkv|mov)$', '(^|/)(frames|raw)/'];
 /** The kernel's own files in a run folder: never taken back from the host, whatever their times say. */
@@ -327,7 +327,7 @@ export function ownerOnHost(host: Host): string {
   const owner = JSON.parse(readText(ownerFile())) as { folders: Record<string, string>; machine: Record<string, unknown> };
   // The plugin is for reaching a host from here.
   const { aws_session_plugin: _plugin, ...machine } = owner.machine;
-  return JSON.stringify({ ...owner, folders: { work_vault: toRemote(host, workVault()), repos: `${host.root.replace(/\/+$/, '')}/repos`, worktrees: toRemote(host, worktreeRoot()) }, machine }, null, 2) + '\n';
+  return JSON.stringify({ ...owner, folders: { work_vault: toRemote(host, workVault()), ...(owner.folders.vaults ? { vaults: `${host.root.replace(/\/+$/, '')}/Obsidian` } : {}), repos: `${host.root.replace(/\/+$/, '')}/repos`, worktrees: toRemote(host, worktreeRoot()) }, machine }, null, 2) + '\n';
 }
 
 /** Sends it when it isn't what the host was last sent, or its workstation_tools isn't this one (a new machine has neither). */
@@ -507,9 +507,9 @@ export function pushDown(t: SyncTarget): { tools: string; files: number } {
   return { tools, files };
 }
 
-/** The run folder's session-start files again (a resume's prompt, its session.json and mcp.json): written since dispatch. */
+/** The run folder's session-start files again (a resume's prompt, its session.json, settings.json and mcp.json): written since dispatch. */
 export function pushSessionFiles(t: SyncTarget): void {
-  const names = fs.readdirSync(t.run).filter((f) => /^(prompt(-resume-\d+)?\.md|mcp\.json|session\.json|command\.json)$/.test(f));
+  const names = fs.readdirSync(t.run).filter((f) => /^(prompt(-resume-\d+)?\.md|mcp\.json|settings\.json|session\.json|command\.json)$/.test(f));
   sendFiles(t.host, names.map((n) => path.join(t.run, n)));
 }
 

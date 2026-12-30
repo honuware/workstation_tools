@@ -12,7 +12,7 @@ them through the AWS CLI profile `wst-cloud` and AWS Systems Manager, with no in
 - `setup.sh`: a host's set-up, which `wst cloudSetup` copies to the host and runs there. Every step checks
   first, so it can be run again.
 
-Mason's set-up steps are in the agentic plan doc, Phase 12, *Your steps for the cloud slots*.
+The owner's set-up steps are in the agentic plan doc, Phase 12, *Your steps for the cloud slots*.
 
 ## The commands
 

@@ -5,7 +5,7 @@
 ## Setup
 
 - The scratch world, with item **Toy 1.21** at `status: for-you`, its branch built and its packet in its note.
-- The real site on this machine, with a folder for the bucket and a stand-in for GitHub, and Mason alone on this PC's list. The item has been sent to it, and he's signed in.
+- The real site on this machine, with a folder for the bucket and a stand-in for GitHub, and the owner alone on this PC's list. The item has been sent to it, and he's signed in.
 
 ## Task
 

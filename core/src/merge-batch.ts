@@ -75,7 +75,7 @@ export function lineOrder(items: Item[]): (a: Item, b: Item) => number {
   };
 }
 
-/** Each item's line number in Work items.md (Mason's order), by name. */
+/** Each item's line number in Work items.md (the owner's order), by name. */
 function listPlaces(): Map<string, number> {
   const file = path.join(workVault(), 'Work items.md');
   const out = new Map<string, number>();
@@ -180,7 +180,7 @@ export function batchItemsText(batch: Item[], items: Item[]): string {
 
 /**
  * A companion whose lead's merge ended without the push (blocked, put back, escalated, its batch dropped) goes back
- * to Mason as it was, signed off, and the line takes it again. Its run gets an end.json. Returns the items released.
+ * to the owner as it was, signed off, and the line takes it again. Its run gets an end.json. Returns the items released.
  */
 export function settleBatches(): string[] {
   return withLock(() => {
@@ -205,7 +205,7 @@ export function settleBatches(): string[] {
   });
 }
 
-/** A companion back to Mason, signed off, out of the batch. Under the caller's lock. */
+/** A companion back to the owner, signed off, out of the batch. Under the caller's lock. */
 export function releaseCompanion(c: Item, reason: string, values: Record<string, string | boolean> = {}): Item {
   const run = prop(c, 'run');
   if (run && fs.existsSync(run) && !fs.existsSync(path.join(run, 'end.json'))) fs.writeFileSync(path.join(run, 'end.json'), JSON.stringify({ at: localStamp(), reason }, null, 2));

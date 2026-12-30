@@ -18,6 +18,7 @@ import { flag, itemName, Refusal } from './kernel.ts';
 import { batchOf, leadsBatch } from './merge-batch.ts';
 import { findMerges } from './push.ts';
 import type { Args } from './kernel.ts';
+import { ownersLine } from './owner.ts';
 import { workVault } from './paths.ts';
 import { repoNoteProblems } from './reponotes.ts';
 import { getGateResults } from './state.ts';
@@ -479,7 +480,7 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
     },
   },
   'signed-off': {
-    what: 'Mason has ticked signed_off on the item, or on the app item its signed_off_with names (the merge stage checks it before it changes anything)',
+    what: 'the owner has ticked signed_off on the item, or on the app item its signed_off_with names (the merge stage checks it before it changes anything)',
     run(args) {
       const c = context(args);
       // A merge batch (OQ-45): every item of it.
@@ -768,7 +769,7 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
     },
   },
   'fast-forwarded': {
-    what: "Mason's checkout is at the merge, or {branch}-merged points at it",
+    what: "the owner's checkout is at the merge, or {branch}-merged points at it",
     run(args) {
       const c = context(args);
       const head = revParse(c.folder, 'HEAD');
@@ -779,7 +780,7 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
     },
   },
   opportunities: {
-    what: 'each tweak, ticked design suggestion and Mason- line has an entry in ## Opportunities for improvement, quoted word for word',
+    what: "each tweak, ticked design suggestion and line of the owner's own (their name and a dash) has an entry in ## Opportunities for improvement, quoted word for word",
     run(args) {
       const c = context(args);
       // --batch: each item of the lead's merge batch (OQ-45), in its own note.
@@ -791,7 +792,7 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
         const quotes = [
           ...(getSection(item.text, "Anything you'd like different?") ?? []).map((l) => l.match(/^\s*- \[x\] (.+)$/)?.[1]),
           ...(getSection(item.text, 'Design') ?? []).map((l) => l.match(/^- \[x\] \*\*S\d+\.\*\* (.+?)( \*General\.\*)?$/)?.[1]),
-          ...[...splitNote(item.text).body.matchAll(/^\s*(?:- )?(Mason-.+)$/gm)].map((m) => m[1]),
+          ...splitNote(item.text).body.split(/\r?\n/).map(ownersLine).filter(Boolean),
         ].filter((x): x is string => !!x);
         quoted += quotes.length;
         missing.push(...quotes.filter((q) => !section.includes(`"${q}"`)).map((m) => `${notes.length > 1 ? `${item.name}: ` : ''}No entry quotes "${m}".`));

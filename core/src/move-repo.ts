@@ -1,5 +1,5 @@
 // `wst moveRepo`: a repo's address changed everywhere it's written, at once (Workflow.md § Moving a repo to another
-// address). That is the repo note and its copy in vault\template: nothing else keeps it. Mason runs it, or a session
+// address). That is the repo note and its copy in vault\template: nothing else keeps it. The owner runs it, or a session
 // he's in; no stage does.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -46,7 +46,7 @@ function leftovers(file: string, text: string, host: string): string[] {
 
 /**
  * Whether an item's merge or CI is under way, or stopped partway: put back to `active`, a stopped one goes on from there.
- * One that's back with Mason before its merge (`for-you`) has pushed nothing, and merges at the new address.
+ * One that's back with the owner before its merge (`for-you`) has pushed nothing, and merges at the new address.
  */
 function underWay(item: Item): boolean {
   const [status, stage] = [prop(item, 'status'), prop(item, 'stage')];
@@ -60,7 +60,7 @@ const stageOf = (item: Item): string => [prop(item, 'stage'), prop(item, 'status
  * Everything is checked before the first note is written.
  */
 export function moveRepo(args: Args, template: (name: string) => string = templateOf): string[] {
-  if (process.env.WST_ITEM || process.env.WST_STAGE || process.env.WST_RUN) throw new Refusal("wst moveRepo is Mason's to run: a stage never changes a repo note.");
+  if (process.env.WST_ITEM || process.env.WST_STAGE || process.env.WST_RUN) throw new Refusal("wst moveRepo is the owner's to run: a stage never changes a repo note.");
   const [remote, host, ci, startsFile] = ['remote', 'host', 'ci', 'starts-file'].map((f) => flag(args, f).trim());
   if (args._.length !== 1 || !remote || !host || !ci || !startsFile) {
     throw new Refusal('moveRepo takes the repo, --remote <address>, --host GitHub or GitLab, --ci "<where CI runs>" and --starts-file <a file saying what a push starts>.', 2);

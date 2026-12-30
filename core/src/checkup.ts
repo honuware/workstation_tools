@@ -1,4 +1,4 @@
-// The hourly checkup (Mason, 12/16/2026: "I seem to have to query you to look at the queue, see an issue,
+// The hourly checkup (the owner, 12/16/2026: "I seem to have to query you to look at the queue, see an issue,
 // and fix it"). In code, at no token cost, the tick looks once an hour for trouble nobody is on: an item
 // blocked, a stage gone quiet, a queue that stopped. Only new trouble starts a session (prompts\checkup.md).
 // That session may put an item back (`wst putBack`) and may fix the workflow's own code, but only in its
@@ -25,7 +25,7 @@ const TOOLS = 'workstation_tools';
 const FIX_GATES = 'tools-item';
 const FIX_ITEM = 'Hourly checkup';
 const EVERY_MS = 60 * 60_000;
-/** An item that has just blocked is looked at this soon after the last look, not at the next hour (Mason, 12/16: VAMP 1 sat for two). */
+/** An item that has just blocked is looked at this soon after the last look, not at the next hour (the owner, 12/16: VAMP 1 sat for two). */
 const SOON_MS = 10 * 60_000;
 /** A stage's record silent this long: longer than any one gate may take with a wait in the queue. */
 const QUIET_MS = 2 * 60 * 60_000;
@@ -33,22 +33,22 @@ const QUIET_MS = 2 * 60 * 60_000;
 const SLOW_MS = 3 * 60 * 60_000;
 /** A signed-off item whose waiting line hasn't changed this long isn't merging: the line moves with each merge (12/18, ten items behind one rule). */
 const MERGE_WAIT_MS = 90 * 60_000;
-/** With nothing found, a checkup still looks this often while there's work (Mason, 12/19: "every one to two hours … make sure stuff is making progress"). */
+/** With nothing found, a checkup still looks this often while there's work (the owner, 12/19: "every one to two hours … make sure stuff is making progress"). */
 export const REVIEW_MS = 2 * 60 * 60_000;
-/** How often the checkup may put one item back before it's left for Mason. */
+/** How often the checkup may put one item back before it's left for the owner. */
 export const MAX_PUT_BACKS = 3;
-/** How many checkups look at work that still isn't moving before it's Mason's. */
+/** How many checkups look at work that still isn't moving before it's the owner's. */
 export const MAX_LOOKS = 3;
 /** A request that fails for less than this may only have met a blip. */
 const BLIP_MS = 10 * 60_000;
 
 /** What the checkup may never change: what keeps sessions safe, what spends money, and its own limits. */
 const PROTECTED = [
-  /^workflow\/(guard|state)\.md$/, /^workflow\/(settings|hooks|evals|agent-evals)\//, /^workflow\/prompts\/(checkup|judge|merge|merge-batch)\.md$/,
-  /^core\/src\/(guard|hooks|safetygate|credit|push|merge-batch|checkup)(\.test)?\.ts$/, /^core\/src\/eval\//, /(^|\/)\.git/, /(^|\/)package(-lock)?\.json$/,
+  /^workflow\/(guard|state)\.md$/, /^workflow\/(rules|settings|hooks|evals|agent-evals)\//, /^workflow\/prompts\/(checkup|judge|merge|merge-batch)\.md$/,
+  /^core\/src\/(guard|protect|owner|hooks|safetygate|credit|push|merge-batch|checkup)(\.test)?\.ts$/, /^core\/src\/eval\//, /(^|\/)\.git/, /(^|\/)package(-lock)?\.json$/,
 ];
 export const protectedFiles = (files: string[]): string[] => files.filter((f) => PROTECTED.some((p) => p.test(f)));
-/** Workflow.md's sections that are Mason's too: the models and their spending caps, the budgets, the credit and the push. */
+/** Workflow.md's sections that are the owner's too: the models and their spending caps, the budgets, the credit and the push. */
 const PROTECTED_SECTIONS = ['Stages', 'Pushing (OQ-27)', 'Budgets', 'The credit'];
 export const protectedSections = (before: string, after: string): string[] =>
   PROTECTED_SECTIONS.filter((s) => (getSection(before, s) ?? []).join('\n') !== (getSection(after, s) ?? []).join('\n')).map((s) => `Workflow.md's "${s}"`);
@@ -86,7 +86,7 @@ function blockedKey(i: Item, putBacks: Record<string, string[]>): string {
 }
 
 /**
- * Whether a blocked item is still the checkup's to look at, so not Mason's yet: its note stays out of `For you` and he
+ * Whether a blocked item is still the checkup's to look at, so not the owner's yet: its note stays out of `For you` and he
  * isn't told (12/16: "Or put things in a folder so I know they need to be acted on"). Red CI is his at once, and so is
  * everything while no checkup is running: paused, the usage limit, or none for two hours.
  */
@@ -101,11 +101,11 @@ export function checkupsTurn(item: Item, at: Date = now()): boolean {
   return !!state.run && !!state.keys?.includes(key) && sessionState(state.run, at).state === 'alive';
 }
 
-/** How long a blocked item is the checkup's and the main session's to clear before it's Mason's. */
+/** How long a blocked item is the checkup's and the main session's to clear before it's the owner's. */
 const OURS_MS = 6 * 3600_000;
 
 /**
- * A blocked item isn't Mason's, whatever its reason says: the checkup or the main session (the Claude session he talks
+ * A blocked item isn't the owner's, whatever its reason says: the checkup or the main session (the Claude session he talks
  * to) clears it, and what needs his answer asks with `waiting-decision`. He found blocked items in `For you` with nothing
  * to do four times on 12/23. First only a reason with the words "main session" was kept from him, and Helpdesk 12 put it
  * another way. After six hours it's his, as nobody could. Red CI is his at once: it holds up every merge in its repo.
@@ -258,7 +258,7 @@ export function maybeCheckup(at: Date, o: { dry?: boolean; noStart?: boolean; wa
     .map((t) => (looked(t) ? { ...t, what: `${t.what}. A checkup looked at this at ${displayTime(new Date(seen[t.key].replace(/^again /, '')))} and it still isn't moving, so what it put right wasn't the whole cause (its report is in Checkups.md)` } : t));
   if (!fresh.length) { const look = regularLook(state, at); if (look) fresh.push(look); }
   if (o.dry) return fresh.length ? [`would start a checkup: ${fresh.length} thing(s) to look at`] : [];
-  // What the last look left still not moving is Mason's: told once, never left in silence.
+  // What the last look left still not moving is the owner's: told once, never left in silence.
   for (const t of all.filter((x) => x.again && looked(x) === MAX_LOOKS)) {
     looks[t.key] = MAX_LOOKS + 1;
     queueNotice({ item: t.item, key: `still:${t.key}`, text: `Still not moving after ${MAX_LOOKS} checkups, so it needs you: ${t.item || 'the queue'}. Checkups.md has the details.` });
@@ -302,7 +302,7 @@ const checkupRun = (): string => {
 
 /** `wst putBack "<item>" --reason "<why it can go on>"`: a blocked item goes on with the stage it stopped in; its next session is told the reason. */
 export function putBack(args: Args): string[] {
-  if (process.env.WST_ITEM) throw new Refusal("A stage can't put an item back: the hourly checkup does, or Mason.");
+  if (process.env.WST_ITEM) throw new Refusal("A stage can't put an item back: the hourly checkup does, or the owner.");
   const name = itemName(args);
   const reason = flag(args, 'reason').trim();
   if (!reason || reason === 'true') throw new Refusal('putBack needs --reason "<what was wrong, and why the stage can go on now>": the next session reads it.', 2);
@@ -313,7 +313,7 @@ export function putBack(args: Args): string[] {
     const before = state.putBacks?.[name] ?? [];
     const repo = toolsRepo();
     if (checkupRun()) {
-      if (before.length >= MAX_PUT_BACKS) throw new Refusal(`${name} has been put back ${before.length} times by checkups: it's Mason's now. Say what's wrong in your report.`);
+      if (before.length >= MAX_PUT_BACKS) throw new Refusal(`${name} has been put back ${before.length} times by checkups: it's the owner's now. Say what's wrong in your report.`);
       const waiting = repo ? pendingFix(repo) : [];
       if (waiting.length) throw new Refusal(`Your fix isn't live yet (${waiting.length} commit(s)), so ${name} would hit the same thing: run wst mergeCheckup first.`);
     }
@@ -330,7 +330,7 @@ export function putBack(args: Args): string[] {
   });
 }
 
-/** `wst mergeCheckup`: the fix in the checkup's worktree goes live (the main branch moves forward to it). Never pushed: that's Mason's. */
+/** `wst mergeCheckup`: the fix in the checkup's worktree goes live (the main branch moves forward to it). Never pushed: that's the owner's. */
 export function mergeCheckup(): string[] {
   const run = checkupRun();
   if (!run) throw new Refusal('mergeCheckup is the hourly checkup session\'s.');
@@ -343,15 +343,15 @@ export function mergeCheckup(): string[] {
     const files = git(folder, 'diff', '--name-only', `${repo.main}...HEAD`).stdout.trim().split(/\r?\n/).filter(Boolean);
     const workflow = (rev: string): string => git(folder, 'show', `${rev}:workflow/Workflow.md`).stdout.replace(/\r\n/g, '\n');
     const kept = [...protectedFiles(files), ...(files.includes('workflow/Workflow.md') ? protectedSections(workflow(repo.main), workflow('HEAD')) : [])];
-    if (kept.length) throw new Refusal(`Only Mason may change ${kept.join(', ')}. Leave the branch as it is and say in your report what it changes and why.`);
+    if (kept.length) throw new Refusal(`Only the owner may change ${kept.join(', ')}. Leave the branch as it is and say in your report what it changes and why.`);
     const head = revParse(folder, 'HEAD');
     if (!isAncestor(folder, repo.main, head)) throw new Refusal(`${repo.main} has moved on: rebase your branch onto it and run the gates again.`);
     const gates = gatesPassedOn(readGateRows(FIX_ITEM), head, groupGates(repo.name, FIX_GATES));
     if (!gates.ok) throw new Refusal(`The fix isn't tested: ${gates.why}. Run wst gate ${FIX_GATES} in ${folder}.`);
     const on = git(repo.folder, 'symbolic-ref', '--short', 'HEAD').stdout.trim();
-    if (on !== repo.main) throw new Refusal(`${repo.folder} is on ${on || 'no branch'}, not ${repo.main}: leave the branch for Mason.`);
+    if (on !== repo.main) throw new Refusal(`${repo.folder} is on ${on || 'no branch'}, not ${repo.main}: leave the branch for the owner.`);
     const merged = git(repo.folder, 'merge', '--ff-only', '--quiet', head);
-    if (merged.code !== 0) throw new Refusal(`${repo.main} can't take the fix: ${(merged.stderr || merged.stdout).trim()}. Leave the branch for Mason.`);
+    if (merged.code !== 0) throw new Refusal(`${repo.main} can't take the fix: ${(merged.stderr || merged.stdout).trim()}. Leave the branch for the owner.`);
     appendJsonl(path.join(run, 'done.jsonl'), { at: localStamp(), did: 'mergeCheckup', commits });
     return [`The fix is live (${head.slice(0, 7)} on ${repo.main}, not pushed): ${commits.join('; ')}`];
   });
@@ -378,7 +378,7 @@ export function readTroubles(run: string): Trouble[] {
   return JSON.parse(readText(path.join(run, 'troubles.json')));
 }
 
-/** submitCheckup's effect: the report goes to the top of `Checkups.md` in the work vault, and Mason gets one message. */
+/** submitCheckup's effect: the report goes to the top of `Checkups.md` in the work vault, and the owner gets one message. */
 export function recordCheckup(file: string): string[] {
   const run = checkupRun();
   if (!run) throw new Refusal("submitCheckup is the hourly checkup session's.");
@@ -393,7 +393,7 @@ export function recordCheckup(file: string): string[] {
   const repo = toolsRepo();
   const left = repo ? pendingFix(repo) : [];
   const branch = left.length ? git(checkupFolder(), 'symbolic-ref', '--short', 'HEAD').stdout.trim() : '';
-  // From `For you` lines that ask for something: the only part Mason has to act on.
+  // From `For you` lines that ask for something: the only part the owner has to act on.
   const asks = [...text.matchAll(/^- \*\*For you:\*\* *(.+)$/gm)].filter((m) => !/^nothing\b/i.test(m[1])).length;
   const body = text.replace(/^# .*\n+/, '').replace(/^## /gm, '### ');
   const entry = [

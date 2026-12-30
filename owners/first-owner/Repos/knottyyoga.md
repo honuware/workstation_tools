@@ -5,6 +5,7 @@ short_name: ky
 folder: C:\Users\mason\source\repos\knottyyoga
 remote: https://github.com/honuware/knottyyoga.git
 host: GitHub
+production: true
 main_branch: master
 git_access: commit
 ci: "GitHub Actions: checks on GitHub's machines, the nightly and releases on this PC (runner github-runner)"

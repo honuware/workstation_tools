@@ -1,6 +1,6 @@
 # Design review of an item's changed steps
 
-A batch request (plan D18 §2, stage 4b): the contact sheets of the steps a script marked changed, in; defects and suggestions out. It goes to Opus (Sonnet at the last step-down), with no tools, so everything it judges is in the request. It doesn't read the code or the hand-over (D13). Only `## Fixed instructions`, `## The rules` and `## This request` are sent; the instructions and the rules come first, and are the same every time until Mason edits `Design rules.md`, so they're cached.
+A batch request (plan D18 §2, stage 4b): the contact sheets of the steps a script marked changed, in; defects and suggestions out. It goes to Opus (Sonnet at the last step-down), with no tools, so everything it judges is in the request. It doesn't read the code or the hand-over (D13). Only `## Fixed instructions`, `## The rules` and `## This request` are sent; the instructions and the rules come first, and are the same every time until {owner} edits `Design rules.md`, so they're cached.
 
 ## Fixed instructions
 

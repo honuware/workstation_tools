@@ -5,6 +5,7 @@ short_name: cs
 folder: C:\Users\mason\source\repos\creator_studio
 remote: https://github.com/honuware/creator_studio.git
 host: GitHub
+production: false
 main_branch: master
 git_access: commit
 ci:

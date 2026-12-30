@@ -1,10 +1,10 @@
 # Opportunities for improvement: sorting an item's entries
 
-A batch request (plan D18 §2b), sent at the merge: the entries of the item note's *Opportunities for improvement* in, a sorted proposal for each out. It goes to Sonnet, with no tools. Only `## Fixed instructions`, `## What exists already` and `## This request` are sent; the first two are the same every time until Mason edits the files they hold, so they're cached.
+A batch request (plan D18 §2b), sent at the merge: the entries of the item note's *Opportunities for improvement* in, a sorted proposal for each out. It goes to Sonnet, with no tools. Only `## Fixed instructions`, `## What exists already` and `## This request` are sent; the first two are the same every time until {owner} edits the files they hold, so they're cached.
 
 ## Fixed instructions
 
-Mason reviews work that Claude builds for his studio-platform site, and sends back tweaks. Each tweak, each correction and each finding he disagreed with is an **entry**. You sort each entry into one of four kinds, so the rules that guide the builds can grow from what he actually corrects:
+{owner} reviews work that Claude builds for his studio-platform site, and sends back tweaks. Each tweak, each correction and each finding he disagreed with is an **entry**. You sort each entry into one of four kinds, so the rules that guide the builds can grow from what he actually corrects:
 
 - **one-off:** only about this feature; nothing general to learn;
 - **design rule:** a general idea behind the tweak, that would apply to other pages (for example, "a page's back link always sits above its title");
@@ -17,8 +17,8 @@ Mason reviews work that Claude builds for his studio-platform site, and sends ba
 - **opportunities.R2 One tweak is a rule only if the idea is general.** A fix to one page's wording is a one-off. If you can name a second place the same idea would apply, it is a rule. *(check: judge C3)*
 - **opportunities.R3 Write the proposal as the rule would read,** in one sentence, in the style of the file it would join (a design rule: what a screenshot shows when it's broken is a separate line, don't put it in the sentence). Give an example that someone can check, from the entry. *(check: judge C3)*
 - **opportunities.R4 Never a font or a colour.** Fonts and colours come only from the Site Theme; a tweak about them is a one-off, or a rule about using the theme's tokens, never a value. *(check: judge C3)*
-- **opportunities.R5 Say if it restates or contradicts.** If an existing rule, or an accepted or declined proposal (in the next section), already says it, answer `RESTATES` with its id and propose nothing. If it would contradict an existing rule, answer `CONTRADICTS` with the rule's id and a few words why, and still give the proposal: Mason decides. *(check: command C2; judge C3)*
-- **opportunities.R6 A tweak Mason crossed out is settled.** A declined proposal is never proposed again, in other words either. *(check: judge C3)*
+- **opportunities.R5 Say if it restates or contradicts.** If an existing rule, or an accepted or declined proposal (in the next section), already says it, answer `RESTATES` with its id and propose nothing. If it would contradict an existing rule, answer `CONTRADICTS` with the rule's id and a few words why, and still give the proposal: {owner} decides. *(check: command C2; judge C3)*
+- **opportunities.R6 A tweak {owner} crossed out is settled.** A declined proposal is never proposed again, in other words either. *(check: judge C3)*
 - **opportunities.R7 Answer in exactly this form, and nothing else.** *(check: command C1)*
 
 ### The answer

@@ -65,7 +65,7 @@ const sshConfig = (): string => readText(path.join(w.root, 'dot-ssh', 'config'))
 describe('the AWS profile', () => {
   it('refuses knottyyoga-deploy and the default profile by name, before any AWS call', () => {
     for (const command of [cloudProvision, cloudStatus, cloudStop, cloudSetup]) {
-      expect(() => command(args('--profile', 'knottyyoga-deploy', '--host', 'cloud-1'))).toThrow(/production account's profile/);
+      expect(() => command(args('--profile', 'knottyyoga-deploy', '--host', 'cloud-1'))).toThrow(/knottyyoga-deploy is one of the profiles owner\.config says nothing may touch/);
       expect(() => command(args('--profile', 'default', '--host', 'cloud-1'))).toThrow(/default AWS profile is never used/);
       expect(() => command(args('--profile', 'someone-else', '--host', 'cloud-1'))).toThrow(/wst-cloud only, not someone-else/);
     }
@@ -78,6 +78,16 @@ describe('the AWS profile', () => {
     const calls = awsCalls();
     expect(named(calls)).toEqual(['sts get-caller-identity', 'configure list-profiles', 'sts get-caller-identity']);
     expect(calls.filter((c) => c.profile === 'knottyyoga-deploy').map((c) => c.argv.slice(0, 2).join(' '))).toEqual(['sts get-caller-identity']);
+  });
+
+  it('compares with every other profile while owner.config has no list of the ones that are production', () => {
+    const file = path.join(w.state, 'owner.config');
+    const { never_touch: _never, ...without } = JSON.parse(fs.readFileSync(file, 'utf8'));
+    fs.writeFileSync(file, JSON.stringify(without));
+    changeState((s) => { s.profiles['wst-cloud'] = '111111111111'; });
+    expect(() => cloudProvision(args())).toThrow(/reaches account 111111111111, which is the production account \(knottyyoga-deploy reaches it too\)/);
+    // The default one is never used, not even to ask.
+    expect(awsCalls().map((c) => c.profile)).not.toContain('default');
   });
 
   it('goes on when there is no knottyyoga-deploy profile to compare with', () => {
@@ -601,7 +611,7 @@ describe('wst cloud* on the command line', () => {
   it('refuses the production profile with exit 1, naming it', () => {
     const r = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', path.join(import.meta.dirname, 'wst.ts'), 'cloudProvision', '--profile', 'knottyyoga-deploy'], { encoding: 'utf8', env: process.env, windowsHide: true });
     expect(r.status).toBe(1);
-    expect(r.stderr).toMatch(/knottyyoga-deploy is the production account's profile/);
+    expect(r.stderr).toMatch(/knottyyoga-deploy is one of the profiles owner\.config says nothing may touch/);
     expect(awsCalls()).toEqual([]);
   });
 });

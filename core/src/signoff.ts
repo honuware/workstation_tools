@@ -1,4 +1,4 @@
-// What merges without Mason's look (Workflow.md § Sign-off by rule, Mason 12/23): he reads the work queued from a plan
+// What merges without the owner's look (Workflow.md § Sign-off by rule, the owner 12/23): he reads the work queued from a plan
 // document. A fix of something noticed, a library half and a Windows nightly fix go straight to their merge once
 // their checks are done.
 import fs from 'node:fs';
@@ -11,7 +11,7 @@ import { writeItem } from './kernel.ts';
 import { workVault } from './paths.ts';
 import { asBool, linkTarget, readNote } from './vault.ts';
 
-/** `signed_off_by` when the kernel signed it off, not Mason. */
+/** `signed_off_by` when the kernel signed it off, not the owner. */
 export const BY_RULE = 'rule';
 
 /** `signed_off_by` when it was done on the review website; `signed_off_as` says who, for which commit, and when. */
@@ -39,7 +39,7 @@ export function straightToMerge(item: Item): boolean {
 
 /**
  * The tick's step: a sign-off made on the review website and unticked since takes its record with it. Left there, it
- * would say that Mason's next tick, in the note and for another commit, was made on the site. Under the caller's lock.
+ * would say that the owner's next tick, in the note and for another commit, was made on the site. Under the caller's lock.
  */
 export function forgetSiteSignOffs(dry = false): string[] {
   const out: string[] = [];
@@ -56,7 +56,7 @@ export function signOffByRule(dry = false): string[] {
   const out: string[] = [];
   for (const item of listItems()) {
     if (asBool(item.props.signed_off) || !straightToMerge(item)) continue;
-    if (!dry) writeItem(item, { signed_off: true, signed_off_by: BY_RULE }, 'kernel', ['Mason']);
+    if (!dry) writeItem(item, { signed_off: true, signed_off_by: BY_RULE }, 'kernel', ['owner']);
     out.push(`${dry ? 'would sign off' : 'signed off'} ${item.name} by rule: it goes straight to its merge`);
   }
   return out;

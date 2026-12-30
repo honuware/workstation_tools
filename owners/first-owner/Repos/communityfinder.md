@@ -5,6 +5,7 @@ short_name: cf
 folder: C:\Users\mason\source\repos\communityfinder
 remote: https://github.com/honuware/communityfinder.git
 host: GitHub
+production: false
 main_branch: master
 git_access: commit
 ci: GitHub Actions

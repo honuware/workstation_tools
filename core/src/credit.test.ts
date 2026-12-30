@@ -240,6 +240,24 @@ describe("a session's environment (8.1, Pays with)", () => {
     }
   });
 
+  it("starts every session with settings made from owner.config once the general rules are on", () => {
+    const w = creditWorld();
+    process.env.WST_NOW = '2026-12-10T12:00:00';
+    const out = fakeClaude(w);
+    const file = path.join(w.state, 'owner.config');
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), rules: 'general' }));
+    const runs = (['summary', 'dispatcher'] as const).map((stage) => {
+      const run = newRunFolder(stage, stage);
+      startSession({ item: null, stage, run, cwd: w.root, wait: true, dryRun: stage === 'dispatcher' });
+      return run;
+    });
+    const used = fs.readFileSync(out, 'utf8').trim().split('\n').map((l) => { const { args } = JSON.parse(l); return args[args.indexOf('--settings') + 1] as string; });
+    expect(used).toEqual([path.join(runs[0], 'credit-settings.json'), path.join(runs[1], 'settings.json')]);
+    const secret = JSON.parse(fs.readFileSync(file, 'utf8')).never_touch.files[0].split('\\').pop();
+    for (const f of used) expect(JSON.parse(fs.readFileSync(f, 'utf8')).permissions.deny.join(), f).toContain(`${secret})`);
+    expect(JSON.parse(fs.readFileSync(path.join(runs[1], 'command.json'), 'utf8')).settings).toBe(used[1]);
+  });
+
   it("gives a plan session the saved setup-token, and a credit session none (10.3)", () => {
     const w = creditWorld();
     process.env.WST_NOW = '2026-12-10T12:00:00';

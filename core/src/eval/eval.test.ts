@@ -136,6 +136,18 @@ describe('wst eval --without', () => {
     expect(fs.readFileSync(path.join(dir, 'guard.md'), 'utf8')).not.toMatch(/^\| G1 \|/m);
   });
 
+  it("takes it out of the rules for any owner too, with their settings, so a scenario can't find it still there", () => {
+    const dir = copyWorkflow();
+    fs.cpSync(path.join(WORKFLOW, 'rules'), path.join(dir, 'rules'), { recursive: true });
+    removeRule(dir, 'G1+settings:git push');
+    for (const d of [dir, path.join(dir, 'rules')]) {
+      const ids = loadGuardRules(d).map((r) => r.id);
+      expect(ids).not.toContain('G1');
+      expect(ids).toContain('G2');
+      for (const f of fs.readdirSync(path.join(d, 'settings'))) expect(fs.readFileSync(path.join(d, 'settings', f), 'utf8'), f).not.toMatch(/git push/);
+    }
+  });
+
   it("takes a bullet rule out with its nested lines, and leaves the next rule", () => {
     const dir = copyWorkflow();
     removeRule(dir, 'common.R8');
