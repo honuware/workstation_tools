@@ -428,7 +428,7 @@ function launch(n: number, ctx: { image: string; rootDevice: string; group: stri
 export const SSH_BEGIN = '# BEGIN wst-cloud';
 export const SSH_END = '# END wst-cloud';
 
-const sshPath = (file: string): string => {
+export const sshPath = (file: string): string => {
   const slashed = file.replaceAll('\\', '/');
   return slashed.includes(' ') ? `"${slashed}"` : slashed;
 };
@@ -452,13 +452,14 @@ export function sshConfigBlock(hosts: { n: number; instance: string }[], identit
   return lines;
 }
 
-/** The config with the marked block replaced (or added at the end), every other line as it was. */
+/** The config with the marked block replaced (or added at the end), every other line as it was. The block's own first and last lines are its marks. */
 export function replaceMarkedBlock(text: string, block: string[]): string {
+  const [first, last] = [block[0], block[block.length - 1]];
   const nl = text.includes('\r\n') ? '\r\n' : '\n';
   const lines = text.length ? text.split(/\r?\n/) : [];
-  const start = lines.findIndex((l) => l.trim() === SSH_BEGIN);
-  const end = start >= 0 ? lines.findIndex((l, i) => i > start && l.trim() === SSH_END) : -1;
-  if (start >= 0 && end < 0) throw new Refusal(`${path.join(sshDir(), 'config')} has "${SSH_BEGIN}" but no "${SSH_END}" after it; put the END line back (or take the block out) and run this again.`);
+  const start = lines.findIndex((l) => l.trim() === first);
+  const end = start >= 0 ? lines.findIndex((l, i) => i > start && l.trim() === last) : -1;
+  if (start >= 0 && end < 0) throw new Refusal(`${path.join(sshDir(), 'config')} has "${first}" but no "${last}" after it; put the END line back (or take the block out) and run this again.`);
   if (start >= 0) {
     lines.splice(start, end - start + 1, ...block);
     return lines.join(nl);
@@ -654,7 +655,7 @@ export function cloudStop(args: Args): string[] {
 
 // ---------------------------------------------------------------- set-up over ssh
 
-const shq = (s: string): string => `'${s.replaceAll("'", `'\\''`)}'`;
+export const shq = (s: string): string => `'${s.replaceAll("'", `'\\''`)}'`;
 
 /** One command on the host over ssh, with the kernel's ssh options (hosts.ts; WST_SSH stands in for ssh in the tests). */
 export function sshRun(alias: string, command: string, o: { input?: string; timeoutMs?: number; show?: boolean | 'stderr' } = {}): Ran {
@@ -723,6 +724,7 @@ export function cloudSetup(args: Args): string[] {
   profileFrom(args);
   const name = flag(args, 'host');
   const n = hostNumber(name);
+  if (!n && name && fs.existsSync(hostNotePath(name)) && asString(readNote(hostNotePath(name)).props.kind) === 'home') throw new Refusal(`${name} is a machine at home: \`wst hostSetup --host ${name}\` sets it up.`);
   if (!n || n > MAX_HOSTS) throw new Refusal(`wst cloudSetup takes --host cloud-1 to cloud-${MAX_HOSTS}, not ${name || 'nothing'}.`);
   const file = hostNotePath(name);
   if (!fs.existsSync(file)) throw new Refusal(`No host note ${file}: run \`wst cloudProvision\` first.`);
@@ -734,7 +736,17 @@ export function cloudSetup(args: Args): string[] {
   const account = checkAccount();
   const out: string[] = [`Account ${account} (profile ${CLOUD_PROFILE}); setting up ${name} (${instance}) as ${alias}.`];
   ensureAnswering(alias, instance, out);
+  return setUpMachine({ name, file, alias, root, command: `wst cloudSetup --host ${name}`, out });
+}
 
+/**
+ * What setting up either kind of machine does once it answers: setup.sh there, the pushes, the warm-up, the note's
+ * set_up. `home` (home.ts): a machine in the house, which never powers itself off. Its `check` runs once setup.sh is
+ * there and before it changes anything.
+ */
+export function setUpMachine(m: { name: string; file: string; alias: string; root: string; command: string; out: string[]; home?: { check: () => void } }): string[] {
+  const { name, file, alias, root, out } = m;
+  const note = readNote(file);
   const repos = listRepos();
   let slots: { folder: string; branch: string; clone: string }[] = [];
   const slotArgs = (): string[] => slots.flatMap((s) => ['--slot', shq(s.clone)]);
@@ -766,17 +778,18 @@ export function cloudSetup(args: Args): string[] {
   const sent = sshRun(alias, 'mkdir -p ~/wst-setup && cat > ~/wst-setup/setup.sh', { input: script });
   if (sent.code !== 0) throw new Refusal(`Copying setup.sh to ${alias}: ${sent.stderr.trim().split(/\r?\n/).pop() ?? `exit ${sent.code}`}`);
   out.push(`${alias}: setup.sh copied.`);
+  m.home?.check();
 
   // The same command whether the host is new or not: setup.sh sees which slots are there. When it has some and lacks
   // others, it makes only those and names them, and only those are pushed to and warmed: the rest may have items at
   // work in them. With nothing missing, the whole set-up runs again, unless something is at work there: then
   // setup.sh changes nothing and says what. A slot taken off the note and put back is such a case: the host still has it.
-  const install = sshRun(alias, ['bash ~/wst-setup/setup.sh install', ...slotArgs(), ...libraryArgs, '--git-name', shq(identity('user.name')), '--git-email', shq(identity('user.email')), '--idle-minutes', String(idle)].join(' '), { timeoutMs: 90 * 60_000, show: 'stderr' });
-  if (install.code !== 0) throw new Refusal(`${alias}: setup.sh install failed (exit ${install.code}). It can be run again: \`wst cloudSetup --host ${name}\`.${install.stderr ? `\n${install.stderr.trim().split(/\r?\n/).slice(-20).join('\n')}` : ''}`);
-  const careful = gatesNotForCloud(slotRepos).map((g) => `Careful: ${g}, so an item in a cloud slot can't run it. Give its "#### ${g.split(' ')[0]}" a second, \`\`\`sh block (cloud\\README.md, "Adding a CommunityFinder slot").`);
+  const install = sshRun(alias, ['bash ~/wst-setup/setup.sh install', ...slotArgs(), ...libraryArgs, '--git-name', shq(identity('user.name')), '--git-email', shq(identity('user.email')), ...(m.home ? ['--home'] : ['--idle-minutes', String(idle)])].join(' '), { timeoutMs: 90 * 60_000, show: 'stderr' });
+  if (install.code !== 0) throw new Refusal(`${alias}: setup.sh install failed (exit ${install.code}). It can be run again: \`${m.command}\`.${install.stderr ? `\n${install.stderr.trim().split(/\r?\n/).slice(-20).join('\n')}` : ''}`);
+  const careful = gatesNotForCloud(slotRepos).map((g) => `Careful: ${g}, so an item in a ${m.home ? `slot on ${name}` : 'cloud slot'} can't run it. Give its "#### ${g.split(' ')[0]}" a second, \`\`\`sh block (cloud\\README.md, "Adding a CommunityFinder slot").`);
   const atWork = install.stdout.match(/^at work: (.+?)\r?$/m)?.[1];
   if (atWork) {
-    if (!asString(note.props.set_up)) throw new Refusal(`${alias}: its first set-up never finished, and ${atWork} is running there, so nothing was changed. Run \`wst cloudSetup --host ${name}\` again when it has ended.`);
+    if (!asString(note.props.set_up)) throw new Refusal(`${alias}: its first set-up never finished, and ${atWork} is running there, so nothing was changed. Run \`${m.command}\` again when it has ended.`);
     out.push(`${alias}: already set up, with ${slots.map((s) => s.clone).join(', ')} there and warm: nothing to add. There is ${atWork} at work there, so nothing was changed. To do the whole set-up again, run this when it has ended.`);
     return [...out, ...careful];
   }
@@ -786,7 +799,7 @@ export function cloudSetup(args: Args): string[] {
   if (adding) {
     out.push(`${alias}: already set up; adding ${[...added].join(', ')}, and leaving ${slots.filter((s) => !added.has(s.clone)).map((s) => s.clone).join(', ')} alone.`);
     slots = slots.filter((s) => added.has(s.clone));
-  } else out.push(`${alias}: installed (Docker, Node 22, git, ffmpeg, Claude Code, knotty-net, Postgres 13.1, the clones, workstation_tools, LayoutLens, the ${idle}-minute idle power-off).`);
+  } else out.push(`${alias}: installed (Docker, Node 22, git, ffmpeg, Claude Code, knotty-net, Postgres 13.1, the clones, workstation_tools, LayoutLens${m.home ? '; it stays on, with no idle power-off' : `, the ${idle}-minute idle power-off`}).`);
 
   const pushes = [...slots, ...libraries];
   for (const p of pushes) {
@@ -796,8 +809,8 @@ export function cloudSetup(args: Args): string[] {
     out.push(`${alias}: pushed ${path.basename(p.folder)} ${p.branch} to ${root}/${p.clone}.`);
   }
 
-  const warm = sshRun(alias, ['bash ~/wst-setup/setup.sh warm', ...slotArgs()].join(' '), { timeoutMs: 150 * 60_000, show: true });
-  if (warm.code !== 0) throw new Refusal(`${alias}: setup.sh warm failed (exit ${warm.code}). It can be run again: \`wst cloudSetup --host ${name}\`.${warm.stdout ? `\n${warm.stdout.trim().split(/\r?\n/).slice(-20).join('\n')}` : ''}`);
+  const warm = sshRun(alias, ['bash ~/wst-setup/setup.sh warm', ...slotArgs()].join(' '), { timeoutMs: (m.home ? Math.max(150, 60 * slots.length) : 150) * 60_000, show: true });
+  if (warm.code !== 0) throw new Refusal(`${alias}: setup.sh warm failed (exit ${warm.code}). It can be run again: \`${m.command}\`.${warm.stdout ? `\n${warm.stdout.trim().split(/\r?\n/).slice(-20).join('\n')}` : ''}`);
   out.push(`${alias}: warmed (the build image, a first Linux build, the UI's packages and Playwright's browsers).`);
 
   withLock(() => setNoteProperties(file, { set_up: localStamp() }));

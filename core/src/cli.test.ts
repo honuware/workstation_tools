@@ -50,6 +50,16 @@ describe('wst', () => {
     expect(session).toMatchObject({ code: 1, stderr: expect.stringContaining("is Mason's to run") });
   });
 
+  it('has the two commands for a machine at home, which say what they need', () => {
+    makeWorld();
+    const add = wst('hostAdd');
+    expect(add.code).toBe(1);
+    expect(add.stderr).toMatch(/wst hostAdd takes --host with a name/);
+    const setUp = wst('hostSetup', '--host', 'build-1');
+    expect(setUp.code).toBe(1);
+    expect(setUp.stderr).toMatch(/`wst hostAdd --host build-1 --address <its address>` first/);
+  });
+
   it('prints a refusal on stderr with exit 1', () => {
     makeWorld();
     const r = wst('dispatchAgent', 'No such item');

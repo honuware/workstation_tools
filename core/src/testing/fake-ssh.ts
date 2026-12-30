@@ -4,6 +4,7 @@
 // its own tests are in setup.test.ts). Every call is appended to FAKE_SSH_LOG. A file
 // `setup.sh install` names the slots it adds as the real one does, from the clones in the host's folder;
 // with none missing and FAKE_AT_WORK set, it says that is at work there. A file
+// `setup.sh check` prints FAKE_CHECK. With FAKE_NEEDS_KEY=1 a host refuses `true` until it was given a key. A file
 // FAKE_CLOUD\<alias>.down holding a number N makes the next N calls fail as a lost host does (255).
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -29,7 +30,20 @@ function main(): void {
     fs.writeSync(2, 'Connection closed by UNKNOWN port 65535\n');
     process.exit(255);
   }
-  if (command === 'true') process.exit(0);
+  const keys = path.join(root, '.ssh', 'authorized_keys');
+  if (command === 'true') process.exit(process.env.FAKE_NEEDS_KEY === '1' && !fs.existsSync(keys) ? 255 : 0);
+  // hostAdd's key: the command itself is a shell's, so only the line it adds is taken from it.
+  const key = command.match(/ echo '([^']+)' >> ~\/\.ssh\/authorized_keys/);
+  if (key) {
+    if (process.env.FAKE_WRONG_PASSWORD === '1') process.exit(255);
+    fs.mkdirSync(path.dirname(keys), { recursive: true });
+    fs.appendFileSync(keys, key[1] + '\n');
+    process.exit(0);
+  }
+  if (/setup\.sh check /.test(command)) {
+    fs.writeSync(1, process.env.FAKE_CHECK ?? '');
+    process.exit(0);
+  }
   const pack = command.match(/^(git-receive-pack|git-upload-pack) (.+)$/);
   if (pack) {
     const r = spawnSync('git', [pack[1].slice(4), remote(pack[2])], { stdio: 'inherit' });
