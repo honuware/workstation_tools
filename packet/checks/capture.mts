@@ -30,7 +30,7 @@ import { compareWithBaseline, defaultBaselinesRoot, hashFile, readSeen, seenDeci
 import type { BaselineTarget } from './baselines.mts';
 import { checkNewEmails, clearMessages } from './email.mts';
 import type { MailpitEndpoints } from './email.mts';
-import { makeContactSheet, markedCopy, visibleText } from './review.mts';
+import { makeContactSheet, markedCopy, visibleText, wholePage } from './review.mts';
 import { stepLine } from './summary.mts';
 import type { CaptureResult, StepChecks } from './summary.mts';
 import { runInlineStyleCheck } from './inline-style.mts';
@@ -249,7 +249,7 @@ export async function createChecks(options: ChecksOptions) {
       mkdirSync(folder, { recursive: true });
       const fileName = `${capture.id}.png`;
       const marks = await watch.whileShooting(async () => {
-        await page.screenshot({ path: join(folder, fileName), fullPage: true });
+        await wholePage(page, join(folder, fileName));
         return await markedCopy(page, join(folder, `${capture.id}.marked.png`));
       });
       writeFileSync(join(folder, `${capture.id}.marks.json`), JSON.stringify(marks, null, 1));

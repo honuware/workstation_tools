@@ -8,11 +8,25 @@ import { drawMarks, removeMarks, pageText } from './page-checks.mts';
 import type { Mark } from './page-checks.mts';
 import type { CaptureSize } from './sizes.mts';
 
+/**
+ * Screenshots the whole page. WebKit takes none taller than 32767 pixels, which a long page passes on a phone with
+ * three pixels to a point: that one is taken again at one pixel to a point, with the same layout and all of the page
+ * (12/30: Studio Settings stopped two walkthrough runs at their first step).
+ */
+export async function wholePage(page: any, file: string): Promise<void> {
+  try {
+    await page.screenshot({ path: file, fullPage: true });
+  } catch (e) {
+    if (!/screenshot larger than \d+ pixels/.test(String((e as Error)?.message))) throw e;
+    await page.screenshot({ path: file, fullPage: true, scale: 'css' });
+  }
+}
+
 /** Screenshots a copy of the page with a numbered box on each button, link and field; returns what each number is. */
 export async function markedCopy(page: any, file: string): Promise<Mark[]> {
   const marks: Mark[] = await page.evaluate(drawMarks);
   try {
-    await page.screenshot({ path: file, fullPage: true });
+    await wholePage(page, file);
   } finally {
     await page.evaluate(removeMarks);
   }

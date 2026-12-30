@@ -28,7 +28,7 @@ import type { SeenRecord } from '../checks/baselines.mts';
 import { layoutlensArgs, layoutlensFindings, parseLayoutlensOutput, scanAgainOnBadPort } from '../checks/layoutlens.mts';
 import { judgeSamples } from '../checks/slow-phone.mts';
 import { desktopOnlyFinding, desktopOnlyLabels } from '../checks/page-checks.mts';
-import { frameTimes, sheetCells } from '../checks/review.mts';
+import { frameTimes, markedCopy, sheetCells, wholePage } from '../checks/review.mts';
 import { layoutChecksExpression, loadLayoutChecksSource, loadSizes } from '../checks/repo-modules.mts';
 import { axeFindings, axeSeverity, frameFromAnotherSite } from '../checks/axe.mts';
 import { run as runCli } from '../checks/cli.mts';
@@ -578,4 +578,21 @@ test('LayoutLens is asked again when its own port is one browsers refuse, and on
   calls = 0;
   await assert.rejects(scanAgainOnBadPort(async () => { calls++; throw new Error('layoutlens failed: no such file'); }), /no such file/);
   assert.equal(calls, 1);
+});
+
+test('a page too tall for a screenshot is taken at one pixel to a point, and any other error is still one', async () => {
+  const shots: any[] = [];
+  const pageThat = (message: string) => ({
+    evaluate: async () => [],
+    screenshot: async (o: any) => { shots.push(o); if (o.scale !== 'css') throw new Error(message); },
+  });
+  const tooTall = pageThat('page.screenshot: Cannot take screenshot larger than 32767 pixels on any dimension');
+  await wholePage(tooTall, 'a.png');
+  assert.deepEqual(shots, [{ path: 'a.png', fullPage: true }, { path: 'a.png', fullPage: true, scale: 'css' }]);
+  shots.length = 0;
+  assert.deepEqual(await markedCopy(tooTall, 'b.png'), []);
+  assert.equal(shots.at(-1).scale, 'css');
+  shots.length = 0;
+  await assert.rejects(wholePage(pageThat('Target page has been closed'), 'c.png'), /has been closed/);
+  assert.equal(shots.length, 1);
 });
