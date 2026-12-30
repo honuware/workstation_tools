@@ -182,6 +182,12 @@ describe("the judge's tool-calls.txt", () => {
     expect(walkthrough).toMatch(/^6\. \*\*Rehearse it first,\*\* in the background with `timeout` 7200000/m);
   });
 
+  it("has the gates run on the walkthrough's own code commits before the full run, not first after it (Work typed on class plans on 12/30)", () => {
+    const walkthrough = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', 'walkthrough.md'), 'utf8');
+    expect(walkthrough).toMatch(/^6\. [^\n]*If you committed code in this stage, run `wst gate \{gates\}` now, before the full run[^\n]*Then \*\*run it in full\*\*/m);
+    expect(walkthrough).toMatch(/^8\. \*\*Gates\*\* on the branch's latest commit, if they haven't run on it/m);
+  });
+
   it('adds the files the session wrote in its run folder, not the kernel\'s', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-run-'));
     for (const f of ['breakit.md', 'surface.md', 'prompt.md', 'start-note.md', 'finding.md', 'wst.jsonl']) fs.writeFileSync(path.join(dir, f), 'x');
