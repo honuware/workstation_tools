@@ -318,7 +318,7 @@ describe('making a fix live', () => {
     const head = w.commit(checkupFolder(), 'workflow/guard.md', 'looser\n', 'Loosen the guard');
     w.gate('Hourly checkup', head, 'tools-core-linux', true);
     expect(() => mergeCheckup()).toThrow(/Only the owner may change workflow\/guard\.md/);
-    const files = ['core/src/guard.ts', 'core/src/protect.ts', 'core/src/owner.ts', 'workflow/rules/guard.md', 'workflow/rules/settings/build.json', 'core/src/push.test.ts', 'core/src/checkup.ts', 'workflow/settings/build.json', 'workflow/prompts/merge.md', 'core/package.json'];
+    const files = ['core/src/guard.ts', 'core/src/protect.ts', 'core/src/owner.ts', 'workflow/rules/guard.md', 'workflow/rules/settings/build.json', 'core/src/push.test.ts', 'core/src/testing/guard-cases.ts', 'core/src/checkup.ts', 'workflow/settings/build.json', 'workflow/prompts/merge.md', 'core/package.json'];
     expect(protectedFiles([...files, 'core/src/criteria.ts', 'workflow/prompts/build.md'])).toEqual(files);
     const flow = (cap: string, other: string): string => `# W\n\n## Stages\n\nx\n\n## Budgets\n\n${cap}\n\n## Findings\n\n${other}\n`;
     expect(protectedSections(flow('3', 'a'), flow('3', 'b'))).toEqual([]);

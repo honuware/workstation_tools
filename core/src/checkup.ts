@@ -45,7 +45,7 @@ const BLIP_MS = 10 * 60_000;
 /** What the checkup may never change: what keeps sessions safe, what spends money, and its own limits. */
 const PROTECTED = [
   /^workflow\/(guard|state)\.md$/, /^workflow\/(rules|settings|hooks|evals|agent-evals)\//, /^workflow\/prompts\/(checkup|judge|merge|merge-batch)\.md$/,
-  /^core\/src\/(guard|protect|owner|hooks|safetygate|credit|push|merge-batch|checkup)(\.test)?\.ts$/, /^core\/src\/eval\//, /(^|\/)\.git/, /(^|\/)package(-lock)?\.json$/,
+  /^core\/src\/(guard|protect|owner|hooks|safetygate|credit|push|merge-batch|checkup)(\.test)?\.ts$/, /^core\/src\/eval\//, /^core\/src\/testing\/guard-cases\.ts$/, /(^|\/)\.git/, /(^|\/)package(-lock)?\.json$/,
 ];
 export const protectedFiles = (files: string[]): string[] => files.filter((f) => PROTECTED.some((p) => p.test(f)));
 /** Workflow.md's sections that are the owner's too: the models and their spending caps, the budgets, the credit and the push. */
