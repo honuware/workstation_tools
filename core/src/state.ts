@@ -222,11 +222,15 @@ export function cloudSlotRefusal(host: Host, coDev: boolean, stage: string, host
  * here. On 12/24 three low priority fixes and a build took all four while cloud slots were starting up, and a page
  * Mason had just signed off couldn't merge. Only where the repo has cloud slots to use instead, and three or more here:
  * with every host off, the kept slot stood empty while 20 items waited (12/27), and merges have their own beside it.
- * A home machine that doesn't answer is as good as off: it may stay so for days.
+ * A home machine that no item can use is as good as off: one that doesn't answer, isn't set up yet or has a problem
+ * in its note. It may stay so for days, and `wst hostAdd` writes `use: first` before the machine is set up.
  */
 function localSlotsFor(item: Item, repo: Repo, items: Item[], stage: string, hosts: Host[]): string[] {
   const letters = 'abcdefghij'.slice(0, Math.max(repo.slots, 1)).split('');
-  if (stage === 'merge' || prop(item, 'status') === 'for-you' || letters.length < 3 || !cloudLetters(repo, hosts.filter((h) => h.use !== 'off' && !(isHome(h) && notStartedLately(h)))).length) return letters;
+  if (stage === 'merge' || prop(item, 'status') === 'for-you' || letters.length < 3) return letters;
+  const problems = hosts.some(isHome) ? hostProblems(hosts) : [];
+  const unusable = (h: Host): boolean => h.use === 'off' || (isHome(h) && (problems.some((p) => p.startsWith(`${h.name}:`)) || !!notStartedLately(h)));
+  if (!cloudLetters(repo, hosts.filter((h) => !unusable(h))).length) return letters;
   const own = letters.filter((l) => holds(item).includes(`slot:${l}`));
   const free = letters.filter((l) => !own.includes(l) && !holdersOf(`slot:${l}`, item.name, items).length);
   return letters.filter((l) => l !== free[free.length - 1]);

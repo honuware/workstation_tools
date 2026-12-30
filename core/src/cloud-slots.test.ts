@@ -919,6 +919,19 @@ describe('a machine at home', () => {
     expect(freeSlotsFor(getItem('Next'), listItems())).toEqual(['a', 'b', 'c']);
   });
 
+  it("doesn't keep this PC's last free slot for a merge while the machine isn't set up, or its note has a problem", () => {
+    const repo = path.join(w.vault, 'Repos', 'app.md');
+    fs.writeFileSync(repo, fs.readFileSync(repo, 'utf8').replace(/^slots:.*$/m, 'slots: 4'));
+    writeItemNote(w, 'Next', {});
+    const free = (): string[] => freeSlotsFor(getItem('Next'), listItems());
+    makeHome(w, { props: { set_up: '' } });   // as wst hostAdd leaves it
+    expect(free()).toEqual(['a', 'b', 'c', 'd']);
+    makeHome(w, { props: { memory_gb: 10 } });   // no room for its one slot
+    expect(free()).toEqual(['a', 'b', 'c', 'd']);
+    makeHome(w);
+    expect(free()).toEqual(['a', 'b', 'c', 'n']);
+  });
+
   it('never takes a merge', () => {
     writeItemNote(w, 'Signed off', { status: 'for-you', stage: 'design', stage_state: 'done', signed_off: true });
     expect(() => dispatch('Signed off', '--slot', 'n')).toThrow(/Slot n on build-1 can't take Signed off: the merge runs on this machine/);
