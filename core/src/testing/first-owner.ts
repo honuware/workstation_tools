@@ -76,7 +76,7 @@ export interface Described {
 }
 
 /** What the kernel makes of the notes and owner.config, with this checkout's and the temporary folders' names taken out and every separator a `/`. */
-export function describeSystem(w: { root: string; vault: string; state: string }, keepText?: (name: string, text: string) => void): Described {
+export function describeSystem(w: { root: string; vault: string; state: string }, keepText?: (name: string, text: string, prompt: string) => void): Described {
   const plain = (text: string): string => {
     let t = text.replace(/\r\n/g, '\n').replace(/\\/g, '/').replace(/\/\/+/g, '/');
     // Only a whole folder name: the gate's checkout is /work, which is also how /workstation_tools starts.
@@ -153,7 +153,7 @@ export function describeSystem(w: { root: string; vault: string; state: string }
           try {
             const text = plain(buildPrompt(def, item, path.join(w.root, 'run'), extra, host));
             const name = `${def.name}, ${b.repo}${host ? ', on a host' : ''}`;
-            keepText?.(name, text);
+            keepText?.(name, text, prompt);
             out.briefs[name] = sha(text);
             break;
           } catch (e) {
