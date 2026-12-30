@@ -952,12 +952,13 @@ describe('a machine at home', () => {
     expect(remoteRoom(small.host())).toBe(false);
   });
 
-  it("runs a slot's gate there in its own lane, through the queue", () => {
+  it("runs a slot's gates and replays there in its own lane, through the queue", () => {
     addGates();
     useGitBash();
     fs.appendFileSync(path.join(w.vault, 'Repos', 'app.md'), ['', '#### lane-linux', '', '```sh', 'echo "lane $WST_QUEUE_LANE of $WST_QUEUE_LANES, cpuset {cpuset}"', "echo '[  PASSED  ] 3 tests.'", "echo '[==========] 3 tests from 1 test suite ran. (1 ms total)'", '```', ''].join('\n'));
     const repo = path.join(w.vault, 'Repos', 'app.md');
-    fs.writeFileSync(repo, fs.readFileSync(repo, 'utf8').replace('| `app-cpus` |', '| `lane-linux` | `lane Linux` | |\n| `app-cpus` |'));
+    fs.writeFileSync(repo, fs.readFileSync(repo, 'utf8').replace('| `app-cpus` |', '| `lane-linux` | `lane Linux` | |\n| `app-cpus` |')
+      .replace('echo "in {night_slot} at', 'echo "lane $WST_QUEUE_LANE, cpuset {cpuset}, in {night_slot} at'));
     writeItemNote(w, 'Gated', {});
     dispatch('Gated');
     const run = prop(getItem('Gated'), 'run');
@@ -969,5 +970,13 @@ describe('a machine at home', () => {
     expect(r.exitCode, lines.join('\n')).toBe(0);
     expect(lines.join('\n')).toMatch(/lane Linux for n: queued on build-1/);
     expect(fs.readFileSync(r.log, 'utf8')).toContain('lane 1 of 3, cpuset 0-9');
+
+    const script = path.join(w.vault, 'media', 'Gated', 'breakit', 'fixed.mjs');
+    fs.mkdirSync(path.dirname(script), { recursive: true });
+    fs.writeFileSync(script, 'process.exit(0);\n');
+    const [replay] = runReplays('app', [script], { commit: w.git(shadow, 'rev-parse', 'HEAD').trim(), slot: shadow });
+    const log = fs.readFileSync(replay.log, 'utf8');
+    expect(replay.line, log).toBe('not reproduced');
+    expect(log).toContain('lane 1, cpuset 0-9, in ');
   });
 });
