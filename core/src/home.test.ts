@@ -211,6 +211,8 @@ describe('wst hostSetup', () => {
     setUp();
     // Slot n is the 14th: 18080 + 1400 and 4300 + 140.
     expect(commands().find((c) => c.includes('setup.sh check'))).toMatch(/ --port 4440\b.* --port 19480\b/);
+    // Its Mailpit's, as streams/slot-mail.mts starts it: 21025 + 1400 and 28025 + 1400, whatever the repo's note says.
+    expect(commands().find((c) => c.includes('setup.sh check'))).toMatch(/ --port 22425\b.* --port 29425\b/);
   });
 
   it("stops with every problem named, and changes nothing there", () => {

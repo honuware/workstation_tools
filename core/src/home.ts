@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { mailPorts } from '../../streams/slot-mail.mts';
 import { CLOUD_LETTERS, hostNotePath, replaceMarkedBlock, setUpMachine, shq, sshDir, sshPath, sshRun } from './cloud.ts';
 import { GB_PER_SLOT, hostLetters, LIBRARY_REPOS, loadHosts, machineLimits, programFor, sshProgram } from './hosts.ts';
 import type { Host } from './hosts.ts';
@@ -186,11 +187,12 @@ export function hostAdd(args: Args): string[] {
 
 // ---------------------------------------------------------------- wst hostSetup
 
-/** The ports a machine's slots use there, for the check that nothing else has them. */
+/** The ports a machine's slots use there, for the check that nothing else has them. Mailpit's are those slot-mail.mts starts it on, not the repo note's. */
 function slotPorts(slots: Host['slots']): number[] {
   const ports = [...slots].flatMap(([repo, letters]) => letters.flatMap((l) => {
     const p = slotPlace(getRepo(repo), l);
-    return [p.serverPort, p.ngServePort, p.walkthroughPort, p.mailpitPort, p.mailpitWebPort];
+    const mail = mailPorts(l);
+    return [p.serverPort, p.ngServePort, p.walkthroughPort, mail.smtp, mail.web];
   }));
   return [...new Set(ports.filter(Boolean))].sort((a, b) => a - b);
 }
