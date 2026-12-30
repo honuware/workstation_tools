@@ -6,13 +6,13 @@ import { spawnSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   askHealth, aws, clearNotStarted, cloudSpent, fixPromptPaths, getHost, gitSshCommand, hostForSlot, hostProblems, hostSpent, hostsReport, isCloudSlot, leastFree, loadHosts, machineLimits, mapJson, mapText, notStartedLately,
-  parseSlots, reachable, readHours, readingsFile, recordHours, recordNotStarted, recordReading, remoteCommand, SESSION_MANAGER_PLUGIN, ssh, sshArgs, startHost, toLocal, toRemote, underCap, withSessionManagerPlugin,
+  parseSlots, reachable, readHours, readingsFile, recordHours, recordNotStarted, recordReading, remoteCommand, ssh, sshArgs, startHost, toLocal, toRemote, underCap, withSessionManagerPlugin,
 } from './hosts.ts';
 import type { Host } from './hosts.ts';
 import { toolsDir } from './paths.ts';
 import { refreshSpent } from './remote.ts';
 import { makeCloud, makeHome } from './testing/cloud-host.ts';
-import { makeWorld, writeItemNote } from './testing/world.ts';
+import { makeWorld, writeItemNote, writeLibraryNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 
 let w: World;
@@ -133,7 +133,7 @@ describe('the host notes', () => {
 
   it("maps a library's checkout here to its clone on the host (repos/<name>)", () => {
     const here = path.join(w.root, 'server_components');
-    fs.writeFileSync(path.join(w.vault, 'Repos', 'server_components.md'), ['---', 'fileClass: Repo', 'short_name: hw', `folder: ${JSON.stringify(here)}`, 'slots: 1', '---', ''].join('\n'));
+    writeLibraryNote(w, here, ['app']);
     const cloud = makeCloud(w);
     expect(toRemote(cloud.host(), path.join(here, 'database_server', 'x.sql'))).toBe(`${cloud.root}/repos/server_components/database_server/x.sql`);
     expect(toLocal(cloud.host(), `${cloud.root}/repos/server_components`)).toBe(here);
@@ -184,19 +184,22 @@ describe('ssh', () => {
 
 describe("the Session Manager plugin on an ssh or aws child's PATH", () => {
   const there = (): boolean => true;
+  const PLUGIN = 'C:\\Program Files\\Amazon\\SessionManagerPlugin\\bin';
+  // Where it is comes from owner.config; the tests' world has none (testing/world.ts).
+  const withPlugin = (env: NodeJS.ProcessEnv, o: Parameters<typeof withSessionManagerPlugin>[1]): NodeJS.ProcessEnv => withSessionManagerPlugin(env, { folder: PLUGIN, ...o });
 
   it('goes first on Windows when its folder is there and the PATH lacks it, whatever the PATH key is called', () => {
-    expect(withSessionManagerPlugin({ Path: 'C:\\Windows;C:\\Tools' }, { platform: 'win32', exists: there })).toEqual({ Path: `${SESSION_MANAGER_PLUGIN};C:\\Windows;C:\\Tools` });
-    expect(withSessionManagerPlugin({ PATH: 'C:\\Windows' }, { platform: 'win32', exists: there }).PATH).toBe(`${SESSION_MANAGER_PLUGIN};C:\\Windows`);
-    expect(withSessionManagerPlugin({}, { platform: 'win32', exists: there }).Path).toBe(SESSION_MANAGER_PLUGIN);
+    expect(withPlugin({ Path: 'C:\\Windows;C:\\Tools' }, { platform: 'win32', exists: there })).toEqual({ Path: `${PLUGIN};C:\\Windows;C:\\Tools` });
+    expect(withPlugin({ PATH: 'C:\\Windows' }, { platform: 'win32', exists: there }).PATH).toBe(`${PLUGIN};C:\\Windows`);
+    expect(withPlugin({}, { platform: 'win32', exists: there }).Path).toBe(PLUGIN);
   });
 
   it('changes nothing when it is on the PATH already (any case, a trailing slash), not installed, or off Windows', () => {
-    const on = { Path: `C:\\Windows;${SESSION_MANAGER_PLUGIN.toLowerCase()}\\` };
-    expect(withSessionManagerPlugin(on, { platform: 'win32', exists: there })).toBe(on);
+    const on = { Path: `C:\\Windows;${PLUGIN.toLowerCase()}\\` };
+    expect(withPlugin(on, { platform: 'win32', exists: there })).toBe(on);
     const env = { Path: 'C:\\Windows' };
-    expect(withSessionManagerPlugin(env, { platform: 'win32', exists: () => false })).toBe(env);
-    expect(withSessionManagerPlugin({ PATH: '/usr/bin' }, { platform: 'linux', exists: there })).toEqual({ PATH: '/usr/bin' });
+    expect(withPlugin(env, { platform: 'win32', exists: () => false })).toBe(env);
+    expect(withPlugin({ PATH: '/usr/bin' }, { platform: 'linux', exists: there })).toEqual({ PATH: '/usr/bin' });
   });
 
   it('is on the PATH ssh runs with (12/21: a tick started before the plugin was installed lost every host)', () => {

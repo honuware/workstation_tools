@@ -1,4 +1,5 @@
 // node --test packet/tests   (the tools-core-win gate's node-tests step runs it with the rest)
+import '../../core/src/testing/use-first-owner.mts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, existsSync, readFileSync, statSync, rmSync } from 'node:fs';

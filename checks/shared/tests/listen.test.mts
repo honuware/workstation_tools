@@ -1,4 +1,5 @@
 // node --no-warnings --experimental-strip-types --test checks/shared/tests/listen.test.mts
+import '../../../core/src/testing/use-first-owner.mts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';

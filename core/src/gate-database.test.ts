@@ -9,11 +9,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { containerName, fillScript, gateForCloud, loadGates, ownTestDatabase, runsInCloud, streamSettings } from './gatedefs.ts';
+import type { TestDatabase } from './owner.ts';
 import { useGitBash } from './testing/cloud-host.ts';
 import { makeWorld } from './testing/world.ts';
 
 const LINUX = path.join(import.meta.dirname, '..', '..', 'queue', 'linux').replace(/\\/g, '/');
-const TEMPLATE = path.join(import.meta.dirname, '..', '..', 'vault', 'template', 'Repos');
+const TEMPLATE = path.join(import.meta.dirname, '..', '..', 'owners', 'first-owner', 'Repos');
+const SHARED: TestDatabase = { network: 'knotty-net', container: 'knotty-postgres-docker', host: 'postgresql', image: 'postgres:13.1' };
 let root: string;
 beforeAll(() => useGitBash());
 beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-db-')).replace(/\\/g, '/'); });
@@ -28,13 +30,15 @@ function templateGates(): ReturnType<typeof loadGates> {
 
 /** The test runs of a filled script: each `docker run` that isn't a database started beside it. */
 const testRuns = (script: string): string[] => script.split('\n').filter((l) => /^docker run (?!-d\b)/.test(l));
+/** As the kernel calls it for a repo whose tests are told their server in HONUWARE_DB_HOST, with the first owner's test database. */
+const withOwn = (lines: string[], lang: 'bat' | 'sh', database: TestDatabase | undefined = SHARED): string[] => ownTestDatabase(lines, lang, database, { name: 'repo', variable: 'HONUWARE_DB_HOST' });
 const onSharedNetwork = (line: string): boolean => /--network knotty-net\b/.test(line);
 
 describe('a gate on the shared Postgres network', () => {
   const RUN = 'docker run --rm --name {container} --network knotty-net -e HONUWARE_DB_SSLMODE=disable image bash /tools/app_gate.sh{filter_arg}';
 
   it('gets a Postgres of its own, is told to use it, and keeps its exit code once that is removed', () => {
-    const bat = ownTestDatabase(['@echo off', RUN], 'bat');
+    const bat = withOwn(['@echo off', RUN], 'bat');
     expect(bat).toEqual([
       '@echo off',
       'docker rm -f wst-scratch-{container} >nul 2>&1',
@@ -44,7 +48,7 @@ describe('a gate on the shared Postgres network', () => {
       'docker rm -f wst-scratch-{container} >nul 2>&1',
       'cmd /c exit %WST_SCRATCH_CODE%',
     ]);
-    const sh = ownTestDatabase([RUN], 'sh');
+    const sh = withOwn([RUN], 'sh');
     expect(sh).toHaveLength(6);
     expect(sh[0]).toBe('docker rm -f wst-scratch-{container} > /dev/null 2>&1');
     expect(sh[1]).toMatch(/^docker run -d --rm --name wst-scratch-\{container\} .* bash \/tools\/test_databases\.sh > \/dev\/null$/);
@@ -53,14 +57,18 @@ describe('a gate on the shared Postgres network', () => {
 
   it('is left as written when it has no network to the shared Postgres, or arranges its own database', () => {
     const none = ['docker run --rm --name {container} --network none image bash /src/docker/app_gate.sh', 'docker run --rm --name {container} image npm test'];
-    expect(ownTestDatabase(none, 'bat')).toEqual(none);
+    expect(withOwn(none, 'bat')).toEqual(none);
     const own = ['docker run -d --rm --name wst-scratch-{container} --network knotty-net postgres:13.1 bash /tools/test_databases.sh >nul', `${RUN} -e GATE_TEST_DATABASES=wst-scratch-{container}`];
-    expect(ownTestDatabase(own, 'bat')).toEqual(own);
+    expect(withOwn(own, 'bat')).toEqual(own);
     const named = [RUN.replace('--network knotty-net', '--network knotty-net -e HONUWARE_DB_HOST=elsewhere')];
-    expect(ownTestDatabase(named, 'sh')).toEqual(named);
+    expect(withOwn(named, 'sh')).toEqual(named);
+    // Another network whose name starts the same, and an owner with no test database at all.
+    const other = [RUN.replace('knotty-net', 'knotty-net-2')];
+    expect(withOwn(other, 'sh')).toEqual(other);
+    expect(ownTestDatabase([RUN], 'sh', undefined, { name: 'repo', variable: 'HONUWARE_DB_HOST' })).toEqual([RUN]);
     // A container left running on the network (a database, a server) isn't a test run.
     const detached = ['docker run -d --rm --name pg --network knotty-net postgres:13.1'];
-    expect(ownTestDatabase(detached, 'sh')).toEqual(detached);
+    expect(withOwn(detached, 'sh')).toEqual(detached);
   });
 
   it("never tests in the shared Postgres, whichever repo's gate it is, and two slots' gates never in the same one", () => {
@@ -100,7 +108,7 @@ describe('a gate on the shared Postgres network', () => {
     fs.mkdirSync(`${root}/bin`);
     // A stand-in for docker: says what it was asked, and the test run (the one that isn't `-d` or `rm`) exits 7.
     fs.writeFileSync(`${root}/bin/docker`, `#!/bin/bash\necho "docker $*" >> '${root}/calls'\n[ "$1" = run ] && [ "$2" != -d ] && exit 7\nexit 0\n`, { mode: 0o755 });
-    const script = [...ownTestDatabase(['docker run --rm --name wq-cs-server-linux-a --network knotty-net image bash /tools/app_gate.sh'], 'sh'), 'echo "after: $?"'].join('\n')
+    const script = [...withOwn(['docker run --rm --name wq-cs-server-linux-a --network knotty-net image bash /tools/app_gate.sh'], 'sh'), 'echo "after: $?"'].join('\n')
       .replaceAll('{container}', 'wq-cs-server-linux-a').replaceAll('{tools_folder_docker}', '/tools-folder');
     const r = spawnSync('bash', ['-c', script], { encoding: 'utf8', env: { ...process.env, PATH: `${root}/bin${path.delimiter}${process.env.PATH}` }, windowsHide: true });
     expect(r.stdout.replace(/\r/g, '')).toBe('after: 7\n');
@@ -175,6 +183,6 @@ describe("a gate's own Postgres, inside the gate's container", () => {
   it('is one server for a gate that runs its tests in one part', () => {
     const databases = fs.readFileSync(`${LINUX}/test_databases.sh`, 'utf8');
     expect(databases).toContain('for i in $(seq 0 $((${GATE_SHARDS:-8} - 1))); do');
-    expect(ownTestDatabase(['docker run --rm --network knotty-net image'], 'sh')[1]).toContain(' -e GATE_SHARDS=1 ');
+    expect(withOwn(['docker run --rm --network knotty-net image'], 'sh')[1]).toContain(' -e GATE_SHARDS=1 ');
   });
 });

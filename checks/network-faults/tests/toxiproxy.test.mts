@@ -1,3 +1,4 @@
+import '../../../core/src/testing/use-first-owner.mts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { API_PORT, DATABASE_PORT, SCENARIOS, Toxiproxy, runArguments } from '../toxiproxy.mts';

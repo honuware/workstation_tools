@@ -160,6 +160,7 @@ describe('choosing a cloud slot (design 4.3.1)', () => {
   it("refuses the cloud slot for a co-dev item on a host without the library, at the cap, when the host is off, or when it doesn't answer and may not be started", () => {
     busy('Busy A', 'a');
     busy('Busy B', 'b');
+    addLibrary(w);
     writeItemNote(w, 'Codev', { honuware_branch: 'claude/hw/lib' });
     expect(() => dispatch('Codev')).toThrow(/f \(cloud-1\) can't: it builds on a library branch, and cloud-1's slots name none for server_components/);
     writeItemNote(w, 'Waits', {});
@@ -293,13 +294,13 @@ describe('a host with slots of two apps', () => {
     w.git(folder, 'remote', 'add', 'origin', remote);
     w.git(folder, 'push', '--quiet', 'origin', 'master');
     fs.writeFileSync(path.join(w.vault, 'Projects', 'CommunityFinder.md'), '---\nfileClass: Project\nshort_name: cf\ndescription: test\npriority: 3 Normal\nrank: 3\nstate: active\n---\n# CommunityFinder\n');
-    const template = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'vault', 'template', 'Repos', 'communityfinder.md'), 'utf8').replace(/\r\n/g, '\n');
+    const template = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'owners', 'first-owner', 'Repos', 'communityfinder.md'), 'utf8').replace(/\r\n/g, '\n');
     fs.writeFileSync(path.join(w.vault, 'Repos', 'communityfinder.md'), template.replace(/^folder: .*$/m, `folder: ${JSON.stringify(folder)}`));
   }
   const cfItem = (name: string, props: Record<string, unknown> = {}): string => writeItemNote(w, name, { repo: '[[communityfinder]]', project: '[[CommunityFinder]]', ...props });
 
   beforeEach(() => {
-    addLibrary(w);
+    addLibrary(w, ['app', 'communityfinder']);
     addCommunityFinder();
     hostProps({ slots: 'app=f, communityfinder=f, server_components=f' });
     for (const l of ['a', 'b']) busy(`Busy ${l.toUpperCase()}`, l);

@@ -38,6 +38,12 @@ function runGit(cwd: string, args: string[]): string {
   return r.stdout.trim();
 }
 
+/** The owner of a test's world: the first owner's settings, with the world's own folders. */
+export function writeOwner(state: string, folders: { work_vault: string; repos: string; worktrees: string }, more: Record<string, unknown> = {}): void {
+  const kept = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', '..', '..', 'owners', 'first-owner', 'owner.config'), 'utf8')) as Record<string, unknown>;
+  fs.writeFileSync(path.join(state, 'owner.config'), JSON.stringify({ ...kept, folders, ...more }, null, 2));
+}
+
 export const PHASE_DOC = [
   '# A plan',
   '',
@@ -71,6 +77,7 @@ export function makeWorld(options: { gates?: string } = {}): World {
   for (const d of ['Projects', 'Repos', 'Queued', 'Active', 'For you', 'Completed', 'Findings', 'media']) fs.mkdirSync(path.join(vault, d), { recursive: true });
   fs.mkdirSync(state, { recursive: true });
   fs.mkdirSync(wt, { recursive: true });
+  writeOwner(state, { work_vault: vault, repos: root, worktrees: wt });
   fs.mkdirSync(path.dirname(doc), { recursive: true });
   fs.writeFileSync(doc, PHASE_DOC);
 
@@ -134,6 +141,8 @@ export function makeWorld(options: { gates?: string } = {}): World {
   const env: Record<string, string> = {
     WORKSTATION_WORK_VAULT: vault,
     WORKSTATION_TOOLS_STATE: state,
+    // The world's own, in its state folder (writeOwner).
+    WST_OWNER_CONFIG: '',
     WORKSTATION_WORKTREE_ROOT: wt,
     WST_JUDGE: 'pass',
     WST_ITEM: '',
@@ -209,11 +218,25 @@ export function creditWorld(renewalDay = 1, options: { gates?: string } = {}): W
   return w;
 }
 
+/** How the first owner's library is taken unmerged, as its repo note says it. */
+export const CO_DEV_PROPERTIES = [
+  'library_label: honuware', 'unmerged_define: FETCHCONTENT_SOURCE_DIR_HONUWARE', 'unmerged_mount: /honuware', 'unmerged_variable: HONUWARE_SRC_DIR',
+  'pin_pattern: (GIT_TAG|_PIN)', "pin_files: '*CMakeLists.txt'", 'volume_names:', '  - honuware=honuware-linux-build', '',
+].join('\n');
+
+/** The same with the apps that build on it: what makes a repo note a library's. */
+export const libraryProperties = (usedBy: string[]): string => `library: true\nused_by:\n${usedBy.map((u) => `  - ${u}\n`).join('')}${CO_DEV_PROPERTIES}`;
+
+/** A repo note with a library's properties and no more, for a test that asks only what the library's name leads to. */
+export function writeLibraryNote(world: World, folder: string, usedBy: string[], name = 'server_components'): void {
+  fs.writeFileSync(path.join(world.vault, 'Repos', `${name}.md`), `---\nfileClass: Repo\nproject: "[[Knotty]]"\nshort_name: hw\nfolder: ${JSON.stringify(folder)}\nmain_branch: master\nslots: 3\n${libraryProperties(usedBy)}---\n# ${name}\n`);
+}
+
 /**
  * Adds server_components to the world: its own project (Honuware, short name hw, so its branches are claude/hw/...),
  * a checkout with one commit, and a bare remote it's pushed to. The repo note is app's, with its folder and names.
  */
-export function addLibrary(world: World): { folder: string; remote: string } {
+export function addLibrary(world: World, usedBy: string[] = ['app']): { folder: string; remote: string } {
   const folder = path.join(world.root, 'library');
   const remote = path.join(world.root, 'library.git');
   runGit(world.root, ['init', '--quiet', '--bare', '--initial-branch=master', remote]);
@@ -226,7 +249,8 @@ export function addLibrary(world: World): { folder: string; remote: string } {
   const note = fs.readFileSync(path.join(world.vault, 'Repos', 'app.md'), 'utf8');
   fs.writeFileSync(path.join(world.vault, 'Repos', 'server_components.md'), note
     .replace(/^folder: .*$/m, `folder: ${JSON.stringify(folder)}`).replace('short_name: ky', 'short_name: hw').replace('project: "[[Knotty]]"', 'project: "[[Honuware]]"')
-    .replace('database_prefix: stream_ky', 'database_prefix: stream_hw').replace(/^# app$/m, '# server_components'));
+    .replace('database_prefix: stream_ky', 'database_prefix: stream_hw').replace(/^# app$/m, '# server_components')
+    .replace('slots: 2\n', `slots: 2\n${libraryProperties(usedBy)}`));
   return { folder, remote };
 }
 

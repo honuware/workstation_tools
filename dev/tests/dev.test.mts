@@ -2,6 +2,7 @@
 // `wst dev` (plan 6e.4): the docker command built for each part and app; CommunityFinder's db runs
 // both steps in order; no secret appears in a printed command or in a program's output;
 // --local-honuware uses its own volume; and it refuses a slot.
+import '../../core/src/testing/use-first-owner.mts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync, execFileSync } from 'node:child_process';
@@ -250,7 +251,8 @@ test('a real container\'s output has the secret replaced by ***, and the docker 
     assert.ok(!(run.stdout + run.stderr).includes(SECRET_SCHEDULER));
   });
 
-test("a build uses at most 12 CPUs, and never more than the machine has (cloud-1 has 8; 12/23)", () => {
-  assert.deepEqual([4, 8, 12, 16, 32].map(cpusFor), [4, 8, 12, 12, 12]);
+test("a build uses at most the owner's cpus_per_build, and never more than the machine has (cloud-1 has 8; 12/23)", () => {
+  assert.deepEqual([4, 8, 12, 16, 32].map((has) => cpusFor(has)), [4, 8, 12, 12, 12]);
+  assert.deepEqual([4, 8, 32].map((has) => cpusFor(has, 6)), [4, 6, 6]);
   assert.equal(cpusFor(0), 1);
 });

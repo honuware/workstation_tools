@@ -1,6 +1,7 @@
 // node --no-warnings --experimental-strip-types --test streams/tests/keep-alive.test.mts
 // The slot server's start (12/17) and a replay (12/18) both ended with exit 0 and nothing said while they waited
 // for Mailpit: Node ends a process whose only pending wait is an unreferenced timer.
+import '../../core/src/testing/use-first-owner.mts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

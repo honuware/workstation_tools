@@ -12,7 +12,7 @@ import {
 import { parseArgs } from './kernel.ts';
 import { freshState } from './testing/fake-aws.ts';
 import type { FakeAccount, FakeState } from './testing/fake-aws.ts';
-import { makeWorld } from './testing/world.ts';
+import { makeWorld, writeLibraryNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 import { readNote, readText, setNoteProperties } from './vault.ts';
 
@@ -108,6 +108,8 @@ describe('wst cloudProvision', () => {
   });
 
   it('makes eight hosts from nothing: the role, the security group, the key, the instances, the ssh block and the notes', () => {
+    // The slots a new host gets: owner.config's cloud_repos, and the library each builds on.
+    writeLibraryNote(w, path.join(w.root, 'server_components'), ['knottyyoga']);
     const out = cloudProvision(args());
     const a = account();
     expect(a.roles).toEqual(['wst-cloud-slot']);
@@ -307,7 +309,7 @@ describe('wst cloudSetup', () => {
     const libraryRepo = path.join(w.root, 'server_components');
     w.git(w.root, 'init', '--initial-branch=master', libraryRepo);
     w.commit(libraryRepo, 'README.md', 'honuware\n', 'start');
-    fs.writeFileSync(path.join(w.vault, 'Repos', 'server_components.md'), `---\nfileClass: Repo\nproject: "[[Knotty]]"\nshort_name: hw\nfolder: ${JSON.stringify(libraryRepo)}\nmain_branch: master\nslots: 3\n---\n# server_components\n`);
+    writeLibraryNote(w, libraryRepo, ['app', 'communityfinder']);
     w.git(w.repo, 'config', 'user.name', 'Kernel Test');
     w.git(w.repo, 'config', 'user.email', 'kernel-test@example.com');
     // What setup.sh install makes there (the stand-in only logs setup.sh): clones that take pushes.
@@ -485,7 +487,7 @@ describe('wst cloudSetup', () => {
   it("says which of a slot's gates no host can run", () => {
     oneHost();
     withCommunityFinder(true);
-    const template = path.join(import.meta.dirname, '..', '..', 'vault', 'template', 'Repos', 'communityfinder.md');
+    const template = path.join(import.meta.dirname, '..', '..', 'owners', 'first-owner', 'Repos', 'communityfinder.md');
     const note = path.join(w.vault, 'Repos', 'communityfinder.md');
     const text = readText(template).replace(/\r\n/g, '\n').replace(/^folder: .*$/m, `folder: ${JSON.stringify(path.join(w.root, 'communityfinder'))}`);
     fs.writeFileSync(note, text);

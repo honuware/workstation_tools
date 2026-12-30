@@ -2,13 +2,14 @@
 // The nightly Windows run (plan 6e.2): a skipped night says so in the Night report; a failure
 // becomes a `2 High` work item with the failing test or compiler error and the commits since the
 // last green night, and a held notification for the 9 AM summary.
+import '../../core/src/testing/use-first-owner.mts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { NIGHT_REPOS, decide, failureDetails, readGateOutput, runNight } from '../windows.mts';
+import { decide, failureDetails, nightRepos, readGateOutput, runNight } from '../windows.mts';
 import { addMasterListLine, setFrontmatter, workItemText, yamlScalar } from '../work-item.mts';
 
 const MSVC_LOG = [
@@ -22,7 +23,24 @@ const MSVC_LOG = [
 ].join('\r\n');
 
 test('the night runs every repo on Windows, honuware first, each C++ gate then its UI\'s, and nothing else', () => {
-  assert.deepEqual(NIGHT_REPOS.flatMap((r) => r.gates), ['hw-win', 'ky-win', 'ky-ui-win', 'cf-win', 'cf-ui-win', 'hwui-win', 'obs-win', 'cs-win', 'tools-core-win']);
+  // What nightly\\windows.mts had written in it before the notes' own group was read (12/30).
+  assert.deepEqual(nightRepos(join(import.meta.dirname, '..', '..', 'owners', 'first-owner')), [
+    { repo: 'server_components', short: 'hw', gates: ['hw-win'] },
+    { repo: 'knottyyoga', short: 'ky', gates: ['ky-win', 'ky-ui-win'], ui: 'ui' },
+    { repo: 'communityfinder', short: 'cf', gates: ['cf-win', 'cf-ui-win'], ui: 'ui' },
+    { repo: 'honuware-web-components', short: 'hwui', gates: ['hwui-win'], ui: '.' },
+    { repo: 'creator_studio', short: 'cs', gates: ['obs-win', 'cs-win'] },
+    { repo: 'workstation_tools', short: 'tools', gates: ['tools-core-win'] },
+  ]);
+});
+
+test('a night gate no repo note has a script for stops the night, naming the gate and the folder', () => {
+  const vault = mkdtempSync(join(tmpdir(), 'wst-night-'));
+  mkdirSync(join(vault, 'Repos'));
+  writeFileSync(join(vault, 'Repos', 'shop.md'), '---\nfileClass: Repo\nshort_name: sh\n---\n#### sh-win\n\n| Group | Gates |\n| --- | --- |\n| `nightly-win` | `sh-win`, `gone-win`: every night |\n');
+  assert.throws(() => nightRepos(vault), (e: Error) => e.message.includes('gone-win') && e.message.includes(join(vault, 'Repos')));
+  writeFileSync(join(vault, 'Repos', 'shop.md'), '---\nfileClass: Repo\nshort_name: sh\n---\nNo group here.\n');
+  assert.deepEqual(nightRepos(vault), []);
 });
 
 test('a night whose master hasn\'t moved since the last run doesn\'t run, and says why', () => {
@@ -90,7 +108,7 @@ function scratch() {
   const vault = join(root, 'vault');
   mkdirSync(join(vault, 'Repos'), { recursive: true });
   mkdirSync(join(vault, 'Templates'), { recursive: true });
-  writeFileSync(join(vault, 'Repos', 'knottyyoga.md'), `---\nfileClass: Repo\nproject: "[[Knotty Yoga]]"\nshort_name: ky\nfolder: ${repo}\nmain_branch: master\n---\n`);
+  writeFileSync(join(vault, 'Repos', 'knottyyoga.md'), `---\nfileClass: Repo\nproject: "[[Knotty Yoga]]"\nshort_name: ky\nfolder: ${repo}\nmain_branch: master\nui_folder: ui\n---\n#### ky-win\n\n#### ky-ui-win\n\n| \`nightly-win\` | \`ky-win\`, \`ky-ui-win\`: every night |\n`);
   writeFileSync(join(vault, 'Templates', 'Work item.md'), '---\nfileClass: Work item\nproject:\nrepo:\npriority: 3 Normal\nstatus: queued\nqueued:\n---\n# {{title}}\n\n**Plan:** [[...]]\n\n**Touches:** repos: · hot files: · migration: · depends on:\n\n## What I did and why\n');
   writeFileSync(join(vault, 'Work items.md'), '# Work items\n\n## Knotty Yoga\n');
   const log = join(root, 'ky-win.log');

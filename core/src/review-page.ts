@@ -10,11 +10,11 @@ import { noticedBullets } from './filed.ts';
 import { revParse } from './git.ts';
 import { getRepo, itemSlug, prop } from './items.ts';
 import type { Item } from './items.ts';
+import { needLibraryOf } from './libraries.ts';
 import { workVault } from './paths.ts';
 import { openFindings } from './tick.ts';
 import { asBool, fileWorkItemLine, getSection, linkTarget } from './vault.ts';
 
-const LIBRARY = 'server_components';
 const digest = (text: string): string => createHash('sha256').update(text).digest('hex');
 
 /** An item's name in the site's addresses: readable, and never the same for two items. */
@@ -25,7 +25,7 @@ export function commitOf(item: Item): string {
   const tip = prop(item, 'branch') ? revParse(getRepo(linkTarget(item.props.repo)).folder, `refs/heads/${prop(item, 'branch')}`) : '';
   const half = prop(item, 'honuware_branch');
   if (!tip || !half) return tip;
-  const other = revParse(getRepo(LIBRARY).folder, `refs/heads/${half}`);
+  const other = revParse(needLibraryOf(linkTarget(item.props.repo)).folder, `refs/heads/${half}`);
   return other ? `${tip}+${other}` : tip;
 }
 

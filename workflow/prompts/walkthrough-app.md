@@ -5,7 +5,7 @@ Mason reviews this phase from what you make here (plan D3): the recording, a scr
 ## Steps
 
 1. **Not from 11:45 PM to midnight:** the kit refuses to start then. In those 15 minutes only, end the session with `wst escalateToHuman --retry-after 00:01 --reason "too close to midnight"`.
-2. **Build the app** from what's in `{folder}` now: `node --no-warnings --experimental-strip-types {tools}\streams\slot-app.mts build {folder}` (in the build queue, into the slot's own build volume).
+2. **Build the app** from what's in `{folder}` now: `{build_app}` (in the build queue, into the slot's own build volume).
 3. **Write the walkthrough script** at `{vault}\media\{item}\walkthrough.mjs`, with the app kit (`{tools}\packet\app-kit.mjs`; its header shows the shape, and the plan's W19 lists what the app can be told to do). It is a literal transcription of the walkthrough in `{doc}`, phase **{phase}**. If that phase has none (or `{doc}` is `none`), write one first, in the phase before its **Done when**: Parts, numbered steps with the exact words on each button, and an Expect for every result a person would look for. It covers every page and dialog this item added or changed, and what happens when something goes wrong that the demo can show.
    - one script line per written click, field, choice and wait, each with a comment quoting its doc step;
    - `walk.part` for each Part, `walk.step` for each step, `walk.expect` for **every** Expect, word for word, and `walk.shot` at each step worth seeing;

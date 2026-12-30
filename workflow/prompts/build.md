@@ -4,7 +4,7 @@ Build the phase **{phase}** of the plan `{doc}`, in `{repo}`, on `{branch}`, sta
 
 ## Steps
 
-1. **Put the item in its slot.** In `{folder}` (the kernel may have just made it: if its UI has a `package-lock.json` and no `node_modules`, run `npm ci --no-audit --no-fund` there after step 1.2):
+1. **Put the item in its slot.** In `{folder}` (the kernel may have just made it: if its UI has a `package-lock.json` and no `node_modules`, run `{setup}` there after step 1.2):
    1. `git status --porcelain --untracked-files=no` must print nothing. If it prints anything, don't touch it: `wst escalateToHuman --reason "slot {slot}'s worktree has uncommitted changes"`.
    2. If `{branch}` exists (`git rev-parse --verify --quiet refs/heads/{branch}`), `git checkout {branch}`. Otherwise `git checkout -b {branch} {base_commit}`.
    3. Only when the item's `depends_on` names an item in `server_components`. If `{honuware_branch}` is set, it isn't merged yet: its code is in `{honuware_folder}`, and your gates, servers and replays build with it. Read it there, change nothing in it (if it needs a change, say so in `## Hand-over`), and leave the pin alone: the merge moves it. Otherwise it has merged: move this app's pin to it, as a commit of its own. `GIT_TAG` in the server's top-level `CMakeLists.txt` becomes that item's `pushed_commit` (in its note, under `Completed\`).

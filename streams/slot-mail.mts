@@ -26,6 +26,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { HeavyJobs } from '../dev/apps.mts';
 import { runToTheEnd } from './keep-alive.mts';
+import { testDatabase } from '../core/src/owner.ts';
 
 export const MAILPIT_IMAGE = 'axllent/mailpit:v1.34.1';
 // This machine's slots and merge slot come first (a to e for knottyyoga); the cloud slots' follow (f to m, in
@@ -50,14 +51,14 @@ export function containerName(slot: string): string {
 }
 
 /** The Docker network the slot's server container is on (6e.3): Mailpit joins it, so the server reaches it as `mailpit-<slot>:1025`. */
-export const MAIL_NETWORK = 'knotty-net';
+export const mailNetwork = (): string => testDatabase().network;
 export const MAIL_CONTAINER_SMTP = 1025;
 
 /** docker's arguments to start a slot's Mailpit: ports on 127.0.0.1 only, any login accepted, TLS from the first byte; no volume, so its mail goes with it. */
 export function runArguments(slot: string): string[] {
   const { smtp, web } = mailPorts(slot);
   return [
-    'run', '-d', '--name', containerName(slot), '--network', MAIL_NETWORK,
+    'run', '-d', '--name', containerName(slot), '--network', mailNetwork(),
     '-p', `${MAIL_HOST}:${smtp}:1025`, '-p', `${MAIL_HOST}:${web}:8025`,
     '-e', 'MP_SMTP_AUTH_ACCEPT_ANY=1', '-e', 'MP_SMTP_REQUIRE_TLS=1',
     '-e', `MP_SMTP_TLS_CERT=sans:${containerName(slot)}`, '-e', `MP_SMTP_TLS_KEY=sans:${containerName(slot)}`, '-e', 'MP_MAX_MESSAGES=500',
@@ -77,7 +78,7 @@ export function mailSecrets(slot: string): Record<string, string> {
   };
 }
 
-/** The same, for a server running in a container on MAIL_NETWORK (6e.3): Mailpit by its container name and its own port. */
+/** The same, for a server running in a container on that network (6e.3): Mailpit by its container name and its own port. */
 export function containerMailSecrets(slot: string): Record<string, string> {
   return { ...mailSecrets(slot), mail_server_name: containerName(slot), mail_server_port: String(MAIL_CONTAINER_SMTP) };
 }

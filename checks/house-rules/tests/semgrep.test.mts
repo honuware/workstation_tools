@@ -2,6 +2,7 @@
 // means the next line must produce that finding; any finding without a marker is a hit on the right
 // form and fails the test. Skipped, with a message, when Docker is not running.
 
+import '../../../core/src/testing/use-first-owner.mts';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';

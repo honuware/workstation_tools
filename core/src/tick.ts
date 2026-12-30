@@ -21,9 +21,11 @@ import { comparisonFor, FINISHED, getItem, getProject, getRepo, list, listItems,
 import type { Item } from './items.ts';
 import { appendJsonl, newRunFolder, parseArgs, Refusal, releaseSlot, writeItem } from './kernel.ts';
 import type { Args } from './kernel.ts';
+import { libraryOf } from './libraries.ts';
 import { leadOf, lineOrder, settleBatches } from './merge-batch.ts';
 import { deliver, isQuiet, queueNotice } from './notify.ts';
 import type { Notice } from './notify.ts';
+import { ownerFile } from './owner.ts';
 import { displayTime, DRY_RUN_MARK, localDate, localStamp, now, runsDir, stateDir, toolsDir, workflowDir, workVault } from './paths.ts';
 import { repoNoteProblems } from './reponotes.ts';
 import { reviewSite, reviewSiteIsSet } from './review-site.ts';
@@ -38,7 +40,7 @@ import { fileIssues } from './filed.ts';
 import { carryStrayBranches } from './carry.ts';
 import { coveredByRule, forgetSiteSignOffs, signOffByRule, straightToMerge } from './signoff.ts';
 import { replayingIn } from './replays.ts';
-import { cantUseSlotSoon, clearPutBack, CO_DEV_REPO, dispatchAgent, machineStatus, mergeSlot, sessionEnded, couldUseSlot, freeSlotsFor, hotClaims, listTasksJson, waitsForMerge, waitsToBeBuiltOn } from './state.ts';
+import { cantUseSlotSoon, clearPutBack, dispatchAgent, machineStatus, mergeSlot, sessionEnded, couldUseSlot, freeSlotsFor, hotClaims, listTasksJson, waitsForMerge, waitsToBeBuiltOn } from './state.ts';
 import { createTask } from './tasks.ts';
 import { asBool, asList, asString, getSection, linkTarget, ownerAlive, readNote, readText, selfStarted, withLock, writeText } from './vault.ts';
 
@@ -175,7 +177,7 @@ const localDay = (s: string): Date => new Date(/^\d{4}-\d{2}-\d{2}$/.test(s) ? `
  * come together, with the app half's recording (12/16: VAMP 2's library came alone, and looked like no work at all).
  * An app item with two or more library halves still to merge can't be built until all but one have: it isn't waited
  * for, or he'd never see the halves and it would never start (12/22: five security fixes and one app item). Nor is one
- * that builds on a library's merged version alone, any but CO_DEV_REPO's (12/23: Video W2, in the UI library), or one
+ * that builds on a library's merged version alone, one that can't be taken unmerged (12/23: Video W2, in the UI library), or one
  * made from a finding that isn't built yet (`waitsForMerge`): each would wait for the other for good.
  */
 export function waitsForItsApp(item: Item, all?: Item[]): boolean {
@@ -185,7 +187,7 @@ export function waitsForItsApp(item: Item, all?: Item[]): boolean {
   const users = items.filter((i) => !FINISHED.has(prop(i, 'status')) && linkTarget(i.props.repo) !== linkTarget(item.props.repo) && list(i, 'depends_on').map(linkTarget).includes(item.name) && !waitsForMerge(i, item));
   const unmergedHalves = (i: Item): number => list(i, 'depends_on').map(linkTarget)
     .filter((d) => items.some((x) => x.name === d && !FINISHED.has(prop(x, 'status')) && linkTarget(x.props.repo) === linkTarget(item.props.repo))).length;
-  const canStart = (i: Item): boolean => linkTarget(item.props.repo) === CO_DEV_REPO && unmergedHalves(i) < 2;
+  const canStart = (i: Item): boolean => linkTarget(item.props.repo) === libraryOf(linkTarget(i.props.repo))?.name && unmergedHalves(i) < 2;
   return users.some((i) => prop(i, 'branch') || canStart(i)) && !users.some((i) => prop(i, 'status') === 'for-you');
 }
 
@@ -944,6 +946,7 @@ export function dryRunWorld(run: string): Record<string, string> {
   fs.writeFileSync(path.join(vault, DRY_RUN_MARK), 'A copy of the work vault for wst tick --dry-run.\n');
   const state = path.join(run, 'state-copy');
   fs.mkdirSync(state, { recursive: true });
+  fs.copyFileSync(ownerFile(), path.join(state, 'owner.config'));
   return { WORKSTATION_WORK_VAULT: vault, WORKSTATION_TOOLS_STATE: state };
 }
 

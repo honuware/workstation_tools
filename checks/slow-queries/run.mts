@@ -15,10 +15,12 @@ import { seedWorld, makeWorkshop } from '../shared/world.mts';
 import { hasTag, loadRoutes } from '../api-fuzzer/routes.mts';
 import { describeStatements, parseStatements, READ_STATEMENTS, slowerThanLast } from './statements.mts';
 import type { Statement } from './statements.mts';
+import { requirePack } from '../../core/src/packs.ts';
 
 const CONTAINER = 'pgstat-b';
 const SERVER = 'night-server-b';
 const TARGET = { host: CONTAINER, port: '5432', network: 'knotty-net' };
+requirePack('studio-checks', 'checks\\slow-queries');
 const args = process.argv.slice(2);
 const slot = nightSlot(readSlot(option(args, 'slot')), 'slow-queries');
 const rounds = Number(option(args, 'rounds', '5'));

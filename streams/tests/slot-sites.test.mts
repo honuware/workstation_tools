@@ -1,6 +1,7 @@
 // node --no-warnings --experimental-strip-types --test streams/tests/slot-sites.test.mts
 // A slot with several sites (multi-tenant plan, Phase 9): `database <slot> --sites=platform,acme,birch`, what every
 // program then gets, and that a slot without sites runs exactly what it ran before.
+import '../../core/src/testing/use-first-owner.mts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

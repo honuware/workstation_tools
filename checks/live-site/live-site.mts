@@ -20,6 +20,8 @@
 // signing in, or any /api/ address of its own. (The pages' own scripts call /api/ GETs, like site_info,
 // while they load: that is the page loading. The guard in plan 7.4 has to allow those, or the pages
 // can't be looked at in a browser.) Playwright comes from knottyyoga's ui, as the walkthrough kit's does.
+import { reposFolder } from '../../core/src/owner.ts';
+import { requirePack } from '../../core/src/packs.ts';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:tls';
 import { dirname, join } from 'node:path';
@@ -39,7 +41,8 @@ export interface LiveSiteConfig {
 }
 
 export const DEFAULT_CONFIG = join(dirname(fileURLToPath(import.meta.url)), 'config.json');
-export const DEFAULT_UI = 'C:/Users/mason/source/repos/knottyyoga/ui';
+/** The site whose packages this borrows: Playwright, and the pages' own look. */
+export const productUi = (): string => join(reposFolder(), 'knottyyoga', 'ui').replace(/\\/g, '/');
 
 export function readConfig(file: string = DEFAULT_CONFIG): LiveSiteConfig {
   const c = JSON.parse(readFileSync(file, 'utf8'));
@@ -244,11 +247,12 @@ export async function runLiveSite(config: LiveSiteConfig, options: { chromium: a
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  requirePack('studio-checks', 'checks\\live-site');
   const arg = (name: string) => { const i = process.argv.indexOf(name); return i >= 0 ? process.argv[i + 1] : undefined; };
   try {
     const config = readConfig(arg('--config'));
     if (arg('--origin')) config.origin = arg('--origin')!.replace(/\/+$/, '');
-    const playwright = arg('--playwright') ?? pathToFileURL(join(DEFAULT_UI, 'node_modules', 'playwright', 'index.mjs')).href;
+    const playwright = arg('--playwright') ?? pathToFileURL(join(productUi(), 'node_modules', 'playwright', 'index.mjs')).href;
     const { chromium } = await import(playwright);
     const result = await runLiveSite(config, { chromium });
     if (arg('--json')) writeFileSync(arg('--json')!, JSON.stringify(result, null, 2));

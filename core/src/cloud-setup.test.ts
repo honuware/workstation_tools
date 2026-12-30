@@ -9,7 +9,6 @@ import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { APPS, programs } from '../../dev/apps.mts';
 import { layoutlensExecutable } from '../../packet/checks/layoutlens.mts';
-import { DEFAULT_VOLUMES } from './gatedefs.ts';
 
 const SETUP = path.join(import.meta.dirname, '..', '..', 'cloud', 'setup.sh');
 const onLinux = process.platform === 'linux';
@@ -265,7 +264,7 @@ describe.skipIf(!onLinux)('setup.sh warm', () => {
     const [build, ...more] = warmUps(r.calls);
     expect(more).toEqual([]);
     const [tests, ...rest] = programs(app);
-    expect(build).toMatch(new RegExp(`^docker run --rm --name wst-warm-f --network knotty-net -v ${clone}/server:/src -v honuware-conan2:/root/\\.conan2 -v ${DEFAULT_VOLUMES[`${app.name}-pinned`]}-f:/build -v wst-ccache:/ccache `
+    expect(build).toMatch(new RegExp(`^docker run --rm --name wst-warm-f --network knotty-net -v ${clone}/server:/src -v honuware-conan2:/root/\\.conan2 -v ${app.name}-linux-build-pinned-f:/build -v wst-ccache:/ccache `
       + `-v ${box.home}/workstation_tools/queue/linux:/tools:ro -e HONUWARE_DB_SSLMODE=disable -e GATE_BUILD_FUNCTION=${app.buildFunction} -e GATE_TESTS=${tests} -e GATE_PROGRAMS=${rest.join(' ')} `
       + `-w /src ${app.image} bash /tools/app_gate\\.sh --gtest_filter=\\w+\\.\\*$`));
     if (short === 'cf') expect(r.calls.filter((c) => /knottyyoga/.test(c))).toEqual([]);

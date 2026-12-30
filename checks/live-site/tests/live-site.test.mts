@@ -2,6 +2,7 @@
 // The live-site check (plan 6d.3): the guard, the sitemap, the certificate's days, the Night report line,
 // and the whole script against a local server (Playwright from knottyyoga's ui; skipped without it).
 // Nothing here touches the real site.
+import '../../../core/src/testing/use-first-owner.mts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
@@ -9,7 +10,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  DEFAULT_CONFIG, DEFAULT_UI, certificateProblem, daysUntil, isBrowserRequestAllowed, isExpectedResponse, isOwnRequestAllowed, readConfig, runLiveSite, summarize, validateSitemap,
+  DEFAULT_CONFIG, productUi, certificateProblem, daysUntil, isBrowserRequestAllowed, isExpectedResponse, isOwnRequestAllowed, readConfig, runLiveSite, summarize, validateSitemap,
 } from '../live-site.mts';
 import type { LiveSiteConfig } from '../live-site.mts';
 import { listenLocal } from '../../shared/listen.mts';
@@ -104,7 +105,7 @@ test('the one line is the Night report\'s result: passed with the numbers, or fa
   assert.match(summarize(c, { ...base, robots: { status: 404 } }).line, /robots\.txt answered 404/);
 });
 
-const playwrightFile = join(process.env.WALK_UI ?? DEFAULT_UI, 'node_modules', 'playwright', 'index.mjs');
+const playwrightFile = join(process.env.WALK_UI ?? productUi(), 'node_modules', 'playwright', 'index.mjs');
 
 test('against a local site: pages up, a console error found, a down page found, a POST never leaves, only GETs reach the server', { skip: !existsSync(playwrightFile) && `no Playwright at ${playwrightFile}`, timeout: 120000 }, async () => {
   const { chromium } = await import(pathToFileURL(playwrightFile).href);

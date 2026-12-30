@@ -25,10 +25,11 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DB_HOST, DB_PORT, NETWORK, appByRepo, buildCpus, schedulerContainer, serverContainer, toolsMount, workerContainer } from '../dev/apps.mts';
+import { testDatabase } from '../core/src/owner.ts';
+import { requirePack } from '../core/src/packs.ts';
+import { appByRepo, buildCpus, HONUWARE, schedulerContainer, serverContainer, sharedDatabase, toolsMount, workerContainer } from '../dev/apps.mts';
 import type { App, HeavyJobs } from '../dev/apps.mts';
 import { buildCommand, formatCommand, programRun } from '../dev/docker.mts';
-import type { Database } from '../dev/docker.mts';
 import { enterQueue } from '../dev/queue.mts';
 import { runToTheEnd } from './keep-alive.mts';
 import { containerMailSecrets, readStreamFile, startMailpit, stopMailpit } from './slot-mail.mts';
@@ -40,7 +41,6 @@ import type { Site } from './slot-sites.mts';
 
 export { assertStreamDatabase };
 
-export const POSTGRES_CONTAINER = 'knotty-postgres-docker';
 /** Seeding needs these; scratch values, never real ones (a walkthrough's mail goes to Mailpit). */
 export const SCRATCH_ENV = { HONUWARE_MAIL_APP_PASSWORD: 'scratch-not-a-real-password', SCHEDULER_SERVICE_ACCOUNT_PASSWORD: 'scratch-only' };
 /** Settings a caller may hand on to the slot's programs from its own environment (a night check's test clock, 6b.2). */
@@ -90,8 +90,8 @@ export function readSlotWithOneSite(folder: string): Slot {
   const key = `${app.volumeKey ?? app.name}-${stream.honuwareCoDev ? 'codev' : 'pinned'}`;
   const volume = stream.linuxVolumes?.[key];
   if (!volume) throw new Error(`${folder}: stream.json has no linuxVolumes.${key}.`);
-  const honuware = stream.honuwareCoDev ? stream.repos?.server_components : undefined;
-  if (stream.honuwareCoDev && !honuware) throw new Error(`${folder}: stream.json says co-dev, and has no repos.server_components.`);
+  const honuware = stream.honuwareCoDev ? stream.repos?.[HONUWARE.repo] : undefined;
+  if (stream.honuwareCoDev && !honuware) throw new Error(`${folder}: stream.json says co-dev, and has no repos.${HONUWARE.repo}.`);
   const priority = [1, 2, 3, 4, 5].includes(stream.priority ?? 0) ? stream.priority! : 3;
   return { priority, honuware, folder, slot: stream.slot, repo: app.name, app, short: app.short, port: stream.server.port, database: stream.server.database, volume, env: stream.env ?? {},
     uiPort: stream.ui?.port || stream.server.port, heavyJobs: stream.heavyJobs, sites: [] };
@@ -100,8 +100,6 @@ export function readSlotWithOneSite(folder: string): Slot {
 export function slotName(slot: Slot): string {
   return `${slot.short}-${slot.slot}`;
 }
-
-const DATABASE: Database = { host: DB_HOST, port: DB_PORT, network: NETWORK };
 
 /** The environment every program of the slot gets: stream.json's env, its database, its sites, and what the caller passes through. */
 export function slotEnvironment(slot: Slot, from: NodeJS.ProcessEnv = process.env): Record<string, string> {
@@ -115,7 +113,7 @@ export function slotEnvironment(slot: Slot, from: NodeJS.ProcessEnv = process.en
 /** Runs SQL as the administrator (`postgres`, to make and drop databases), or in one of the slot's own. */
 export function psqlArguments(sql: string, database?: string): string[] {
   if (database !== undefined) assertStreamDatabase(database);
-  return ['exec', POSTGRES_CONTAINER, 'psql', '-U', 'docker', '-d', database ?? 'postgres', '-v', 'ON_ERROR_STOP=1', '-c', sql];
+  return ['exec', testDatabase().container, 'psql', '-U', 'docker', '-d', database ?? 'postgres', '-v', 'ON_ERROR_STOP=1', '-c', sql];
 }
 
 /** The same, answering one bare value a line. */
@@ -131,8 +129,8 @@ export function databaseCommands(slot: Slot, from: NodeJS.ProcessEnv = process.e
   assertStreamDatabase(slot.database);
   leftovers.forEach(assertStreamDatabase);
   const env = { ...slotEnvironment(slot, from), ...SCRATCH_ENV };
-  const helper = (args: string[], database: string) => programRun({ app: slot.app, volume: slot.volume, name: `wst-helper-${slotName(slot)}`, database: DATABASE, program: slot.app.testHelper, args, plain: { ...env, HONUWARE_DB_NAME: database } });
-  const databaseHelper = (args: string[]) => programRun({ app: slot.app, volume: slot.volume, name: `wst-db-${slotName(slot)}`, database: DATABASE, program: slot.app.databaseHelper, args, plain: env });
+  const helper = (args: string[], database: string) => programRun({ app: slot.app, volume: slot.volume, name: `wst-helper-${slotName(slot)}`, database: sharedDatabase(), program: slot.app.testHelper, args, plain: { ...env, HONUWARE_DB_NAME: database } });
+  const databaseHelper = (args: string[]) => programRun({ app: slot.app, volume: slot.volume, name: `wst-db-${slotName(slot)}`, database: sharedDatabase(), program: slot.app.databaseHelper, args, plain: env });
   // The test helper refuses an empty value; Mailpit takes any login, so an empty one is left as it is.
   const settings = (values: Record<string, string>, database: string) => Object.entries(values).filter(([, value]) => value !== '').map(([key, value]) =>
     helper(['--command=set_secret', `--key=${key}`, `--value=${value}`], database));
@@ -172,7 +170,7 @@ export function siteUrl(slot: Slot, key: string): string {
 
 export function serverArguments(slot: Slot, from: NodeJS.ProcessEnv = process.env): string[] {
   return programRun({
-    app: slot.app, volume: slot.volume, name: serverContainer(slotName(slot)), database: DATABASE, program: slot.app.server,
+    app: slot.app, volume: slot.volume, name: serverContainer(slotName(slot)), database: sharedDatabase(), program: slot.app.server,
     detached: true, memory: '2g', publish: `127.0.0.1:${slot.port}:${slot.port}`,
     plain: { ...slotEnvironment(slot, from), PORT: String(slot.port), HONUWARE_BIND_ADDRESS: '0.0.0.0' },
   });
@@ -181,7 +179,7 @@ export function serverArguments(slot: Slot, from: NodeJS.ProcessEnv = process.en
 /** The scheduler signs in to the server through /api/login: by its container name, on the network. */
 export function schedulerArguments(slot: Slot, from: NodeJS.ProcessEnv = process.env): string[] {
   return programRun({
-    app: slot.app, volume: slot.volume, name: schedulerContainer(slotName(slot)), database: DATABASE, program: slot.app.scheduler,
+    app: slot.app, volume: slot.volume, name: schedulerContainer(slotName(slot)), database: sharedDatabase(), program: slot.app.scheduler,
     detached: true, memory: '1g', args: [`--server_url=http://${serverContainer(slotName(slot))}:${slot.port}`],
     plain: { ...slotEnvironment(slot, from), SCHEDULER_SERVICE_ACCOUNT_PASSWORD: SCRATCH_ENV.SCHEDULER_SERVICE_ACCOUNT_PASSWORD },
   });
@@ -203,7 +201,7 @@ export function helperArguments(slot: Slot, args: string[], from: NodeJS.Process
   }
   const plain = slotEnvironment(slot, from);
   if (keys.length) plain.HONUWARE_DB_NAME = siteDatabase(slot.database, keys[0]);
-  return programRun({ app: slot.app, volume: slot.volume, name: `wst-helper-${slotName(slot)}`, database: DATABASE, program: slot.app.testHelper, args: args.filter((a) => !a.startsWith('--site=')), plain });
+  return programRun({ app: slot.app, volume: slot.volume, name: `wst-helper-${slotName(slot)}`, database: sharedDatabase(), program: slot.app.testHelper, args: args.filter((a) => !a.startsWith('--site=')), plain });
 }
 
 /** The app's site worker, when this checkout has the program. */
@@ -230,7 +228,7 @@ export function workerCommands(slot: Slot, from: NodeJS.ProcessEnv = process.env
   return [
     psqlArguments(ownDatabasesSql(slot.database), controlDatabase(slot.database)),
     programRun({
-      app: slot.app, volume: slot.volume, name: workerContainer(slotName(slot)), database: DATABASE, program, detached: true, memory: '1g',
+      app: slot.app, volume: slot.volume, name: workerContainer(slotName(slot)), database: sharedDatabase(), program, detached: true, memory: '1g',
       plain: {
         ...plain, ...SCRATCH_ENV, HONUWARE_AWS_STAND_IN: '1', HONUWARE_AWS_STAND_IN_FILE: '/tmp/aws-stand-in.json',
         // It won't start without these two; the made-up AWS takes any.
@@ -408,6 +406,7 @@ export function slotFor(command: string, folder: string, args: string[]): Slot {
 export async function main(argv: string[]): Promise<number> {
   const [command, folder, ...rest] = argv;
   if (!command || !folder) { console.error('Usage: slot-server.mts database|start|scheduler|worker|stop|logs <slot folder>, database <slot folder> --sites=<site>,<site>, or helper <slot folder> [--site=<site>] --command=<name> <args...>'); return 2; }
+  requirePack('honuware', 'streams\\slot-server.mts');
   const slot = slotFor(command, folder, rest);
   if (command === 'database') { await buildPrograms(slot); makeDatabase(slot); }
   else if (command === 'start') await startServer(slot);

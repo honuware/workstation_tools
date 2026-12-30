@@ -12,6 +12,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { listItems, listRepos, prop, SLOT_LETTERS } from './items.ts';
+import { coDevLibraries } from './libraries.ts';
+import { loadOwner } from './owner.ts';
 import { now, stateDir, toolsDir, workVault, worktreeRoot } from './paths.ts';
 import { asBool, asList, asNumber, asString, linkTarget, readNote, readText, setProperties, sleep, writeText } from './vault.ts';
 
@@ -183,16 +185,13 @@ const parentOf = (p: string): string => {
   return at > 0 ? t.slice(0, at) : t;
 };
 
-/** The libraries every host keeps a clone of besides its slots (cloud.ts, cloudSetup): `<root>/repos/<name>`. */
-export const LIBRARY_REPOS = ['server_components'];
-
 /**
  * The folder pairs, longest local folder first: both vaults' folder, the state, the worktrees, workstation_tools,
- * and each library's checkout here (its repo note's folder) with its clone there.
+ * and the checkout here (its repo note's folder) of each library apps build on, with its clone there (cloudSetup).
  */
 export function pathPairs(host: Host): PathPair[] {
   const r = trimEnd(host.root.replace(/\\/g, '/'));
-  const libraries = listRepos().filter((x) => LIBRARY_REPOS.includes(x.name) && x.folder).map((x) => ({ local: x.folder, remote: `${r}/repos/${x.name}` }));
+  const libraries = coDevLibraries().filter((x) => x.folder).map((x) => ({ local: x.folder, remote: `${r}/repos/${x.name}` }));
   return [
     { local: parentOf(workVault()), remote: `${r}/Obsidian` },
     { local: stateDir(), remote: `${r}/wst-state` },
@@ -268,9 +267,11 @@ function pathEnd(text: string, from: number, quote: string): number {
   }
 }
 
+/** The hash of the owner.config a host was last sent. A machine that's set up again starts without it (cloud.ts setUpMachine). */
+export const ownerSentFile = (host: string): string => path.join(stateDir(), 'hosts', `${host}-owner.sha`);
+
 /** Every path in the four folders inside `text`, mapped one way: forwarded output, argv, hook input, commands. */
-export function mapText(host: Host, text: string, direction: 'toRemote' | 'toLocal'): string {
-  const pairs = pathPairs(host);
+export function mapText(host: Host, text: string, direction: 'toRemote' | 'toLocal', pairs = pathPairs(host)): string {
   const finders = pairs.map((pair) => ({ pair, re: direction === 'toRemote' ? folderPattern(pair.local, pair.windows) : folderPattern(pair.remote, false) }));
   let out = '';
   let at = 0;
@@ -298,16 +299,17 @@ export function mapText(host: Host, text: string, direction: 'toRemote' | 'toLoc
 }
 
 /** Every string in a JSON value mapped (the hook input on stdin: its `cwd`, `tool_input.command`, file paths). */
-export function mapJson(host: Host, value: unknown, direction: 'toRemote' | 'toLocal'): unknown {
-  if (typeof value === 'string') return mapText(host, value, direction);
-  if (Array.isArray(value)) return value.map((v) => mapJson(host, v, direction));
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, mapJson(host, v, direction)]));
+export function mapJson(host: Host, value: unknown, direction: 'toRemote' | 'toLocal', pairs = pathPairs(host)): unknown {
+  if (typeof value === 'string') return mapText(host, value, direction, pairs);
+  if (Array.isArray(value)) return value.map((v) => mapJson(host, v, direction, pairs));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, mapJson(host, v, direction, pairs)]));
   return value;
 }
 
 /** A prompt's values (Workflow.md § Placeholders) as the host sees them. */
 export function mapValues(host: Host, values: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(Object.entries(values).map(([k, v]) => [k, mapText(host, v, 'toRemote')]));
+  const pairs = pathPairs(host);
+  return Object.fromEntries(Object.entries(values).map(([k, v]) => [k, mapText(host, v, 'toRemote', pairs)]));
 }
 
 const PROMPT_FOLDERS = ['templates\\', 'prompts\\', 'settings\\', 'media\\', 'checks\\', 'packet\\', 'streams\\'];
@@ -334,19 +336,17 @@ export function programFor(variable: string, fallback: string): { program: strin
   return { program: fallback, prefix: [] };
 }
 
-/** Where the AWS Session Manager plugin's installer puts it (`aws ssm start-session`, the ssh ProxyCommand, needs it). */
-export const SESSION_MANAGER_PLUGIN = 'C:\\Program Files\\Amazon\\SessionManagerPlugin\\bin';
-
 /**
  * The environment for an ssh, aws or git-over-ssh child: on Windows, the Session Manager plugin's folder first on
- * its PATH when the folder is there and the PATH lacks it. A process started before Mason installed the plugin
+ * its PATH (owner.config's `machine.aws_session_plugin`; ssh's ProxyCommand needs it) when the folder is there and the
+ * PATH lacks it. A process started before Mason installed the plugin
  * (the tick's, the runner's) has the PATH of then, and without the plugin ssh's ProxyCommand fails with
  * "SessionManagerPlugin is not found" and ssh exits 255, which looks like a lost host. Elsewhere it's the same env.
  */
 export function withSessionManagerPlugin(env: NodeJS.ProcessEnv = process.env, o: { platform?: string; folder?: string; exists?: (folder: string) => boolean } = {}): NodeJS.ProcessEnv {
   // WST_SESSION_MANAGER_PLUGIN: another folder, for the tests.
-  const folder = o.folder ?? (process.env.WST_SESSION_MANAGER_PLUGIN || SESSION_MANAGER_PLUGIN);
-  if ((o.platform ?? process.platform) !== 'win32' || !(o.exists ?? fs.existsSync)(folder)) return env;
+  const folder = o.folder ?? (process.env.WST_SESSION_MANAGER_PLUGIN || loadOwner().machine.aws_session_plugin);
+  if (!folder || (o.platform ?? process.platform) !== 'win32' || !(o.exists ?? fs.existsSync)(folder)) return env;
   const key = Object.keys(env).find((k) => k.toLowerCase() === 'path') ?? 'Path';
   const current = String(env[key] ?? '');
   const norm = (p: string): string => p.trim().replace(/[\\/]+$/, '').replace(/\//g, '\\').toLowerCase();

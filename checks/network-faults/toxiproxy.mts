@@ -2,6 +2,7 @@
 // Postgres, so a check can make the database slow, drop it, or cut it mid-request, then look at
 // what the data says. Image: ghcr.io/shopify/toxiproxy (pinned below). The API is HTTP on 8474.
 import { execFileSync } from 'node:child_process';
+import { testDatabase } from '../../core/src/owner.ts';
 
 export const TOXIPROXY_IMAGE = 'ghcr.io/shopify/toxiproxy:2.12.0';
 export const CONTAINER = 'toxiproxy-b';
@@ -9,10 +10,9 @@ export const API_PORT = 8574; // slot b: 8474 + 100
 export const DATABASE_PORT = 25532; // the port the server connects to, standing in for Postgres' 5432
 export const SQUARE_PORT = 25543;
 
-export const NETWORK = 'knotty-net';
-/** On the studio's Docker network, so the slot's server reaches the proxy by its container name; only the API is published, on 127.0.0.1. */
+/** On the test database's Docker network, so the slot's server reaches the proxy by its container name; only the API is published, on 127.0.0.1. */
 export function runArguments(): string[] {
-  return ['run', '-d', '--name', CONTAINER, '--network', NETWORK, '-p', `127.0.0.1:${API_PORT}:8474`, TOXIPROXY_IMAGE];
+  return ['run', '-d', '--name', CONTAINER, '--network', testDatabase().network, '-p', `127.0.0.1:${API_PORT}:8474`, TOXIPROXY_IMAGE];
 }
 
 export type ToxicType = 'latency' | 'timeout' | 'reset_peer' | 'slow_close' | 'bandwidth' | 'limit_data';

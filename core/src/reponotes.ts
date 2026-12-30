@@ -7,6 +7,7 @@ import { loadGates } from './gatedefs.ts';
 import { git } from './git.ts';
 import { listRepos, slotPlace } from './items.ts';
 import type { Repo } from './items.ts';
+import { coDevLibraries } from './libraries.ts';
 import { workVault } from './paths.ts';
 import { asList, asString, readNote } from './vault.ts';
 
@@ -22,6 +23,30 @@ function extras(repo: Repo, vault: string): NoteExtras {
   return { remote: asString(note.props.remote), database: asString(note.props.database), volumes: asList(note.props.linux_volumes), text: note.text };
 }
 
+/** The properties an unmerged library is taken by: all of them, or none (libraries.ts). */
+const UNMERGED = ['library_label', 'unmerged_define', 'unmerged_mount', 'unmerged_variable', 'pin_pattern', 'pin_files'];
+
+/** What's wrong with a note's library and volume properties. */
+function libraryProblems(r: Repo, repos: Repo[], vault: string): string[] {
+  const { props } = readNote(path.join(vault, 'Repos', `${r.name}.md`));
+  const problems: string[] = [];
+  const has = UNMERGED.filter((k) => asString(props[k]));
+  if (r.library) {
+    for (const u of r.usedBy) {
+      if (u === r.name) problems.push(`${r.name}: \`used_by\` names the repo itself.`);
+      else if (!repos.some((x) => x.name === u)) problems.push(`${r.name}: \`used_by\` names '${u}', which has no repo note.`);
+    }
+    if (has.length && !r.unmerged) problems.push(`${r.name}: it has ${has.map((k) => `\`${k}\``).join(', ')} and not ${UNMERGED.filter((k) => !has.includes(k)).map((k) => `\`${k}\``).join(', ')}; an app takes an unmerged library by all six.`);
+    if (r.unmerged) try { new RegExp(r.unmerged.pinPattern); } catch { problems.push(`${r.name}: \`pin_pattern\` isn't a pattern: ${r.unmerged.pinPattern}`); }
+  } else {
+    for (const k of ['used_by', ...has]) if (k !== 'used_by' || r.usedBy.length) problems.push(`${r.name}: \`${k}\` is a library's, and the note doesn't say \`library: true\`.`);
+  }
+  const mine = coDevLibraries(repos).filter((l) => l.usedBy.includes(r.name));
+  if (mine.length > 1) problems.push(`${r.name}: ${mine.map((l) => l.name).join(' and ')} both name it in \`used_by\` with an unmerged way in; an app can take one library unmerged.`);
+  for (const v of asList(props.volume_names)) if (!/^[\w.-]+\s*=\s*[\w.-]+$/.test(v)) problems.push(`${r.name}: \`volume_names\` should read like \`<key>=<volume>\`, not '${v}'.`);
+  return problems;
+}
+
 /** One sentence per problem, each starting with the repo's name and a colon; none when all is well. */
 export function repoNoteProblems(vault = workVault()): string[] {
   const repos = listRepos(vault);
@@ -32,6 +57,7 @@ export function repoNoteProblems(vault = workVault()): string[] {
 
   for (const r of repos) {
     const x = extras(r, vault);
+    problems.push(...libraryProblems(r, repos, vault));
     if (!r.shortName) problems.push(`${r.name}: no short_name.`);
     else if (shortNames.has(r.shortName)) problems.push(`${r.name}: short_name '${r.shortName}' is also ${shortNames.get(r.shortName)}'s.`);
     else shortNames.set(r.shortName, r.name);

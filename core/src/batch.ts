@@ -711,7 +711,7 @@ export function replaySlot(item: Item): string {
 export function spareSlot(repoName: string): string | null {
   const repo = getRepo(repoName);
   const hosts = loadHosts();
-  const cloud = hosts.filter((h) => !cloudSlotRefusal(h, false, 'breakit', hosts)).flatMap((h) => h.slots.get(repoName) ?? []);
+  const cloud = hosts.filter((h) => !cloudSlotRefusal(h, '', 'breakit', hosts)).flatMap((h) => h.slots.get(repoName) ?? []);
   const made = [...cloud, ...'abcdefghij'.slice(0, Math.max(repo.slots, 1))].filter((l) => fs.existsSync(slotPlace(repo, l).folder));
   if (!made.length) return '';
   const free = made.find((l) => !replayingInSlot(l) && !listItems().some((i) => list(i, 'holds').includes(`slot:${l}`)));

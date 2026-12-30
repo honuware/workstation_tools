@@ -41,6 +41,7 @@ import { phraseFindings, runPhraseCheck } from './phrases.mts';
 import { ariaBaselinePath, runAriaCheck, runKeyboardCheck } from './keyboard.mts';
 import { TEXT_ZOOM_HEIGHT, TEXT_ZOOM_WIDTH, runTextZoomCheck, sidewaysFinding } from './text-size.mts';
 import { runLocaleScan } from './locale.mts';
+import { packOn } from '../../core/src/packs.ts';
 
 /** The site-wide checks (plan 6d.3, 6d.4). Each is off unless it is named here. */
 export interface PlatformOptions {
@@ -170,9 +171,10 @@ export async function createChecks(options: ChecksOptions) {
     const p = options.platform;
     if (!p) return [];
     const found: Finding[] = [];
-    if (p.inlineStyle) found.push(...await runInlineStyleCheck(page, typeof p.inlineStyle === 'object' ? p.inlineStyle.allow : []));
-    if (p.theme) found.push(...await runThemeCheck(page, p.theme, { alsoColours: p.themeAlsoColours }));
-    if (p.phrases?.length) found.push(...await runPhraseCheck(page, p.phrases));
+    const studio = !!(p.inlineStyle || p.theme || p.phrases?.length) && packOn('studio-checks');
+    if (studio && p.inlineStyle) found.push(...await runInlineStyleCheck(page, typeof p.inlineStyle === 'object' ? p.inlineStyle.allow : []));
+    if (studio && p.theme) found.push(...await runThemeCheck(page, p.theme, { alsoColours: p.themeAlsoColours }));
+    if (studio && p.phrases?.length) found.push(...await runPhraseCheck(page, p.phrases));
     if (p.locale) found.push(...await runLocaleScan(page, p.locale));
     return found;
   }

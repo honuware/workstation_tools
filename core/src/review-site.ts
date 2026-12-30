@@ -47,7 +47,7 @@ export const reviewSiteIsSet = (): boolean => fs.existsSync(siteFile());
 /** `wst saveReviewSite <address>`: makes the token this PC calls with, and prints its hash, which is all the site gets. */
 export function saveReviewSite(args: Args): string[] {
   onlyMason('saveReviewSite', 'the review site');
-  if (args._.length !== 1) throw new Refusal("saveReviewSite takes the site's address, like https://honuware.dev.", 2);
+  if (args._.length !== 1) throw new Refusal("saveReviewSite takes the site's address, like https://review.example.com.", 2);
   const site = siteOrigin(args._[0], 'The review site');
   const token = randomBytes(32).toString('hex');
   fs.mkdirSync(path.dirname(siteFile()), { recursive: true });

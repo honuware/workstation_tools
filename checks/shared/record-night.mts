@@ -9,8 +9,9 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { appendNightResult, DEFAULT_VAULT, readNightLine } from './night.mts';
+import { appendNightResult, readNightLine } from './night.mts';
 import type { NightResult } from './night.mts';
+import { workVaultFolder } from '../../core/src/owner.ts';
 
 const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
 
@@ -84,6 +85,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     option(args, 'check'), option(args, 'repo'), commitOf(option(args, 'folder')),
     readFileSync(option(args, 'log'), 'utf8'), Number(option(args, 'exit', '0')), option(args, 'kind', 'night'),
   );
-  const written = appendNightResult(option(args, 'vault', DEFAULT_VAULT), result);
+  const written = appendNightResult(option(args, 'vault', '') || workVaultFolder(), result);
   console.log(`Night report: ${written.path}\n${written.entry}`);
 }

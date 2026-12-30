@@ -1,13 +1,14 @@
 // node --no-warnings --experimental-strip-types --test streams/tests/slot-server.test.mts
 // A slot's server in a container (plan 6e.3): its programs run from the slot's own Linux volume,
 // on the shared network, published on 127.0.0.1 at the slot's port; only stream_* databases.
+import '../../core/src/testing/use-first-owner.mts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CPUS } from '../../dev/apps.mts';
+import { usualCpus } from '../../dev/apps.mts';
 import { buildCommand } from '../../dev/docker.mts';
 import { buildPrograms, builtArguments, databaseCommands, helperArguments, makeDatabase, readSlot, schedulerArguments, serverArguments, slotEnvironment, slotUrl, sourceKey, assertStreamDatabase, SCRATCH_SETTINGS } from '../slot-server.mts';
 import { containerMailSecrets, runArguments } from '../slot-mail.mts';
@@ -75,7 +76,7 @@ test("a slot's own build on a machine at home takes the third lane its gates hav
 });
 
 test("a slot's build elsewhere keeps the usual processors, whichever lane it has", async () => {
-  assert.match(await builtBeside([1], 'server', {}), new RegExp(`--cpuset-cpus=0-${CPUS - 1} -e JOBS=${CPUS} `));
+  assert.match(await builtBeside([1], 'server', {}), new RegExp(`--cpuset-cpus=0-${usualCpus() - 1} -e JOBS=${usualCpus()} `));
 });
 
 test('the server listens on every address inside its container; Docker publishes it on 127.0.0.1 at the slot\'s port', () => {

@@ -5,13 +5,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { budget, loadWorkflow } from './definitions.ts';
 import { listItems, openTweaks, prop } from './items.ts';
+import { isLibrary } from './libraries.ts';
 import type { Item } from './items.ts';
 import { writeItem } from './kernel.ts';
 import { workVault } from './paths.ts';
 import { asBool, linkTarget, readNote } from './vault.ts';
-
-/** The repos whose work he sees through the apps that use it. */
-const LIBRARIES = new Set(['server_components', 'honuware-web-components']);
 
 /** `signed_off_by` when the kernel signed it off, not Mason. */
 export const BY_RULE = 'rule';
@@ -23,7 +21,8 @@ export const BY_SITE = 'site';
 export function coveredByRule(item: Item): boolean {
   if (budget(loadWorkflow(), 'sign_off_by_rule') !== 1) return false;
   if (prop(item, 'kind') || prop(item, 'option_of') || prop(item, 'signed_off_with')) return false;
-  if (LIBRARIES.has(linkTarget(item.props.repo)) || /^Windows nightly /.test(item.name)) return true;
+  // A library's work is seen through the apps that use it.
+  if (isLibrary(linkTarget(item.props.repo)) || /^Windows nightly /.test(item.name)) return true;
   const doc = prop(item, 'doc');
   // Made from a finding of a break-it or explore run: no plan document asked for it.
   if (!doc) return !!prop(item, 'finding');

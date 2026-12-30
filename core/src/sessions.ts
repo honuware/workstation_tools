@@ -13,8 +13,9 @@ import { addSpend, creditSettings, mayStart, shareFor } from './credit.ts';
 import { PLACEHOLDER, separatorAfter } from './criteria.ts';
 import { loadWorkflow } from './definitions.ts';
 import type { StageDef } from './definitions.ts';
-import { DEFAULT_VOLUMES } from './gatedefs.ts';
 import { git, revParse } from './git.ts';
+import { needLibraryOf } from './libraries.ts';
+import { loadOwner } from './owner.ts';
 import { getItem, getProject, getRepo, listItems, num, prop, readStatus, slotPlace } from './items.ts';
 import { madeTonight } from './tasks.ts';
 import type { Item, Repo } from './items.ts';
@@ -41,6 +42,17 @@ function repoNoteProps(repo: Repo): Record<string, unknown> {
   return readNote(path.join(workVault(), 'Repos', `${repo.name}.md`)).props;
 }
 
+/** What a repo's note says to run in its slot (its properties of these names), each a placeholder in a prompt. */
+export const REPO_COMMANDS = ['setup', 'make_database', 'start', 'stop', 'server_log', 'test_helper', 'build_app'];
+
+/** A prompt with its repo's own commands in it. They're filled first, as they have `{tools}` and `{folder}` in them. */
+export function withRepoCommands(text: string, item: Item | null): string {
+  const repoName = item ? linkTarget(item.props.repo) : '';
+  if (!repoName) return text;
+  const props = repoNoteProps(getRepo(repoName));
+  return text.replace(new RegExp(`\\{(${REPO_COMMANDS.join('|')})\\}`, 'g'), (_whole, k: string) => String(props[k] ?? '').trim() || `none: the repo's note names no ${k}`);
+}
+
 /** Every placeholder the stage's prompt can use, for this item and run (Workflow.md § Placeholders). */
 export function promptValues(item: Item | null, run: string, extra: Record<string, string> = {}): Record<string, string> {
   const v = placeholderValues(item, run);
@@ -61,7 +73,7 @@ export function promptValues(item: Item | null, run: string, extra: Record<strin
       } else v.slot = v.slot || '(none: this stage needs no slot)';
       const hwBranch = prop(item, 'honuware_branch');
       v.honuware_branch = hwBranch;
-      v.honuware_folder = hwBranch && slot ? slotPlace(getRepo('server_components'), slot).folder : '';
+      v.honuware_folder = hwBranch && slot ? slotPlace(needLibraryOf(repo.name), slot).folder : '';
       const base = prop(item, 'base');
       const baseItem = base && base !== repo.main ? listItems().find((i) => prop(i, 'branch') === base) : undefined;
       v.stack_line = baseItem ? `, which is **${baseItem.name}**'s branch: it isn't merged yet, so build on it as it is` : '';
@@ -146,7 +158,7 @@ export function buildPrompt(def: StageDef, item: Item | null, run: string, extra
   const here: Record<string, string> = { ...promptValues(item, run, extra), model_name: modelName(def.model) };
   // A cloud slot's prompt names the host's folders (design 3.6.10): every value mapped, `/` after a placeholder.
   const values = host ? mapValues(host, here) : here;
-  let text = readText(path.join(workflowDir(), 'prompts', `${promptOf(def, item)}.md`)).trimEnd();
+  let text = withRepoCommands(readText(path.join(workflowDir(), 'prompts', `${promptOf(def, item)}.md`)).trimEnd(), item);
   if (item) text += '\n\n' + readText(path.join(workflowDir(), 'prompts', 'common.md')).trimEnd();
   const missing = new Set<string>();
   const held = new Set<string>();
@@ -359,16 +371,15 @@ export function writeStreamJson(item: Item, repo: Repo, slot: string): string {
   } catch {
     current = {};
   }
-  const props = repoNoteProps(repo);
-  const coDev = !!prop(item, 'honuware_branch');
+  const library = prop(item, 'honuware_branch') ? needLibraryOf(repo.name) : undefined;
   // The library's own gate runs from this slot too: in the volume every slot shares, it linked another branch's
   // libraries (12/23, VAMP 25's hw-linux).
   const volumes: Record<string, string> = {};
-  for (const p of coDev ? [props, repoNoteProps(getRepo('server_components'))] : [props]) {
-    for (const key of asList(p.linux_volumes)) volumes[key] = `${DEFAULT_VOLUMES[key] ?? key}-${slot}`;
+  for (const r of library ? [repo, library] : [repo]) {
+    for (const key of asList(repoNoteProps(r).linux_volumes)) volumes[key] = `${r.volumeNames[key] ?? key}-${slot}`;
   }
   const repos: Record<string, string> = { ...(current.repos ?? {}), [repo.name]: place.folder };
-  if (coDev) repos.server_components = slotPlace(getRepo('server_components'), slot).folder;
+  if (library) repos[library.name] = slotPlace(library, slot).folder;
   // A merge's gates go first: it's signed off, and the repo's other merges wait for it (12/26: a payment fix at 4 Low
   // merged behind three builds' gates).
   const priority = prop(item, 'stage') === 'merge' ? 1 : Number((prop(item, 'priority') || (() => {
@@ -378,12 +389,14 @@ export function writeStreamJson(item: Item, repo: Repo, slot: string): string {
       return '3';
     }
   })() || '3').match(/^[1-5]/)?.[0] ?? 3);
+  const owner = loadOwner();
+  const slotEnv = Object.fromEntries(Object.entries(owner.slot_env).map(([k, v]) => [k, v.replaceAll('{database}', place.database)]));
   const next = {
     ...current,
     name: slot, slot, repo: repo.name, project: linkTarget(item.props.project), item: item.name, branch: prop(item, 'branch'), priority,
-    repos, honuwareCoDev: coDev, linuxVolumes: { ...(current.linuxVolumes ?? {}), ...volumes }, cpus: current.cpus ?? 12,
+    repos, honuwareCoDev: !!library, linuxVolumes: { ...(current.linuxVolumes ?? {}), ...volumes }, cpus: current.cpus ?? owner.machine.cpus_per_build,
     server: { ...(current.server ?? {}), port: place.serverPort, bindAddress: '127.0.0.1', database: place.database },
-    env: { ...(current.env ?? {}), PORT: String(place.serverPort), HONUWARE_BIND_ADDRESS: '127.0.0.1', HONUWARE_DB_NAME: place.database },
+    env: { ...(current.env ?? {}), PORT: String(place.serverPort), ...slotEnv },
     ui: { ...(current.ui ?? {}), port: place.ngServePort, walkthroughPort: place.walkthroughPort },
   };
   if (!place.serverPort) delete (next as Record<string, unknown>).server;

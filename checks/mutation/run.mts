@@ -11,8 +11,10 @@ import { finishNight } from '../shared/night.mts';
 import { option } from '../shared/slot.mts';
 import { describeMutation, pickTargets, readMutationReport, specFor, strykerConfig } from './stryker.mts';
 import type { MutationResult } from './stryker.mts';
+import { requirePack } from '../../core/src/packs.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
+requirePack('studio-checks', 'checks\\mutation');
 const args = process.argv.slice(2);
 const slot = option(args, 'slot');
 const ui = join(slot, 'ui');

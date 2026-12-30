@@ -1,3 +1,4 @@
+import '../../../core/src/testing/use-first-owner.mts';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';

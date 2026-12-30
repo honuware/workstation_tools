@@ -1,16 +1,20 @@
 // The gates, read from every repo note's `## Gates` (8.3): each gate's table row (its result label),
 // its `#### <gate>` script, the note's count patterns and groups; and a stream's settings from its
 // stream.json. Filling a script in is the Placeholders tables' vocabulary, one rule per word, plus
-// the two rules that depend on the machine at the moment (knottyyoga.md § Gates explains both),
+// the two rules that depend on the machine at the moment,
 // plus the queue's own: no gate tests in the Postgres every gate can reach (ownTestDatabase), and a repo's own
 // C++ gate also looks for the hidden names only Windows refuses (hiddenNames).
 import fs from 'node:fs';
 import path from 'node:path';
 import { listRepos } from './items.ts';
 import type { Repo } from './items.ts';
-import { groupMembers, READ_BESIDE } from './gates.ts';
-import { parsePatterns } from './gatelog.ts';
+import { groupMembers, readBeside } from './gates.ts';
+import { labelFor, libraryOf, needLibraryOf } from './libraries.ts';
+import { libraryPatterns, parsePatterns } from './gatelog.ts';
 import type { Patterns } from './gatelog.ts';
+import type { CoDevLibrary } from './libraries.ts';
+import { loadOwner } from './owner.ts';
+import type { TestDatabase } from './owner.ts';
 import { toolsDir, workVault, worktreeRoot } from './paths.ts';
 import { asList, codeWords, getSection, readNote, splitRow, VaultError } from './vault.ts';
 
@@ -32,25 +36,26 @@ export interface GateDef {
 export interface Catalog {
   gates: Map<string, GateDef>;
   groups: Map<string, string[]>;
-  /** Per repo note: placeholder → its "Filled with" cell, and the note's linux_volumes and folder. */
-  notes: Map<string, { placeholders: Map<string, string>; volumes: string[]; folder: string; shortName: string }>;
+  /** Per repo note: placeholder → its "Filled with" cell, and what else of the note its scripts are filled in from. */
+  notes: Map<string, {
+    placeholders: Map<string, string>; volumes: string[]; folder: string; shortName: string;
+    beside: Map<string, { mount: string; reads: string[] }>;
+    databaseHostVariable: string;
+    /** The library its app builds on, when it has one. */
+    library: CoDevLibrary | undefined;
+  }>;
 }
 
-/** The volumes a Linux gate builds in when stream.json doesn't name its own (a slot's end -a, -b). */
-export const DEFAULT_VOLUMES: Record<string, string> = {
-  'knottyyoga-pinned': 'knottyyoga-linux-build-pinned',
-  'knottyyoga-codev': 'knottyyoga-linux-build',
-  'communityfinder-pinned': 'communityfinder-linux-build-pinned',
-  'communityfinder-codev': 'communityfinder-linux-build',
-  honuware: 'honuware-linux-build',
-  obs_probe: 'creator-studio-obs-probe-linux-build',
-  creator_app: 'creator-studio-app-linux-build',
-  'creator-server-pinned': 'creator-studio-server-linux-build-pinned',
-  'creator-server-codev': 'creator-studio-server-linux-build',
-  'honuware-asan': 'honuware-linux-build-asan',
-  'knottyyoga-asan': 'knottyyoga-linux-build-asan',
-  'npm-cache': 'workstation-tools-npm-cache',
-};
+/** The volume every repo's gates share, whoever the owner is: npm's downloads. */
+const SHARED_VOLUMES: Record<string, string> = { 'npm-cache': 'workstation-tools-npm-cache' };
+
+/**
+ * The volumes a Linux gate builds in when stream.json doesn't name its own (a slot's end -a, -b): each repo note's
+ * `volume_names`, and for a `linux_volumes` key it doesn't name, the key itself.
+ */
+export function defaultVolumes(repos: Repo[], keys: string[] = []): Record<string, string> {
+  return { ...Object.fromEntries(keys.map((k) => [k, k])), ...SHARED_VOLUMES, ...Object.assign({}, ...repos.map((r) => r.volumeNames)) };
+}
 
 /**
  * The fenced blocks under each `#### name` heading in a section: the first one, and an `sh` one after a `bat` one
@@ -105,17 +110,21 @@ const cell = (header: string[], row: string[], name: string): string => row[head
 export function loadGates(vault = workVault()): Catalog {
   const catalog: Catalog = { gates: new Map(), groups: new Map(), notes: new Map() };
   const dir = path.join(vault, 'Repos');
-  for (const repo of listRepos(vault)) {
+  const repos = listRepos(vault);
+  for (const repo of repos) {
     const note = readNote(path.join(dir, `${repo.name}.md`));
     const lines = getSection(note.text, 'Gates');
     if (!lines) continue;
     const where = `${repo.name}.md § Gates`;
     const blocks = scriptBlocks(lines);
     const yaml = [...lines.join('\n').matchAll(/^### Count patterns[\s\S]*?^```yaml\s*\n([\s\S]*?)^```/gm)][0];
-    const patterns = yaml ? parsePatterns(yaml[1]) : {};
+    const own = yaml ? parsePatterns(yaml[1]) : {};
+    const patterns = { ...own, ...libraryPatterns(labelFor(repo.name, repos), own) };
     const placeholders = new Map<string, string>();
     for (const t of tables(lines, 'Placeholder')) for (const r of t.rows) placeholders.set(codeWords(r[0])[0]?.replace(/[{}]/g, '') ?? '', r[1] ?? '');
-    catalog.notes.set(repo.name, { placeholders, volumes: asList(note.props.linux_volumes), folder: repo.folder, shortName: repo.shortName });
+    catalog.notes.set(repo.name, { placeholders, volumes: asList(note.props.linux_volumes), folder: repo.folder, shortName: repo.shortName,
+      beside: readBeside(note.props.gates_read_beside, `${repo.name}.md`), databaseHostVariable: repo.databaseHostVariable, library: libraryOf(repo.name, repos),
+    });
 
     for (const t of tables(lines, 'Gate')) {
       for (const r of t.rows) {
@@ -205,7 +214,7 @@ export function findStreamFile(start: string): string | null {
 export function streamSettings(file: string | null, repos: Repo[] = listRepos()): StreamSettings {
   const s: StreamSettings = {
     file, name: 'master', repos: Object.fromEntries(repos.map((r) => [r.name, r.folder])), coDev: false,
-    volumes: { ...DEFAULT_VOLUMES }, cpus: 12, priority: 3, repo: '', item: '', branch: '',
+    volumes: defaultVolumes(repos), cpus: loadOwner().machine.cpus_per_build, priority: 3, repo: '', item: '', branch: '',
   };
   if (!file) return s;
   const j = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^﻿/, ''));
@@ -281,28 +290,31 @@ export const hostCpus = (cpus: number): string => `$(( $(nproc) < ${cpus} ? $(np
 /** A shell expression for a lane's own processors, `each` of them: 0-9 in the first lane, 10-19 in the second. */
 const laneCpus = (each: number): string => `$(( (\${WST_QUEUE_LANE:-1} - 1) * ${each} ))-$(( \${WST_QUEUE_LANE:-1} * ${each} - 1 ))`;
 
-/** The network the Postgres that is always running is on: a container on it can reach the database every gate would share. */
-const SHARED_DATABASE_NETWORK = /--network knotty-net\b/;
-
 /**
  * Its own test database for every gate that could reach the shared one (12/23: creator_studio's server gate
  * stopped twice with "database test_creator_studio_linux is being accessed by other users", another slot's gate
  * having it open). A test program drops and makes its database by a fixed name, so two gates in one Postgres
  * stop each other. Each `docker run` on the shared network gets a throwaway Postgres beside it (test_databases.sh,
- * in memory, named for the gate's own container, so for its slot), is told to use it (HONUWARE_DB_HOST), and the
+ * in memory, named for the gate's own container, so for its slot), is told to use it (the repo note's
+ * `database_host_variable`), and the
  * script goes on with that run's exit code once the database is removed. A script that already starts its own
  * (`wst-scratch-`, ky-linux's eight) or names its host is left as written. This is a rule of the queue and not a
  * line of each repo note so that a gate written tomorrow can't leave it out.
  */
-export function ownTestDatabase(lines: string[], lang: 'bat' | 'sh'): string[] {
-  if (lines.some((l) => /wst-scratch-|HONUWARE_DB_HOST|GATE_TEST_DATABASES/.test(l))) return lines;
+export function ownTestDatabase(lines: string[], lang: 'bat' | 'sh', database: TestDatabase | undefined, repo: { name: string; variable: string }): string[] {
+  if (!database) return lines;
+  if (lines.some((l) => /wst-scratch-|GATE_TEST_DATABASES/.test(l) || (repo.variable && l.includes(repo.variable)))) return lines;
+  // The network the Postgres that is always running is on: a container on it can reach the database every gate would share.
+  const shared = new RegExp(`--network ${database.network.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w.-])`);
+  const reaches = (line: string): boolean => /^docker run (?!-d\b)/.test(line) && shared.test(line);
+  if (lines.some(reaches) && !repo.variable) throw new VaultError(`${repo.name}.md: \`database_host_variable\` is missing, and a gate of ${repo.name}'s runs on ${database.network}: without the variable that names its database server, it would test in the database every gate shares.`);
   const name = 'wst-scratch-{container}';
   const quiet = lang === 'bat' ? '>nul' : '> /dev/null';
-  const start = `docker run -d --rm --name ${name} --network knotty-net --tmpfs /data:mode=777 -e POSTGRES_USER=docker -e POSTGRES_PASSWORD=docker -e GATE_SHARDS=1 -v "{tools_folder_docker}/queue/linux:/tools:ro" postgres:13.1 bash /tools/test_databases.sh ${quiet}`;
+  const start = `docker run -d --rm --name ${name} --network ${database.network} --tmpfs /data:mode=777 -e POSTGRES_USER=docker -e POSTGRES_PASSWORD=docker -e GATE_SHARDS=1 -v "{tools_folder_docker}/queue/linux:/tools:ro" ${database.image} bash /tools/test_databases.sh ${quiet}`;
   const remove = `docker rm -f ${name} ${quiet} 2>&1`;
   return lines.flatMap((line) => {
-    if (!/^docker run (?!-d\b)/.test(line) || !SHARED_DATABASE_NETWORK.test(line)) return [line];
-    const run = line.replace(SHARED_DATABASE_NETWORK, (network) => `${network} -e HONUWARE_DB_HOST=${name}`);
+    if (!reaches(line)) return [line];
+    const run = line.replace(shared, (network) => `${network} -e ${repo.variable}=${name}`);
     // The last line of each gives what follows (or the script's caller) the gate's own exit code back.
     return lang === 'bat'
       ? [remove, start, run, 'set WST_SCRATCH_CODE=%ERRORLEVEL%', remove, 'cmd /c exit %WST_SCRATCH_CODE%']
@@ -311,11 +323,10 @@ export function ownTestDatabase(lines: string[], lang: 'bat' | 'sh'): string[] {
 }
 
 /**
- * The folder a gate's tests read beside the one its script mounts (READ_BESIDE), read-only and where they look for it:
+ * The folder a gate's tests read beside the one its script mounts (gates.ts readBeside), read-only and where they look for it:
  * angular_gate.sh copies the project to /work, so `../server` is /server. A script that mounts it itself is left as written.
  */
-export function mountReadBeside(lines: string[], gate: string): string[] {
-  const folder = READ_BESIDE[gate]?.mount;
+export function mountReadBeside(lines: string[], folder: string | undefined): string[] {
   if (!folder || lines.some((l) => l.includes(`:/${folder}:ro`))) return lines;
   return lines.map((l) => l.replace(/^docker run (?!-d\b)(--rm )?/, (run) => `${run}-v "{repo_folder_docker}/${folder}:/${folder}:ro" `));
 }
@@ -341,21 +352,26 @@ export function fillScript(catalog: Catalog, gate: GateDef, s: StreamSettings, o
   const note = catalog.notes.get(gate.repo)!;
   const tools = o.tools ?? toolsDir();
   const repoFolder = s.repos[gate.repo] ?? note.folder;
-  const hw = s.repos.server_components ?? '';
+  const lib = note.library;
+  if (s.coDev && !lib && s.repo === gate.repo) needLibraryOf(gate.repo);
+  const libFolder = lib ? s.repos[lib.name] ?? '' : '';
+  const define = !lib || !s.file ? '' : ` "-D${lib.unmerged.define}=${s.coDev ? dockerPath(libFolder) : ''}"`;
   const volumeKey = (): string => {
     const v = note.volumes;
     const codev = v.find((x) => x.endsWith('-codev'));
     const pinned = v.find((x) => x.endsWith('-pinned'));
     return codev && pinned ? (s.coDev ? codev : pinned) : v[0] ?? '';
   };
-  const volume = (key: string): string => s.volumes[key] ?? DEFAULT_VOLUMES[key] ?? '';
+  const volume = (key: string): string => s.volumes[key] ?? (note.volumes.includes(key) ? key : '');
   const baseKey = (note.volumes[0] ?? '').replace(/-(pinned|codev)$/, '');
   const values: Record<string, string> = {
     repo_folder: repoFolder,
     repo_folder_docker: dockerPath(repoFolder),
-    honuware_folder_docker: dockerPath(hw),
-    honuware_define: !s.file ? '' : ` "-DFETCHCONTENT_SOURCE_DIR_HONUWARE=${s.coDev ? dockerPath(hw) : ''}"`,
-    codev_mounts: s.coDev ? ` -v "${dockerPath(hw)}:/honuware" -e HONUWARE_SRC_DIR=/honuware` : '',
+    // The library an app builds on, at an unmerged branch in a co-dev slot. A note may name the two after it: {<label>_define}.
+    library_folder_docker: dockerPath(libFolder),
+    library_define: define,
+    ...(lib ? { [`${lib.unmerged.label}_folder_docker`]: dockerPath(libFolder), [`${lib.unmerged.label}_define`]: define } : {}),
+    codev_mounts: s.coDev && lib ? ` -v "${dockerPath(libFolder)}:${lib.unmerged.mount}" -e ${lib.unmerged.variable}=${lib.unmerged.mount}` : '',
     volume: volume(volumeKey()),
     asan_volume: volume(`${baseKey}-asan`),
     npm_cache_volume: volume('npm-cache'),
@@ -389,10 +405,10 @@ export function fillScript(catalog: Catalog, gate: GateDef, s: StreamSettings, o
 
   let lines = gate.script.split('\n');
   if (gate.lang === 'bat') {
-    // Rule 1: a stream whose build folder's cache points at another honuware reconfigures.
-    if (s.file && gate.script.includes('{honuware_define}')) {
-      const want = s.coDev ? dockerPath(hw) : '';
-      const have = cacheValue(path.join(fill('{build_folder}'), 'CMakeCache.txt'), 'FETCHCONTENT_SOURCE_DIR_HONUWARE');
+    // Rule 1: a stream whose build folder's cache points at another checkout of its library reconfigures.
+    if (s.file && lib && ['library', lib.unmerged.label].some((l) => gate.script.includes(`{${l}_define}`))) {
+      const want = s.coDev ? dockerPath(libFolder) : '';
+      const have = cacheValue(path.join(fill('{build_folder}'), 'CMakeCache.txt'), lib.unmerged.define);
       if (have !== want) lines = lines.filter((l) => !/^if exist ".*CMakeCache\.txt" goto configured$/.test(l));
     }
     // Rule 2: a program running from the build folder isn't linked (its file is in use).
@@ -410,7 +426,7 @@ export function fillScript(catalog: Catalog, gate: GateDef, s: StreamSettings, o
       lines = out;
     }
   }
-  const text = fill(ownTestDatabase(hiddenNames(mountReadBeside(lines, gate.name)), gate.lang).join('\n'));
+  const text = fill(ownTestDatabase(hiddenNames(mountReadBeside(lines, note.beside.get(gate.name)?.mount)), gate.lang, loadOwner().test_database, { name: gate.repo, variable: note.databaseHostVariable }).join('\n'));
   if (missing.size) throw new VaultError(`${gate.repo}.md: ${gate.name}'s script uses ${[...missing].map((m) => `{${m}}`).join(', ')}, which nothing fills in.`);
   return text;
 }

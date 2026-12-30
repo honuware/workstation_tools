@@ -2,6 +2,7 @@
 // Mailpit for each slot (plan 6b.3): D1's ports, the docker arguments, the secrets, and, when
 // Docker is there, a real Mailpit that takes AUTH LOGIN over TLS (the way the server's mail helper
 // logs in) and whose API the kit's email check reads.
+import '../../core/src/testing/use-first-owner.mts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';

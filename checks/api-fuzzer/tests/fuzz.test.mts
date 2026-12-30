@@ -1,3 +1,4 @@
+import '../../../core/src/testing/use-first-owner.mts';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';

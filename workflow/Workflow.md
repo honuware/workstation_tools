@@ -226,7 +226,7 @@ One merge session merges several signed-off items of a repo, one after another, 
 
 ## Moving a repo to another address
 
-A repo's address is written in its repo note (`remote`, `host`, `ci`, and what a push starts in `## Git`) and in the note's copy in `workstation_tools\vault\template\Repos\`. Git keeps it in the repo's own folder, whose settings every slot shares. The build hosts keep none: their clones have no `origin`, as this PC pushes to them and does every push and CI check itself.
+A repo's address is written in its repo note (`remote`, `host`, `ci`, and what a push starts in `## Git`) and in the note's copy in `workstation_tools\owners\{owner}\Repos\`. Git keeps it in the repo's own folder, whose settings every slot shares. The build hosts keep none: their clones have no `origin`, as this PC pushes to them and does every push and CI check itself.
 
 Mason, or a session he's in, does this; no stage does. In order:
 
@@ -625,7 +625,7 @@ What `sessions` fills into a prompt. A placeholder with no value is an error, so
 | `{slot}`, `{folder}` | the slot, and the item repo's worktree in it |
 | `{branch}`, `{base}`, `{base_commit}` | the item's |
 | `{base_now}` | the base branch's tip now (restack) |
-| `{honuware_branch}`, `{honuware_folder}` | co-dev: the honuware branch and the slot's honuware worktree, or empty |
+| `{honuware_branch}`, `{honuware_folder}` | co-dev: the branch of the library the repo builds on (the note with `library: true` and the repo in its `used_by`), and the slot's worktree of it, or empty |
 | `{gates}` | the repo note's group (`gates`), or "none: its own tests" |
 | `{gate_runs_limit}` | the `gate_runs` budget (**Budgets**), so a prompt never names a limit of its own |
 | `{stack_line}` | the build stage: empty when `{base}` is `{main}`; otherwise ", which is **{base item}**'s branch: it isn't merged yet, so build on it as it is" |
@@ -633,6 +633,7 @@ What `sessions` fills into a prompt. A placeholder with no value is an error, so
 | `{migrations}` | the repo note's `migrations` file (`none: the repo has no migrations` when it names none) |
 | `{database}`, `{server_port}`, `{ng_serve_port}` | the slot's walkthrough database and ports (**Slots and ports**) |
 | `{server_program}`, `{database_helper}`, `{scheduler_program}`, `{ui_folder}` | the repo note's |
+| `{setup}`, `{make_database}`, `{start}`, `{stop}`, `{server_log}`, `{test_helper}`, `{build_app}` | the repo note's command of that name, with the `{tools}` and `{folder}` in it filled in; one the note hasn't got reads `none: the repo's note names no …` |
 | `{host}` | the repo note's `host` (`GitHub` or `GitLab`) |
 | `{troubles}`, `{fix_folder}`, `{fix_branch}`, `{put_backs}` | the checkup: what the tick found wrong, its worktree and branch of `workstation_tools`, and how often it may put one item back |
 | `{name}`, `{priority}` | the planner: the work item name and priority Mason gave |

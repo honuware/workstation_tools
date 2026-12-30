@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { formatGateResult, readGateLog } from './gatelog.ts';
+import { formatGateResult, libraryPatterns, readGateLog } from './gatelog.ts';
 
 const fixtures = path.join(import.meta.dirname, '..', '..', 'tests', 'fixtures');
 const fixture = (name: string): string => fs.readFileSync(path.join(fixtures, name), 'utf8');
@@ -28,7 +28,7 @@ describe('readGateLog on real logs', () => {
     expect(readGateLog('[==========] 3 tests from 1 test suite ran. (1 ms total)\n[  PASSED  ] 2 tests.\n[  SKIPPED ] 1 test.\n').failed).toBe(0);
   });
   it("reads the Linux app gate and its honuware 'pinned' line", () => {
-    expect(read('app_linux_pass.log')).toMatchObject({ passed: 6194, honuware: 'pinned' });
+    expect(readGateLog(fixture('app_linux_pass.log'), libraryPatterns('honuware'))).toMatchObject({ passed: 6194, library: 'pinned' });
   });
   it('reads Karma on Windows and Linux', () => {
     expect(read('karma_windows_pass.log')).toMatchObject({ kind: 'karma', passed: 5352, failed: 0 });
@@ -57,8 +57,13 @@ describe("readGateLog on the gate scripts' own lines", () => {
     expect(readGateLog('STEP knottyyoga_tests exit=-1\n').steps[0].exit).toBe(-1);
   });
   it('reads the honuware source the scripts print', () => {
-    expect(readGateLog('HONUWARE pinned a3fd7ef\n').honuware).toBe('pinned a3fd7ef');
-    expect(readGateLog('HONUWARE local C:/Users/mason/source/repos/server_components\n').honuware).toBe('local C:/Users/mason/source/repos/server_components');
+    expect(readGateLog('HONUWARE pinned a3fd7ef\n', libraryPatterns('honuware')).library).toBe('pinned a3fd7ef');
+    expect(readGateLog('HONUWARE local C:/Users/mason/source/repos/server_components\n', libraryPatterns('honuware')).library).toBe('local C:/Users/mason/source/repos/server_components');
+  });
+  it("reads another library's by its label, and none when a repo builds on none", () => {
+    expect(readGateLog('FRAME.KIT pinned a3fd7ef\n', libraryPatterns('frame.kit')).library).toBe('pinned a3fd7ef');
+    expect(formatGateResult('shop', readGateLog('3 passed in 1s\nSTEP tests exit=0\nHONUWARE pinned a3fd7ef\n', libraryPatterns('frame.kit')))).not.toContain('a3fd7ef');
+    expect(readGateLog('HONUWARE pinned a3fd7ef\n', libraryPatterns('')).library).toBeFalsy();
   });
   it('notices a Karma run that stopped part-way', () => {
     expect(readGateLog('Chrome Headless 157.0.0.0 (Windows 10): Executed 64 of 434 (1 FAILED) (0 secs / 0.433 secs)\n').stopped).toBe(64);
@@ -70,10 +75,10 @@ describe("readGateLog on the gate scripts' own lines", () => {
 
 describe('formatGateResult', () => {
   it('says how many passed, and which honuware', () => {
-    expect(formatGateResult('knottyyoga Windows', readGateLog(fixture('gtest_windows_pass.log') + 'HONUWARE pinned a3fd7ef\n'))).toBe('knottyyoga Windows (pinned a3fd7ef): 6194 passed');
+    expect(formatGateResult('knottyyoga Windows', readGateLog(fixture('gtest_windows_pass.log') + 'HONUWARE pinned a3fd7ef\n', libraryPatterns('honuware')))).toBe('knottyyoga Windows (pinned a3fd7ef): 6194 passed');
   });
   it('says a local honuware build was used without the path', () => {
-    const s = readGateLog('[  PASSED  ] 3 tests.\n[==========] 3 tests from 1 test suite ran. (1 ms total)\nHONUWARE local /honuware\n');
+    const s = readGateLog('[  PASSED  ] 3 tests.\n[==========] 3 tests from 1 test suite ran. (1 ms total)\nHONUWARE local /honuware\n', libraryPatterns('honuware'));
     expect(formatGateResult('knottyyoga Linux', s)).toBe('knottyyoga Linux (local honuware): 3 passed');
   });
   it('names the failed tests', () => {

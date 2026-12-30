@@ -1,11 +1,11 @@
-// A gate's log, read: the test counts, the steps and the honuware source, and the one result line
+// A gate's log, read: the test counts, the steps and the library's source, and the one result line
 // (8.3; ported from the PowerShell queue). The patterns are a repo
 // note's `### Count patterns` yaml (`## Gates`); a note without one uses DEFAULT_PATTERNS, the
 // same text. Which group of each pattern means what is fixed here, by the pattern's name.
 
 export type Patterns = Record<string, string>;
 
-/** knottyyoga's yaml, plus Vitest and the night checks' last line (gate.ps1 always read those). */
+/** What a repo note without a pattern of its own gets. */
 export const DEFAULT_PATTERNS: Patterns = {
   ansi: '\\x1b\\[[0-9;?]*[A-Za-z]',
   gtest_total: '(?m)^\\[==========\\] (\\d+) tests? from \\d+ test (?:suites?|cases?) ran',
@@ -20,10 +20,23 @@ export const DEFAULT_PATTERNS: Patterns = {
   vitest: '(?m)^\\s*Tests\\s+(?:(\\d+) failed \\| )?(\\d+) passed(?: \\| (\\d+) skipped)? \\((\\d+)\\)',
   night: '(?m)^NIGHT (passed|failed): (.+?)\\r?$',
   step: '(?m)^STEP (\\S+) (exit=(-?\\d+)|skipped (.*?))\\r?$',
-  honuware: '(?m)^HONUWARE (pinned \\w+|local .+?)\\r?$',
-  honuware_fallback_pinned: 'honuware : pinned SHA',
-  honuware_fallback_local: 'honuware : .*local override',
 };
+
+/**
+ * The lines that say which commit of its library an app was built with, and what the result line calls the library
+ * (its note's `library_label`): `<LABEL> pinned <commit>` or `<LABEL> local <folder>`, else the build's own
+ * `<label> : pinned SHA`. A note's yaml may name each after the label (`<label>`, `<label>_fallback_pinned`).
+ */
+export function libraryPatterns(label: string, note: Patterns = {}): Patterns {
+  if (!label) return {};
+  const l = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return {
+    library_label: label,
+    library: note[label] ?? `(?m)^${l.toUpperCase()} (pinned \\w+|local .+?)\\r?$`,
+    library_fallback_pinned: note[`${label}_fallback_pinned`] ?? `${l} : pinned SHA`,
+    library_fallback_local: note[`${label}_fallback_local`] ?? `${l} : .*local override`,
+  };
+}
 
 /** The note's yaml: `name: 'pattern'  # comment` lines (single quotes, '' for one); other lines are comments. */
 export function parsePatterns(yaml: string): Patterns {
@@ -67,7 +80,9 @@ export interface GateSummary {
   skipped: number;
   failedTests: string[];
   steps: Step[];
-  honuware: string | null;
+  /** Which commit or folder of its library the app was built with (`pinned a3fd7ef`, `local <folder>`), and the library's name. */
+  library: string | null;
+  libraryLabel: string;
   stopped: number | null;
   night: string | null;
 }
@@ -77,7 +92,7 @@ const unique = (xs: string[]): string[] => [...new Set(xs)];
 export function readGateLog(raw: string, notePatterns: Patterns = {}): GateSummary {
   const p = { ...DEFAULT_PATTERNS, ...notePatterns };
   const t = raw.replace(toRegExp(p.ansi), '');
-  const r: GateSummary = { kind: null, total: null, passed: null, failed: 0, skipped: 0, failedTests: [], steps: [], honuware: null, stopped: null, night: null };
+  const r: GateSummary = { kind: null, total: null, passed: null, failed: 0, skipped: 0, failedTests: [], steps: [], library: null, libraryLabel: p.library_label ?? '', stopped: null, night: null };
   const gtest = last(t, p.gtest_total);
   const karmaTotal = last(t, p.karma_total);
   const karmaRun = last(t, p.karma_executed);
@@ -136,17 +151,17 @@ export function readGateLog(raw: string, notePatterns: Patterns = {}): GateSumma
   for (const m of all(t, p.step)) {
     r.steps.push(m[3] !== undefined ? { name: m[1], exit: n(m[3]), skipped: null } : { name: m[1], exit: null, skipped: m[4] });
   }
-  const hw = last(t, p.honuware);
-  if (hw) r.honuware = hw[1];
-  else if (p.honuware_fallback_pinned && toRegExp(p.honuware_fallback_pinned).test(t)) r.honuware = 'pinned';
-  else if (p.honuware_fallback_local && toRegExp(p.honuware_fallback_local).test(t)) r.honuware = 'local';
+  const source = last(t, p.library);
+  if (source) r.library = source[1];
+  else if (p.library_fallback_pinned && toRegExp(p.library_fallback_pinned).test(t)) r.library = 'pinned';
+  else if (p.library_fallback_local && toRegExp(p.library_fallback_local).test(t)) r.library = 'local';
   return r;
 }
 
-/** One line: "<label> (<honuware>): <counts>[; <steps>]", FAILED before the counts when anything failed. */
+/** One line: "<label> (<library>): <counts>[; <steps>]", FAILED before the counts when anything failed. */
 export function formatGateResult(label: string, s: GateSummary, exitCode = 0): string {
   let name = label;
-  if (s.honuware) name += ` (${s.honuware.startsWith('local') ? 'local honuware' : s.honuware})`;
+  if (s.library) name += ` (${s.library.startsWith('local') ? `local ${s.libraryLabel}` : s.library})`;
   if (s.kind === 'night') {
     // The check's own summary is the whole line; a non-zero exit with a "passed" summary still fails.
     const failed = s.failed > 0 || exitCode !== 0;

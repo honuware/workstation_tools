@@ -1,4 +1,5 @@
 // node --no-warnings --experimental-strip-types --test checks/shared/tests/slot-program.test.mts
+import '../../../core/src/testing/use-first-owner.mts';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,9 +12,9 @@ import { SITES_FILE, parseSites, rememberSites } from '../../../streams/slot-sit
 test("a night check's programs run on one site, though the slot's last walkthrough had several", async () => {
   // The night's slots end at j, so its reader is given the slot itself, not slot z's folder to read.
   const script = `
-    const { SHARED_DATABASE, slotProgram } = await import(${JSON.stringify(moduleUrl(import.meta.dirname, '..', 'slot.mts'))});
+    const { sharedTarget, slotProgram } = await import(${JSON.stringify(moduleUrl(import.meta.dirname, '..', 'slot.mts'))});
     const slot = { folder: process.argv[2], slot: 'z', database: 'stream_ky_z', port: 18180, baseUrl: '', uiPort: 0, env: {} };
-    for (const which of ['databaseHelper', 'testHelper', 'server']) await slotProgram(slot, which, SHARED_DATABASE, { name: 'night-' + which });
+    for (const which of ['databaseHelper', 'testHelper', 'server']) await slotProgram(slot, which, sharedTarget(), { name: 'night-' + which });
   `;
   const programs = async (sites: string): Promise<string[][]> => {
     const folder = slotFolder();
@@ -31,11 +32,11 @@ test("a night check's programs run on one site, though the slot's last walkthrou
 test("a night check that runs a site uses none of the slot's own: not its server, its port or its database", async () => {
   // Slot b's item was walking its site through while the night's checks ran (12/28): one dropped its database, another failed on its server.
   const script = `
-    const { SITE_CHECKS, nightSlot, readSlot, slotProgram, startFreshSlot, stopSlot, SHARED_DATABASE } = await import(${JSON.stringify(moduleUrl(import.meta.dirname, '..', 'slot.mts'))});
+    const { SITE_CHECKS, nightSlot, readSlot, slotProgram, startFreshSlot, stopSlot, sharedTarget } = await import(${JSON.stringify(moduleUrl(import.meta.dirname, '..', 'slot.mts'))});
     const own = readSlot(process.argv[2]);
     for (const check of SITE_CHECKS) {
       const slot = nightSlot(own, check);
-      await slotProgram(slot, 'testHelper', SHARED_DATABASE, { name: 'night-helper-' + slot.slot });
+      await slotProgram(slot, 'testHelper', sharedTarget(), { name: 'night-helper-' + slot.slot });
     }
     // The health answers on one port only, so that check's port is made the slot's plus what it adds.
     const slot = nightSlot({ ...own, port: own.port - 50 - SITE_CHECKS.indexOf('monkey-crawl') }, 'monkey-crawl');

@@ -1,6 +1,7 @@
 // node --no-warnings --experimental-strip-types --test streams/tests/slot-mail-cli.test.mts
 // slot-mail.mts's command line returns its exit code (so it can be held open until it has one) instead of
 // calling process.exit. Only the commands that start nothing are run here: `start` and `stop` need Docker.
+import '../../core/src/testing/use-first-owner.mts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';

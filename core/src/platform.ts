@@ -19,6 +19,7 @@ import { getItem, listFindings, prop } from './items.ts';
 import type { Item } from './items.ts';
 import { Refusal } from './kernel.ts';
 import type { Args } from './kernel.ts';
+import { requirePack } from './packs.ts';
 import { displayTime } from './paths.ts';
 import { readHidden } from './sessions.ts';
 import { findingOfRequest, recordRequestFinding, requestOf, REQUESTS_PAGE, writeFinding } from './tasks.ts';
@@ -59,6 +60,7 @@ export function siteOrigin(text: string, what = 'The platform site'): string {
 /** `wst savePlatformToken <site>`: the token he made on the platform page, pasted without showing. Never recorded. */
 export async function savePlatformToken(args: Args): Promise<string> {
   onlyMason('savePlatformToken');
+  requirePack('platform-requests', 'wst savePlatformToken');
   if (args._.length !== 1) throw new Refusal("savePlatformToken takes the platform site's address, and asks for the token: never put the token on the command line.", 2);
   const origin = siteOrigin(args._[0]);
   const token = (await readHidden(`Paste the token from ${origin}${REQUESTS_PAGE} (nothing shows as you paste), then press Enter: `)).trim();
@@ -199,6 +201,7 @@ const isMerged = (item: Item): boolean => prop(item, 'status') === 'completed' |
 /** Files what's approved, tells the site, then tells it what has shipped. Run again after a failure: it takes up what was left. */
 export async function fetchPlatformRequests(): Promise<{ code: number; out: string[] }> {
   onlyMason('fetchPlatformRequests');
+  requirePack('platform-requests', 'wst fetchPlatformRequests');
   const platform = readPlatform();
   const out: string[] = [];
   const problems: string[] = [];

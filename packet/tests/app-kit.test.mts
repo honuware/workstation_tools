@@ -1,5 +1,6 @@
 // node --no-warnings --experimental-strip-types --test packet/tests/app-kit.test.mts
 // The desktop app's walkthrough kit, against fake-app.mjs, and how a slot's app is built and started.
+import '../../core/src/testing/use-first-owner.mts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';

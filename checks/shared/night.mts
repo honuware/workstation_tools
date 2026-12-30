@@ -8,7 +8,6 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export const DEFAULT_VAULT = 'C:\\Users\\mason\\Documents\\Obsidian\\Agent Work';
 
 export type NightStatus = 'passed' | 'failed' | "didn't run";
 

@@ -9,6 +9,7 @@ import { CHECKS, runCheck } from './checks.ts';
 import { mergeCheckup, putBack } from './checkup.ts';
 import { close, closersKnown, DEFERRED_CLOSERS } from './closers.ts';
 import { cloudProvision, cloudSetup, cloudStatus, cloudStop } from './cloud.ts';
+import { adoptOwner, configReport } from './config.ts';
 import { loadWorkflow } from './definitions.ts';
 import { recordDocEdit } from './doc-edits.ts';
 import { guardHook, stopFailureHook, stopHook } from './hooks.ts';
@@ -19,6 +20,7 @@ import { getItem, prop } from './items.ts';
 import { appendJsonl, parseArgs, Refusal } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { moveRepo } from './move-repo.ts';
+import { loadOwner } from './owner.ts';
 import { localStamp } from './paths.ts';
 import { fetchPlatformRequests, savePlatformToken } from './platform.ts';
 import { gateCommand, holdQueue, normalizeGateArgs, replayAgain, replayCommand } from './queue.ts';
@@ -83,6 +85,9 @@ const COMMANDS: Record<string, (args: Args, argv: string[]) => Outcome> = {
   // A build machine at home (home.ts): its note and SSH entry, then its set-up. Mason's, in a normal console; no AWS.
   hostAdd: (a) => ok(hostAdd(a)),
   hostSetup: (a) => ok(hostSetup(a)),
+  // Every setting, its value and where it came from; and an owner's kept configuration put in use (the owner's own).
+  config: () => ok(configReport()),
+  adoptOwner: (a) => ok(adoptOwner(a)),
   // A repo's new address, in its note and the note's template copy at once. Mason's.
   moveRepo: (a) => ok(moveRepo(a)),
   // The review website: its address and this PC's token, and the people who may sign in there. Both Mason's.
@@ -151,6 +156,17 @@ function readStdin(): string {
   }
 }
 
+/** The guard, which refuses when it can't work: any exit code but 2 would let the command run. */
+function guardOrRefuse(stdin: string): ReturnType<typeof guardHook> {
+  try {
+    // A rule that needs no setting would let a command through on settings nobody can read.
+    if (process.env.WST_STAGE) loadOwner();
+    return guardHook(stdin);
+  } catch (e) {
+    return { code: 2, stdout: '', stderr: `The stream guard couldn't check this command, so it refuses it: ${(e as Error).message}` };
+  }
+}
+
 export async function main(argv: string[]): Promise<Outcome> {
   const [command, ...rest] = argv;
   if (!command || command === 'help' || command === '--help') return { code: 0, out: usage() };
@@ -165,11 +181,13 @@ export async function main(argv: string[]): Promise<Outcome> {
   if (command === 'hook') {
     const which = args._[0];
     const stdin = readStdin();
-    const r = which === 'guard' ? guardHook(stdin) : which === 'stop' ? stopHook(stdin) : which === 'stop-failure' ? stopFailureHook(stdin) : null;
+    const r = which === 'guard' ? guardOrRefuse(stdin) : which === 'stop' ? stopHook(stdin) : which === 'stop-failure' ? stopFailureHook(stdin) : null;
     if (!r) return { code: 2, out: ['wst hook takes guard, stop or stop-failure.'] };
     if (r.stderr) process.stderr.write(r.stderr + '\n');
     return { code: r.code, out: r.stdout ? [r.stdout] : [] };
   }
+  // Nothing runs on settings that are missing or wrong: the message names the setting and the file. (adoptOwner makes them.)
+  if (command !== 'adoptOwner') loadOwner();
   if (command === 'check') {
     const name = args._[0] ?? '';
     const r = await runCheck(name, { ...args, _: args._.slice(1) });

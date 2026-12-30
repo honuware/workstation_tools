@@ -2,23 +2,24 @@
 // image, its programs, its usual server port, and the Docker volume each kind of build uses.
 // Shared by `wst dev` (plan 6e.4), the slots' servers (6e.3, streams\slot-server.mts) and the
 // nightly Windows run (6e.2), so a name is written once.
+import { readFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadOwner, testDatabase } from '../core/src/owner.ts';
 
 export const TOOLS = join(dirname(fileURLToPath(import.meta.url)), '..');
-export const REPOS_ROOT = 'C:\\Users\\mason\\source\\repos';
-export const WORKTREE_ROOT = 'C:\\Users\\mason\\wt';
-export const NETWORK = 'knotty-net';
-/** The Postgres container's name on the network (honuware's own default host on Linux). */
-export const DB_HOST = 'postgresql';
-export const DB_PORT = '5432';
+/** The Postgres that is always running (owner.config's `test_database`), as a program on its Docker network finds it. */
+export function sharedDatabase(): { host: string; port: string; network: string } {
+  const { host, network } = testDatabase();
+  return { host, port: '5432', network };
+}
 export const CONAN_VOLUME = 'honuware-conan2';
 /** What any slot on this machine has compiled (queue/linux/compile_cache.sh). */
 export const CACHE_VOLUME = 'wst-ccache';
-/** At most 12, and never more than the machine has: cloud-1 has 8, and docker refuses --cpuset-cpus=0-11 there (12/23, a replay's build). */
-export const cpusFor = (has: number): number => Math.max(1, Math.min(12, has));
-export const CPUS = cpusFor(availableParallelism());
+/** At most owner.config's `machine.cpus_per_build`, and never more than the machine has: cloud-1 has 8, and docker refuses --cpuset-cpus=0-11 there (12/23, a replay's build). */
+export const cpusFor = (has: number, most = loadOwner().machine.cpus_per_build): number => Math.max(1, Math.min(most, has));
+export const usualCpus = (): number => cpusFor(availableParallelism());
 
 /** What a build machine at home has room for (core/src/hosts.ts machineLimits), in its slots' stream.json there (sync.ts): heavy jobs at once, and the processors of each. */
 export interface HeavyJobs { lanes: number; cpusEach: number }
@@ -26,14 +27,12 @@ export interface HeavyJobs { lanes: number; cpusEach: number }
 export interface Cpus { count: number; set: string }
 /** A build's own processors on such a machine, by the queue's lane it runs in, as its gates' (core/src/gatedefs.ts laneCpus); elsewhere the usual ones, from 0. */
 export function buildCpus(jobs?: HeavyJobs, lane = 1): Cpus {
-  if (!jobs) return { count: CPUS, set: `0-${CPUS - 1}` };
+  if (!jobs) return { count: usualCpus(), set: `0-${usualCpus() - 1}` };
   return { count: jobs.cpusEach, set: `${(lane - 1) * jobs.cpusEach}-${lane * jobs.cpusEach - 1}` };
 }
 
-export type AppName = 'knottyyoga' | 'communityfinder' | 'creator_studio';
-
 export interface App {
-  name: AppName;
+  name: string;
   short: string; // the repo note's short_name
   serverFolder: string; // the CMake source root under server\
   image: string;
@@ -55,44 +54,19 @@ export interface App {
   dbSteps: string[][];
 }
 
-export const APPS: Record<AppName, App> = {
-  knottyyoga: {
-    name: 'knottyyoga', short: 'ky', serverFolder: 'knottyyoga_server', image: 'knottyyoga_build:latest',
-    buildFunction: 'knotty_yoga_build', tests: 'knottyyoga_tests', databaseHelper: 'knottyyoga_database_helper',
-    testHelper: 'knottyyoga_test_helper', server: 'knottyyoga_the_server', scheduler: 'knottyyoga_helper',
-    worker: 'knottyyoga_site_worker',
-    port: 18080, database: 'knottyyoga',
-    dbSteps: [['--recreate_database']],
-  },
-  communityfinder: {
-    name: 'communityfinder', short: 'cf', serverFolder: 'communityfinder_server', image: 'communityfinder_build:latest',
-    buildFunction: 'cf_build', tests: 'communityfinder_tests', databaseHelper: 'communityfinder_database_helper',
-    testHelper: 'communityfinder_test_helper', server: 'communityfinder_server', scheduler: 'communityfinder_helper',
-    port: 18081, database: 'communityfinder',
-    // Mason's note on OQ-40: CommunityFinder needs both, in this order.
-    dbSteps: [['--recreate_database'], ['--populate_sample_data']],
-  },
-  // The demo server and site of the creator app's repo (the video plan's W6 builds them with these names).
-  // Its image is the one its server gate uses on a cloud host: a host without a CommunityFinder slot has no communityfinder_build (12/23, W6's replays).
-  creator_studio: {
-    name: 'creator_studio', short: 'cs', serverFolder: 'creator_server', image: 'knottyyoga_build:latest',
-    buildFunction: 'cs_build', tests: 'creator_server_tests', databaseHelper: 'creator_database_helper',
-    testHelper: 'creator_test_helper', server: 'creator_server', scheduler: '',
-    port: 18082, database: 'creator_studio', volumeKey: 'creator-server',
-    dbSteps: [['--recreate_database'], ['--populate_sample_data']], slotSteps: [['--populate_sample_data']],
-  },
-};
-
-export const HONUWARE = { name: 'honuware', repo: 'server_components', image: 'honuware_build:latest', volume: 'honuware-linux-build-dev' };
+/** Written in packs\honuware\apps.json, in the order of these fields. creator_studio's image is the one its server gate uses on a cloud host: a host without a CommunityFinder slot has no communityfinder_build (12/23, W6's replays). */
+const TABLE = JSON.parse(readFileSync(join(TOOLS, 'packs', 'honuware', 'apps.json'), 'utf8')) as { library: { name: string; repo: string; image: string; volume: string }; apps: Record<string, Omit<App, 'name'>> };
+export const APPS: Record<string, App> = Object.fromEntries(Object.entries(TABLE.apps).map(([name, app]) => [name, { name, ...app }]));
+export const HONUWARE = TABLE.library;
 
 export function appByName(name: string): App {
-  const app = (APPS as Record<string, App>)[name];
-  if (!app) throw new Error(`No app called '${name}': knottyyoga, communityfinder or creator_studio.`);
+  const app = APPS[name];
+  if (!app) throw new Error(`No app called '${name}': ${Object.keys(APPS).join(', ')}.`);
   return app;
 }
 
 export function appByRepo(repo: string): App | undefined {
-  return (APPS as Record<string, App>)[repo];
+  return APPS[repo];
 }
 
 /** Every program a build makes: the tests first, as the gates do. */

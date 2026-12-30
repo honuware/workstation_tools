@@ -16,13 +16,15 @@ import { gitOut } from './git.ts';
 import { awsHosts, hostProblems, isHome, loadHosts, notStartedLately, reachable, underCap } from './hosts.ts';
 import type { Host } from './hosts.ts';
 import { SLOT_LETTERS } from './items.ts';
+import { libraryOf } from './libraries.ts';
 import { now, worktreeRoot } from './paths.ts';
 import { remoteRoom } from './remote.ts';
 import { pushTools, sendTree } from './sync.ts';
 
 /** The repos a gate's containers mount: its own, and with co-dev the library's working tree. */
 export function reposOf(gate: Pick<GateDef, 'repo'>, s: StreamSettings): string[] {
-  return [...new Set([gate.repo, ...(s.coDev && gate.repo !== 'server_components' ? ['server_components'] : [])])];
+  const library = s.coDev ? libraryOf(gate.repo) : undefined;
+  return [gate.repo, ...(library ? [library.name] : [])];
 }
 
 /** Whether a gate may go to a host: a slot's Linux gate, on worktrees under the slots' own root. */

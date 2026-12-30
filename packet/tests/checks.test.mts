@@ -3,6 +3,7 @@
 // expected-findings rule, the step line, the error watch, email checks, spelling's string
 // extraction, baselines and the seen-before record, LayoutLens's command line, and the
 // repo's own layout checks loaded from knottyyoga's ui.
+import '../../core/src/testing/use-first-owner.mts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';

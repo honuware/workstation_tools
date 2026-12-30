@@ -139,7 +139,7 @@ describe('wst moveRepo', () => {
   });
 
   it("works on knottyyoga's own note: only the address and that one row change", () => {
-    const text = fs.readFileSync(path.join(toolsDir(), 'vault', 'template', 'Repos', 'knottyyoga.md'), 'utf8').replace(/\r\n/g, '\n');
+    const text = fs.readFileSync(path.join(toolsDir(), 'owners', 'first-owner', 'Repos', 'knottyyoga.md'), 'utf8').replace(/\r\n/g, '\n');
     const moved = movedNote(text, { remote: 'https://github.com/honuware/elsewhere.git', host: 'none', ci: 'elsewhere', starts: 'Elsewhere.' }, 'knottyyoga');
     const [was, is] = [text.split('\n'), moved.split('\n')];
     expect(is).toHaveLength(was.length);

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { fillScript, gateForCloud, loadGates, mountReadBeside, resolveGates, streamSettings } from './gatedefs.ts';
-import { gateCoverage, gateLines, gatesPassedOn, groupGates, READ_BESIDE, readGateRows, sameCode } from './gates.ts';
+import { gateCoverage, gateLines, gatesPassedOn, groupGates, readBeside, readGateRows, sameCode } from './gates.ts';
 import type { GateRow } from './gates.ts';
 import { runCheck } from './checks.ts';
 import { getFinding, getRepo, prop } from './items.ts';
@@ -18,7 +18,7 @@ import { effectivePriority, enterQueue, exitQueue, gatesForFilter, isDockerJob, 
 import { busyReasons, ciJobs, dockerContainers, freeDockerCache, heavyWork, inContainer, namedContainers, PROCESS_LIST, parseProcesses, processes, quietRules, runnerHasJob, spareGB, usedGB } from './machine.ts';
 import { ownerAlive, selfStarted, setProperties, withLock } from './vault.ts';
 import type { Ticket } from './queue.ts';
-import { makeWorld, writeItemNote } from './testing/world.ts';
+import { makeWorld, writeItemNote, writeOwner } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 
 const WST = path.join(import.meta.dirname, 'wst.ts');
@@ -199,6 +199,7 @@ describe('taking the queue', () => {
 
   it("a wst dev part (holdQueue) waits for a quiet machine in line too (12/19: a dev build held three High gates behind CI)", async () => {
     const state = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-queue-'));
+    writeOwner(state, { work_vault: state, repos: state, worktrees: state });
     const child = spawn(process.execPath, ['--no-warnings', '--experimental-strip-types', WST, 'holdQueue', '--job', 'ky-build', '--stream', 'dev', '--priority', '2', '--min-free-gb', '100000'], {
       env: { ...process.env, WORKSTATION_TOOLS_STATE: state, WST_QUEUE_QUIET: '0' }, windowsHide: true,
     });
@@ -234,7 +235,7 @@ describe('the gates, from the repo notes', () => {
 describe('a repo with several Linux builds (creator_studio: the app, its server and the OBS probe)', () => {
   it("builds each in its own volume, a slot's own in a slot, and the server on the right honuware", () => {
     const w = makeWorld();
-    const template = path.join(import.meta.dirname, '..', '..', 'vault', 'template', 'Repos');
+    const template = path.join(import.meta.dirname, '..', '..', 'owners', 'first-owner', 'Repos');
     for (const file of fs.readdirSync(template).filter((x) => x.endsWith('.md'))) fs.copyFileSync(path.join(template, file), path.join(w.vault, 'Repos', file));
     const c = loadGates();
     const volumeOf = (gate: string, s: ReturnType<typeof streamSettings>) => fillScript(c, c.gates.get(gate)!, s).match(/-v (\S+):\/build\b/)?.[1];
@@ -250,7 +251,7 @@ describe('a repo with several Linux builds (creator_studio: the app, its server 
 
   it("runs an item's gates on Linux only, and the app's with no network", () => {
     const w = makeWorld();
-    const template = path.join(import.meta.dirname, '..', '..', 'vault', 'template', 'Repos');
+    const template = path.join(import.meta.dirname, '..', '..', 'owners', 'first-owner', 'Repos');
     for (const file of fs.readdirSync(template).filter((x) => x.endsWith('.md'))) fs.copyFileSync(path.join(template, file), path.join(w.vault, 'Repos', file));
     const c = loadGates();
     expect(resolveGates(c, ['cs-item'])).toEqual(['cs-app-linux', 'cs-server-linux', 'cs-ui-linux', 'obs-linux']);
@@ -260,7 +261,7 @@ describe('a repo with several Linux builds (creator_studio: the app, its server 
 
   it("gives a filter only to the gates it's for (12/27: the UI gate failed on every C++ filter)", () => {
     const w = makeWorld();
-    const template = path.join(import.meta.dirname, '..', '..', 'vault', 'template', 'Repos');
+    const template = path.join(import.meta.dirname, '..', '..', 'owners', 'first-owner', 'Repos');
     for (const file of fs.readdirSync(template).filter((x) => x.endsWith('.md'))) fs.copyFileSync(path.join(template, file), path.join(w.vault, 'Repos', file));
     const c = loadGates();
     const cs = resolveGates(c, ['cs-item']);
@@ -280,7 +281,7 @@ describe("a closer's gates check", () => {
 
   it("asks for the gates the queue runs, in every repo note's groups (the pilot, 12/15: it asked for one called `gates`)", () => {
     const w = makeWorld();
-    const template = path.join(import.meta.dirname, '..', '..', 'vault', 'template', 'Repos');
+    const template = path.join(import.meta.dirname, '..', '..', 'owners', 'first-owner', 'Repos');
     let item = 0;
     for (const file of fs.readdirSync(template).filter((x) => x.endsWith('.md'))) {
       fs.copyFileSync(path.join(template, file), path.join(w.vault, 'Repos', file));
@@ -305,7 +306,7 @@ describe("a closer's gates check", () => {
 describe('one spec file through the queue (12/19: a stage ran Karma by hand to try one, holding the second lane)', () => {
   it("fills every Angular Linux gate's filter, and only when there is one", () => {
     const w = makeWorld();
-    const template = path.join(import.meta.dirname, '..', '..', 'vault', 'template', 'Repos');
+    const template = path.join(import.meta.dirname, '..', '..', 'owners', 'first-owner', 'Repos');
     for (const file of fs.readdirSync(template).filter((x) => x.endsWith('.md'))) fs.copyFileSync(path.join(template, file), path.join(w.vault, 'Repos', file));
     const c = loadGates();
     for (const name of ['ky-ui-linux', 'cf-ui-linux', 'hwui-linux']) {
@@ -335,7 +336,7 @@ describe('one spec file through the queue (12/19: a stage ran Karma by hand to t
 describe("what a gate's tests read beside the folder it mounts (12/24: a stale copy of the helpdesk's labels passed the Linux UI gate)", () => {
   it("gives knottyyoga's UI gate the server's source, read-only, where its tests look, here and on a cloud host", () => {
     const w = makeWorld();
-    const template = path.join(import.meta.dirname, '..', '..', 'vault', 'template', 'Repos');
+    const template = path.join(import.meta.dirname, '..', '..', 'owners', 'first-owner', 'Repos');
     for (const file of fs.readdirSync(template).filter((x) => x.endsWith('.md'))) fs.copyFileSync(path.join(template, file), path.join(w.vault, 'Repos', file));
     const c = loadGates();
     const settings = streamSettings(null);
@@ -355,14 +356,15 @@ describe("what a gate's tests read beside the folder it mounts (12/24: a stale c
   });
 
   it('names only parts of the folder it mounts', () => {
-    for (const [gate, r] of Object.entries(READ_BESIDE)) for (const f of r.reads) expect(f.startsWith(`${r.mount}/`), `${gate}: ${f}`).toBe(true);
+    expect(readBeside(['ui=server: server/a, server/b/c'], 'shop.md').get('ui')).toEqual({ mount: 'server', reads: ['server/a', 'server/b/c'] });
+    for (const wrong of ['ui', 'ui=server', 'ui=server: other/a', 'ui=server: server/a, b']) expect(() => readBeside([wrong], 'shop.md'), wrong).toThrow(/shop\.md: `gates_read_beside`/);
   });
 
   it('leaves a script that mounts it itself, another gate, and a container started in the background as written', () => {
     const own = ['docker run --rm -v "{repo_folder_docker}/server:/server:ro" image'];
-    expect(mountReadBeside(own, 'ky-ui-linux')).toEqual(own);
-    expect(mountReadBeside(['docker run --rm image'], 'cf-ui-linux')).toEqual(['docker run --rm image']);
-    expect(mountReadBeside(['docker run -d image', 'docker run image'], 'ky-ui-linux')).toEqual(['docker run -d image', 'docker run -v "{repo_folder_docker}/server:/server:ro" image']);
+    expect(mountReadBeside(own, 'server')).toEqual(own);
+    expect(mountReadBeside(['docker run --rm image'], undefined)).toEqual(['docker run --rm image']);
+    expect(mountReadBeside(['docker run -d image', 'docker run image'], 'server')).toEqual(['docker run -d image', 'docker run -v "{repo_folder_docker}/server:/server:ro" image']);
   });
 });
 
@@ -408,7 +410,7 @@ describe("a passed gate, until what it covers changes (the pilot, 12/15: 14 of 2
 
   it("a pass of knottyyoga's UI gate ends when the server's helpdesk text changes, which its tests read, and not with the rest of the server (12/24)", () => {
     const w = makeWorld();
-    const template = path.join(import.meta.dirname, '..', '..', 'vault', 'template', 'Repos', 'knottyyoga.md');
+    const template = path.join(import.meta.dirname, '..', '..', 'owners', 'first-owner', 'Repos', 'knottyyoga.md');
     fs.copyFileSync(template, path.join(w.vault, 'Repos', 'knottyyoga.md'));
     expect(gateCoverage('knottyyoga').get('ky-linux')).toEqual(['server']);
     const slot = w.slot('a');

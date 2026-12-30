@@ -11,10 +11,12 @@
 // They use your own checkouts in source\repos, never a slot or a worktree, and refuse to run from one.
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { APPS, DB_HOST, DB_PORT, HONUWARE, NETWORK, REPOS_ROOT, WORKTREE_ROOT, appByName, devVolume, serverContainer } from './apps.mts';
+import { reposFolder, worktreesFolder } from '../core/src/owner.ts';
+import { requirePack } from '../core/src/packs.ts';
+import { APPS, HONUWARE, appByName, devVolume, serverContainer, sharedDatabase } from './apps.mts';
 import type { App } from './apps.mts';
 import { buildCommand, formatCommand, honuwareTestCommand, programRun, testCommand } from './docker.mts';
 import type { Database, DockerCommand } from './docker.mts';
@@ -76,10 +78,11 @@ export function parseArgs(argv: string[]): Parsed {
   }
   const port = values['--port'] !== undefined ? Number(values['--port']) : undefined;
   if (port !== undefined && !(Number.isInteger(port) && port > 0 && port < 65536)) throw new Error(`--port must be a port number, not '${values['--port']}'.`);
+  const shared = sharedDatabase();
   return {
     app: positional[0] ?? '', part: positional[1] ?? '', rest: positional.slice(2),
     localHonuware: flags.has('--local-honuware'), dryRun: flags.has('--dry-run'), follow: flags.has('--follow'), port,
-    database: { host: values['--db-host'] ?? DB_HOST, port: values['--db-port'] ?? DB_PORT, network: values['--db-network'] ?? NETWORK },
+    database: { host: values['--db-host'] ?? shared.host, port: values['--db-port'] ?? shared.port, network: values['--db-network'] ?? shared.network },
     repo: values['--repo'], honuwareRepo: values['--honuware-repo'],
   };
 }
@@ -94,7 +97,7 @@ export type Step =
 export function refuseInStream(folders: string[]): void {
   for (const folder of folders) {
     const full = resolve(folder);
-    if (full.toLowerCase().startsWith(WORKTREE_ROOT.toLowerCase() + '\\')) throw new Error(`wst dev is for your own checkouts, not a slot or worktree (${full}). A slot's server is streams\\slot-server.mts's.`);
+    if (full.toLowerCase().startsWith(resolve(worktreesFolder()).toLowerCase() + sep)) throw new Error(`wst dev is for your own checkouts, not a slot or worktree (${full}). A slot's server is streams\\slot-server.mts's.`);
     let dir = full;
     for (;;) {
       if (existsSync(join(dir, 'stream.json'))) throw new Error(`wst dev doesn't run in a slot (${join(dir, 'stream.json')}): a slot's server is streams\\slot-server.mts's.`);
@@ -111,12 +114,12 @@ export interface Context { launchDefaults?: ReturnType<typeof readLaunchDefaults
 export function planSteps(p: Parsed, context: Context = {}): Step[] {
   if (p.app === 'honuware') {
     if (p.part !== 'test') throw new Error("honuware has one part: wst dev honuware test [filter].");
-    const folder = p.honuwareRepo ?? join(REPOS_ROOT, HONUWARE.repo);
+    const folder = p.honuwareRepo ?? join(reposFolder(), HONUWARE.repo);
     return [{ kind: 'docker', command: honuwareTestCommand(folder, p.database, p.rest[0]), queue: 'dev-honuware-test' }];
   }
   const app: App = appByName(p.app);
-  const repo = p.repo ?? join(REPOS_ROOT, app.name);
-  const honuware = p.localHonuware ? (p.honuwareRepo ?? join(REPOS_ROOT, HONUWARE.repo)) : undefined;
+  const repo = p.repo ?? join(reposFolder(), app.name);
+  const honuware = p.localHonuware ? (p.honuwareRepo ?? join(reposFolder(), HONUWARE.repo)) : undefined;
   const volume = devVolume(app, p.localHonuware);
   const defaults = context.launchDefaults ?? readLaunchDefaults(launchDefaultsPath(repo, app));
   const envFor = (program: string) => programEnvironment(defaults, program);
@@ -212,6 +215,7 @@ async function waitForHealth(url: string, seconds = 90): Promise<boolean> {
 
 export async function main(argv: string[]): Promise<number> {
   if (!argv.length || argv[0] === 'help' || argv[0] === '--help') { console.log(usageText()); return 0; }
+  requirePack('honuware', 'This command');
   const parsed = parseArgs(argv);
   if (parsed.app !== 'honuware' && !(parsed.app in APPS)) { console.error(`No app called '${parsed.app}'.\n\n${usageText()}`); return 2; }
   const folders = [process.cwd()];

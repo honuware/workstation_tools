@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { git } from './git.ts';
 import { resultsLog, workVault } from './paths.ts';
-import { codeWords, readTable, readText, safeMarkdown } from './vault.ts';
+import { asList, codeWords, readNote, readTable, readText, safeMarkdown, VaultError } from './vault.ts';
 
 export interface GateRow {
   started: string;
@@ -91,28 +91,32 @@ export function groupGates(repoName: string, group: string, vault = workVault())
 
 /**
  * What a gate's tests read beside the folder its script mounts: `mount` is the repo's folder put beside the copy under
- * test, `reads` the parts of it the tests open. knottyyoga's `ui/tools/assistant-knowledge.test.cjs` compares the UI's
+ * test, `reads` the parts of it the tests open. It's the repo note's `gates_read_beside`, a line for each gate:
+ * `<gate>=<mount>: <path>, <path>`. knottyyoga's `ui/tools/assistant-knowledge.test.cjs` compares the UI's
  * copy of the helpdesk's labels with the server's source, and skips that where the source isn't there: the Linux gate
  * had only `ui`, so a stale copy passed it (12/24). `reads` counts as covered, or a pass from before a change to the
  * server's labels would stand for the commit after it; the rest of `mount` doesn't, so other server changes don't run
- * the UI's gate again. Here and not in the repo note, so that a script rewritten there can't leave it out.
+ * the UI's gate again. A property and not a line of the gate's script, so that a script rewritten there can't leave it out.
  */
-export const READ_BESIDE: Record<string, { mount: string; reads: string[] }> = {
-  'ky-ui-linux': {
-    mount: 'server',
-    reads: ['server/knottyyoga_server/src/business_logic/assistant', 'server/knottyyoga_server/src/endpoints/assistant_tools'],
-  },
-};
+export function readBeside(value: unknown, note: string): Map<string, { mount: string; reads: string[] }> {
+  return new Map(asList(value).map((line) => {
+    const m = line.match(/^([\w.-]+)\s*=\s*([\w./-]+)\s*:\s*(.+)$/);
+    const reads = m ? m[3].split(',').map((r) => r.trim()).filter(Boolean) : [];
+    if (!m || !reads.length || reads.some((r) => !r.startsWith(`${m[2]}/`))) throw new VaultError(`${note}: \`gates_read_beside\` should read like \`<gate>=<folder>: <folder>/<path>, <folder>/<path>\`, not '${line}'.`);
+    return [m[1], { mount: m[2], reads }];
+  }));
+}
 
 /** The folders each gate tests, from a repo note's `### What each gate covers` table, and those it reads beside them; none for a gate that isn't in it. */
 export function gateCoverage(repoName: string, vault = workVault()): Map<string, string[]> {
   const file = path.join(vault, 'Repos', `${repoName}.md`);
   if (!repoName || !fs.existsSync(file)) return new Map();
   const text = readText(file);
+  const beside = readBeside(readNote(file).props.gates_read_beside, `${repoName}.md`);
   if (!/^### What each gate covers\s*$/m.test(text)) return new Map();
   return new Map(readTable(text, `${repoName}.md`, 'What each gate covers', ['A pass of', 'Covers']).map((r) => {
     const gate = codeWords(r.cells['A pass of'])[0];
-    return [gate, [...new Set([...codeWords(r.cells.Covers), ...(READ_BESIDE[gate]?.reads ?? [])])]];
+    return [gate, [...new Set([...codeWords(r.cells.Covers), ...(beside.get(gate)?.reads ?? [])])]];
   }));
 }
 

@@ -1,0 +1,85 @@
+// `wst config`: every setting, its value and where it came from. `wst adoptOwner --from <folder>`: puts an owner's
+// configuration kept in a folder (owner.config, and Repos\ with their repo notes) into use on this machine. It only
+// adds: the version of the kernel before this one ignores what it writes, so going back needs nothing undone.
+import fs from 'node:fs';
+import path from 'node:path';
+import { flag, Refusal } from './kernel.ts';
+import type { Args } from './kernel.ts';
+import { ownerFile, parseOwner, settingsReport } from './owner.ts';
+import { listPacks, packOn } from './packs.ts';
+import { workVault } from './paths.ts';
+import { asString, readNote, setNoteProperties, withLock } from './vault.ts';
+import type { PropertyValue } from './vault.ts';
+import { listRepos } from './items.ts';
+
+/** The repo-note properties that say what the code used to say itself, with what each is. */
+export const REPO_SETTINGS: Record<string, string> = {
+  setup: 'makes a new slot ready to work in',
+  make_database: "makes the slot's blank walkthrough database",
+  start: "starts the slot's server",
+  stop: 'stops what `start` started',
+  server_log: "prints the slot's server's output",
+  test_helper: "runs a test helper command on the slot's database",
+  build_app: 'builds a desktop app for its walkthrough',
+  library: 'its work is seen through the apps that use it',
+  used_by: 'those apps',
+  library_label: "its name in a gate's log and result",
+  unmerged_define: 'the CMake option that points a build at a checkout of it',
+  unmerged_mount: "that checkout's place in a build's container",
+  unmerged_variable: 'the environment variable that names that place',
+  pin_pattern: "the lines of an app's code that pin a commit of it",
+  pin_files: 'the files those lines are in',
+  volume_names: 'the Docker volume of each `linux_volumes` key',
+  database_host_variable: 'the environment variable that names the database server',
+  gates_read_beside: "what a gate's tests read beside the folder they run in",
+};
+
+const shown = (v: unknown): string => (Array.isArray(v) ? v.map(String).join(', ') : String(v ?? ''));
+
+export function configReport(): string[] {
+  const rows = settingsReport().map((s) => [s.key, s.value, s.from]);
+  for (const p of listPacks()) rows.push([`pack ${p.name}`, packOn(p.name) ? 'on' : 'off', p.about]);
+  for (const r of listRepos()) {
+    const props = readNote(path.join(workVault(), 'Repos', `${r.name}.md`)).props;
+    for (const k of ['folder', ...Object.keys(REPO_SETTINGS)]) if (shown(props[k])) rows.push([`${r.name}: ${k}`, shown(props[k]), `Repos\\${r.name}.md`]);
+  }
+  return rows.map(([key, value, from]) => `${key} = ${value}   (${from})`);
+}
+
+export function adoptOwner(args: Args): string[] {
+  if (process.env.WST_ITEM || process.env.WST_STAGE || process.env.WST_RUN) throw new Refusal("wst adoptOwner is the owner's to run: it writes their settings and repo notes.");
+  const from = path.resolve(flag(args, 'from') || '');
+  const kept = path.join(from, 'owner.config');
+  if (!flag(args, 'from') || !fs.existsSync(kept)) throw new Refusal('wst adoptOwner takes --from <folder>, a folder with an owner.config and a Repos folder (owners\\first-owner, say).');
+  const text = fs.readFileSync(kept, 'utf8');
+  const owner = parseOwner(text, kept);
+  const dry = !!args['dry-run'];
+  const to = ownerFile();
+  const vault = process.env.WORKSTATION_WORK_VAULT || owner.folders.work_vault;
+  if (!fs.existsSync(path.join(vault, 'Repos'))) throw new Refusal(`${kept}: \`folders.work_vault\` is ${vault}, which has no Repos folder.`);
+  const out: string[] = [];
+  return withLock(() => {
+    // The notes first: the kernel runs once owner.config is there, and then everything it needs is.
+    const keptNotes = path.join(from, 'Repos');
+    for (const f of fs.existsSync(keptNotes) ? fs.readdirSync(keptNotes).filter((x) => x.endsWith('.md')).sort() : []) {
+      const file = path.join(vault, 'Repos', f);
+      if (!fs.existsSync(file) || asString(readNote(file).props.fileClass) !== 'Repo') continue;
+      const has = readNote(file).props;
+      const gives = readNote(path.join(keptNotes, f)).props;
+      const add = Object.keys(REPO_SETTINGS).filter((k) => gives[k] !== undefined && gives[k] !== null && gives[k] !== '' && !(k in has));
+      if (add.length && !dry) setNoteProperties(file, Object.fromEntries(add.map((k) => [k, gives[k] as PropertyValue])));
+      out.push(add.length ? `${dry ? 'would add' : 'added'} to Repos\\${f}: ${add.join(', ')}` : `Repos\\${f} has them all already`);
+    }
+    if (fs.existsSync(to)) {
+      parseOwner(fs.readFileSync(to, 'utf8'), to);
+      out.push(`${to} is there already, and was left as it is`);
+    } else {
+      if (!dry) {
+        fs.mkdirSync(path.dirname(to), { recursive: true });
+        fs.writeFileSync(to, text);
+      }
+      out.push(`${dry ? 'would write' : 'wrote'} ${to}`);
+    }
+    return out;
+  });
+}

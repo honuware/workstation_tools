@@ -8,7 +8,7 @@ export default defineConfig({
     // The concurrency and push tests start real processes and git: give them room.
     testTimeout: 60_000,
     hookTimeout: 60_000,
-    setupFiles: ['src/testing/breathe.ts'],
+    setupFiles: ['src/testing/breathe.ts', 'src/testing/owner-setup.ts'],
     // Windows runs fewer files at once: see src/testing/workers.ts.
     maxWorkers: workerLimit(process.platform, os.availableParallelism()),
   },
