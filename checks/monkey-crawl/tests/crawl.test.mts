@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
-import { badInput, chaosFor, crawl, isExpectedUnauthorized, describeReport, isBlank, isChaosNoise, isDeadEnd, sameSiteLinks, seededRandom } from '../crawl.mts';
+import { badInput, chaosFor, crawl, isExpectedUnauthorized, describeReport, isBlank, isChaosNoise, isDeadEnd, lookOnceDrawn, sameSiteLinks, seededRandom } from '../crawl.mts';
 import { listenLocal } from '../../shared/listen.mts';
 
 const PLAYWRIGHT_FROM = 'C:\\Users\\mason\\wt\\ky\\b\\ui\\package.json';
@@ -37,6 +37,21 @@ test('blank and dead-end pages are told apart from a page with something to do',
   assert.equal(isBlank('A page with enough words on it to read.', 0), false);
   assert.equal(isDeadEnd(0, 0), true);
   assert.equal(isDeadEnd(0, 1), false);
+});
+
+test('a page still being drawn is looked at again; one that stays blank is reported', async () => {
+  const blank = { text: '', links: [], buttons: 0 };
+  const drawn = { text: 'About the studio, its rooms and its people.', links: ['http://x.test/classes'], buttons: 1 };
+  let waited = 0;
+  const wait = async (ms: number) => { waited += ms; };
+  assert.deepEqual(await lookOnceDrawn(async () => (waited < 1500 ? blank : drawn), 'http://x.test', wait), drawn);
+  assert.equal(waited, 1500);
+  waited = 0;
+  assert.deepEqual(await lookOnceDrawn(async () => blank, 'http://x.test', wait), blank);
+  assert.equal(waited, 10_000);
+  waited = 0;
+  await lookOnceDrawn(async () => drawn, 'http://x.test', wait);
+  assert.equal(waited, 0);
 });
 
 test('links stay on the site and skip files and the server', () => {

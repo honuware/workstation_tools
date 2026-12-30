@@ -57,6 +57,23 @@ export function isBlank(visibleText: string, interactiveElements: number): boole
   return visibleText.trim().length < 20 && interactiveElements === 0;
 }
 
+export interface PageLook { text: string; links: string[]; buttons: number }
+
+/**
+ * Looks at the page, and while it's blank looks again until it isn't or `limitMs` has passed. The app draws nothing until
+ * its start-up sign-in check ends, and asks again a second after an answer the crawl made fail: the network is quiet in
+ * between, so the first look can come before the page is drawn (every night from 12/26 to 12/30, on another page each
+ * time). A page that stays blank is still a finding.
+ */
+export async function lookOnceDrawn(look: () => Promise<PageLook>, origin: string, wait: (ms: number) => Promise<void>, limitMs = 10_000, stepMs = 500): Promise<PageLook> {
+  let seen = await look();
+  for (let waited = 0; waited < limitMs && isBlank(seen.text, sameSiteLinks(seen.links, origin).length + seen.buttons); waited += stepMs) {
+    await wait(stepMs);
+    seen = await look();
+  }
+  return seen;
+}
+
 /** A page with nothing to click that goes anywhere else: no links, and (apart from the browser's back) no way on. */
 export function isDeadEnd(linksToOtherPages: number, buttons: number): boolean {
   return linksToOtherPages === 0 && buttons === 0;
@@ -156,12 +173,13 @@ export async function crawl(playwright: { chromium: { launch: (o: object) => Pro
       continue;
     }
     visited.push(path);
-    const probe = await page.evaluate(() => {
+    const look = (): Promise<PageLook> => page.evaluate(() => {
       const visible = (element: Element) => { const box = element.getBoundingClientRect(); const style = getComputedStyle(element); return box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && style.display !== 'none'; };
       const links = [...document.querySelectorAll('a[href]')].filter(visible).map((a) => (a as HTMLAnchorElement).href);
       const buttons = [...document.querySelectorAll('button, [role=button], input[type=submit]')].filter(visible).length;
       return { text: document.body?.innerText ?? '', links, buttons };
     });
+    const probe = await lookOnceDrawn(look, origin, (ms) => page.waitForTimeout(ms));
     const onward = sameSiteLinks(probe.links, origin);
     if (isBlank(probe.text, onward.length + probe.buttons)) note({ kind: 'blank page', page: path, detail: `${probe.text.trim().length} characters of text, nothing to click` });
     else if (isDeadEnd(onward.filter((link) => link !== path).length, probe.buttons)) note({ kind: 'dead end', page: path, detail: 'no links to other pages and no buttons' });
