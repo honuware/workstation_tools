@@ -5,13 +5,13 @@ import '../../core/src/testing/use-first-owner.mts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { usualCpus } from '../../dev/apps.mts';
 import { buildCommand } from '../../dev/docker.mts';
-import { buildPrograms, builtArguments, databaseCommands, helperArguments, makeDatabase, readSlot, schedulerArguments, serverArguments, slotEnvironment, slotUrl, sourceKey, assertStreamDatabase, SCRATCH_SETTINGS } from '../slot-server.mts';
-import { containerMailSecrets, runArguments } from '../slot-mail.mts';
+import { buildPrograms, builtArguments, databaseCommands, helperArguments, makeDatabase, psqlArguments, readSlot, schedulerArguments, serverArguments, slotEnvironment, slotUrl, sourceKey, assertStreamDatabase, SCRATCH_SETTINGS } from '../slot-server.mts';
+import { containerMailSecrets, mailNetwork, runArguments } from '../slot-mail.mts';
 import { moduleUrl, withFakeDocker } from './fake-docker.mts';
 
 function slotFolder(extra: Record<string, unknown> = {}): string {
@@ -257,4 +257,24 @@ test('built.sh is asked about every program the build makes, on the slot\'s own 
   assert.deepEqual(check.slice(check.indexOf('/tools/built.sh')), ['/tools/built.sh', 'check', 'k1', ...programs]);
   assert.ok(check.includes('knottyyoga-linux-build-pinned-a:/build:ro'));
   assert.ok(builtArguments(slot, 'stamp', 'k1').includes('knottyyoga-linux-build-pinned-a:/build'));
+});
+
+test("a slot's programs, its Mailpit and its SQL use the Postgres and the network of owner.config, whoever's it is", () => {
+  const before = process.env.WST_OWNER_CONFIG!;
+  const folder = mkdtempSync(join(tmpdir(), 'other-owner-'));
+  try {
+    process.env.WST_OWNER_CONFIG = join(folder, 'owner.config');
+    writeFileSync(process.env.WST_OWNER_CONFIG, JSON.stringify({ ...JSON.parse(readFileSync(before, 'utf8')), test_database: { network: 'shop-net', container: 'shop-postgres', host: 'shop-db', image: 'postgres:17' } }));
+    const slot = readSlot(slotFolder());
+    for (const args of [serverArguments(slot), schedulerArguments(slot), helperArguments(slot, ['--command=x'])]) {
+      assert.deepEqual(after(args, '--network'), ['shop-net']);
+      assert.ok(args.includes('HONUWARE_DB_HOST=shop-db'), args.join(' '));
+    }
+    assert.equal(mailNetwork(), 'shop-net');
+    assert.deepEqual(after(runArguments('a'), '--network'), ['shop-net']);
+    assert.deepEqual(psqlArguments('SELECT 1').slice(0, 3), ['exec', 'shop-postgres', 'psql']);
+  } finally {
+    process.env.WST_OWNER_CONFIG = before;
+    rmSync(folder, { recursive: true, force: true });
+  }
 });

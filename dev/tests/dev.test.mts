@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { APPS, cpusFor, devVolume, programs } from '../apps.mts';
+import { APPS, appByName, appByRepo, cpusFor, devVolume, programs } from '../apps.mts';
 import { formatCommand, gtestFilter } from '../docker.mts';
 import { PRIORITY, USAGE, parseArgs, planSteps, refuseInStream, usageText } from '../dev.mts';
 import type { Step } from '../dev.mts';
@@ -269,6 +269,23 @@ test("with the honuware pack off it says so and plans nothing, and still lists i
     assert.doesNotMatch(off.stdout, /docker/);
     assert.equal(run('help').status, 0);
   } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("your own run uses the Postgres of owner.config unless it's told another, and an app there is none of is refused with the ones there are", () => {
+  const before = process.env.WST_OWNER_CONFIG!;
+  const folder = mkdtempSync(join(tmpdir(), 'other-owner-'));
+  try {
+    process.env.WST_OWNER_CONFIG = join(folder, 'owner.config');
+    writeFileSync(process.env.WST_OWNER_CONFIG, JSON.stringify({ ...JSON.parse(readFileSync(before, 'utf8')), test_database: { network: 'shop-net', container: 'shop-postgres', host: 'shop-db', image: 'postgres:17' } }));
+    assert.deepEqual(parseArgs(['knottyyoga', 'test']).database, { host: 'shop-db', port: '5432', network: 'shop-net' });
+    assert.deepEqual(parseArgs(['knottyyoga', 'test', '--db-host', 'mine', '--db-port', '5433']).database, { host: 'mine', port: '5433', network: 'shop-net' });
+    assert.equal(appByRepo('communityfinder'), APPS.communityfinder);
+    assert.equal(appByRepo('shop'), undefined);
+    assert.throws(() => appByName('shop'), /No app called 'shop': knottyyoga, communityfinder, creator_studio\./);
+  } finally {
+    process.env.WST_OWNER_CONFIG = before;
     rmSync(folder, { recursive: true, force: true });
   }
 });

@@ -22,6 +22,11 @@ const config = (over: Partial<LiveSiteConfig> = {}): LiveSiteConfig => ({
 const URLSET = 'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"';
 const sitemap = (...locs: string[]) => `<?xml version="1.0"?><urlset ${URLSET}>${locs.map((l) => `<url><loc>${l}</loc></url>`).join('')}</urlset>`;
 
+test("Playwright is borrowed from the product's site in the owner's repos folder", () => {
+  // The first owner's (use-first-owner.mts), with / as an import takes it.
+  assert.equal(productUi(), 'C:/Users/mason/source/repos/knottyyoga/ui');
+});
+
 test('the real config lists about twenty public pages, GET-able, none under /api/ or private', () => {
   const real = readConfig(DEFAULT_CONFIG);
   assert.ok(real.pages.length >= 15 && real.pages.length <= 20, String(real.pages.length));

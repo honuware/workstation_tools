@@ -138,6 +138,16 @@ describe('wst moveRepo', () => {
     expect(both()).toEqual(before);
   });
 
+  it("finds the copy in the folder of the owner who keeps one, and says where it looked when nobody does", () => {
+    const own = (name: string): string[] => moveRepo(parseArgs([name, '--remote', NEW, '--host', 'GitHub', '--ci', CI, '--starts-file', starts, '--dry-run']));
+    const owners = path.join(toolsDir(), 'owners');
+    expect(own('app')).toContain(`${path.join(owners, '(none)', 'Repos', 'app.md')} isn't there, so there was no copy to change.`);
+    fs.renameSync(live, path.join(w.vault, 'Repos', 'knottyyoga.md'));
+    const out = own('knottyyoga');
+    expect(out.some((l) => l.startsWith(`${path.join(owners, 'first-owner', 'Repos', 'knottyyoga.md')}: would change`))).toBe(true);
+    expect(out.join('\n')).not.toContain('no copy to change');
+  });
+
   it("works on knottyyoga's own note: only the address and that one row change", () => {
     const text = fs.readFileSync(path.join(toolsDir(), 'owners', 'first-owner', 'Repos', 'knottyyoga.md'), 'utf8').replace(/\r\n/g, '\n');
     const moved = movedNote(text, { remote: 'https://github.com/honuware/elsewhere.git', host: 'none', ci: 'elsewhere', starts: 'Elsewhere.' }, 'knottyyoga');

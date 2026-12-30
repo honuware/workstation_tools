@@ -1,6 +1,10 @@
 import '../../../core/src/testing/use-first-owner.mts';
 import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { sharedTarget } from '../../shared/slot.mts';
 import { API_PORT, DATABASE_PORT, SCENARIOS, Toxiproxy, runArguments } from '../toxiproxy.mts';
 
 function recorder() {
@@ -45,4 +49,19 @@ test('every scenario applies something and clearing removes each toxic and re-en
 test('an error from Toxiproxy is thrown with its status', async () => {
   const toxiproxy = new Toxiproxy('http://127.0.0.1:1', (async () => new Response('nope', { status: 409 })) as unknown as typeof fetch);
   await assert.rejects(toxiproxy.createProxy('db', 1, 'x:1'), /answered 409/);
+});
+
+test("the proxy and a check's programs are on the network of owner.config, whoever's it is", () => {
+  const before = process.env.WST_OWNER_CONFIG!;
+  const folder = mkdtempSync(join(tmpdir(), 'other-owner-'));
+  try {
+    process.env.WST_OWNER_CONFIG = join(folder, 'owner.config');
+    writeFileSync(process.env.WST_OWNER_CONFIG, JSON.stringify({ ...JSON.parse(readFileSync(before, 'utf8')), test_database: { network: 'shop-net', container: 'shop-postgres', host: 'shop-db', image: 'postgres:17' } }));
+    const args = runArguments();
+    assert.equal(args[args.indexOf('--network') + 1], 'shop-net');
+    assert.deepEqual(sharedTarget(), { host: 'shop-db', port: '5432', network: 'shop-net' });
+  } finally {
+    process.env.WST_OWNER_CONFIG = before;
+    rmSync(folder, { recursive: true, force: true });
+  }
 });

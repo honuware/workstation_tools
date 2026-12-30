@@ -351,8 +351,14 @@ describe('wst cloudSetup', () => {
     expect(fs.readFileSync(path.join(clone, 'greeting.txt'), 'utf8')).toBe('hello\n');
     expect(w.git(library, 'rev-parse', 'HEAD')).toBe(w.git(libraryRepo, 'rev-parse', 'master'));
     expect(readNote(hostNotePath('cloud-1')).props.set_up).toMatch(/^\d{4}-\d\d-\d\dT/);
-    expect(out.join('\n')).toContain('workstation_tools, LayoutLens, the 30-minute idle power-off');
+    expect(out.join('\n')).toContain('Claude Code, knotty-net, postgres:13.1, the clones, workstation_tools, LayoutLens, the 30-minute idle power-off');
     expect(out.join('\n')).toContain('wst-cloud-1: warmed');
+  });
+
+  it("says nothing of a test database when the owner's gates share none", () => {
+    oneHost();
+    writeOwner(w.state, { work_vault: w.vault, repos: w.root, worktrees: w.wt }, { test_database: undefined });
+    expect(cloudSetup(args('--host', 'cloud-1')).join('\n')).toContain('ffmpeg, Claude Code, the clones, workstation_tools');
   });
 
   it('starts a stopped host first, and waits for it to answer', () => {

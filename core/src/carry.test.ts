@@ -206,6 +206,7 @@ describe("an app item's own honuware commits", () => {
     expect(batchItemsText([item('Beta 1')], listItems())).toContain(`It was built on Beta 1 hw in flour: step 2a applies to it: pin \`FLOUR_COMMIT\` to \`${pushed}\``);
     withLock(() => carryStrayBranches());
     expect(linkTarget(item(CARRY).props.repo)).toBe('flour');
+    expect(fs.readFileSync(item(CARRY).path, 'utf8')).toContain('**Plan:** the flour commits of [[Beta 1]]');
   });
 
   it('names a second carrying item apart from the first, and the bare branch "commits"', () => {

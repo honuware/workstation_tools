@@ -21,6 +21,11 @@ import { runSlowPhone } from '../checks/slow-phone.mts';
 import { layoutlensExecutable } from '../checks/layoutlens.mts';
 import { compareWithBaseline, promoteBaselines } from '../checks/baselines.mts';
 
+test("the self-test borrows its packages from the product's site in the owner's repos folder", () => {
+  // The first owner's (use-first-owner.mts), with / as an import takes it.
+  assert.equal(productUi(), 'C:/Users/mason/source/repos/knottyyoga/ui');
+});
+
 const ui = process.env.WALK_UI ?? productUi();
 const playwrightFile = join(ui, 'node_modules', 'playwright', 'index.mjs');
 const missing = !existsSync(playwrightFile) ? `no Playwright at ${playwrightFile}`

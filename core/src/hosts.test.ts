@@ -12,7 +12,7 @@ import type { Host } from './hosts.ts';
 import { toolsDir } from './paths.ts';
 import { refreshSpent } from './remote.ts';
 import { makeCloud, makeHome } from './testing/cloud-host.ts';
-import { makeWorld, writeItemNote, writeLibraryNote } from './testing/world.ts';
+import { makeWorld, writeItemNote, writeLibraryNote, writeOwner } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 
 let w: World;
@@ -200,6 +200,21 @@ describe("the Session Manager plugin on an ssh or aws child's PATH", () => {
     const env = { Path: 'C:\\Windows' };
     expect(withPlugin(env, { platform: 'win32', exists: () => false })).toBe(env);
     expect(withPlugin({ PATH: '/usr/bin' }, { platform: 'linux', exists: there })).toEqual({ PATH: '/usr/bin' });
+  });
+
+  it('is looked for where owner.config says, and nowhere when it says nothing', () => {
+    const env = { Path: 'C:\\Windows' };
+    const folders = { work_vault: w.vault, repos: w.root, worktrees: w.wt };
+    const given = process.env.WST_SESSION_MANAGER_PLUGIN;
+    delete process.env.WST_SESSION_MANAGER_PLUGIN;
+    try {
+      writeOwner(w.state, folders, { machine: { cpus_per_build: 4, aws_session_plugin: 'D:\\aws plugin\\bin' } });
+      expect(withSessionManagerPlugin(env, { platform: 'win32', exists: there })).toEqual({ Path: 'D:\\aws plugin\\bin;C:\\Windows' });
+      writeOwner(w.state, folders, { machine: { cpus_per_build: 4 } });
+      expect(withSessionManagerPlugin(env, { platform: 'win32', exists: there })).toBe(env);
+    } finally {
+      if (given !== undefined) process.env.WST_SESSION_MANAGER_PLUGIN = given;
+    }
   });
 
   it('is on the PATH ssh runs with (12/21: a tick started before the plugin was installed lost every host)', () => {

@@ -251,3 +251,22 @@ test("the night works in the owner's vault and state folder, unless it's told ot
     rmSync(folder, { recursive: true, force: true });
   }
 });
+
+test("the night worktree is in the owner's worktrees folder, and its builds use the processors the owner gives one", async () => {
+  const s = scratch();
+  const [config, worktrees] = [process.env.WST_OWNER_CONFIG!, join(s.root, 'wt')];
+  try {
+    process.env.WST_OWNER_CONFIG = join(s.root, 'owner.config');
+    const owner = JSON.parse(readFileSync(config, 'utf8'));
+    writeFileSync(process.env.WST_OWNER_CONFIG, JSON.stringify({ ...owner, folders: { ...owner.folders, worktrees }, machine: { cpus_per_build: 6 } }));
+    mkdirSync(join(worktrees, 'ky'), { recursive: true });
+    await runNight({ vault: s.vault, state: s.state, held: s.held, repos: ['ky'], worktrees: {}, force: false, dryRun: false, runGate: (g) => ({ stdout: `${g}: 3 passed\n`, status: 0 }) }, () => undefined);
+    const night = join(worktrees, 'ky', 'night');
+    assert.equal(git(night, 'rev-parse', 'HEAD'), s.head);
+    const stream = JSON.parse(readFileSync(join(night, 'stream.json'), 'utf8'));
+    assert.deepEqual([stream.cpus, stream.repos], [6, { knottyyoga: night }]);
+  } finally {
+    process.env.WST_OWNER_CONFIG = config;
+    rmSync(s.root, { recursive: true, force: true });
+  }
+});
