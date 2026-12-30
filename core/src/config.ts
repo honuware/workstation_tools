@@ -6,7 +6,7 @@ import path from 'node:path';
 import { flag, Refusal } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { loadOwner, ownerFile, OVERRIDES, OwnerError, parseOwner, settingsReport } from './owner.ts';
-import { listPacks, packOn } from './packs.ts';
+import { listPacks, packOn, packsProblem } from './packs.ts';
 import { workVault } from './paths.ts';
 import { asString, readNote, setNoteProperties, withLock } from './vault.ts';
 import type { PropertyValue } from './vault.ts';
@@ -39,8 +39,9 @@ const shown = (v: unknown): string => (Array.isArray(v) ? v.map(String).join(', 
 const isFolder = (p: string): boolean => fs.statSync(p, { throwIfNoEntry: false })?.isDirectory() ?? false;
 
 /**
- * What only this machine can say of owner.config, asked before every command: whether its folders are there. One with a
- * wrong letter in it would otherwise look like a vault with no items and no repos, and all well.
+ * What only this machine can say of owner.config, asked before every command: whether its folders are there, and
+ * whether each pack and repo it names is one. A folder with a wrong letter in it would otherwise look like a vault with
+ * no items and no repos, and all well; a wrong name would come out in the middle of a stage, or with a host running.
  */
 export function checkOwner(): void {
   const owner = loadOwner();
@@ -53,7 +54,19 @@ export function checkOwner(): void {
     if (!isFolder(folder)) problems.push(`${what}, and there is no such folder`);
     else if (k === 'work_vault' && !isFolder(path.join(folder, 'Repos'))) problems.push(`${what}, which has no Repos folder`);
   }
+  const packs = packsProblem();
+  if (packs) problems.push(packs);
+  // With no vault there's nothing to look the repos up in, and that's what is wrong.
+  const cloud = owner.cloud_repos.length && !problems.some((p) => p.startsWith('`folders.work_vault`')) ? cloudReposProblem() : '';
+  if (cloud) problems.push(cloud);
   if (problems.length) throw new OwnerError(`${owner.file}: ${problems.join('; ')}.`);
+}
+
+/** What's wrong with owner.config's `cloud_repos`, or ''. */
+export function cloudReposProblem(): string {
+  const repos = listRepos().map((r) => r.name);
+  const unknown = loadOwner().cloud_repos.filter((r) => !repos.includes(r));
+  return unknown.length ? `\`cloud_repos\` names ${unknown.map((r) => `'${r}'`).join(' and ')}, with no repo note in ${path.join(workVault(), 'Repos')}` : '';
 }
 
 export function configReport(): string[] {

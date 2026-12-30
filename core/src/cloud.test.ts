@@ -28,6 +28,8 @@ let cloud: string;
 
 beforeEach(() => {
   w = makeWorld();
+  fs.writeFileSync(path.join(w.vault, 'Repos', 'knottyyoga.md'), '---\nfileClass: Repo\nshort_name: ky\n---\n# knottyyoga\n');
+  writeOwner(w.state, { work_vault: w.vault, repos: w.root, worktrees: w.wt }, { cloud_repos: ['knottyyoga'] });
   stateFile = path.join(w.root, 'aws.json');
   awsLog = path.join(w.root, 'aws.jsonl');
   sshLog = path.join(w.root, 'ssh.jsonl');
@@ -111,6 +113,13 @@ describe('wst cloudProvision', () => {
   it('starts nothing when owner.config names no repo to give a host a slot for, and says which setting', () => {
     writeOwner(w.state, { work_vault: w.vault, repos: w.root, worktrees: w.wt }, { cloud_repos: undefined });
     expect(() => cloudProvision(args('--hosts', '1'))).toThrow(`${path.join(w.state, 'owner.config')}: \`cloud_repos\` is missing`);
+    expect(awsCalls()).toEqual([]);
+    expect(fs.existsSync(hostNotePath('cloud-1'))).toBe(false);
+  });
+
+  it('starts nothing when owner.config names a repo with no note, and says which', () => {
+    writeOwner(w.state, { work_vault: w.vault, repos: w.root, worktrees: w.wt }, { cloud_repos: ['knottyyoga', 'nosuch'] });
+    expect(() => cloudProvision(args('--hosts', '1'))).toThrow(`${path.join(w.state, 'owner.config')}: \`cloud_repos\` names 'nosuch', with no repo note in ${path.join(w.vault, 'Repos')}.`);
     expect(awsCalls()).toEqual([]);
     expect(fs.existsSync(hostNotePath('cloud-1'))).toBe(false);
   });

@@ -26,10 +26,17 @@ export function packOf(file: string, packs = listPacks()): string {
   return packs.find((p) => p.files.some((x) => (x.endsWith('/') ? f.startsWith(x) : f === x)) || f.startsWith(`packs/${p.name}/`))?.name ?? '';
 }
 
+/** What's wrong with owner.config's `packs`, or ''. */
+export function packsProblem(): string {
+  const names = listPacks().map((p) => p.name);
+  const unknown = loadOwner().packs.find((p) => !names.includes(p));
+  return unknown === undefined ? '' : `\`packs\` names '${unknown}', which isn't one: ${names.join(', ')}`;
+}
+
 export function packOn(name: string): boolean {
   const owner = loadOwner();
-  const unknown = owner.packs.find((p) => !fs.existsSync(path.join(packsFolder(), p, 'pack.json')));
-  if (unknown !== undefined) throw new OwnerError(`${owner.file}: \`packs\` names '${unknown}', which isn't one: ${listPacks().map((p) => p.name).join(', ')}.`);
+  const problem = packsProblem();
+  if (problem) throw new OwnerError(`${owner.file}: ${problem}.`);
   return owner.packs.includes(name);
 }
 

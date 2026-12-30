@@ -38,10 +38,10 @@ function runGit(cwd: string, args: string[]): string {
   return r.stdout.trim();
 }
 
-/** The owner of a test's world: the first owner's settings, with the world's own folders. */
+/** The owner of a test's world: the first owner's settings, with the world's own folders, and no repo for a cloud host, as its vault has only `app`. */
 export function writeOwner(state: string, folders: { work_vault: string; repos: string; worktrees: string }, more: Record<string, unknown> = {}): void {
   const kept = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', '..', '..', 'owners', 'first-owner', 'owner.config'), 'utf8')) as Record<string, unknown>;
-  fs.writeFileSync(path.join(state, 'owner.config'), JSON.stringify({ ...kept, folders, ...more }, null, 2));
+  fs.writeFileSync(path.join(state, 'owner.config'), JSON.stringify({ ...kept, folders, cloud_repos: [], ...more }, null, 2));
 }
 
 export const PHASE_DOC = [

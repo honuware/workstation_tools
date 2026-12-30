@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { loadGates, resolveGates, runsInCloud } from './gatedefs.ts';
+import { cloudReposProblem } from './config.ts';
 import { parseSlots, programFor, sshAliasArgs, sshProgram, withSessionManagerPlugin, ownerSentFile } from './hosts.ts';
 import { listRepos } from './items.ts';
 import { coDevLibraries, libraryOf } from './libraries.ts';
@@ -494,6 +495,8 @@ export { parseSlots };
 function cloudRepos(): string[] {
   const { cloud_repos: named, file } = loadOwner();
   if (!named.length) throw new Refusal(`${file}: \`cloud_repos\` is missing, so there's no repo to give a cloud host a slot for.`);
+  const problem = cloudReposProblem();
+  if (problem) throw new Refusal(`${file}: ${problem}.`);
   return [...new Set([...named, ...named.map((r) => libraryOf(r)?.name ?? '').filter(Boolean)])];
 }
 

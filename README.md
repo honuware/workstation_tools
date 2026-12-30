@@ -133,8 +133,9 @@ forwarder in `%APPDATA%\npm` (on your PATH).
 
 What is about you and your machine is in one file, `owner.config` in the state folder
 (`%LOCALAPPDATA%\workstation_tools`, or where `WORKSTATION_TOOLS_STATE` says). It's JSON, read by
-`core\src\owner.ts`. Nothing runs without it: a setting that's missing or wrong, or a folder that isn't there, stops
-the command with the setting's name and the file's path, and no value is ever taken from somebody else's.
+`core\src\owner.ts`. Nothing runs without it: a setting that's missing or wrong, a folder that isn't there,
+or a pack or repo that is none, stops the command with the setting's name and the file's path, and no value
+is ever taken from somebody else's.
 
 | Setting | What it is |
 |---|---|

@@ -121,6 +121,18 @@ describe('a kernel with a setting missing or wrong', () => {
     await expect(main(['listTasks'])).rejects.toThrow(`is ${gone}2 (from WORKSTATION_WORK_VAULT), and there is no such folder`);
   });
 
+  it('stops every command when a pack or a cloud repo it names is none, naming both and the file', async () => {
+    const w = makeWorld();
+    const file = path.join(w.state, 'owner.config');
+    const was = JSON.parse(fs.readFileSync(file, 'utf8'));
+    fs.writeFileSync(file, JSON.stringify({ ...was, packs: ['honuwre'], cloud_repos: ['app', 'nosuch'] }));
+    for (const argv of [['tick', '--dry-run'], ['listTasks'], ['config'], ['check', 'repos'], ['cloudProvision']]) {
+      await expect(main(argv), argv.join(' ')).rejects.toThrow(`${file}: \`packs\` names 'honuwre', which isn't one: honuware, platform-requests, studio-checks; \`cloud_repos\` names 'nosuch', with no repo note in ${path.join(w.vault, 'Repos')}.`);
+    }
+    fs.writeFileSync(file, JSON.stringify({ ...was, packs: ['honuware'], cloud_repos: ['app'] }));
+    expect((await main(['listTasks'])).code).toBe(0);
+  });
+
   it("says so as a process, with no other owner's value in it, and its guard refuses every command", () => {
     const run = (input: string, ...argv: string[]) => spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', path.join(import.meta.dirname, 'wst.ts'), ...argv], {
       input, encoding: 'utf8', windowsHide: true, env: { ...process.env, WST_OWNER_CONFIG: '', WORKSTATION_TOOLS_STATE: dir, WORKSTATION_WORK_VAULT: '', WORKSTATION_WORKTREE_ROOT: '', WST_ITEM: 'Beta 1', WST_STAGE: 'build' },
