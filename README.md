@@ -162,7 +162,9 @@ merged yet (`core\src\libraries.ts` says what each of the six properties is).
 
 **Before you let a session run, change `workflow\settings\*.json`.** They list the files a session may not read or
 write, as full paths of the first owner's machine, so on yours they protect nothing. `wst config` doesn't show them,
-and nothing makes them from `owner.config` yet.
+and nothing makes them from `owner.config` yet. The same goes for AWS: the cloud hosts' commands compare
+`wst-cloud`'s account with the first owner's production profile only (`knottyyoga-deploy`), so check for yourself that
+`wst-cloud` isn't your production account before `wst cloudProvision`.
 
 **Packs** are what fits one owner's product and nobody else's. Each is a folder in `packs\` whose `pack.json` names
 its files, which stay where they are. All are off unless `packs` names them, and a program of one that's off says so
