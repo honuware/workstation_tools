@@ -206,11 +206,18 @@ function take(a: Asked, worker: WorkerInfo, at: Date): Work | Settled {
   const d = decided.dispatch;
   const { work: slot, leftBehind } = slotWork(d);
   const others = d.companions.map((c) => c.name);
-  // As they are before anything is written: a worker that can't start it gives it back like this.
+  // As they are before anything is written.
   const were = [a.item, ...others].map((n) => ({ item: n, values: { ...getItem(n).props } }));
   const { written, run, batch } = recordStart(d, headToBe(d, slot), leftBehind);
   const runOf = (n: string): string => (n === a.item ? run : batch.find((b) => b.item === n)?.run ?? '');
-  const claim = openClaim({ worker: worker.name, item: a.item, stage: d.stage, run, slot: d.slot, before: were.map((b) => ({ ...b, run: runOf(b.item) })) }, minutes, at);
+  // What the start changed, and only that: a worker that can't start it has it put back.
+  const before = were.map(({ item: n, values }) => {
+    const wrote = getItem(n).props;
+    const changed = [...new Set([...Object.keys(values), ...Object.keys(wrote)])].filter((k) => !same(values[k], wrote[k]));
+    const only = (of: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(changed.map((k) => [k, of[k] ?? '']));
+    return { item: n, run: runOf(n), values: only(values), wrote: only(wrote) };
+  });
+  const claim = openClaim({ worker: worker.name, item: a.item, stage: d.stage, run, slot: d.slot, before }, minutes, at);
   let brief: string;
   try {
     // With --no-start there's no session to give it to.
@@ -281,13 +288,20 @@ function giveUp(claim: Claim, how: GaveUp, reason: string, at: Date): Answer {
   return { ok: true, lines };
 }
 
-/** Nothing was started: the items' properties are as before the claim, and the run folders made for it go. */
+/** Whether a property says the same in both, unset and empty alike. */
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? '') === JSON.stringify(b ?? '');
+
+/**
+ * Nothing was started: what the claim's start changed in each item is as before it, and the run folders made for it go.
+ * A property that was changed again since keeps that change, as does one the start left alone: the owner may edit the
+ * note while a slot is prepared.
+ */
 function putBackAsItWas(before: NonNullable<Claim['before']>): void {
   for (const b of before) {
     const item = getItem(b.item);
-    const changed = Object.keys(item.props).filter((k) => JSON.stringify(item.props[k]) !== JSON.stringify(b.values[k]));
+    const ours = Object.keys(b.wrote).filter((k) => same(item.props[k], b.wrote[k]));
     // Before the note names its last run again: writeItem records the change in the run the note names.
-    asKernel(() => writeItem(item, Object.fromEntries(changed.map((k) => [k, (b.values[k] ?? '') as PropertyValue]))));
+    asKernel(() => writeItem(item, Object.fromEntries(ours.map((k) => [k, b.values[k] as PropertyValue]))));
     // An empty run would count to now in the item's hours (hours.ts).
     if (b.run) fs.rmSync(b.run, { recursive: true, force: true });
   }

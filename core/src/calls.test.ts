@@ -312,6 +312,23 @@ describe('give up', () => {
     expect(claimed('Beta 1').claim).toBe(2);
   });
 
+  it("puts back only what the start changed: an edit made since stays, the owner's own properties too", () => {
+    writeItemNote(w, 'Beta 1', { rank: 1, waiting: 'waits for a slot' });
+    const before = getItem('Beta 1').props;
+    const work = claimed('Beta 1');
+    expect(prop(getItem('Beta 1'), 'waiting')).toBe('');
+    const file = getItem('Beta 1').path;
+    // While the slot is prepared: the owner's own property, one of the kernel's the start left alone, and one it wrote.
+    fs.writeFileSync(file, setProperties(readText(file), { priority: '1 Urgent', migration: '0007', waiting: 'asked for another slot' }));
+    ok(answer({ call: 'give-up', worker: 'laptop', claim: 1, how: 'not-started', reason: 'no disk' }, NOW));
+    const after = getItem('Beta 1');
+    expect(after.props).toMatchObject({ status: before.status, priority: '1 Urgent', migration: '0007', waiting: 'asked for another slot' });
+    expect([prop(after, 'run'), prop(after, 'slot'), prop(after, 'stage_state')]).toEqual(['run', 'slot', 'stage_state'].map((k) => String(before[k] ?? '')));
+    expect(fs.existsSync(work.run)).toBe(false);
+    expect(openClaims()).toEqual([]);
+    expect(readClaim(1)?.state).toBe('given-up');
+  });
+
   it('counts as an attempt when the session could not start, or its own record says it ran', () => {
     claimed('Beta 1');
     ok(answer({ call: 'give-up', worker: 'laptop', claim: 1, how: 'failed', reason: 'no claude' }, NOW));

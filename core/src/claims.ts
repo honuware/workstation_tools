@@ -27,8 +27,8 @@ export interface Claim {
   ended?: string;
   /** What the worker sent of it (file names, and gates it says ran). */
   uploads: string[];
-  /** Each item the claim changed, with the properties as they were: put back when nothing of it was started. */
-  before?: { item: string; run: string; values: Record<string, unknown> }[];
+  /** Each item the claim changed: the properties its start wrote, and as they were. Put back when nothing of it was started. */
+  before?: { item: string; run: string; values: Record<string, unknown>; wrote: Record<string, unknown> }[];
 }
 
 export const claimsDir = (): string => path.join(stateDir(), 'claims');
