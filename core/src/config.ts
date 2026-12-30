@@ -66,7 +66,8 @@ export function adoptOwner(args: Args): string[] {
       if (!fs.existsSync(file) || asString(readNote(file).props.fileClass) !== 'Repo') continue;
       const has = readNote(file).props;
       const gives = readNote(path.join(keptNotes, f)).props;
-      const add = Object.keys(REPO_SETTINGS).filter((k) => gives[k] !== undefined && gives[k] !== null && gives[k] !== '' && !(k in has));
+      // One that's there with nothing after it says nothing, as everywhere else.
+      const add = Object.keys(REPO_SETTINGS).filter((k) => shown(gives[k]) && !shown(has[k]));
       if (add.length && !dry) setNoteProperties(file, Object.fromEntries(add.map((k) => [k, gives[k] as PropertyValue])));
       out.push(add.length ? `${dry ? 'would add' : 'added'} to Repos\\${f}: ${add.join(', ')}` : `Repos\\${f} has them all already`);
     }

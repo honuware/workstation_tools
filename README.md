@@ -173,7 +173,7 @@ for one studio product), `platform-requests` (feature requests from a live site)
 
 **`owners\first-owner`** is the first owner's own configuration: `owner.config` and copies of the repo, project and
 host notes. `wst adoptOwner --from owners\first-owner` puts it in use on a machine that ran the version before
-`owner.config`: it adds to each repo note the properties it lacks, and writes `owner.config` if there is none. It
+`owner.config`: it adds to each repo note the properties it lacks or has with no value, and writes `owner.config` if there is none. It
 changes nothing that's there (`--dry-run` says what it would do).
 
 **Going back to the version before it** takes nothing but checking that version out: it reads the same notes and state

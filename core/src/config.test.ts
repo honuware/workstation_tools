@@ -75,6 +75,23 @@ describe('wst adoptOwner', () => {
     expect(adopt().every((l) => /has them all already|was left as it is/.test(l))).toBe(true);
   });
 
+  it('fills in a property that is there with no value, as the template writes one', () => {
+    before();
+    const blank = ['library', 'used_by', 'library_label', 'pin_pattern', 'pin_files', 'volume_names'];
+    fs.writeFileSync(note('server_components'), fs.readFileSync(note('server_components'), 'utf8').replace('---\n', `---\n${blank.map((k) => `${k}:\n`).join('')}`));
+    expect(adopt().find((l) => l.includes('server_components'))).toMatch(/^added to .*\blibrary, used_by, library_label, /);
+    const kept = readNote(path.join(FIRST_OWNER, 'Repos', 'server_components.md')).props;
+    const now = readNote(note('server_components')).props;
+    for (const k of blank) expect(now[k], k).toEqual(kept[k]);
+    expect(isLibrary('server_components')).toBe(true);
+    // Each is there once.
+    for (const k of blank) expect(fs.readFileSync(note('server_components'), 'utf8').match(new RegExp(`^${k}:`, 'gm')), k).toHaveLength(1);
+    // `false` is a value.
+    setNoteProperties(note('server_components'), { library: false });
+    adopt();
+    expect(readNote(note('server_components')).props.library).toBe(false);
+  });
+
   it("keeps a property and an owner.config that are there, and doesn't write one that's wrong", () => {
     const { config } = before();
     setNoteProperties(note('knottyyoga'), { start: 'my own' });
