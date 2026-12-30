@@ -60,10 +60,10 @@ function mergeSlotReplaying(item: Item): boolean {
 }
 
 /**
- * Two halves, `<kernel>:<mason>`. The kernel half: slots that are free while an item wants one, sessions
- * that ended, not_before passed, bases that moved, paused and the usage limit. Mason's half: what he
+ * Two halves, `<kernel>:<owner>`. The kernel half: slots that are free while an item wants one, sessions
+ * that ended, not_before passed, bases that moved, paused and the usage limit. The owner's half: what he
  * writes (signed_off, priority, status, depends_on, tweak lines, a comparison's tick). The dispatcher's
- * own changes are taken in when it ends (`afterDispatch`); Mason's half is kept from its start, so what
+ * own changes are taken in when it ends (`afterDispatch`); the owner's half is kept from its start, so what
  * he writes meanwhile is still news.
  */
 export function tickFingerprint(at: Date = now()): string {
@@ -72,12 +72,12 @@ export function tickFingerprint(at: Date = now()): string {
   const free = new Set((machine.free as string[]).map((f) => f.split(' ')[0]));
   // An item waiting for its next stage, named with the stage: a closer that moves it on (review → walkthrough,
   // in the slot it already holds) is news, and so is a slot coming free for one that holds none (Phase 9 found both).
-  // So is a for-you item Mason has signed off or given tweaks: it wants its merge or tweaks stage. In Mason's
+  // So is a for-you item the owner has signed off or given tweaks: it wants its merge or tweaks stage. In the owner's
   // half alone it was missed when he put a blocked item back as it was when the dispatcher last started
   // (scenario 13, baseline 12/12 run 2: the merge held for his own commit; he pushed it and set for-you again).
-  const masonAsked = (i: Item): boolean => prop(i, 'status') === 'for-you' && (asBool(i.props.signed_off) || openTweaks(i).length > 0);
-  const wanting = items.filter((i) => (prop(i, 'status') === 'queued' && !prop(i, 'stage') && free.has(linkTarget(i.props.repo))) || prop(i, 'stage_state') === 'pending' || masonAsked(i))
-    .map((i) => `${i.name}:${masonAsked(i) ? 'for-you' : prop(i, 'stage')}:${prop(i, 'slot') || free.has(linkTarget(i.props.repo)) ? 'can' : 'waits'}`).sort();
+  const ownerAsked = (i: Item): boolean => prop(i, 'status') === 'for-you' && (asBool(i.props.signed_off) || openTweaks(i).length > 0);
+  const wanting = items.filter((i) => (prop(i, 'status') === 'queued' && !prop(i, 'stage') && free.has(linkTarget(i.props.repo))) || prop(i, 'stage_state') === 'pending' || ownerAsked(i))
+    .map((i) => `${i.name}:${ownerAsked(i) ? 'for-you' : prop(i, 'stage')}:${prop(i, 'slot') || free.has(linkTarget(i.props.repo)) ? 'can' : 'waits'}`).sort();
   // A merge batch's other items have no session of their own: their lead's merges them (OQ-45).
   const ended = items.filter((i) => prop(i, 'stage_state') === 'running' && prop(i, 'run') && !leadOf(i) && sessionState(prop(i, 'run'), at).state !== 'alive').map((i) => i.name).sort();
   const notBefore = items.filter((i) => prop(i, 'not_before') && new Date(prop(i, 'not_before')) <= at).map((i) => i.name).sort();
@@ -94,13 +94,13 @@ export function tickFingerprint(at: Date = now()): string {
   // A merge refused while a replay ran in the merges' slot is tried again once it's done.
   const replaying = items.some((i) => prop(i, 'status') === 'for-you' && asBool(i.props.signed_off) && mergeSlotReplaying(i));
   const kernel = hash({ wanting, ended, notBefore, bases, ...(replaying ? { replaying } : {}), ...(letBy.length ? { letBy } : {}), paused: machine.paused, limit: !!machine.usage_limit });
-  const mason = hash(items.map((i) => [i.name, prop(i, 'signed_off'), prop(i, 'priority'), prop(i, 'status'), list(i, 'depends_on'), openTweaks(i).length,
+  const owners = hash(items.map((i) => [i.name, prop(i, 'signed_off'), prop(i, 'priority'), prop(i, 'status'), list(i, 'depends_on'), openTweaks(i).length,
     list(i, 'options').length || prop(i, 'status') === 'waiting-choice' ? comparisonFor(i.name)?.ticked ?? '' : '']).sort());
-  return `${kernel}:${mason}`;
+  return `${kernel}:${owners}`;
 }
 
 /**
- * An item that waits for Mason, built on an item that has since merged as it was: it is built on the main branch now,
+ * An item that waits for the owner, built on an item that has since merged as it was: it is built on the main branch now,
  * and its merge takes in what's new. Left on the old base it needed a restack, which starts only on an active item:
  * on 12/17 two signed-off fixes could never have merged. The same for one that waits for its options: it waited for
  * them, and they for its restack (12/24). Under the lock.
@@ -133,7 +133,7 @@ export function stagesNow(): Record<string, string> {
 }
 
 /**
- * The dispatcher's session ended (sessions.ts calls this): what it changed is no longer news; what Mason wrote
+ * The dispatcher's session ended (sessions.ts calls this): what it changed is no longer news; what the owner wrote
  * meanwhile still is, and so is a stage another session moved on while it ran (an item pending now at a stage it
  * wasn't pending at when the dispatcher started): the dispatcher never saw it, so the next tick starts it again.
  */
@@ -173,7 +173,7 @@ const pad = (n: number): string => String(n).padStart(2, '0');
 const localDay = (s: string): Date => new Date(/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T00:00:00` : s);
 
 /**
- * A reviewed library half whose app half isn't ready: there's nothing to see yet, so it isn't Mason's. Both halves
+ * A reviewed library half whose app half isn't ready: there's nothing to see yet, so it isn't the owner's. Both halves
  * come together, with the app half's recording (12/16: VAMP 2's library came alone, and looked like no work at all).
  * An app item with two or more library halves still to merge can't be built until all but one have: it isn't waited
  * for, or he'd never see the halves and it would never start (12/22: five security fixes and one app item). Nor is one
@@ -191,7 +191,7 @@ export function waitsForItsApp(item: Item, all?: Item[]): boolean {
   return users.some((i) => prop(i, 'branch') || canStart(i)) && !users.some((i) => prop(i, 'status') === 'for-you');
 }
 
-/** When Mason hears that a library half is ready (with its app half), or that an item is blocked: once the checkup has looked and left it, and not at all if it's going again. */
+/** When the owner hears that a library half is ready (with its app half), or that an item is blocked: once the checkup has looked and left it, and not at all if it's going again. */
 export function blockNotice(n: Notice, at: Date): 'now' | 'later' | 'never' {
   const item = listItems().find((i) => i.name === n.item);
   if (item && /^(nextCheckForYou|noWebsite|designDone)/.test(n.key) && coveredByRule(item)) return straightToMerge(item) || prop(item, 'status') !== 'for-you' ? 'never' : 'now';
@@ -200,13 +200,13 @@ export function blockNotice(n: Notice, at: Date): 'now' | 'later' | 'never' {
   return prop(item, 'status') !== 'blocked' ? 'never' : checkupsTurn(item, at) || oursToClear(item, at) ? 'later' : 'now';
 }
 
-/** Completed\\{yyyy}\\{MM}\\{dd}, from the vault's top: a folder a day, so each shows what was finished (Mason, 12/22: 267 notes in one month's). */
+/** Completed\\{yyyy}\\{MM}\\{dd}, from the vault's top: a folder a day, so each shows what was finished (the owner, 12/22: 267 notes in one month's). */
 const completedFolder = (day: Date): string => path.join('Completed', String(day.getFullYear()), pad(day.getMonth() + 1), pad(day.getDate()));
 
 /** Workflow.md § Folders: the folder an item's note belongs in, from the vault's top. */
 export function folderFor(item: Item, at: Date = now()): string {
   const status = prop(item, 'status');
-  // A version of a page that was or wasn't picked is no finished work: in Completed it looked like it (Mason, 12/16).
+  // A version of a page that was or wasn't picked is no finished work: in Completed it looked like it (the owner, 12/16).
   if (['chosen', 'not-chosen'].includes(status)) return 'Options';
   if (FINISHED.has(status)) {
     const d = prop(item, 'completed_on') ? localDay(prop(item, 'completed_on')) : null;
@@ -226,7 +226,7 @@ const stateWord = (status: string): string => (status ? status[0].toUpperCase() 
 
 /**
  * The item's break-it findings that nothing has settled: not fixed, dropped, a duplicate or an item of their own.
- * Null before its note lists any. The count was only ever added to, so on 12/17 VAMP 1 came to Mason with "12 still
+ * Null before its note lists any. The count was only ever added to, so on 12/17 VAMP 1 came to the owner with "12 still
  * open" and all 12 fixed.
  */
 export function openFindings(text: string): number | null {
@@ -321,7 +321,7 @@ export function maybeExplore(at: Date = now(), dry = false): string[] {
   const items = listItems().filter((i) => !FINISHED.has(prop(i, 'status')));
   if (items.some((i) => prop(i, 'kind') === 'explore')) return [];
   const nightOf = localDate(new Date(at.getTime() - 12 * 3600_000));
-  // Workflow.md § Explore's Runs a night (3 while the plan pays, Mason 12/21; 1 before): one at a time, each in an idle slot.
+  // Workflow.md § Explore's Runs a night (3 while the plan pays, the owner 12/21; 1 before): one at a time, each in an idle slot.
   const perNight = Number(workflowSetting('Explore', 'Runs a night').match(/^\d+/)?.[0] ?? 1) || 1;
   const tonight = String(status.explore_night ?? '') === nightOf ? Number(status.explore_runs_tonight ?? 1) || 1 : 0;
   if (!lastDays && tonight >= perNight) return [];
@@ -370,7 +370,7 @@ function hostLostRun(run: string): boolean {
 
 /**
  * The machines at home, each asked once a tick how it is. One that doesn't answer is passed over for a slot and for
- * lent gates (recordNotStarted) until it does, and Mason is told once each time it goes; the queue goes on with this
+ * lent gates (recordNotStarted) until it does, and the owner is told once each time it goes; the queue goes on with this
  * PC's slots. What it says of itself is kept for `wst hosts`.
  */
 export function homeTick(hosts: Host[], state: TickState, at: Date, save: () => void): string[] {
@@ -389,7 +389,7 @@ export function homeTick(hosts: Host[], state: TickState, at: Date, save: () => 
       if (down) continue;
       state.homeDown = { ...state.homeDown, [host.name]: localStamp(at) };
       queueNotice({ at: localStamp(at), item: '', key: `host-down:${host.name}:${localStamp(at)}`, text: `${notAnswering(host)} The queue goes on with this PC's slots, and uses ${host.name} again once it answers.` });
-      out.push(`${host.name} doesn't answer; Mason told`);
+      out.push(`${host.name} doesn't answer; the owner told`);
     }
     save();
   }
@@ -400,7 +400,7 @@ export function homeTick(hosts: Host[], state: TickState, at: Date, save: () => 
  * The cloud slots (the cloud design 4.8, 4.9). Each stage whose host stopped answering resumes there once the host
  * answers again, each tried at most every 10 minutes (the 48-hour and 3-resume limits hold, in resumeStage). The 10
  * minutes are each run's own: on 12/22 one timer for all of them kept a session whose connection had only dropped
- * waiting 9 minutes, because another item's host had been tried just before. At the cap Mason is told once, per cap and last day: no cloud slot is chosen meanwhile.
+ * waiting 9 minutes, because another item's host had been tried just before. At the cap the owner is told once, per cap and last day: no cloud slot is chosen meanwhile.
  */
 export function cloudTick(interrupted: Item[], state: TickState, at: Date, dry: boolean, save: () => void): string[] {
   const out: string[] = [];
@@ -414,7 +414,7 @@ export function cloudTick(interrupted: Item[], state: TickState, at: Date, dry: 
     queueNotice({ at: localStamp(at), item: '', key: `cloud-cap:${capKey}`, text: `Cloud slots: ${cap.why}` });
     state.capTold = capKey;
     save();
-    out.push('cloud slots: at the cap; Mason told');
+    out.push('cloud slots: at the cap; the owner told');
   }
   if (dry) return out;
   // A try counts for its 10 minutes even when it resumed the session, so a failing line can't use up the resumes at once.
@@ -573,7 +573,7 @@ export function startRestacks(dry = false, at: Date = now()): string[] {
 const CHAIN = new Set(['review', 'fix', 'breakit', 'breakit-fix', 'breakit-review', 'walkthrough', 'design-fix']);
 
 /**
- * Items whose next stage starts at once, without waiting for the dispatcher (Mason, 12/18: a stage waited a median 5
+ * Items whose next stage starts at once, without waiting for the dispatcher (the owner, 12/18: a stage waited a median 5
  * minutes for it, one in ten 18, 12 slot-hours that day). Only the plain case, where the dispatcher has nothing to
  * decide: pending, in the slot the item holds, due, needing no restack (`baseNeeds`), nothing it depends
  * on rejected or dropped, and no waiting item of a higher priority that its slot should go to (dispatcher.R7): one
@@ -607,7 +607,7 @@ export function chainable(items: Item[], at: Date = now()): Item[] {
     if (baseNeeds(i, items) !== 'fresh') return false;
     const deps = list(i, 'depends_on').map(linkTarget).map((d) => items.find((x) => x.name === d));
     if (deps.some((d) => d && ['rejected', 'dropped'].includes(prop(d, 'status')))) return false;
-    // A started item keeps its slot until For you, whatever waits (Mason, 12/22); the setting's 0 lets a higher one have it.
+    // A started item keeps its slot until For you, whatever waits (the owner, 12/22); the setting's 0 lets a higher one have it.
     return holdsUntilForYou || !slotGoesToAnother(i);
   });
 }
@@ -685,7 +685,7 @@ export function fillable(items: Item[], at: Date = now()): Item[] {
 
 /**
  * Gives back the slot of an item that can't go on until the branch under it has, when something that could start has
- * no slot. An item keeps its slot until For you (Mason, 12/22) to save a move between machines, not to stand still:
+ * no slot. An item keeps its slot until For you (the owner, 12/22) to save a move between machines, not to stand still:
  * on 12/23 Helpdesk 10 and 11 held two slots for hours, waiting for Helpdesk 7, which waited for a slot. One slot
  * for each item without one; a restack running under the holder is minutes away, so that one keeps it.
  */
@@ -1069,7 +1069,7 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
       saveTick();
     }
 
-    // An item Mason put back since the last tick: what its block left on the note goes, and it's news.
+    // An item the owner put back since the last tick: what its block left on the note goes, and it's news.
     const back = dry ? [] : clearPutBack();
     if (back.length) {
       out.push(`put back: ${back.join(', ')}`);
@@ -1077,12 +1077,12 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
       stored = '';
     }
 
-    // What Mason ticked to file, and the filed issues he marked ready: before the fingerprint, as a new item is news.
+    // What the owner ticked to file, and the filed issues he marked ready: before the fingerprint, as a new item is news.
     out.push(...withLock(() => fileIssues(dry)));
     out.push(...withLock(() => settleMergedBases(dry)));
-    // A sign-off of the review site's that Mason unticked, before anything is signed off again.
+    // A sign-off of the review site's that the owner unticked, before anything is signed off again.
     out.push(...withLock(() => forgetSiteSignOffs(dry)));
-    // What merges without Mason's look (Workflow.md § Sign-off by rule), before the merges are started.
+    // What merges without the owner's look (Workflow.md § Sign-off by rule), before the merges are started.
     out.push(...withLock(() => signOffByRule(dry)));
     // An app item's own honuware commits, once it's signed off: an item of the library that merges them first.
     out.push(...withLock(() => carryStrayBranches(dry)));
@@ -1123,7 +1123,7 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
     }
 
     // 2b: once an hour, whether anything is wrong that nobody is on. A new Claude Code version's hold is the
-    // safety scenarios' to lift, and has told Mason itself.
+    // safety scenarios' to lift, and has told the owner itself.
     // Off in the workflow's own scenarios, whose blocked items are the point.
     if (process.env.WST_CHECKUP !== 'off' && !limited && String(readStatus().paused ?? '') !== 'true') out.push(...maybeCheckup(at, { dry, noStart: noStart(), held: () => safetyHold(claudeVersion(), { dry: true }).hold }));
 
@@ -1147,7 +1147,7 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
         }
       };
       // The folders first as well as last: with many picture checks to send and collect, this part took ten minutes, and
-      // a note Mason had answered stood in For you all that time (12/22).
+      // a note the owner had answered stood in For you all that time (12/22).
       out.push(...withLock(() => syncFolders(at)));
       await part('bringing back held findings', async () => withLock(() => releaseHeld(at)));
       // In a process of their own: a screenshot batch is 50 to 80 MB and the API takes minutes to answer, and while the

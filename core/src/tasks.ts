@@ -146,7 +146,7 @@ export function createTask(args: Args): string {
   const planFile = flag(args, 'plan-file');
   if (planFile && (flag(args, 'doc') || finding || kind)) throw new Refusal('--plan-file is the plan: it goes with none of --doc, --finding and --kind.');
   // Such an item can take over a criterion of the one it was split from (validator.ts, ownPlanFor), so a stage can't make it for itself.
-  if (planFile && process.env.WST_ITEM) throw new Refusal("A stage can't split an item: the hourly checkup does, or Mason. wst escalateToHuman says what the other part is.");
+  if (planFile && process.env.WST_ITEM) throw new Refusal("A stage can't split an item: the hourly checkup does, or the owner. wst escalateToHuman says what the other part is.");
   if (planFile && !fs.existsSync(planFile)) throw new Refusal(`--plan-file ${planFile} doesn't exist.`);
   const doc = planFile ? path.join(workVault(), 'Started', `${name} plan.md`) : flag(args, 'doc');
   if (planFile && fs.existsSync(doc)) throw new Refusal(`${doc} exists already.`);
@@ -249,9 +249,9 @@ export function createTask(args: Args): string {
     values.persona = flag(args, 'persona');
     values.start_data = flag(args, 'start-data');
   }
-  checkWrite(loadState().item, values, 'createTask', ctx().stages, ['Mason']);
+  checkWrite(loadState().item, values, 'createTask', ctx().stages, ['owner']);
   const file = path.join(workVault(), 'Queued', `${name}.md`);
-  // A started filed note, as one Mason marked ready is: it goes to Completed\ with its item (filed.ts).
+  // A started filed note, as one the owner marked ready is: it goes to Completed\ with its item (filed.ts).
   if (planFile) {
     fs.mkdirSync(path.dirname(doc), { recursive: true });
     writeText(doc, setProperties(readText(planFile), { fileClass: 'Filed issue', ready: true, repo: `[[${repo.name}]]`, filed_on: displayTime().split(' ')[0], work_item: `[[${name}]]` }));
@@ -300,7 +300,7 @@ export function createOptionItems(item: Item, question: string, options: [string
       '',
       `**This option:** ${safeMarkdown(text)}`,
       '',
-      "*Built on the item's branch, only as far as the difference shows (enough for the walkthrough and its screenshots), with no code review and no full gates: those come if Mason picks it.*",
+      "*Built on the item's branch, only as far as the difference shows (enough for the walkthrough and its screenshots), with no code review and no full gates: those come if the owner picks it.*",
       '',
       '## What I did and why',
       '',
@@ -318,7 +318,7 @@ export function createOptionItems(item: Item, question: string, options: [string
 /**
  * The item the tick makes for an app item's own honuware commits (carry.ts): in the library, on the branch that holds
  * them, already at its merge, and signed off with the app item (`signed_off_with`): they were in its packet and its
- * reviews, so Mason's one tick covers both. Returns its name.
+ * reviews, so the owner's one tick covers both. Returns its name.
  */
 export function createCarryItem(app: Item, lib: Repo, branch: string, suffix: string): string {
   const items = listItems();
@@ -345,7 +345,7 @@ export function createCarryItem(app: Item, lib: Repo, branch: string, suffix: st
   const plan = [
     `**Plan:** the ${lib.unmerged?.label ?? lib.name} commits of [[${app.name}]], made after its library half merged (a break-it fix, a design fix or a tweak), on \`${branch}\`. Nothing else merges them, and [[${app.name}]]'s code calls them, so this merges and is pushed first, and its merge pins the commit it's pushed as (\`prompts\\merge.md\` step 2a).`,
     '',
-    `**Signed off with** [[${app.name}]]: the commits were in its packet and its reviews, so Mason's tick there covers them. Untick it there to hold both.`,
+    `**Signed off with** [[${app.name}]]: the commits were in its packet and its reviews, so the owner's tick there covers them. Untick it there to hold both.`,
     '',
     `**The commits** (not in \`${lib.main}\` when this was made):`,
     ...log.map((l) => `- \`${l.slice(0, l.indexOf(' '))}\` ${safeMarkdown(l.slice(l.indexOf(' ') + 1))}`),
@@ -372,7 +372,7 @@ export function createCarryItem(app: Item, lib: Repo, branch: string, suffix: st
     base_commit: gitOut(lib.folder, 'merge-base', branch, `refs/heads/${lib.main}`),
     queued: localStamp(),
   };
-  checkWrite(loadState().item, values, 'createTask', ctx().stages, ['Mason']);
+  checkWrite(loadState().item, values, 'createTask', ctx().stages, ['owner']);
   writeText(path.join(workVault(), 'Active', `${name}.md`), setProperties(text, values));
   return name;
 }
@@ -599,7 +599,7 @@ function freeName(name: string, items: Item[]): string {
 }
 
 /**
- * The Finding note of a request Mason approved on the platform site (P10.8). Its title and name are the kernel's
+ * The Finding note of a request the owner approved on the platform site (P10.8). Its title and name are the kernel's
  * words only: the studio's are in `body`, quoted (platform.ts). Returns the note's name.
  */
 export function recordRequestFinding(host: string, id: number, body: string): string {

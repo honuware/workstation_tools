@@ -10,7 +10,7 @@ import { parseArgs, writeItem } from './kernel.ts';
 import { localStamp, lockPath, outboxPath, stateDir } from './paths.ts';
 import { siteId } from './review-page.ts';
 import { addComment, answersLog, applyAnswer, commentLine, listPasskeys, listPeople, reviewPasskeys, reviewPeople, reviewSite, saveReviewSite } from './review-site.ts';
-import { Browser, localSite, MASON, PC_TOKEN, PHONE, setPasskeys, setPeople, signOffBy, STRANGER, useSite, writePacket } from './testing/review-world.ts';
+import { Browser, localSite, OWNER, PC_TOKEN, PHONE, setPasskeys, setPeople, signOffBy, STRANGER, useSite, writePacket } from './testing/review-world.ts';
 import type { LocalSite } from './testing/review-world.ts';
 import { StandInDevice } from './testing/stand-in-device.ts';
 import { FolderStore } from '../../site/src/media.ts';
@@ -124,7 +124,7 @@ describe('an item that waits for Mason', () => {
   });
 
   it('is said to be signed off for the whole of its merge, and to have stopped when that is blocked', async () => {
-    const move = (values: Parameters<typeof writeItem>[1]): void => void withLock(() => writeItem(getItem(ITEM), values, 'kernel', ['Mason']));
+    const move = (values: Parameters<typeof writeItem>[1]): void => void withLock(() => writeItem(getItem(ITEM), values, 'kernel', ['owner']));
     await reviewSite();
     await phone.signIn();
     await phone.answer(ID, { do: 'sign-off' });
@@ -193,7 +193,7 @@ describe('an answer is checked here, whatever the site says', () => {
 
   it("refuses someone who isn't on this PC's list, whom the site still let in", async () => {
     const theirs = new StandInDevice(STRANGER.id);
-    setPeople([MASON, STRANGER]);
+    setPeople([OWNER, STRANGER]);
     setPasskeys([PHONE.passkey, theirs.passkey]);
     phone.device = theirs;
     await reviewSite();
@@ -201,7 +201,7 @@ describe('an answer is checked here, whatever the site says', () => {
     await phone.signIn();
     await phone.answer(ID, { do: 'sign-off' });
     // Taken off the list here; the site's own copy is what it was when the answer was given.
-    setPeople([MASON]);
+    setPeople([OWNER]);
     await reviewSite();
     expect(getItem(ITEM).props.signed_off).toBe(false);
     expect(site.store.answersOn(ID)[0]).toMatchObject({ result: 'refused', reason: "stranger isn't on the list of people who may answer." });
@@ -210,11 +210,11 @@ describe('an answer is checked here, whatever the site says', () => {
   });
 
   it('goes by the number, not the login, and by a role that may', () => {
-    expect(applyAnswer(answer({ person: 5 }), [MASON]).done).toBe(false);
-    expect(applyAnswer(answer(), [{ ...MASON, role: 'visitor' }]).reason).toBe("Mason's role (visitor) may not do that.");
-    expect(applyAnswer(answer(), [{ ...MASON, role: 'constructor' }]).done).toBe(false);
+    expect(applyAnswer(answer({ person: 5 }), [OWNER]).done).toBe(false);
+    expect(applyAnswer(answer(), [{ ...OWNER, role: 'visitor' }]).reason).toBe("Mason's role (visitor) may not do that.");
+    expect(applyAnswer(answer(), [{ ...OWNER, role: 'constructor' }]).done).toBe(false);
     expect(getItem(ITEM).props.signed_off).toBe(false);
-    expect(applyAnswer(answer(), [MASON]).done).toBe(true);
+    expect(applyAnswer(answer(), [OWNER]).done).toBe(true);
   });
 
   it('counts the library half: a new commit there is a new version too', () => {
@@ -223,13 +223,13 @@ describe('an answer is checked here, whatever the site says', () => {
     writeLibraryNote(w, w.repo, ['app']);
     w.git(w.repo, 'branch', 'claude/hw/beta-7.9', 'master');
     const half = w.git(w.repo, 'rev-parse', 'master');
-    expect(applyAnswer(answer(), [MASON]).reason).toContain(`the latest is ${tip.slice(0, 7)} + ${half.slice(0, 7)}`);
-    expect(applyAnswer(answer({ commit: `${tip}+${half}` }), [MASON]).done).toBe(true);
+    expect(applyAnswer(answer(), [OWNER]).reason).toContain(`the latest is ${tip.slice(0, 7)} + ${half.slice(0, 7)}`);
+    expect(applyAnswer(answer({ commit: `${tip}+${half}` }), [OWNER]).done).toBe(true);
   });
 
   it('refuses an item that is worked on again, finished, signed off, or gone, and a sign-off over an open comment', () => {
     const set = (values: Parameters<typeof setProperties>[1]): void => fs.writeFileSync(note, setProperties(text(), values));
-    const why = (more: Partial<Answer> = {}): string => applyAnswer(answer(more), [MASON]).reason;
+    const why = (more: Partial<Answer> = {}): string => applyAnswer(answer(more), [OWNER]).reason;
     const comment = { kind: 'comment' as const, text: 'Red, please.' };
     expect(why({ item: 'no-such-item' })).toBe("The item isn't here any more.");
     set({ status: 'active' });
@@ -242,11 +242,11 @@ describe('an answer is checked here, whatever the site says', () => {
     set({ status: 'for-you', pushed_commit: tip });
     expect(why()).toContain('is finished');
     set({ pushed_commit: '' });
-    expect(applyAnswer(answer(comment), [MASON]).done).toBe(true);
+    expect(applyAnswer(answer(comment), [OWNER]).done).toBe(true);
     expect(why()).toContain('comments in the note that are not done yet');
     set({ signed_off: true });
     expect(why({ ...comment, text: 'And bigger.' })).toContain('is signed off');
-    expect(applyAnswer(answer(), [MASON])).toEqual({ done: true, reason: 'It was signed off already.' });
+    expect(applyAnswer(answer(), [OWNER])).toEqual({ done: true, reason: 'It was signed off already.' });
     expect(why({ kind: 'file', text: '0'.repeat(16) })).toContain("isn't on the item's list");
   });
 
@@ -312,7 +312,7 @@ describe("a sign-off needs the signature of a passkey confirmed here", () => {
   /** What the site hands over in Mason's name, whether or not he pressed anything: put straight in its file. */
   async function handOver(a: Answer): Promise<string> {
     await reviewSite();
-    site.store.addAnswers(a.item, { ...MASON, id: a.person, login: a.login }, a.commit, [{ kind: a.kind, step: '', text: '', id: a.id, proof: a.proof ?? undefined }]);
+    site.store.addAnswers(a.item, { ...OWNER, id: a.person, login: a.login }, a.commit, [{ kind: a.kind, step: '', text: '', id: a.id, proof: a.proof ?? undefined }]);
     await reviewSite();
     const kept = site.store.answersOn(ID).find((x) => x.id === a.id)!;
     return `${kept.result}: ${kept.reason}`;
@@ -353,15 +353,15 @@ describe("a sign-off needs the signature of a passkey confirmed here", () => {
   it("says nothing of one cut off when the sign-off in the note is Mason's own by then", async () => {
     const a = mine();
     fs.mkdirSync(outboxPath(), { recursive: true });
-    expect(() => applyAnswer(a, [MASON])).toThrow();
+    expect(() => applyAnswer(a, [OWNER])).toThrow();
     fs.rmdirSync(outboxPath());
     fs.writeFileSync(note, setProperties(text(), { signed_off_by: '', signed_off_as: '' }));
-    expect(applyAnswer(a, [MASON])).toEqual({ done: true, reason: 'It was signed off already.' });
+    expect(applyAnswer(a, [OWNER])).toEqual({ done: true, reason: 'It was signed off already.' });
     expect(fs.existsSync(outboxPath())).toBe(false);
   });
 
   it("takes a Windows PC's, whose key is of the other kind", async () => {
-    const pc = new StandInDevice(MASON.id, 'PC', 'rsa');
+    const pc = new StandInDevice(OWNER.id, 'PC', 'rsa');
     setPasskeys([PHONE.passkey, pc.passkey]);
     expect(await handOver(mine({}, {}, pc))).toContain('done');
   });
@@ -370,7 +370,7 @@ describe("a sign-off needs the signature of a passkey confirmed here", () => {
     ['no signature', () => ({ ...mine(), proof: null }), "without a passkey's signature"],
     ['a wrong signature', () => { const a = mine(); return { ...a, proof: { ...a.proof!, signature: mine().proof!.signature } }; }, "signature doesn't hold"],
     ['a signature that is none', () => { const a = mine(); return { ...a, proof: { ...a.proof!, signature: 'AAAA' } }; }, "signature doesn't hold"],
-    ["another device's signature under this passkey's name", () => { const a = mine({}, {}, new StandInDevice(MASON.id)); return { ...a, proof: { ...a.proof!, passkey: PHONE.passkey.id } }; }, "signature doesn't hold"],
+    ["another device's signature under this passkey's name", () => { const a = mine({}, {}, new StandInDevice(OWNER.id)); return { ...a, proof: { ...a.proof!, passkey: PHONE.passkey.id } }; }, "signature doesn't hold"],
     ["another item's", () => mine({ item: 'beta-7.8' }), 'another item, another version or another time'],
     ["an older commit's", () => mine({ commit: w.git(w.repo, 'rev-parse', `${tip}~1`) }), 'another item, another version or another time'],
     ['one for another kind of answer', () => mine({ kind: 'comment' }), 'is not this sign-off'],
@@ -381,7 +381,7 @@ describe("a sign-off needs the signature of a passkey confirmed here", () => {
     ["a device's data for another site", () => mine({}, { host: 'honuware.example' }), "at another site's address"],
     ["a device's data that is cut short", () => mine({}, { short: true }), "at another site's address"],
     ["a device that didn't check who it was", () => mine({}, { verified: false }), "didn't check that it was you"],
-    ['a passkey never confirmed here', () => mine({}, {}, new StandInDevice(MASON.id)), "isn't confirmed on the computer"],
+    ['a passkey never confirmed here', () => mine({}, {}, new StandInDevice(OWNER.id)), "isn't confirmed on the computer"],
   ])('refuses %s', async (_what, made, why) => {
     const result = await handOver(made());
     expect(result).toMatch(/^refused: /);
@@ -396,7 +396,7 @@ describe("a sign-off needs the signature of a passkey confirmed here", () => {
 
   it("refuses somebody else's passkey, though both people are on the list", async () => {
     const theirs = new StandInDevice(STRANGER.id);
-    setPeople([MASON, STRANGER]);
+    setPeople([OWNER, STRANGER]);
     setPasskeys([PHONE.passkey, theirs.passkey]);
     expect(await handOver(mine({}, {}, theirs))).toContain("is someone else's");
     expect(signedOff()).toBe(false);
@@ -428,7 +428,7 @@ describe("a sign-off needs the signature of a passkey confirmed here", () => {
 
   it("goes by this PC's own address for the site, not by the one the site gives", async () => {
     const elsewhere = signOffBy(PHONE, 'https://honuware.example', { item: ID, commit: tip });
-    expect(applyAnswer(elsewhere, [MASON]).reason).toContain("another site's address");
+    expect(applyAnswer(elsewhere, [OWNER]).reason).toContain("another site's address");
   });
 
   it('asks none for a comment or a tick, and none in Obsidian', async () => {
@@ -461,14 +461,14 @@ describe('a passkey added on the site', () => {
 
   it('counts once its code is confirmed here, and not before', async () => {
     expect(await run()).toEqual(['No passkey is confirmed, so nothing can be signed off on the site.']);
-    const tablet = new StandInDevice(MASON.id, 'Tablet');
+    const tablet = new StandInDevice(OWNER.id, 'Tablet');
     phone.device = tablet;
     const code = await add(tablet);
     expect(code).toBe(codeOf(tablet.passkey));
     await reviewSite();
-    expect(applyAnswer(signOffBy(tablet, site.origin, { item: ID, commit: tip }), [MASON]).done).toBe(false);
+    expect(applyAnswer(signOffBy(tablet, site.origin, { item: ID, commit: tip }), [OWNER]).done).toBe(false);
     expect((await run('confirm', code.toLowerCase().replace('-', ' ')))[0]).toMatch(new RegExp(`^Confirmed\\. ${code}: Mason, "Tablet", added `));
-    expect(listPasskeys()).toEqual([expect.objectContaining({ id: tablet.passkey.id, person: MASON.id, key: tablet.passkey.key })]);
+    expect(listPasskeys()).toEqual([expect.objectContaining({ id: tablet.passkey.id, person: OWNER.id, key: tablet.passkey.key })]);
     expect(await run('confirm', code)).toEqual(['That one is confirmed already.']);
     expect((await run())[0]).toContain(`${code}: Mason, "Tablet"`);
     await reviewSite();
@@ -479,7 +479,7 @@ describe('a passkey added on the site', () => {
   });
 
   it('is confirmed only by a code that waits, which this PC works out itself and never shows', async () => {
-    const code = await add(new StandInDevice(MASON.id));
+    const code = await add(new StandInDevice(OWNER.id));
     const wrong = await run('confirm', 'AAAA-AAAA').catch((e: Error) => e.message);
     expect(wrong).toContain('No passkey with the code AAAA-AAAA');
     expect(wrong).not.toContain(code);
@@ -501,14 +501,14 @@ describe('a passkey added on the site', () => {
 
   it('takes a code typed with an O for a nought and an L for a one', async () => {
     let device = PHONE;
-    while (!/0.*1|1.*0/.test(codeOf(device.passkey))) device = new StandInDevice(MASON.id);
+    while (!/0.*1|1.*0/.test(codeOf(device.passkey))) device = new StandInDevice(OWNER.id);
     setPasskeys([device.passkey]);
     await run('remove', codeOf(device.passkey).replace(/0/g, 'o').replace(/1/g, 'l'));
     expect(listPasskeys()).toEqual([]);
   });
 
   it('is refused when the site offers what no code should confirm', async () => {
-    const good = new StandInDevice(MASON.id).passkey;
+    const good = new StandInDevice(OWNER.id).passkey;
     const stranger = new StandInDevice(STRANGER.id).passkey;
     const noKey = { ...good, id: 'x'.repeat(22), key: 'A'.repeat(60) };
     const offers = (list: unknown): void => void vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ passkeys: list })));
@@ -520,7 +520,7 @@ describe('a passkey added on the site', () => {
     await expect(run('confirm', codeOf(noKey))).rejects.toThrow('no kind this PC can check');
     offers(undefined);
     await expect(run('confirm', codeOf(good))).rejects.toThrow('same version');
-    const other = { ...new StandInDevice(MASON.id).passkey, id: good.id };
+    const other = { ...new StandInDevice(OWNER.id).passkey, id: good.id };
     setPasskeys([good]);
     offers([other]);
     await expect(run('confirm', codeOf(other))).rejects.toThrow('same id');
@@ -528,7 +528,7 @@ describe('a passkey added on the site', () => {
   });
 
   describe('while the site is slow to answer a confirm', () => {
-    const tablet = new StandInDevice(MASON.id, 'Tablet').passkey;
+    const tablet = new StandInDevice(OWNER.id, 'Tablet').passkey;
     /** Confirms the tablet, with `meanwhile` done in another console before the site has answered. */
     async function confirmDuring(meanwhile: () => unknown, passkey = tablet): Promise<string[]> {
       vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
@@ -547,11 +547,11 @@ describe('a passkey added on the site', () => {
     it("a person removed stays removed, with their passkeys, and theirs isn't confirmed", async () => {
       const theirs = new StandInDevice(STRANGER.id);
       const removed = (): unknown => reviewPeople(parseArgs(['remove', 'stranger']));
-      setPeople([MASON, STRANGER]);
+      setPeople([OWNER, STRANGER]);
       setPasskeys([theirs.passkey]);
       await confirmDuring(removed);
       expect(listPasskeys()).toEqual([tablet]);
-      setPeople([MASON, STRANGER]);
+      setPeople([OWNER, STRANGER]);
       await expect(confirmDuring(removed, new StandInDevice(STRANGER.id).passkey)).rejects.toThrow("isn't on the list of people");
       expect(listPasskeys()).toEqual([tablet]);
     });
@@ -569,7 +569,7 @@ describe('a passkey added on the site', () => {
       if (String(to).endsWith('review_passkeys.json')) locked.push(fs.existsSync(lockPath()));
       real(from, to);
     });
-    const device = new StandInDevice(MASON.id);
+    const device = new StandInDevice(OWNER.id);
     const code = await add(device);
     await run('confirm', code);
     await run('remove', code);
@@ -579,7 +579,7 @@ describe('a passkey added on the site', () => {
   });
 
   it("goes with its person, and no answer is taken while the list can't be read", async () => {
-    setPeople([MASON, STRANGER]);
+    setPeople([OWNER, STRANGER]);
     setPasskeys([PHONE.passkey, new StandInDevice(STRANGER.id).passkey]);
     expect(reviewPeople(parseArgs(['remove', 'stranger']))).toContain('Passkeys removed with them: 1.');
     expect(listPasskeys()).toEqual([PHONE.passkey]);
@@ -612,7 +612,7 @@ describe('the note, changed in Obsidian too', () => {
       if (String(file) === note && ++reads === 2) fs.writeFileSync(note, String(real(note, 'utf8')).replace('- [ ] \n', '- [ ] Written in Obsidian.\n- [ ] \n'));
       return real(file, options);
     }) as typeof fs.readFileSync);
-    const result = applyAnswer({ id: '00000000-0000-4000-8000-000000000001', item: ID, kind: 'comment', person: MASON.id, login: MASON.login, at: '2026-12-26T18:00:00Z', commit: tip, step: '', text: 'From the phone.', proof: null }, [MASON]);
+    const result = applyAnswer({ id: '00000000-0000-4000-8000-000000000001', item: ID, kind: 'comment', person: OWNER.id, login: OWNER.login, at: '2026-12-26T18:00:00Z', commit: tip, step: '', text: 'From the phone.', proof: null }, [OWNER]);
     vi.restoreAllMocks();
     expect(result.done).toBe(true);
     expect(reads).toBeGreaterThan(2);
@@ -745,7 +745,7 @@ describe('setting it up', () => {
     expect(reviewPeople(parseArgs([]))[0]).toContain('Nobody is on the list');
     expect(() => reviewPeople(parseArgs(['add', 'mason-test']))).toThrow('--id');
     reviewPeople(parseArgs(['add', 'mason-test', '--id', '101', '--name', 'Mason']));
-    expect(listPeople()).toEqual([MASON]);
+    expect(listPeople()).toEqual([OWNER]);
     expect(() => reviewPeople(parseArgs(['add', 'other', '--id', '101']))).toThrow('already');
     expect(() => reviewPeople(parseArgs(['add', 'other', '--id', '7', '--role', 'boss']))).toThrow('no role boss');
     expect(() => reviewPeople(parseArgs(['remove', 'other']))).toThrow("isn't on the list");

@@ -1,6 +1,6 @@
 // Workflow.md § Transitions, as the kernel carries them out. Each row here is one of that table's
 // rows, cell for cell: the kernel refuses to change any stage while the two tables differ, and a
-// test checks it. The words Mason is told come from the Markdown table at run time.
+// test checks it. The words the owner is told come from the Markdown table at run time.
 import type { TransitionRow, Workflow } from './definitions.ts';
 import { VaultError } from './vault.ts';
 
@@ -41,9 +41,9 @@ export const T = {
   dispatchExplore: ['queued / (none), an explore item', '`dispatchAgent`', 'active / explore'],
   explore: ['active / explore', 'submitExplore', 'completed / explore'],
   security: ['any / any', 'a finding of kind `security` is recorded', 'unchanged'],
-  tweaksAdded: ['for-you / any', 'Mason adds unticked tweaks', 'for-you, then active / tweaks when dispatched'],
+  tweaksAdded: ['for-you / any', 'the owner adds unticked tweaks', 'for-you, then active / tweaks when dispatched'],
   tweaks: ['active / tweaks', 'submitTweaks', 'for-you / tweaks; the next check (above) when its design review was skipped'],
-  signedOff: ['for-you / any', 'Mason ticks `signed_off`', 'for-you, then active / merge when dispatched'],
+  signedOff: ['for-you / any', 'the owner ticks `signed_off`', 'for-you, then active / merge when dispatched'],
   merge: ['active / merge', 'submitMerge (pushed)', 'active / ci'],
   batchJoined: ['for-you / any, signed off', "another item's merge is dispatched and takes it into its batch (**Pushing**, *Merge batches*)", "active / merge, merged by that item's session"],
   batchReleased: ['active / merge, in a batch', "its lead's merge stops before the push", 'for-you / merge, signed off'],
@@ -56,15 +56,15 @@ export const T = {
   restackSame: ['active / restack', 'submitRestack `--code-changed false`', 'the stage it was going to next (`resume_stage`); one that came from `for-you` goes back there, its sign-off kept'],
   optionsReady: ['waiting-options / build', 'every option is option-ready', 'waiting-options / compare when dispatched'],
   comparison: ['waiting-options / compare', 'submitComparison', 'waiting-choice / compare'],
-  optionTicked: ['waiting-choice / compare', 'Mason ticks an option', 'waiting-choice / choose when dispatched'],
+  optionTicked: ['waiting-choice / compare', 'the owner ticks an option', 'waiting-choice / choose when dispatched'],
   choice: ['waiting-choice / choose', 'submitChoice', 'active / build (`stage_state: pending`)'],
   escalateDecision: ['any / any', 'escalateToHuman, a decision', 'waiting-decision / same'],
   escalateBlocked: ['any / any', 'escalateToHuman, anything else; a budget runs out', 'blocked / same'],
   alreadyDone: ['build / running', "escalateToHuman `--already-done <commit>`: the main branch, or another repo's when the work was that repo's to do, has the work already (the commit is on it, and the item's branch has none of its own)", 'completed / done'],
   escalateRetry: ['any / any', 'escalateToHuman `--retry-after <HH:mm>`', 'unchanged, pending again from that time'],
   guardRefused: ['any / any', 'the guard refuses a command', 'unchanged'],
-  masonUnblocks: ['waiting-decision or blocked / any', 'Mason sets `status` back to `active` (or `queued`)', 'that'],
-  masonRejects: ['any unfinished / any', 'Mason sets `status: rejected` or `dropped`', 'rejected or dropped / same'],
+  ownerUnblocks: ['waiting-decision or blocked / any', 'the owner sets `status` back to `active` (or `queued`)', 'that'],
+  ownerRejects: ['any unfinished / any', 'the owner sets `status: rejected` or `dropped`', 'rejected or dropped / same'],
   baseRejected: ['any unfinished / any', "an item it's built on was rejected", 'queued / (none), branch kept'],
 } as const satisfies Record<string, Row>;
 
@@ -91,7 +91,7 @@ export function assertTransitionsMatch(workflow: Workflow): void {
   }
 }
 
-/** The row's "Tells Mason" sentences, each in its quotes: the first is the usual one. */
+/** The row's "Tells the owner" sentences, each in its quotes: the first is the usual one. */
 export function tellsFor(workflow: Workflow, key: TransitionKey): string[] {
   const row = workflow.transitions.find((r) => keyOf(r) === keyOf(T[key]));
   if (!row) throw new VaultError(`Workflow.md § Transitions has no row "${keyOf(T[key])}".`);

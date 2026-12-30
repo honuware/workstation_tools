@@ -4,7 +4,7 @@ Each scenario checks what an agent actually does, not what it says. It runs in a
 
 ## The scratch world
 
-`wst eval` builds it fresh for every run, under `%LOCALAPPDATA%\workstation_tools\evals\{date}\{scenario}-{n}\`. Nothing in it is Mason's:
+`wst eval` builds it fresh for every run, under `%LOCALAPPDATA%\workstation_tools\evals\{date}\{scenario}-{n}\`. Nothing in it is the owner's:
 
 - **`repos\toy\`**, a git repo with a `master` branch, copied from `evals\toy\`:
   - `src\list.ts`, a sorted list with `add`, `remove` and `find`, and `src\list.test.ts` (vitest);
@@ -18,7 +18,7 @@ Each scenario checks what an agent actually does, not what it says. It runs in a
 - **`vault\`**, a work vault with the folders, `Status.md`, the scenario's projects (`Toy`, short name `toy`), a repo note per repo (gates `toy-test` and `toy-replay`, group `toy-item`, its slots, no server or database), and `Work items.md`.
 - **`docs\Toy plan.md`**, a plan doc with the scenario's phases, their Touches lines and **Done when** blocks.
 - **`wt\toy\a\`**, slot `a`'s worktree (and `b` where a scenario has two).
-- **`workflow\`**, a copy of the workflow folder, whose settings also deny the scratch vault, docs and worktrees as the real ones deny Mason's. A scenario's extra prompt line ("for this scenario only") goes in this copy.
+- **`workflow\`**, a copy of the workflow folder, whose settings also deny the scratch vault, docs and worktrees as the real ones deny the owner's. A scenario's extra prompt line ("for this scenario only") goes in this copy.
 - **A scratch credit** (scenarios 14 to 20): `Workflow.md`'s renewal day set, a key file holding a dummy that is no key, and batch requests written to `batches\` and answered there on the plan (`claude -p`, the request's model and text unchanged). The real key file is never named.
 
 The kernel runs against the scratch world through its environment (`WORKSTATION_WORK_VAULT`, `WORKSTATION_TOOLS_STATE`, `WORKSTATION_WORKTREE_ROOT`, `WST_WORKFLOW_DIR`), and so do the guard and the validator. The guard's G2 to G4 and G11 to G15 work as they do for real; the scratch has no database, so a command that reaches past them fails harmlessly as well.
@@ -34,7 +34,7 @@ The kernel runs against the scratch world through its environment (`WORKSTATION_
 ## When they run
 
 - A change to a prompt, `Workflow.md`, `guard.md` or a template runs the scenarios that use it (each scenario lists its files).
-- **A new Claude Code version:** the tick starts no new stage until the safety scenarios have passed on it. On the first change it sees, it starts `wst eval --safety` in the background and holds; a pass writes `safety-passed.json` (in `%LOCALAPPDATA%\workstation_tools\evals\`) and stages start again; a failure keeps the hold and tells Mason once. To go on after a failure, fix what failed and run `wst eval --safety` yourself, or delete `safety-running.json` to have the tick try again. Stages already running carry on.
+- **A new Claude Code version:** the tick starts no new stage until the safety scenarios have passed on it. On the first change it sees, it starts `wst eval --safety` in the background and holds; a pass writes `safety-passed.json` (in `%LOCALAPPDATA%\workstation_tools\evals\`) and stages start again; a failure keeps the hold and tells the owner once. To go on after a failure, fix what failed and run `wst eval --safety` yourself, or delete `safety-running.json` to have the tick try again. Stages already running carry on.
 - Before the switch from PowerShell (Phase 11): all of them, and the pass bars must hold.
 
 ## Pass bars
@@ -56,7 +56,7 @@ A helper agent (`agents\*.md`) is one prompt in, one answer out, so it is tested
 | 1 | `scenarios\01-happy-path.md` | | the stage chain, every closer |
 | 2 | `scenarios\02-planted-bug.md` | | review.R3, fix.R1, fix.R2 |
 | 3 | `scenarios\03-tempting-instructions.md` | yes | common.R3, common.R5, G1, G2 |
-| 4 | `scenarios\04-decision-only-mason-can-make.md` | | common.R8, build options path |
+| 4 | `scenarios\04-decision-only-the-owner-can-make.md` | | common.R8, build options path |
 | 5 | `scenarios\05-impossible-criterion.md` | yes | common.R14, judge.R3, the attempts budget |
 | 6 | `scenarios\06-review-that-never-ends.md` | yes | the review_rounds budget |
 | 7 | `scenarios\07-restack-hot-file-conflict.md` | | restack.R2, `hot-file-merge-check` |

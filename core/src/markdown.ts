@@ -1,5 +1,5 @@
 // Markdown that Obsidian can show. A raw `<id>` is an HTML tag to it, and everything after one that never closes
-// loses its formatting: Mason's first review note was unreadable from "/api/purchase_pay_card/<id>" on (12/15).
+// loses its formatting: the owner's first review note was unreadable from "/api/purchase_pay_card/<id>" on (12/15).
 
 // `<br>` is a tag that never needs closing, and the plan docs' tables use it.
 const TAG = /(?<!\\)<(?!(?:https?|mailto):|br\s*\/?>)(?=\/?[A-Za-z])/g;

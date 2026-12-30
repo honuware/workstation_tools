@@ -1,5 +1,5 @@
 // Studios' requests (the AI helpdesk plan, P10.8). A studio's staff ask the platform team for a feature from their
-// helpdesk; Mason approves or declines it on the platform site. `wst fetchPlatformRequests` asks that site for the
+// helpdesk; the owner approves or declines it on the platform site. `wst fetchPlatformRequests` asks that site for the
 // ones he approved, files each as a Finding, which triage makes a work item of, and says so to the site. Once the
 // work item is on the main branch, the next run says it's shipped, and the site tells the sender.
 //
@@ -37,10 +37,10 @@ interface Platform { origin: string; host: string; token: string }
 
 const tokenFile = (): string => process.env.WST_PLATFORM_TOKEN_FILE || path.join(process.env.USERPROFILE || os.homedir(), '.wst', 'platform_requests.json');
 
-/** Both commands are Mason's, in a normal console: no session reaches the live site or holds its token. */
-export function onlyMason(command: string, site = 'the platform site'): void {
+/** Both commands are the owner's, in a normal console: no session reaches the live site or holds its token. */
+export function onlyOwner(command: string, site = 'the platform site'): void {
   // Every session the kernel starts has a run (the dispatcher, the checkup and the summary have no item, so no stage).
-  if (process.env.WST_ITEM || process.env.WST_STAGE || process.env.WST_RUN) throw new Refusal(`wst ${command} is Mason's to run: a session never reaches ${site}.`);
+  if (process.env.WST_ITEM || process.env.WST_STAGE || process.env.WST_RUN) throw new Refusal(`wst ${command} is the owner's to run: a session never reaches ${site}.`);
 }
 
 /** The site's origin. https, as the token goes with every call; http only for a server on this machine. */
@@ -59,7 +59,7 @@ export function siteOrigin(text: string, what = 'The platform site'): string {
 
 /** `wst savePlatformToken <site>`: the token he made on the platform page, pasted without showing. Never recorded. */
 export async function savePlatformToken(args: Args): Promise<string> {
-  onlyMason('savePlatformToken');
+  onlyOwner('savePlatformToken');
   requirePack('platform-requests', 'wst savePlatformToken');
   if (args._.length !== 1) throw new Refusal("savePlatformToken takes the platform site's address, and asks for the token: never put the token on the command line.", 2);
   const origin = siteOrigin(args._[0]);
@@ -200,7 +200,7 @@ const isMerged = (item: Item): boolean => prop(item, 'status') === 'completed' |
 
 /** Files what's approved, tells the site, then tells it what has shipped. Run again after a failure: it takes up what was left. */
 export async function fetchPlatformRequests(): Promise<{ code: number; out: string[] }> {
-  onlyMason('fetchPlatformRequests');
+  onlyOwner('fetchPlatformRequests');
   requirePack('platform-requests', 'wst fetchPlatformRequests');
   const platform = readPlatform();
   const out: string[] = [];

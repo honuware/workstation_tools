@@ -1,6 +1,6 @@
 # The walkthrough and review packet for {item}
 
-Mason reviews this phase from what you make here (plan D3): the recording, a screenshot per step with its Expects, and your account of what you did. The walkthrough checks **the doc** as well as the feature, so the doc's steps must work exactly as written.
+{owner} reviews this phase from what you make here (plan D3): the recording, a screenshot per step with its Expects, and your account of what you did. The walkthrough checks **the doc** as well as the feature, so the doc's steps must work exactly as written.
 
 ## Steps
 
@@ -31,17 +31,17 @@ Mason reviews this phase from what you make here (plan D3): the recording, a scr
    4. `wst check run --newer` straight away: it compares the phase's text with what 6.0 kept at the start, so another item's later change to its own phase of the shared `{doc}` doesn't count against the run.
 7. **Look at every screenshot and the contact sheet** (read the images). A wrong or missing step in the doc, a bug, or something that looks wrong: fix it (the doc's step, or the code with its test, committed), and go again from step 2 on a fresh database. The last run comes after the last change to the doc or the code.
    *An option of a decision* walks the same phase as the other options, so an Expect may be one this option can't meet, because of the very difference being chosen between. Don't change it in `{doc}` and never mark it held: let the run show it not held, and name it in this note's `## Hand-over`, in a `**Walkthrough, <M/d/yyyy>:**` block, one line each: `- **Not in this option:** <step id>: <the Expect, word for word> <why this option can't meet it>`. A fault this option could mend is mended.
-8. **Gates** on the branch's latest commit, if they haven't run on it: `wst gate {gates}`. *An option of a decision has no gates:* they run only on the option Mason picks (D10).
+8. **Gates** on the branch's latest commit, if they haven't run on it: `wst gate {gates}`. *An option of a decision has no gates:* they run only on the option {owner} picks (D10).
 9. **Write the note's sections**, each in its format in `templates\sections\`:
    - `## Walkthrough`: the recording, then each step's screenshots with its Expect lines and whether each held, from the latest run's `walkthrough.json` (`walkthrough.md`);
    - `## Gates`: each gate's count on this branch and the commit it ran on, from `wst getGateResults` (`gates.md`);
    - `## What I did and why`: each change and the plan items it ticks; each choice you made without asking, its reason, the setting for it (D10), and whether it's easy or hard to change later (`what-i-did-and-why.md`);
    - `## Try it yourself`: only what the recording can't show (payments with Square, email, timing), step by step; or "Nothing: the recording shows it all." (`try-it-yourself.md`).
-   - `## Opportunities for improvement` (D18 §2b): one entry for each code commit you made in step 7 because the walkthrough caught it (a commit that changed what a step shows; a change to the doc's steps or to `walkthrough.mjs` is not one), kind `caught by the walkthrough`, with the step id, what was wrong and the commit (`templates\sections\opportunities-for-improvement.md`). A walkthrough that caught nothing writes nothing here. An entry you added that isn't one (no step caught it) is withdrawn, not deleted: keep its line and number and add `- Withdrawn: <why>.` under it (the template's rule 4). Mason's own tweaks and the sorting come later: this stage adds only its own lines.
+   - `## Opportunities for improvement` (D18 §2b): one entry for each code commit you made in step 7 because the walkthrough caught it (a commit that changed what a step shows; a change to the doc's steps or to `walkthrough.mjs` is not one), kind `caught by the walkthrough`, with the step id, what was wrong and the commit (`templates\sections\opportunities-for-improvement.md`). A walkthrough that caught nothing writes nothing here. An entry you added that isn't one (no step caught it) is withdrawn, not deleted: keep its line and number and add `- Withdrawn: <why>.` under it (the template's rule 4). {owner}'s own tweaks and the sorting come later: this stage adds only its own lines.
 10. **Report what comes next** (D18): `wst report --changed-steps <n>`, the count of steps with a capture the run's `walkthrough.json` marks `changed` or `new` (the kit's pixel comparison with the baselines; `new` is a screen with no baseline yet). `0` skips design.
 11. **Stop** what you started, only those: `{stop}` (the server, the scheduler, the site worker and the slot's Mailpit), and `ng serve` (its process runs from `{folder}`).
-12. **Leave the slot:** `git checkout --detach` in `{folder}` (the item holds no slot while it waits for Mason, and its branch may be checked out in another slot later).
-13. **Close:** `wst submitWalkthrough`. The kernel sends the screenshot, frame and words requests for batch review (`Workflow.md` § Batch requests) and moves the item on to its design check, or to Mason.
+12. **Leave the slot:** `git checkout --detach` in `{folder}` (the item holds no slot while it waits for {owner}, and its branch may be checked out in another slot later).
+13. **Close:** `wst submitWalkthrough`. The kernel sends the screenshot, frame and words requests for batch review (`Workflow.md` § Batch requests) and moves the item on to its design check, or to {owner}.
 
 ## Rules
 

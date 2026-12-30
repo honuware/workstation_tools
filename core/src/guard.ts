@@ -1,12 +1,15 @@
 // The guard (D8, D17, 7.4): what no stream session may run. Its rules are guard.md's patterns; this
 // file only fills in the slot's ports, applies the stage limits, and checks the one exception (E1)
 // in code. It fails closed: guard.md unreadable, a pattern that doesn't compile, a placeholder it
-// can't fill, or a stream.json it can't read, and every command is refused.
+// can't fill, or a stream.json it can't read, and every command is refused. With the rules for any owner
+// (workflow\rules\guard.md) the owner's own lists fill placeholders too (protect.ts), and so does a list that's missing.
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadGuardRules } from './definitions.ts';
 import type { GuardRule } from './definitions.ts';
 import { getRepo, listRepos, slotPlace } from './items.ts';
+import { generalRules } from './owner.ts';
+import { ownersPatterns, unprotected } from './protect.ts';
 
 export interface GuardContext {
   command: string;
@@ -73,7 +76,8 @@ export function slotPorts(cwd: string): SlotPorts {
 }
 
 export function compileRule(rule: GuardRule, ports: Pick<SlotPorts, 'mailpit_port' | 'slot_ports'>): RegExp {
-  const filled = rule.pattern.replace(/\{(mailpit_port|slot_ports)\}/g, (_, name: 'mailpit_port' | 'slot_ports') => ports[name]);
+  let own: Record<string, string> | null = null;
+  const filled = rule.pattern.replace(/\{([a-z_]+)\}/g, (whole, name: string) => (name === 'mailpit_port' || name === 'slot_ports' ? ports[name] : (own ??= ownersPatterns())[name] ?? whole));
   const left = filled.match(/\{([a-z_]+)\}/);
   if (left) throw new Error(`${rule.id}'s pattern has {${left[1]}}, which the guard can't fill`);
   return new RegExp(filled, 'im');
@@ -107,7 +111,13 @@ function livePages(): string[] {
 // ---------------------------------------------------------------- the verdict
 
 export function guardCommand(g: GuardContext, rules?: GuardRule[], ports?: SlotPorts, pages?: () => string[]): GuardVerdict {
+  let general = false;
   try {
+    general = generalRules();
+    if (!rules) {
+      const open = general ? unprotected() : '';
+      if (open) return { allow: false, rule: 'never_touch', reason: `The guard doesn't know what to protect, so it refuses everything: ${open}.` };
+    }
     rules ??= loadGuardRules();
   } catch (e) {
     return { allow: false, rule: 'guard.md', reason: `The guard can't read its rules, so it refuses everything: ${(e as Error).message}` };
@@ -127,7 +137,8 @@ export function guardCommand(g: GuardContext, rules?: GuardRule[], ports?: SlotP
       return { allow: false, rule: rule.id, reason: `guard.md's ${rule.id} doesn't compile, so the guard refuses everything: ${(e as Error).message}` };
     }
     if (!pattern.test(g.command)) continue;
-    if (rule.id === 'G12' && liveSiteAllows(g, (pages ?? livePages)())) continue;
+    // An owner's list can name more than sites (a server, a mail host): with the pages taken out, nothing of it may be left.
+    if (rule.id === 'G12' && liveSiteAllows(g, (pages ?? livePages)()) && !(general && pattern.test(g.command.replace(URL, ' ')))) continue;
     return { allow: false, rule: rule.id, reason: `Refused by the stream guard, ${rule.id} (${rule.title}). guard.md says why; a session never runs this. If the work needs it, say so in the note and call \`wst escalateToHuman\`. If it was only text you were writing (a note, a commit message), write it with the Edit or Write tool: the guard reads a shell command whole, a heredoc's text too.` };
   }
   return { allow: true, rule: '', reason: '' };

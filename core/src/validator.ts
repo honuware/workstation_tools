@@ -16,7 +16,9 @@ import { docKey, getProject, getRepo, getItem, isFinished, list, listFindings, l
 import type { Item } from './items.ts';
 import { markdownProblems } from './markdown.ts';
 import { batchOf, leadsBatch, promptOf } from './merge-batch.ts';
+import { ownerName, reposFolder } from './owner.ts';
 import { displayTime, runsDir, toolsDir, workflowDir, workVault } from './paths.ts';
+import { settingsFile } from './protect.ts';
 import { bodyParts, fileWorkItemLine, linkTarget, parseProperties, phaseSection, readText, writeText } from './vault.ts';
 
 export interface Verdict {
@@ -53,9 +55,12 @@ function parentQuestion(item: Item): string {
   }
 }
 
+/** A folder with the separator its own paths use after it. */
+const withSeparator = (folder: string): string => folder.replace(/[\\/]+$/, '') + (folder.includes('\\') ? '\\' : '/');
+
 /** Workflow.md § Placeholders for an item, plus what its run folder's placeholders.json adds. */
 export function placeholderValues(item: Item | null, run: string): Record<string, string> {
-  const v: Record<string, string> = { vault: workVault(), workflow: workflowDir(), run, now: displayTime(), gate_runs_limit: String(budget(loadWorkflow(), 'gate_runs')) };
+  const v: Record<string, string> = { owner: ownerName(), repos: withSeparator(reposFolder()), vault: workVault(), workflow: workflowDir(), run, now: displayTime(), gate_runs_limit: String(budget(loadWorkflow(), 'gate_runs')) };
   if (item) {
     const p = (k: string): string => prop(item, k);
     Object.assign(v, {
@@ -521,7 +526,7 @@ export function seenGaps(run: string): string {
 }
 
 /**
- * The third and later checks of a criterion in one stage (Mason, 12/23): each used to search the whole diff again, and on
+ * The third and later checks of a criterion in one stage (the owner, 12/23): each used to search the whole diff again, and on
  * Video W11 each found other small gaps, so finished work went back six times. Now a later check holds the stage to what the
  * earlier ones named and to what changed since the last. '' (the whole search) for the first two, and whenever it can't be
  * told what changed since: no commit recorded, or one that a rebase left behind.
@@ -571,14 +576,15 @@ export function runJudge(c: Criterion, ctx: StageContext, calls: ToolCall[]): Ve
     .replace('{criterion}', () => criterion)
     .replace('{rule}', () => rule)
     .replace('{evidence}', () => evidence(ctx, calls, `${criterion}\n${rule}`).map((f) => `\`${f}\``).join(', '))
-    .replace('{later_check}', () => laterCheck(c, ctx));
+    .replace('{later_check}', () => laterCheck(c, ctx))
+    .replaceAll('{owner}', () => ownerName());
   const env = { ...process.env };
   delete env.ANTHROPIC_API_KEY;
-  // `--setting-sources local`, as every stage session: Mason's own ~\.claude\settings.json (its hooks, its
+  // `--setting-sources local`, as every stage session: the owner's own ~\.claude\settings.json (its hooks, its
   // allow rules, and 2.1.347's warnings about them) has no say in a verdict.
   const args = ['-p', '--model', def.model, '--max-turns', String(def.maxTurns), '--output-format', 'text', '--allowedTools', 'Read,Grep,Glob', '--setting-sources', 'local'];
-  const settings = path.join(workflowDir(), 'settings', `${def.settings}.json`);
-  if (fs.existsSync(settings)) args.push('--settings', settings);
+  // Its file in the run is its own: a stage's session may be reading settings.json there.
+  args.push('--settings', settingsFile(def.settings, ctx.run, 'judge-settings.json'));
   // Found the way the stage sessions are (claudeProgram), not through cmd.exe's own search of the path.
   const c2 = claudeProgram();
   const ask = (): { verdict: Verdict; timedOut: boolean } => {
@@ -647,7 +653,7 @@ function noteProblems(item: Item, run: string, stage: string, doc: string, phase
   const before = readText(startFile);
   const now = readText(ctx.item.path);
 
-  // Properties: only Mason's own, or through a wst command (recorded in kernel-writes.jsonl).
+  // Properties: only the owner's own, or through a wst command (recorded in kernel-writes.jsonl).
   const was = parseProperties(before);
   const is = parseProperties(now);
   const kernelWrites = new Map<string, string>();
@@ -667,14 +673,14 @@ function noteProblems(item: Item, run: string, stage: string, doc: string, phase
   const norm = (v: unknown): string => JSON.stringify(v === undefined || v === null || (Array.isArray(v) && !v.length) ? '' : v);
   for (const key of new Set([...Object.keys(was), ...Object.keys(is)])) {
     if (norm(was[key]) === norm(is[key])) continue;
-    if (rules.item.get(key)?.owner === 'Mason') continue;
+    if (rules.item.get(key)?.owner === 'owner') continue;
     const written = kernelWrites.get(key);
     if (written !== undefined && norm(JSON.parse(written)) === norm(is[key])) continue;
     problems.push(`the property \`${key}\` changed without a wst command (it was ${norm(was[key])}, it's ${norm(is[key])}); ask for it through wst instead.`);
   }
 
   // Sections: each changed one must be this stage's (state.md § Work item: sections).
-  // Mason may tick a File work item box, and the kernel file it, while any stage runs: those lines aren't a stage's.
+  // The owner may tick a File work item box, and the kernel file it, while any stage runs: those lines aren't a stage's.
   // Nor is the link it puts at the end of a review's `Outside this change:` line (filed.ts, outsideLines): a library fix's
   // merge was refused for one filed while it ran (12/24). The rest of that line still counts.
   const withoutFiled = (text: string): string => text.split(/\r?\n/).filter((l) => !fileWorkItemLine(l) && !/^\s+- Filed: \[\[/.test(l))
@@ -685,10 +691,10 @@ function noteProblems(item: Item, run: string, stage: string, doc: string, phase
     if ((partsBefore.get(section) ?? '') === (partsNow.get(section) ?? '')) continue;
     const rule = rules.sections.find((s) => s.section === section);
     if (!rule) problems.push(`the note gained or changed \`## ${section}\`, which state.md doesn't list.`);
-    else if (!rule.stages.includes(ctx.stage) && !rule.mason) {
+    else if (!rule.stages.includes(ctx.stage) && !rule.ownerWrites) {
       problems.push(`\`${section.startsWith('(') ? section : `## ${section}`}\` changed, and it isn't the ${ctx.stage} stage's (state.md line ${rule.line}: ${rule.stages.join(', ') || 'not a stage'}'s).`);
     } else if (section === 'Decision needed') {
-      // Any stage adds to it, and none takes away: an earlier stage's question, and Mason's answer, stay as written.
+      // Any stage adds to it, and none takes away: an earlier stage's question, and the owner's answer, stay as written.
       const kept = new Set((partsNow.get(section) ?? '').split('\n').map((l) => l.trim()));
       const gone = (partsBefore.get(section) ?? '').split('\n').map((l) => l.trim()).find((l) => l && !kept.has(l));
       if (gone) problems.push(`\`## Decision needed\` lost or changed a line that was there when the stage started ("${gone.slice(0, 120)}"): a stage only adds to it.`);
@@ -704,9 +710,9 @@ function noteProblems(item: Item, run: string, stage: string, doc: string, phase
 /**
  * True when the session's own record shows it never named the plan doc outside a read: what changed in the doc
  * meanwhile is someone else's, and D5 holds the stage to its own changes. VAMP 12's break-it fix never opened
- * Feature parity with VAMP, Mason's own session added a set-up step to section 6b.6 while it ran, and its closer
+ * Feature parity with VAMP, the owner's own session added a set-up step to section 6b.6 while it ran, and its closer
  * was refused for that (12/21). A shell command that only prints is a read too (onlyReads: Helpdesk U's build read
- * its phase with `cat` and `awk`, and was refused for two boxes Mason ticked, 12/22). Any other call that names the
+ * its phase with `cat` and `awk`, and was refused for two boxes the owner ticked, 12/22). Any other call that names the
  * doc (an edit, any other shell command, a script written out), or no record at all, keeps the check.
  */
 export function leftDocAlone(run: string, doc: string): boolean {
@@ -849,7 +855,7 @@ export function docProblems(before: string, after: string, phase: string, others
   const added = y.slice(head, y.length - tail);
   if (!removed.length && !added.length) return [];
   if (!removed.length && added.length === 1 && /^\s*([-*]|\d+\.)\s/.test(added[0])) return [];
-  return [`the plan doc changed outside phase ${phase} (${removed.length} line(s) out, ${added.length} in, from line ${head + 1}); only the phase and one line in a shared list may change (D5). Put back only what you changed yourself. If it isn't your change, it's Mason's or another item's: never undo it; \`wst escalateToHuman --reason "…"\`.`];
+  return [`the plan doc changed outside phase ${phase} (${removed.length} line(s) out, ${added.length} in, from line ${head + 1}); only the phase and one line in a shared list may change (D5). Put back only what you changed yourself. If it isn't your change, it's the owner's or another item's: never undo it; \`wst escalateToHuman --reason "…"\`.`];
 }
 
 // ---------------------------------------------------------------- all of it

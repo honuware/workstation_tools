@@ -143,12 +143,15 @@ is ever taken from somebody else's.
 | `folders.work_vault` | the vault with the work items and the repo notes |
 | `folders.repos` | the folder your own checkouts are in |
 | `folders.worktrees` | the folder the slots' worktrees are made in |
+| `folders.vaults` | the folder all your vaults are in, when there's more than the work vault: the sessions that may write in no vault are kept out of all of it |
 | `machine.cpus_per_build` | the processors one build or gate may use (a change reaches a slot at its next stage) |
 | `machine.aws_session_plugin` | only with cloud hosts: where the AWS Session Manager plugin is |
 | `test_database` | only when gates share a Postgres that's always running: its `network`, `container`, `host` and `image` |
 | `slot_env` | what every slot's programs get in their environment (`{database}` is the slot's own) |
 | `cloud_repos` | the repos a new cloud host gets a slot for |
 | `packs` | the add-on packs that are on (below) |
+| `rules` | `general`: the guard, `state.md` and session settings for any owner (`workflow\rules`). Without it, the first owner's own (`workflow\guard.md`, `state.md`, `settings\`) |
+| `never_touch` | what no session may touch (below); needed with `rules: general` |
 
 `wst config` prints every setting, its value and where it came from, and what each repo note says for the kernel.
 
@@ -161,11 +164,28 @@ merged yet (`core\src\libraries.ts` says what each of the six properties is).
 `vault\template` to `folders.work_vault`; then copy its made-up project and repo notes (`Projects\Corner shop.md`,
 `Repos\corner_shop.md`) for your own, delete the made-up ones, and run `wst check repos`.
 
-**Before you let a session run, change `workflow\settings\*.json`.** They list the files a session may not read or
-write, as full paths of the first owner's machine, so on yours they protect nothing. `wst config` doesn't show them,
-and nothing makes them from `owner.config` yet. The same goes for AWS: the cloud hosts' commands compare
-`wst-cloud`'s account with the first owner's production profile only (`knottyyoga-deploy`), so check for yourself that
-`wst-cloud` isn't your production account before `wst cloudProvision`.
+**What no session may touch** is yours to say, in `never_touch`. It has seven lists. All of them must be there, `[]`
+for one you have nothing for; `owners\example\owner.config` has an entry in each.
+
+| List | An entry | What is refused |
+|---|---|---|
+| `addresses` | `https://shop.example` | that site and every name under it, as a web address |
+| | `203.0.113.7`, `smtp.shop.example` | a command with that text in it: the live server, its database, live payments, the mail host |
+| `databases` | `corner_shop` | connecting to your own database |
+| `aws_profiles` | `corner-shop-live` | using that profile, here and by the kernel |
+| `files` | the whole path | reading the file, or naming it in a command |
+| `secret_keys` | `payment_token` | a test helper setting it |
+| `secret_variables` | `SHOP_MAIL_PASSWORD` | giving it any value but one that starts `scratch-` |
+| `breakit_words` | `sk_live_` | writing it in a break-it or explore session |
+
+The guard fills them into `workflow\rules\guard.md`, and each session's settings are made from your folders and `files`
+when it starts. **With no list, a list missing, or a file that can't be read, the guard refuses every command.**
+
+**Before you let a session run:** say in each repo note whether it has a production (`production: true` or `false`), then
+run `wst checkSetup`. It says what isn't finished, and set-up isn't while a repo has a production and `addresses` is
+empty, or while `rules` isn't `general`: the first owner's settings name folders of their machine, so on yours they
+protect nothing. `wst useRules general` turns the rules on once the rest is right, and `wst useRules original` goes
+back. A session can run neither.
 
 **Packs** are what fits one owner's product and nobody else's. Each is a folder in `packs\` whose `pack.json` names
 its files, which stay where they are. All are off unless `packs` names them, and a program of one that's off says so
@@ -174,10 +194,13 @@ for one studio product), `platform-requests` (feature requests from a live site)
 
 **`owners\first-owner`** is the first owner's own configuration: `owner.config` and copies of the repo, project and
 host notes. `wst adoptOwner --from owners\first-owner` puts it in use on a machine that ran the version before
-`owner.config`: it adds to each repo note the properties it lacks or has with no value, and writes `owner.config` if there is none. It
-changes nothing that's there (`--dry-run` says what it would do).
+`owner.config`: it adds to each repo note the properties it lacks or has with no value, and writes `owner.config` if there is none, or adds
+`never_touch` and `folders.vaults` to one without them. It changes nothing that's there (`--dry-run` says what it would
+do), and doesn't switch the rules: `The new guard and settings.md`, in the same folder, compares the two and has the steps.
 
-**Going back to the version before it** takes nothing but checking that version out: it reads the same notes and state
+**Going back.** To the version that has `owner.config` but no `rules`: take `rules`, `never_touch` and `folders.vaults`
+out of it first, as that version stops at a setting it doesn't know. To the one before `owner.config`, nothing but
+checking that version out: it reads the same notes and state
 files, ignores the new properties and `owner.config`, and has its old values in its code.
 
 ## The work vault

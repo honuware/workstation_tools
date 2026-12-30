@@ -1,6 +1,6 @@
 // The only push (Workflow.md § Pushing, OQ-27): submitMerge pushes the gated merge commit to the
 // main branch, and only when all five conditions hold. Never --force, never a tag, never a fetch
-// first: a remote that moved refuses the push, and the item goes to Mason with git's words.
+// first: a remote that moved refuses the push, and the item goes to the owner with git's words.
 // A merge batch (OQ-45) is the same five conditions for an ordered list of items, pushed once.
 import { gatesPassedOn, sameCode } from './gates.ts';
 import type { GateRow } from './gates.ts';
@@ -16,10 +16,10 @@ export interface BatchItem {
 export interface PushInput {
   /** The slot's worktree, where HEAD is the merge (and any fix-ups). */
   folder: string;
-  /** Mason's checkout of the repo. */
-  masonFolder: string;
+  /** The owner's checkout of the repo. */
+  ownerFolder: string;
   main: string;
-  /** The item's branch; a batch's lead's, whose `-merged` branch keeps the merge when Mason's checkout couldn't fast-forward. */
+  /** The item's branch; a batch's lead's, whose `-merged` branch keeps the merge when the owner's checkout couldn't fast-forward. */
   branch: string;
   signedOff: boolean;
   /** A merge batch: every item in the order it was merged, the lead first. None (or one): the item above alone, checked as ever. */
@@ -102,7 +102,7 @@ export function pushProblems(p: PushInput): { problems: string[]; head: string; 
   if (!revParse(p.folder, remote)) problems.push(`${remote} doesn't resolve.`);
   else if (found) {
     // Each item's commits are its merge's second side only (merge^1..branch tip). Anything on the first side that the
-    // remote lacks is on master but unpushed: Mason's own work, or a commit a branch was cut on top of. Neither goes
+    // remote lacks is on master but unpushed: the owner's own work, or a commit a branch was cut on top of. Neither goes
     // out with this push. An item stacked on the one before it brings only its own: the one before is under its merge.
     const allowed = new Set([...found.merges, ...found.fixups]);
     found.merges.forEach((m, i) => {
@@ -115,15 +115,15 @@ export function pushProblems(p: PushInput): { problems: string[]; head: string; 
       problems.push(`${remote}..HEAD has ${foreign.length} commit(s) that aren't ${whose} (unpushed commits on ${p.main}?): ${subjects.join('; ')}`);
     }
   }
-  const masonMain = revParse(p.masonFolder, `refs/heads/${p.main}`);
+  const ownersMain = revParse(p.ownerFolder, `refs/heads/${p.main}`);
   const kept = revParse(p.folder, `refs/heads/${p.branch}-merged`);
-  if (masonMain !== head && kept !== head) problems.push(`Neither ${p.main} in ${p.masonFolder} nor ${p.branch}-merged is at ${head.slice(0, 7)}.`);
+  if (ownersMain !== head && kept !== head) problems.push(`Neither ${p.main} in ${p.ownerFolder} nor ${p.branch}-merged is at ${head.slice(0, 7)}.`);
   return { problems, head, merge: found?.merges[0] ?? '', merges: found?.merges ?? [] };
 }
 
 /** Checks the conditions, then pushes exactly HEAD to the main branch. */
 export function pushMerge(p: PushInput): PushResult {
-  // Already on the remote (pushed with later commits on top, from Mason's checkout): nothing to push, and pushing the
+  // Already on the remote (pushed with later commits on top, from the owner's checkout): nothing to push, and pushing the
   // older commit would be refused as a non-fast-forward. The 12/19 workstation_tools nightly was held so (12/21).
   const items = p.batch && p.batch.length > 1 ? p.batch : [{ name: '', branch: p.branch, signedOff: p.signedOff }];
   const head = revParse(p.folder, 'HEAD'), remote = `origin/${p.main}`;

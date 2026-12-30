@@ -1,6 +1,6 @@
 # The walkthrough of a desktop app, and the review packet, for {item}
 
-Mason reviews this phase from what you make here (plan D3): the recording, a screenshot per step with its Expects, and your account of what you did. The program is the slot's own build of the app, on its made-up demo data, in a container with no screen and no network: it can't reach a real account, camera, OBS or site. The walkthrough checks **the doc** as well as the feature, so the doc's steps must work exactly as written.
+{owner} reviews this phase from what you make here (plan D3): the recording, a screenshot per step with its Expects, and your account of what you did. The program is the slot's own build of the app, on its made-up demo data, in a container with no screen and no network: it can't reach a real account, camera, OBS or site. The walkthrough checks **the doc** as well as the feature, so the doc's steps must work exactly as written.
 
 ## Steps
 
@@ -24,7 +24,7 @@ Mason reviews this phase from what you make here (plan D3): the recording, a scr
    - `## Walkthrough`: the recording, then each step's screenshots with its Expect lines and whether each held, from the latest run's `walkthrough.json` (`walkthrough.md`);
    - `## Gates`: each gate's count on this branch and the commit it ran on, from `wst getGateResults` (`gates.md`);
    - `## What I did and why`: each change and the plan items it ticks; each choice you made without asking, its reason, the setting for it (D10), and whether it's easy or hard to change later (`what-i-did-and-why.md`);
-   - `## Try it yourself`: what the demo can't show (real cameras, OBS, YouTube, sound), step by step on Mason's PC, each with what to look for; or "Nothing: the recording shows it all." (`try-it-yourself.md`).
+   - `## Try it yourself`: what the demo can't show (real cameras, OBS, YouTube, sound), step by step on {owner}'s PC, each with what to look for; or "Nothing: the recording shows it all." (`try-it-yourself.md`).
    - `## Opportunities for improvement` (D18 §2b): one entry for each code commit you made in step 5 because the walkthrough caught it, kind `caught by the walkthrough`, with the step id, what was wrong and the commit (`templates\sections\opportunities-for-improvement.md`). A walkthrough that caught nothing writes nothing here.
 8. **Report:** `wst report --changed-steps 0`. The design check compares web pages at many sizes, so there's none for the app: step 5's look is what there is.
 9. **Leave the slot:** the kit closes the app itself; then `git checkout --detach` in `{folder}`.

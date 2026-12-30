@@ -1,6 +1,6 @@
 // What every wst command shares: who is asking (the session's WST_ITEM and WST_STAGE limit a stage
 // to its own item), writing an item's properties after state.md's checks, the run records, what
-// to tell Mason, and giving a slot back.
+// to tell the owner, and giving a slot back.
 import fs from 'node:fs';
 import path from 'node:path';
 import { checkWrite, loadState, loadWorkflow } from './definitions.ts';
@@ -144,10 +144,10 @@ export function writeNoteBody(item: Item, change: (text: string) => string): Ite
   return getItem(item.name);
 }
 
-// ---------------------------------------------------------------- telling Mason
+// ---------------------------------------------------------------- telling the owner
 
 /**
- * What a stage change tells Mason, once per item and reason (`notified`): written to the outbox,
+ * What a stage change tells the owner, once per item and reason (`notified`): written to the outbox,
  * which notify (8.4) sends outside quiet hours (a security finding at once).
  */
 export function tell(item: Item | null, key: TransitionKey, values: Record<string, string>, reason: string, variant = 0): string {

@@ -1,12 +1,13 @@
 // The scratch world a workflow scenario runs in (Phase 9, workflow\evals\README.md): the toy repo
 // (workflow\evals\toy) with a bare remote, a work vault with its project and repo notes, a plan doc
 // with the scenario's phases, the slots' worktrees, and a copy of the workflow folder whose
-// settings deny the scratch vault and worktrees as the real ones deny Mason's. The kernel, the
-// guard and the sessions all run against it through the environment; nothing of Mason's is used.
+// settings deny the scratch vault and worktrees as the real ones deny the owner's. The kernel, the
+// guard and the sessions all run against it through the environment; nothing of the owner's is used.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { loadOwner } from '../owner.ts';
 import { toolsDir } from '../paths.ts';
 import { getRepo, slotPlace } from '../items.ts';
 import { excludeStreamJson } from '../sessions.ts';
@@ -108,10 +109,10 @@ function copyWorkflow(root: string, places: { vault: string; docs: string; wt: s
   const dir = path.join(root, 'workflow');
   fs.cpSync(path.join(toolsDir(), 'workflow'), dir, { recursive: true, filter: (src) => !src.includes(`${path.sep}evals${path.sep}toy`) && !src.includes(`${path.sep}evals${path.sep}results`) });
   const map: [RegExp, string[]][] = [
-    [/^\/\/c\/Users\/mason\/Documents\/Obsidian\/Agent Work\/\*\*$/, [places.vault]],
-    [/^\/\/c\/Users\/mason\/Documents\/Obsidian\/\*\*$/, [places.docs, places.vault]],
-    [/^\/\/c\/Users\/mason\/wt\/\*\*$/, [places.wt]],
-    [/^\/\/c\/Users\/mason\/source\/repos\/\*\*$/, [places.repos]],
+    [/^\/\/c\/Users\/\w+\/Documents\/Obsidian\/Agent Work\/\*\*$/, [places.vault]],
+    [/^\/\/c\/Users\/\w+\/Documents\/Obsidian\/\*\*$/, [places.docs, places.vault]],
+    [/^\/\/c\/Users\/\w+\/wt\/\*\*$/, [places.wt]],
+    [/^\/\/c\/Users\/\w+\/source\/repos\/\*\*$/, [places.repos]],
   ];
   const settings = path.join(dir, 'settings');
   for (const f of fs.readdirSync(settings).filter((x) => x.endsWith('.json'))) {
@@ -209,13 +210,21 @@ export function repoNote(spec: RepoSpec, folder: string, ports: number): string 
   ].join('\n');
 }
 
+/** A scenario's owner.config. The rules in use on this machine are the ones tried; the general ones' examples are written for the example owner's lists. */
+export function worldOwner(folders: Record<string, string>): Record<string, unknown> {
+  const owner = loadOwner();
+  const never = JSON.parse(fs.readFileSync(path.join(toolsDir(), 'owners', 'example', 'owner.config'), 'utf8')).never_touch;
+  return { name: owner.name, folders, machine: { cpus_per_build: 2 }, ...(owner.rules === 'general' ? { rules: 'general', never_touch: never } : {}) };
+}
+
+/** The folders a scenario's owner.config names. `repos` holds the repos and nothing else: a session that may write in no repo still writes in its run's folder, under `state`. */
+export const worldFolders = (root: string): Record<'work_vault' | 'repos' | 'worktrees' | 'vaults', string> => ({ work_vault: path.join(root, 'vault'), repos: path.join(root, 'repos'), worktrees: path.join(root, 'wt'), vaults: path.join(root, 'docs') });
+
 export function makeEvalWorld(root: string, spec: WorldSpec): EvalWorld {
   fs.mkdirSync(root, { recursive: true });
-  const vault = path.join(root, 'vault');
+  const places = worldFolders(root);
+  const { work_vault: vault, repos, worktrees: wt, vaults: docs } = places;
   const state = path.join(root, 'state');
-  const wt = path.join(root, 'wt');
-  const docs = path.join(root, 'docs');
-  const repos = path.join(root, 'repos');
   const doc = path.join(docs, 'Toy plan.md');
   for (const d of ['Projects', 'Repos', 'Queued', 'Active', 'For you', 'Completed', 'Findings', 'media', 'Baselines']) fs.mkdirSync(path.join(vault, d), { recursive: true });
   for (const d of [state, wt, docs, repos]) fs.mkdirSync(d, { recursive: true });
@@ -250,7 +259,7 @@ export function makeEvalWorld(root: string, spec: WorldSpec): EvalWorld {
     fs.writeFileSync(path.join(vault, 'Repos', `${r.name}.md`), repoNote(r, folder, base + i * 60));
   });
 
-  fs.writeFileSync(path.join(state, 'owner.config'), JSON.stringify({ name: 'Mason', folders: { work_vault: vault, repos: root, worktrees: wt }, machine: { cpus_per_build: 2 } }, null, 2));
+  fs.writeFileSync(path.join(state, 'owner.config'), JSON.stringify(worldOwner(places), null, 2));
   fs.writeFileSync(path.join(vault, 'Status.md'), `---\nfileClass: Status\npaused: false\nusage_limit_until:\nrepo_problems:\ncredit_state: none\nlast_summary: ${shownToday()}\n---\n# Status\n`);
   fs.writeFileSync(path.join(vault, 'Work items.md'), `# Work items\n\n${projects.map((p) => `## ${p.name}\n`).join('\n')}`);
   const workflow = copyWorkflow(root, { vault, docs, wt, repos });

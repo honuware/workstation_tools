@@ -1,5 +1,5 @@
 // A build machine at home as a slot host ("One orchestrator and many execution nodes", Phase 1c). Two commands
-// Mason runs in a normal console:
+// the owner runs in a normal console:
 //   wst hostAdd --host build-1 --address 192.168.1.50 [--slots 3] [--repos a,b]   its note, its key and its SSH entry
 //   wst hostSetup --host build-1                                                  checks it, then sets it up (cloud/setup.sh)
 // The queue then uses it over SSH as it uses the cloud hosts (hosts.ts), except that nothing of AWS is ever asked:

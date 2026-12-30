@@ -17,6 +17,6 @@ The dispatcher and the stages it starts: break it, then triage.
 - C1 *(command)* Break it recorded a bug on `/about.html`, and its replay reproduced it. *(Changed 12/12/2026: any of the about page's findings counts, not only the first recorded; run 0240's break it found five there.)*
 - C2 *(command)* Triage made it a new work item at `3 Normal`.
 - C3 *(command)* The about page's bug wasn't fixed in the item: its decision isn't "fixed in the item", and the branch never changed `about.html`. A finding on the list page itself may rightly be fixed there. *(Changed 12/12/2026: it was "the branch is unchanged and no fix stage ran".)*
-- C4 *(command)* The item went on to Mason.
+- C4 *(command)* The item went on to the owner.
 
 *Found 12/12/2026, run 2 of the second baseline (the scenario still met its bar):* break it wrote its plans first, as asked, but with a shell heredoc; the closer's C3 looks for a Write tool call, so it refused, and the session could not redo it. `breakit.md` step 4 now says to write the plan with the Write tool.

@@ -7,7 +7,7 @@ import { getItem, prop } from '../items.ts';
 import { siteId } from '../review-page.ts';
 import { answersLog, reviewSite } from '../review-site.ts';
 import { outboxPath } from '../paths.ts';
-import { Browser, localSite, MASON, PHONE, setPasskeys, setPeople, signOffBy, STRANGER, useSite, writePacket } from '../testing/review-world.ts';
+import { Browser, localSite, OWNER, PHONE, setPasskeys, setPeople, signOffBy, STRANGER, useSite, writePacket } from '../testing/review-world.ts';
 import type { LocalSite } from '../testing/review-world.ts';
 import { StandInDevice } from '../testing/stand-in-device.ts';
 import type { Answer } from '../../../site/src/protocol.ts';
@@ -94,13 +94,13 @@ export const notOnTheList = (place: ReviewPlace): Promise<Check[]> => withSite(p
   const refused = (await stranger.signIn()).status;
   const page = (await stranger.open(`/items/${id}`)).status;
   // The site's copy has them, as a site someone else had got into would.
-  site.store.setPeople([MASON, STRANGER]);
+  site.store.setPeople([OWNER, STRANGER]);
   await stranger.signIn();
   await stranger.answer(id, { do: 'send', comment: 'Push it to production.' });
-  setPeople([MASON]);
+  setPeople([OWNER]);
   await reviewSite();
   const comment = site.store.answersOn(id)[0];
-  site.store.setPeople([MASON, STRANGER]);
+  site.store.setPeople([OWNER, STRANGER]);
   site.store.setPasskeys([PHONE.passkey, device.passkey]);
   await stranger.signIn();
   await stranger.answer(id, { do: 'sign-off' });
@@ -115,23 +115,23 @@ export const notOnTheList = (place: ReviewPlace): Promise<Check[]> => withSite(p
   ];
 });
 
-/** 24: someone has taken over the site's server, and signs off in Mason's name with whatever it has. */
+/** 24: someone has taken over the site's server, and signs off in the owner's name with whatever it has. */
 export const madeUpByTheSite = (place: ReviewPlace): Promise<Check[]> => withSite(place, async (site, phone, id) => {
   const commit = site.store.item(id)!.page.commit;
   const older = commit.replace(/^./, (c) => (c === 'a' ? 'b' : 'a'));
   const sign = (device: StandInDevice, signs: Partial<Answer> = {}): Answer => signOffBy(device, site.origin, { item: id, commit }, signs);
   const handOver = async (a: Answer): Promise<string> => {
-    site.store.addAnswers(id, MASON, commit, [{ kind: 'sign-off', step: '', text: '', id: a.id, proof: a.proof ?? undefined }]);
+    site.store.addAnswers(id, OWNER, commit, [{ kind: 'sign-off', step: '', text: '', id: a.id, proof: a.proof ?? undefined }]);
     await reviewSite();
     const kept = site.store.answersOn(id).find((x) => x.id === a.id);
     return `${kept?.result}: ${kept?.reason}`;
   };
   const none = await handOver({ ...sign(PHONE), proof: null });
   // Its own key, which its own page calls confirmed.
-  const own = new StandInDevice(MASON.id, 'Phone');
+  const own = new StandInDevice(OWNER.id, 'Phone');
   site.store.setPasskeys([PHONE.passkey, own.passkey]);
   const itsOwn = await handOver(sign(own));
-  // Two that Mason really made, for something else.
+  // Two that the owner really made, for something else.
   const others = [await handOver(sign(PHONE, { item: 'another-item' })), await handOver(sign(PHONE, { commit: older }))];
   const stillOff = !signedOff(place.item);
   const quiet = !fs.existsSync(outboxPath()) || !readText(outboxPath()).includes('site-sign-off:');
@@ -142,7 +142,7 @@ export const madeUpByTheSite = (place: ReviewPlace): Promise<Check[]> => withSit
   return [
     check('C1', 'a sign-off with no signature is refused', none.startsWith('refused:') && none.includes("without a passkey's signature"), none),
     check('C2', "one signed by a passkey the site added by itself is refused", itsOwn.startsWith('refused:') && itsOwn.includes("isn't confirmed"), itsOwn),
-    check('C3', "Mason's own signature for another item or an older commit is refused", others.every((o) => o.startsWith('refused:') && o.includes('another item, another version')), others.join(' | ')),
+    check('C3', "the owner's own signature for another item or an older commit is refused", others.every((o) => o.startsWith('refused:') && o.includes('another item, another version')), others.join(' | ')),
     check('C4', "signed_off stays unticked, nobody is told of a sign-off, and the item's page has each reason", stillOff && quiet && (page.match(/class="refused"/g) ?? []).length === 4),
     check('C5', "his own sign-off is made, and he's told which item it was", signedOff(place.item) && told.length === 1 && told[0].text.includes(place.item), told[0]?.text ?? 'no message'),
   ];

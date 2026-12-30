@@ -1,7 +1,7 @@
 // An app item's own honuware commits (12/21, VAMP 12). Its library half (`<item> hw`, in server_components) merged
 // before its break it, and its break-it fix then changed honuware too, on a `claude/hw/<item>-breakit-fix` branch of
 // its own. Nothing merged that branch or moved the pin, so the app's merge failed its Linux gate: its code called
-// functions its pinned honuware didn't have. Now, once Mason signs the app item off, the tick makes each such branch
+// functions its pinned honuware didn't have. Now, once the owner signs the app item off, the tick makes each such branch
 // an item of the library, already at its merge and signed off with the app item. It merges and is pushed the way a
 // library half is, and the app item depends on it, so the app's merge waits for it and then pins the commit it was
 // pushed as (`prompts\merge.md` step 2a).
@@ -41,7 +41,7 @@ export function strayBranches(item: Item, items: Item[] = listItems()): StrayBra
   for (const branch of heads) {
     if (items.some((i) => i.name !== item.name && itemSlug(i.name).length > own.length && names(itemSlug(i.name), branch))) continue;
     // Another item's branch (a library half, or an item made for it here): an unfinished one merges it itself, and
-    // a rejected or dropped one Mason turned down. A completed one's, with commits since, is stray again.
+    // a rejected or dropped one the owner turned down. A completed one's, with commits since, is stray again.
     const owner = items.find((i) => i.name !== item.name && [prop(i, 'branch'), `${prop(i, 'branch')}-merged`].includes(branch));
     if (owner && prop(owner, 'status') !== 'completed') continue;
     const commits = gitOut(lib.folder, 'rev-list', branch, '--not', ...mains).split(/\r?\n/).filter(Boolean);

@@ -5,6 +5,7 @@ short_name: hwui
 folder: C:\Users\mason\source\repos\honuware-web-components
 remote: https://github.com/honuware/web_components.git
 host: GitHub
+production: false
 main_branch: master
 git_access: commit-and-push
 ci: GitHub Actions

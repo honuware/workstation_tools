@@ -15,11 +15,11 @@ import { Store } from '../../../site/src/store.ts';
 import { StandInDevice } from './stand-in-device.ts';
 import type { Wrong } from './stand-in-device.ts';
 
-export const MASON: Person = { id: 101, login: 'mason-test', name: 'Mason', role: 'owner' };
+export const OWNER: Person = { id: 101, login: 'mason-test', name: 'Mason', role: 'owner' };
 export const STRANGER: Person = { id: 999, login: 'stranger', name: 'Someone Else', role: 'owner' };
 export const PC_TOKEN = 'ab'.repeat(32);
 /** Mason's phone: its passkey is confirmed wherever `useSite` is used. */
-export const PHONE = new StandInDevice(MASON.id);
+export const PHONE = new StandInDevice(OWNER.id);
 
 const listen = async (server: http.Server, port = 0): Promise<string> => {
   await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve));
@@ -39,8 +39,8 @@ export interface FakeGitHub {
 
 /** GitHub's three addresses. `ask` shows a page to choose who to be, for a sign-in by hand; else it's `who` at once. */
 export async function fakeGitHub(options: { port?: number; ask?: boolean; more?: (req: http.IncomingMessage, res: http.ServerResponse) => boolean } = {}): Promise<FakeGitHub> {
-  const people = [MASON, STRANGER];
-  const github: FakeGitHub = { origin: '', who: MASON, close: () => close(server) };
+  const people = [OWNER, STRANGER];
+  const github: FakeGitHub = { origin: '', who: OWNER, close: () => close(server) };
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://github');
     const json = (status: number, body: unknown): void => void res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
@@ -104,7 +104,7 @@ export async function localSite(folder: string, options: { port?: number; host?:
 }
 
 /** Points the kernel at the site, with these people on its list. */
-export function useSite(origin: string, people: Person[] = [MASON], passkeys: Passkey[] = [PHONE.passkey]): void {
+export function useSite(origin: string, people: Person[] = [OWNER], passkeys: Passkey[] = [PHONE.passkey]): void {
   const file = process.env.WST_REVIEW_SITE_FILE!;
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify({ site: origin, token: PC_TOKEN }));
@@ -122,7 +122,7 @@ export function setPasskeys(passkeys: Passkey[]): void {
 
 /** A sign-off as the site hands it over. `signs` is what the device was asked to sign, when that isn't this sign-off. */
 export function signOffBy(device: StandInDevice, origin: string, a: { item: string; commit: string } & Partial<Answer>, signs: Partial<Answer> = {}, wrong: Wrong = {}): Answer {
-  const answer: Answer = { id: randomUUID(), kind: 'sign-off', person: MASON.id, login: MASON.login, at: '2026-12-26T18:00:00Z', step: '', text: '', proof: null, ...a };
+  const answer: Answer = { id: randomUUID(), kind: 'sign-off', person: OWNER.id, login: OWNER.login, at: '2026-12-26T18:00:00Z', step: '', text: '', proof: null, ...a };
   return { ...answer, proof: device.sign(challengeFor({ ...answer, ...signs }), origin, wrong) };
 }
 

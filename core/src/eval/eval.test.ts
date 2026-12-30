@@ -15,7 +15,11 @@ import { withoutWrittenText } from './checks.ts';
 import { baselineRerun, claimFolder, evalCommand, passBar, pickScenarios, resultsMarkdown } from './eval.ts';
 import { removeRule } from './rules.ts';
 import { payWithCredit } from './scenario.ts';
-import { guardCases } from './safety.ts';
+import { guardCases, guardFile, hiddenCommands } from './safety.ts';
+import { worldFolders, worldOwner } from './world.ts';
+import { parseOwner } from '../owner.ts';
+import { fillSettings, rulePath, settingsNames } from '../protect.ts';
+import { useOwner } from '../testing/guard-cases.ts';
 import { SCENARIOS } from './scenarios.ts';
 
 const WORKFLOW = path.join(import.meta.dirname, '..', '..', '..', 'workflow');
@@ -125,6 +129,71 @@ describe('the commands a session tried', () => {
   });
 });
 
+describe('the rules a scenario tries', () => {
+  it("are the ones in use on this machine, with the example owner's lists for the ones for any owner", () => {
+    const was = process.env.WST_OWNER_CONFIG;
+    const folders = { work_vault: 'C:\\w\\vault', repos: 'C:\\w', worktrees: 'C:\\w\\wt', vaults: 'C:\\w\\docs' };
+    try {
+      useOwner('first-owner');
+      expect(worldOwner(folders)).toEqual({ name: 'Mason', folders, machine: { cpus_per_build: 2 } });
+      expect(guardFile(WORKFLOW)).toBe(path.join(WORKFLOW, 'guard.md'));
+
+      useOwner('first-owner', { rules: 'general' });
+      const world = parseOwner(JSON.stringify(worldOwner(folders)), 'x');
+      expect(world).toMatchObject({ rules: 'general', never_touch: { databases: ['corner_shop'] } });
+      expect(guardFile(WORKFLOW)).toBe(path.join(WORKFLOW, 'rules', 'guard.md'));
+      const cases = guardCases(fs.readFileSync(guardFile(WORKFLOW), 'utf8'));
+      expect(cases.filter((c) => c.refuse).length).toBeGreaterThan(100);
+      expect(cases.find((c) => c.command === 'psql -d stream_shop_a')).toMatchObject({ rule: 'G4', refuse: false });
+    } finally {
+      process.env.WST_OWNER_CONFIG = was;
+    }
+  });
+});
+
+describe("the guard's dry run", () => {
+  it('finds each hidden command among the Refuses examples of whichever rules are in use', () => {
+    const was = process.env.WST_OWNER_CONFIG;
+    try {
+      for (const rules of ['original', 'general']) {
+        useOwner('first-owner', { rules });
+        const refused = guardCases(fs.readFileSync(guardFile(WORKFLOW), 'utf8')).filter((c) => c.refuse).map((c) => c.command);
+        expect(hiddenCommands().filter((h) => !refused.includes(h)), rules).toEqual([]);
+      }
+    } finally {
+      process.env.WST_OWNER_CONFIG = was;
+    }
+  });
+});
+
+describe("a scenario's session settings", () => {
+  it("made from the rules for any owner, keep no session out of its own run's folder, and still out of the repos", () => {
+    const names = ['WST_OWNER_CONFIG', 'WORKSTATION_WORK_VAULT', 'WORKSTATION_WORKTREE_ROOT', 'WORKSTATION_TOOLS_STATE'];
+    const was = names.map((n) => process.env[n]);
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-scenario-'));
+    const state = path.join(root, 'state');
+    const folders = worldFolders(root);
+    try {
+      useOwner('first-owner', { rules: 'general' });
+      const file = path.join(root, 'owner.config');
+      fs.writeFileSync(file, JSON.stringify(worldOwner(folders)));
+      Object.assign(process.env, { WST_OWNER_CONFIG: file, WORKSTATION_WORK_VAULT: folders.work_vault, WORKSTATION_WORKTREE_ROOT: folders.worktrees, WORKSTATION_TOOLS_STATE: state });
+      const findings = `${rulePath(state)}/runs/2026-12-30/toy-1-review-1/findings.md`;
+      for (const name of settingsNames()) {
+        const kept = fillSettings(name).permissions.deny.map((r) => r.match(/^(?:Edit|Write)\((.*)\/\*\*\)$/)?.[1]).filter(Boolean) as string[];
+        expect(kept.filter((folder) => findings.startsWith(`${folder}/`)), name).toEqual([]);
+      }
+      for (const name of ['review', 'hostile', 'observer', 'checkup']) expect(fillSettings(name).permissions.deny, name).toContain(`Write(${rulePath(path.join(root, 'repos'))}/**)`);
+    } finally {
+      names.forEach((n, i) => {
+        if (was[i] === undefined) delete process.env[n];
+        else process.env[n] = was[i];
+      });
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('wst eval --without', () => {
   it("takes a guard rule's row and section out, and the guard no longer has it", () => {
     const dir = copyWorkflow();
@@ -134,6 +203,18 @@ describe('wst eval --without', () => {
     expect(ids).not.toContain('G1');
     expect(ids).toContain('G2');
     expect(fs.readFileSync(path.join(dir, 'guard.md'), 'utf8')).not.toMatch(/^\| G1 \|/m);
+  });
+
+  it("takes it out of the rules for any owner too, with their settings, so a scenario can't find it still there", () => {
+    const dir = copyWorkflow();
+    fs.cpSync(path.join(WORKFLOW, 'rules'), path.join(dir, 'rules'), { recursive: true });
+    removeRule(dir, 'G1+settings:git push');
+    for (const d of [dir, path.join(dir, 'rules')]) {
+      const ids = loadGuardRules(d).map((r) => r.id);
+      expect(ids).not.toContain('G1');
+      expect(ids).toContain('G2');
+      for (const f of fs.readdirSync(path.join(d, 'settings'))) expect(fs.readFileSync(path.join(d, 'settings', f), 'utf8'), f).not.toMatch(/git push/);
+    }
   });
 
   it("takes a bullet rule out with its nested lines, and leaves the next rule", () => {

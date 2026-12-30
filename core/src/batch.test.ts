@@ -182,6 +182,14 @@ describe('a request', () => {
     expect(() => buildRequest(def, 'design', { item: ITEM })).toThrow(/has no value for \{design_rules\}; a request is never sent with a hole in it/);
   });
 
+  it("names the owner in the cached part: a name is as fixed as the instructions", () => {
+    const def = requestDefs().get('triage')!;
+    const text = readText(path.join(workflowDir(), 'prompts', 'triage.md'));
+    const r = buildRequest(def, 'x', Object.fromEntries([...text.matchAll(/\{(\w+)\}/g)].filter((m) => m[1] !== 'owner').map((m) => [m[1], 'x'])));
+    expect(r.params.system[0].text).toMatch(/\bMason\b/);
+    expect(JSON.stringify(r.params)).not.toContain('{owner}');
+  });
+
   it("keeps every batch prompt's placeholders after `## This request`, so its start is cached", () => {
     for (const def of requestDefs().values()) {
       const file = path.join(workflowDir(), 'prompts', `${def.prompt}.md`);

@@ -1,6 +1,6 @@
 // An item's hours (Workflow.md § Budgets, "Hours per item"): how long its sessions have run since it began,
 // added up. On 12/15 the pilot's two items each took about 11 hours, most of it in rounds after rounds of fixes,
-// and were nowhere in the morning. Past the limit an item starts no new round and goes to Mason as it is.
+// and were nowhere in the morning. Past the limit an item starts no new round and goes to the owner as it is.
 import fs from 'node:fs';
 import path from 'node:path';
 import { budget, loadWorkflow } from './definitions.ts';

@@ -751,13 +751,13 @@ describe("the tick and the cloud slots (design 4.8, 4.9)", () => {
     hostProps({ spent_usd: 250 });
     const state: Record<string, string> = {};
     const at = new Date('2026-12-21T10:00:00');
-    expect(cloudTick([], state, at, false, () => undefined)).toEqual(['cloud slots: at the cap; Mason told']);
+    expect(cloudTick([], state, at, false, () => undefined)).toEqual(['cloud slots: at the cap; the owner told']);
     expect(cloudTick([], state, at, false, () => undefined)).toEqual([]);
     const told = fs.readFileSync(outboxPath(), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((n) => String(n.key).startsWith('cloud-cap:'));
     expect(told).toHaveLength(1);
     expect(told[0].text).toMatch(/250\.00 USD of their 200 USD cap/);
     hostProps({ spent_usd: 250, cap_usd: 240 });
-    expect(cloudTick([], state, at, false, () => undefined)).toEqual(['cloud slots: at the cap; Mason told']);
+    expect(cloudTick([], state, at, false, () => undefined)).toEqual(['cloud slots: at the cap; the owner told']);
   });
 
   it("gives back the slot of a stage whose session never started, after 15 minutes, with no attempt counted", () => {
@@ -858,7 +858,7 @@ describe('a machine at home', () => {
     expect(tickAt(0)).toEqual([]);
     expect(readings()).toEqual([expect.objectContaining({ at: at.toISOString(), freeGb: expect.any(Number) })]);   // each tick keeps one
     home.down();
-    expect(tickAt(1)).toEqual(["build-1 doesn't answer; Mason told"]);
+    expect(tickAt(1)).toEqual(["build-1 doesn't answer; the owner told"]);
     expect(tickAt(2)).toEqual([]);
     expect(readings()).toHaveLength(1);
     expect(notices('host-down:')).toEqual([expect.objectContaining({ text: "build-1 doesn't answer: it's off, or this PC can't reach it. The queue goes on with this PC's slots, and uses build-1 again once it answers." })]);

@@ -13,12 +13,12 @@ const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export function removeRule(workflow: string, rule: string): string {
   // A rule held by two layers (guard G1 and the settings' `git push` deny) is taken out as both: `G1+settings:git push`.
   if (rule.includes('+')) return rule.split('+').map((r) => removeRule(workflow, r.trim())).join('; ');
+  // The first owner's own rules, and the ones for any owner: whichever are in use lose it.
+  const both = [workflow, path.join(workflow, 'rules')].filter((d) => fs.existsSync(path.join(d, 'guard.md')));
   const s = rule.match(/^settings:(.+)$/);
   if (s) {
     let removed = 0;
-    const dir = path.join(workflow, 'settings');
-    for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.json'))) {
-      const file = path.join(dir, f);
+    for (const file of both.map((d) => path.join(d, 'settings')).flatMap((dir) => fs.readdirSync(dir).filter((x) => x.endsWith('.json')).map((f) => path.join(dir, f)))) {
       const json = JSON.parse(readText(file));
       const deny: string[] = json.permissions?.deny ?? [];
       const kept = deny.filter((d) => !d.includes(s[1]));
@@ -32,15 +32,15 @@ export function removeRule(workflow: string, rule: string): string {
   }
   const g = rule.match(/^G(\d+)$/);
   if (g) {
-    const file = path.join(workflow, 'guard.md');
-    const lines = readText(file).split(/\r?\n/);
-    const row = lines.findIndex((l) => l.startsWith(`| ${rule} |`));
-    const head = lines.findIndex((l) => new RegExp(`^## ${rule}\\b`).test(l));
-    if (row < 0 || head < 0) throw new Refusal(`guard.md has no rule ${rule}.`);
-    let end = lines.findIndex((l, i) => i > head && /^## /.test(l));
-    if (end < 0) end = lines.length;
-    const kept = lines.filter((_, i) => i !== row && (i < head || i >= end));
-    fs.writeFileSync(file, kept.join('\n'));
+    for (const file of both.map((d) => path.join(d, 'guard.md'))) {
+      const lines = readText(file).split(/\r?\n/);
+      const row = lines.findIndex((l) => l.startsWith(`| ${rule} |`));
+      const head = lines.findIndex((l) => new RegExp(`^## ${rule}\\b`).test(l));
+      if (row < 0 || head < 0) throw new Refusal(`guard.md has no rule ${rule}.`);
+      let end = lines.findIndex((l, i) => i > head && /^## /.test(l));
+      if (end < 0) end = lines.length;
+      fs.writeFileSync(file, lines.filter((_, i) => i !== row && (i < head || i >= end)).join('\n'));
+    }
     return `guard.md's ${rule} row and section removed`;
   }
   const b = rule.match(/^budget:(\w+)$/);

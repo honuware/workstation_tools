@@ -1,4 +1,4 @@
-// `wst recordDocEdit`: an edit to a plan doc by Mason, or by his own Claude session, outside the phases of the
+// `wst recordDocEdit`: an edit to a plan doc by the owner, or by his own Claude session, outside the phases of the
 // items whose stages are running on it, is theirs and not those items' (12/21: the section 6b.6 sign-in note,
 // written while VAMP 13's merge stage ran, stopped its push). Each such stage's starting copy of the doc takes
 // the edit; its own phase keeps the start's text, so the stage is still held to that phase (D5).
@@ -23,7 +23,7 @@ const given = (args: Args, key: string): string => {
  */
 export function recordDocEdit(args: Args): string[] {
   // Every session the kernel starts has a run (the checkup and the dispatcher have no item).
-  if (process.env.WST_ITEM || process.env.WST_STAGE || process.env.WST_RUN) throw new Refusal("A session can't record a plan-doc edit as someone else's: only Mason, or his own Claude session, can.");
+  if (process.env.WST_ITEM || process.env.WST_STAGE || process.env.WST_RUN) throw new Refusal("A session can't record a plan-doc edit as someone else's: only the owner, or his own Claude session, can.");
   const doc = given(args, 'doc');
   const before = given(args, 'before');
   const reason = given(args, 'reason');

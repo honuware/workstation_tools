@@ -1,10 +1,10 @@
 # Format: Decision needed
 
-Written by any stage that meets a choice only Mason can make and that can't be shown side by side (D10's fourth kind: a data model, a price rule, something about the business), under `## Decision needed` in the work-item note. The stage carries on with its default where the work allows. It must match this format exactly: the validator compares it against the run record.
+Written by any stage that meets a choice only the owner can make and that can't be shown side by side (D10's fourth kind: a data model, a price rule, something about the business), under `## Decision needed` in the work-item note. The stage carries on with its default where the work allows. It must match this format exactly: the validator compares it against the run record.
 
 ## Rules
 
-1. Only for a choice that is really Mason's. An engineering choice is made and goes in `## What I did and why`; a choice a studio could want either way is built as a setting with a default; a choice he'd want to *see* gets options (`options.md`). Have the `wst-workflow:decision-options` agent frame it first; write this section only when it answers *ask (4)*.
+1. Only for a choice that is really the owner's. An engineering choice is made and goes in `## What I did and why`; a choice a studio could want either way is built as a setting with a default; a choice he'd want to *see* gets options (`options.md`). Have the `wst-workflow:decision-options` agent frame it first; write this section only when it answers *ask (4)*.
 2. Place: a section of its own, `## Decision needed`, directly above `## Sign-off` (where a section the template lacks is added). One blank line after the heading.
 3. One block per decision, each starting with `**Question:**` and the question in one or two sentences, ending with a question mark. Then, each on its own line with a blank line between:
    - `**My default:**` the answer the stage picked, then `, because` and why, in one line;
@@ -12,8 +12,8 @@ Written by any stage that meets a choice only Mason can make and that can't be s
    - `**Doesn't depend on the answer:**` the work that's safe either way;
    - `**If you choose otherwise:**` what would change, and whether it's easy or hard.
 4. Two or more decisions: number the questions, `**Question 1:**`, `**Question 2:**`, with a blank line between blocks.
-5. Mason answers on a line below the block, starting `Mason-`. The stage that acts on it never edits his line; it adds `- → **Decided: …**` under it.
-6. The same question goes to the run record with `wst escalateToHuman` (which sets the item's status to waiting for a decision and tells Mason once), word for word the same, with the same default.
+5. The owner answers on a line below the block, starting `<name>-` (the owner's name and a dash). The stage that acts on it never edits his line; it adds `- → **Decided: …**` under it.
+6. The same question goes to the run record with `wst escalateToHuman` (which sets the item's status to waiting for a decision and tells the owner once), word for word the same, with the same default.
 7. Never anyone's email address; never a raw `<` outside a code span (`\<`). Dates M/d/yyyy.
 
 ## Example
@@ -35,12 +35,12 @@ Written by any stage that meets a choice only Mason can make and that can't be s
 Tick `signed_off` in the properties above when you approve the merge (D6).
 ```
 
-After Mason answers:
+After the owner (Robin, here) answers:
 
 ```markdown
 **If you choose otherwise:** a studio setting, **Email me when a card is declined**, and one email template. Easy, about half a day.
 
-Mason- Only for a renewal that fails, not at checkout.
+Robin- Only for a renewal that fails, not at checkout.
 - → **Decided: renewal declines email the studio; checkout declines don't.** Built in `c08d5a1` as the setting **Email me when a renewal is declined**, on by default.
 ```
 

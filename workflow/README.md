@@ -8,17 +8,18 @@ Until Phase 10 switches over, the PowerShell in this repo still runs everything,
 
 | File | Read by | What it is |
 |---|---|---|
-| `Workflow.md` | the kernel; every prompt | Stages, models, caps, closers, transitions and what each tells Mason, budgets, priority, quiet hours, branch names, slots, folders |
+| `Workflow.md` | the kernel; every prompt | Stages, models, caps, closers, transitions and what each tells the owner, budgets, priority, quiet hours, branch names, slots, folders |
 | `state.md` | the kernel; the dispatcher | Every property of a work item, project, repo, slot and `Status.md`: who owns it, its values |
 | `guard.md` | the kernel's `guard` | The forbidden commands, as a table |
 | `settings\*.json` | `claude -p --settings` | One file per kind of stage: its deny rules (the hooks are the plugin's, the same for every stage) |
+| `rules\guard.md`, `rules\state.md`, `rules\settings\*.json` | the same, in place of the three above, once `owner.config` says `"rules": "general"` | The rules for any owner. What is one owner's own is a placeholder, filled from `owner.config`'s `never_touch` and `folders` (`core\src\protect.ts`). **A change to a rule goes in both copies** while both are in use: the tests compare them |
 | `hooks\hooks.json` | Claude Code, through the plugin | The guard (`PreToolUse` on `Bash` and `PowerShell`), the validator (`Stop`), the usage-limit catch (`StopFailure`) |
 | `prompts\common.md` | every stage session | The rules every stage follows |
 | `prompts\<stage>.md` | the stage's session | One per stage in `Workflow.md` |
 | `prompts\dispatcher.md` | the dispatcher session | Choosing what runs |
 | `prompts\breakit.md`, `explore.md`, `breakit-fix.md`, `breakit-review.md`, `design-fix.md` | their sessions | The checking stages: hostile test plan then attempt; explore as one persona; the fixes and the fix's review |
 | `prompts\triage.md`, `screenshot-haiku.md`, `screenshot-sonnet.md`, `frames.md`, `words.md`, `design.md`, `opportunities.md`, `platform-text.md` | Message Batches requests | One question in, one answer out, no tools; fixed instructions first (`Workflow.md` § Batch requests) |
-| `Design rules.md`, `Personas.md`, `Proposed rules.md` | the design, break-it, explore and sorting requests | Mason edits these; a change reruns scenarios 14 and 18 |
+| `Design rules.md`, `Personas.md`, `Proposed rules.md` | the design, break-it, explore and sorting requests | The owner edits these; a change reruns scenarios 14 and 18 |
 | `prompts\checkup.md` | the hourly checkup's session | Finding out why work stopped, and putting it right |
 | `prompts\plan-to-tasks.md`, `judge.md`, `summary.md` | their sessions | Touches line to work items; the judge; the 9 AM summary |
 | `agents\*.md` | stages, as subagents | `gate-log-reader`, `hot-file-merge-check`, `decision-options`, `touches-line` |

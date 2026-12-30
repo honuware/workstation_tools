@@ -1,5 +1,5 @@
 // Driving a scenario's world as the machine would (Phase 9): ticks, then waiting while sessions run,
-// until the scenario's condition holds or nothing more happens; Mason's own steps in between. Batch
+// until the scenario's condition holds or nothing more happens; the owner's own steps in between. Batch
 // requests go to files (WST_BATCH_FAKE) and are answered here by `claude -p` on the plan, the request's
 // model and text unchanged, since a scenario has no credit key to send them with.
 import fs from 'node:fs';
@@ -76,7 +76,7 @@ export function busy(): string[] {
 export interface DriveOptions {
   /** Stop when this holds (checked after each tick and its sessions). */
   until: () => boolean;
-  /** Mason's steps: called when the world is quiet; return true if it changed something. */
+  /** The owner's steps: called when the world is quiet; return true if it changed something. */
   onQuiet?: () => boolean;
   /** Give up after this long. */
   maxMinutes: number;
@@ -89,7 +89,7 @@ export interface DriveResult { ticks: number; reached: boolean; timedOut: boolea
 
 /**
  * Tick, wait for what it started, answer batch requests, repeat. Quiet twice in a row with nothing new
- * (no session started, no batch answered, Mason's step changed nothing) ends it.
+ * (no session started, no batch answered, the owner's step changed nothing) ends it.
  */
 export async function drive(o: DriveOptions): Promise<DriveResult> {
   const deadline = Date.now() + o.maxMinutes * 60_000;

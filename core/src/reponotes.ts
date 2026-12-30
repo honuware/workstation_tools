@@ -87,7 +87,7 @@ export function repoNoteProblems(vault = workVault()): string[] {
     else if (x.remote && normalRemote(remote.stdout) !== normalRemote(x.remote)) problems.push(`${r.name}: the note says remote ${x.remote}, but ${r.folder} has ${remote.stdout.trim()}.`);
   }
 
-  // Every slot of every repo, and Mason's own checkout (slot 0), gets its own ports, database and volumes.
+  // Every slot of every repo, and the owner's own checkout (slot 0), gets its own ports, database and volumes.
   const seen = new Map<string, string>();
   for (const r of repos) {
     const x = extras(r, vault);

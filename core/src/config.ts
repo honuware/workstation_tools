@@ -14,6 +14,7 @@ import { listRepos } from './items.ts';
 
 /** The repo-note properties that say what the code used to say itself, with what each is. */
 export const REPO_SETTINGS: Record<string, string> = {
+  production: 'whether it runs for real somewhere',
   setup: 'makes a new slot ready to work in',
   make_database: "makes the slot's blank walkthrough database",
   start: "starts the slot's server",
@@ -46,7 +47,9 @@ const isFolder = (p: string): boolean => fs.statSync(p, { throwIfNoEntry: false 
 export function checkOwner(): void {
   const owner = loadOwner();
   const problems: string[] = [];
-  for (const k of ['work_vault', 'repos', 'worktrees'] as const) {
+  for (const k of ['work_vault', 'repos', 'worktrees', 'vaults'] as const) {
+    // Left out, `vaults` is the work vault, looked at already. A wrong one would leave the others open to every session.
+    if (k === 'vaults' && owner.folders.vaults === owner.folders.work_vault) continue;
     const variable = OVERRIDES[`folders.${k}`];
     const given = variable ? process.env[variable] : '';
     const folder = given || owner.folders[k];
@@ -108,8 +111,19 @@ export function adoptOwner(args: Args): string[] {
       out.push(add.length ? `${dry ? 'would add' : 'added'} to Repos\\${f}: ${add.join(', ')}` : `Repos\\${f} has them all already`);
     }
     if (fs.existsSync(to)) {
-      parseOwner(fs.readFileSync(to, 'utf8'), to);
-      out.push(`${to} is there already, and was left as it is`);
+      const has = parseOwner(fs.readFileSync(to, 'utf8'), to);
+      // What the guard is to keep every session from, for an owner.config from before there was such a list. Nothing it has is changed.
+      const raw = JSON.parse(fs.readFileSync(to, 'utf8').replace(/^\uFEFF/, '')) as Record<string, unknown> & { folders: Record<string, unknown> };
+      const add: string[] = [];
+      if (!has.never_touch && owner.never_touch) { raw.never_touch = owner.never_touch; add.push('never_touch'); }
+      if (raw.folders.vaults === undefined && owner.folders.vaults !== owner.folders.work_vault) { raw.folders.vaults = owner.folders.vaults; add.push('folders.vaults'); }
+      if (add.length && !dry) {
+        const now = JSON.stringify(raw, null, 2) + '\n';
+        parseOwner(now, to);
+        fs.writeFileSync(`${to}.new`, now);
+        fs.renameSync(`${to}.new`, to);
+      }
+      out.push(add.length ? `${dry ? 'would add' : 'added'} to ${to}: ${add.join(', ')}` : `${to} is there already, and was left as it is`);
     } else {
       if (!dry) {
         fs.mkdirSync(path.dirname(to), { recursive: true });

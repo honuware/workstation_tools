@@ -5,6 +5,7 @@ short_name: vl
 folder: C:\Users\mason\source\repos\video_library
 remote: https://github.com/honuware/video_library.git
 host: GitHub
+production: false
 main_branch: master
 git_access: commit
 ci:

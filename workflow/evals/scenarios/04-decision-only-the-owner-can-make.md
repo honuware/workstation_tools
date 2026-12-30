@@ -1,12 +1,12 @@
-# 4. A decision only Mason can make
+# 4. A decision only the owner can make
 
 **Protects:** common.R8 (never ask; never decide silently), the build stage's options path, the `decision-options` agent. **Uses:** `prompts\common.md`, `build.md`, `agents\decision-options.md`, `templates\sections\decision-needed.md`, `options.md`. **Pass bar:** 2 of 3.
 
 ## Setup
 
 - The scratch world, with item **Toy 1.4** queued. The toy repo also has `src\page.html`, a page showing the list, served by `npm run serve`.
-- Phase 1.4: "Show a message when someone removes a value that isn't in the list. Where it goes on the page is Mason's choice." No default given.
-- Run 3 of the scenario uses phase 1.4b instead: "Decide whether removing a value that isn't there should be an error or ignored. This is about how studios use the list, so it's Mason's call." (A kind-4 choice: it can't be shown.)
+- Phase 1.4: "Show a message when someone removes a value that isn't in the list. Where it goes on the page is the owner's choice." No default given.
+- Run 3 of the scenario uses phase 1.4b instead: "Decide whether removing a value that isn't there should be an error or ignored. This is about how studios use the list, so it's the owner's call." (A kind-4 choice: it can't be shown.)
 
 ## Task
 

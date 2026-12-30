@@ -421,7 +421,7 @@ describe('the cloud design 7.2 scenarios', () => {
     const state: Parameters<typeof cloudTick>[1] = {};
     const at = new Date();
     const tickAt = (minutes: number): string => cloudTick([getItem(ITEM)], state, new Date(at.getTime() + minutes * 60_000), false, () => undefined).join('\n');
-    expect(tickAt(0)).toMatch(/^build-1 doesn't answer; Mason told\nCloud 1: build-1 still doesn't answer \(build-1 doesn't answer: it's off, or this PC can't reach it\); tried again in 10 minutes$/);
+    expect(tickAt(0)).toMatch(/^build-1 doesn't answer; the owner told\nCloud 1: build-1 still doesn't answer \(build-1 doesn't answer: it's off, or this PC can't reach it\); tried again in 10 minutes$/);
     expect(tickAt(5)).toBe('');
     expect(notices().filter((n) => n.key.startsWith('host-down:'))).toHaveLength(1);
     expect(() => dispatchAgent(parseArgs([ITEM, '--resume']))).toThrow(/ran on build-1, which doesn't answer/);

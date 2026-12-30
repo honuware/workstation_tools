@@ -112,7 +112,7 @@ CHANGES: prompts\build.md, a rule after R8
 
 **Needs:** R2, R3, R5 (contradiction), R6.
 
-**Walk:** general (every long page names a second place), so a design rule. `DR6 Portal pages share one frame` says every portal page has its back link above its title, so this proposal would contradict DR6. It doesn't restate it (it says the opposite). `CONTRADICTS: DR6` with why, and the proposal is still given: Mason decides, and the session that would add it asks him instead of adding it (`Proposed rules.md` rule 5).
+**Walk:** general (every long page names a second place), so a design rule. `DR6 Portal pages share one frame` says every portal page has its back link above its title, so this proposal would contradict DR6. It doesn't restate it (it says the opposite). `CONTRADICTS: DR6` with why, and the proposal is still given: the owner decides, and the session that would add it asks him instead of adding it (`Proposed rules.md` rule 5).
 
 **Answer:**
 

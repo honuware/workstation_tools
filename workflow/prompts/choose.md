@@ -1,6 +1,6 @@
-# Carry on with Mason's choice for {item}
+# Carry on with {owner}'s choice for {item}
 
-Mason ticked option **{chosen}** in the comparison note for **{item}** (D10). Its branch was built on the item's branch, so the item's branch moves up to it, the other options' branches go, and the item's build carries on from there.
+{owner} ticked option **{chosen}** in the comparison note for **{item}** (D10). Its branch was built on the item's branch, so the item's branch moves up to it, the other options' branches go, and the item's build carries on from there.
 
 None of these branches is checked out in a slot now (the item and its options all hold no slot), so this happens in `{repo_folder}`, on refs only.
 

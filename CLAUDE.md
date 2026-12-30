@@ -7,7 +7,7 @@ plan is `Better using Claude for Agentic development.md` in
 
 - Everything is TypeScript run by node 22 with `--experimental-strip-types` (erasable types only,
   no build step): the kernel in `core\` (`.ts`, tested with vitest), the rest as `.mts`. Imports
-  use the file's extension and `import type` for types. No new PowerShell: Mason can't read it.
+  use the file's extension and `import type` for types. No new PowerShell: the owner can't read it.
   The only PowerShell left is `gate.ps1`, a one-line shim for `wst gate`, and the toast script
   `core\src\notify.ts` writes at run time.
 - What is one owner's (folders, repos, library, database, names) is never written in the code: it's in
@@ -31,7 +31,9 @@ plan is `Better using Claude for Agentic development.md` in
   `if errorlevel 1` (ninja exits -1, which `errorlevel 1` misses).
 - `workflow\` is the Markdown the kernel runs: stage prompts, the guard's rules, the section
   formats, the plugin `wst-workflow` (its agents are named `wst-workflow:<name>`; a bare name
-  isn't found). `workflow\PORTING.md` records where each retired PowerShell function went.
+  isn't found). The guard, `state.md` and session settings are there twice: the first owner's own, and in
+  `workflow\rules\` the ones for any owner (in use when `owner.config` says `rules: general`). Change both; no
+  code, prompt or rule on the new side names an owner (`leaks.test.ts`). `workflow\PORTING.md` records where each retired PowerShell function went.
 - The review packet: `packet\` (ESM). The walkthrough kit takes its own repo's Playwright; the
   per-step checks are `packet\checks\*.mts`; a run's folder is `media\<item>\run-<n>`, and every
   embed is vault-relative (`![[media/<item>/run-<n>/<file>]]`). Mailpit per slot is
@@ -61,10 +63,10 @@ plan is `Better using Claude for Agentic development.md` in
 
 ## Git
 
-- **In Mason's own checkout of this repo:** Claude commits; Mason pushes (or asks Claude to).
+- **In the owner's own checkout of this repo:** Claude commits; the owner pushes (or asks Claude to).
 - **In a slot's worktree** (`C:\Users\mason\wt\tools\<slot>`, the folder with a `stream.json`):
   Claude commits on `claude/...` branches as each step lands, rebases them onto `master` and
-  reruns the gates, merges into `master` only after Mason ticks `signed_off`, and deletes a
+  reruns the gates, merges into `master` only after the owner ticks `signed_off`, and deletes a
   merged `claude/...` branch. **The kernel pushes `master` after sign-off** (OQ-27, `submitMerge`;
   several signed-off items may merge in one session and go out in one push, a merge batch, OQ-45);
   a session never pushes, never force-pushes, and touches no branch but `claude/...` (and the

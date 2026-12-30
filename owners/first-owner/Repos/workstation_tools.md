@@ -5,6 +5,7 @@ short_name: tools
 folder: C:\Users\mason\source\repos\workstation_tools
 remote: https://github.com/honuware/workstation_tools.git
 host: GitHub
+production: false
 main_branch: master
 git_access: commit
 ci: none (wst gate tools-item)

@@ -51,7 +51,9 @@ afterAll(() => {
 const promptsOf = (): Record<string, string> => {
   const folder = path.join(toolsDir(), 'workflow', 'prompts');
   const sha = (text: string): string => createHash('sha256').update(text.replace(/\r\n/g, '\n')).digest('hex').slice(0, 16);
-  return Object.fromEntries(fs.readdirSync(folder).filter((f) => f.endsWith('.md')).sort().map((f) => [f, sha(fs.readFileSync(path.join(folder, f), 'utf8'))]));
+  // The prompts had the owner's name and folder in them then, and have a placeholder for each now.
+  const filled = (text: string): string => text.replaceAll('{owner}', 'Mason').replaceAll('{repos}', 'C:\\Users\\mason\\source\\repos\\');
+  return Object.fromEntries(fs.readdirSync(folder).filter((f) => f.endsWith('.md')).sort().map((f) => [f, sha(filled(fs.readFileSync(path.join(folder, f), 'utf8')))]));
 };
 
 describe("the first owner's own configuration gives what the code gave before", () => {
@@ -72,6 +74,7 @@ describe("the first owner's own configuration gives what the code gave before", 
     // A brief whose prompt has changed can't be compared, and none is ever left out without a word.
     expect(changed, 'changed since their briefs were recorded: the top of this file says how to record them again').toEqual([]);
     expect(now.briefs).toEqual(then.briefs);
+    for (const [name, brief] of Object.entries(now.briefs)) expect(brief, name).not.toMatch(/\{(owner|repos)\}/);
   });
 
   // What the walkthrough's prompt said itself before the commands moved into the repo notes, whatever its other words are now.

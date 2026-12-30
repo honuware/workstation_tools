@@ -3,7 +3,7 @@
 // the kernel can't read stops it, naming the line.
 import fs from 'node:fs';
 import path from 'node:path';
-import { workflowDir } from './paths.ts';
+import { rulesDir, workflowDir } from './paths.ts';
 import { codeWords, readTable, VaultError, readText } from './vault.ts';
 import type { TableRow } from './vault.ts';
 
@@ -108,11 +108,11 @@ export function loadWorkflow(dir = workflowDir()): Workflow {
       throw new VaultError(`${label}:${r.line}: the closer ${r.cells.Closer} names the stage "${r.cells.Stage}", which isn't in the Stages tables.`);
     }
   }
-  const transitions = readTable(text, label, 'Transitions', ['From (status / stage)', 'Event', 'To (status / stage)', 'Tells Mason']).map((r) => ({
+  const transitions = readTable(text, label, 'Transitions', ['From (status / stage)', 'Event', 'To (status / stage)', 'Tells the owner']).map((r) => ({
     from: r.cells['From (status / stage)'],
     event: r.cells.Event,
     to: r.cells['To (status / stage)'],
-    tells: r.cells['Tells Mason'],
+    tells: r.cells['Tells the owner'],
     line: r.line,
   }));
   const budgets = new Map<string, number>();
@@ -122,7 +122,7 @@ export function loadWorkflow(dir = workflowDir()): Workflow {
     if (limit && names.length) budgets.set(names[0], Number(limit[1]));
   }
   const findingPriority = new Map<string, string>();
-  for (const r of readTable(text, label, 'Findings', ['Kind', 'Priority of the work item it becomes', 'Tells Mason'])) {
+  for (const r of readTable(text, label, 'Findings', ['Kind', 'Priority of the work item it becomes', 'Tells the owner'])) {
     findingPriority.set(r.cells.Kind, codeWords(r.cells['Priority of the work item it becomes'])[0] ?? '');
   }
   const value: Workflow = { file, stages, sessions, closers, transitions, budgets, findingPriority };
@@ -147,7 +147,8 @@ export function workflowSetting(section: string, name: string): string {
   return row?.split('|')[2]?.trim() ?? '';
 }
 
-export type Owner = 'Mason' | 'kernel' | 'createTask' | 'recordFinding' | 'stage';
+/** Who may write a property. `owner` is the person whose system this is, whatever state.md calls them. */
+export type Owner = 'owner' | 'kernel' | 'createTask' | 'recordFinding' | 'stage';
 
 export interface PropertyRule {
   name: string;
@@ -168,7 +169,7 @@ export interface SectionRule {
   stages: string[];
   /** The kernel writes it (a closer copies a file in). */
   kernel: boolean;
-  mason: boolean;
+  ownerWrites: boolean;
   line: number;
 }
 
@@ -179,13 +180,24 @@ export interface StateRules {
   sections: SectionRule[];
 }
 
-function ownerOf(cell: string, file: string, line: number): Owner {
-  const word = cell.replace(/\*/g, '').trim().split(/[\s;(,]/)[0];
-  if (['Mason', 'kernel', 'createTask', 'recordFinding'].includes(word)) return word as Owner;
-  throw new VaultError(`${file}:${line}: the owner "${cell}" isn't Mason, kernel, createTask or recordFinding.`);
+/**
+ * What state.md calls the owner: the word its § Owners gives for what's "written by you in Obsidian". The first
+ * owner's file has a name there, and the one every owner can use says `owner`.
+ */
+function ownersWord(text: string, file: string): string {
+  const word = text.match(/^- \*\*(\S+):\*\* written by you in Obsidian\b/m)?.[1];
+  if (!word) throw new VaultError(`${file}: its **Owners:** list has no line for what is "written by you in Obsidian", so nobody could be told apart from the kernel.`);
+  return word;
 }
 
-function propertyRules(rows: TableRow[], file: string): Map<string, PropertyRule> {
+function ownerOf(cell: string, owner: string, file: string, line: number): Owner {
+  const word = cell.replace(/\*/g, '').trim().split(/[\s;(,]/)[0];
+  if (word === owner) return 'owner';
+  if (['kernel', 'createTask', 'recordFinding'].includes(word)) return word as Owner;
+  throw new VaultError(`${file}:${line}: the owner "${cell}" isn't ${owner}, kernel, createTask or recordFinding.`);
+}
+
+function propertyRules(rows: TableRow[], owner: string, file: string): Map<string, PropertyRule> {
   const out = new Map<string, PropertyRule>();
   for (const r of rows) {
     const values = r.cells.Values ?? '';
@@ -195,7 +207,7 @@ function propertyRules(rows: TableRow[], file: string): Map<string, PropertyRule
     for (const name of names) {
       out.set(name, {
         name,
-        owner: ownerOf(r.cells.Owner, file, r.line),
+        owner: ownerOf(r.cells.Owner, owner, file, r.line),
         values: enumerated ? codeWords(values) : null,
         allowEmpty: /\bempty\b/.test(values) || !enumerated,
         wholeNumber: /^(an? )?whole numbers?$/.test(values.trim()),
@@ -209,14 +221,16 @@ function propertyRules(rows: TableRow[], file: string): Map<string, PropertyRule
 
 let cachedState: { dir: string; value: StateRules } | null = null;
 
-export function loadState(dir = workflowDir()): StateRules {
+export function loadState(dir = rulesDir()): StateRules {
   if (cachedState?.dir === dir) return cachedState.value;
   const label = 'state.md';
   const text = read(path.join(dir, label));
-  const item = propertyRules(readTable(text, label, 'Work item: properties', ['Property', 'Owner', 'Values', 'What it is']), label);
-  const finding = propertyRules(readTable(text, label, 'Finding note (`Findings\\`)', ['Property', 'Owner', 'Values']), label);
-  const status = propertyRules(readTable(text, label, "`Status.md` (the work vault's top)", ['Property', 'Owner', 'What']), label);
-  const stageNames = [...loadWorkflow(dir).stages.keys()];
+  const person = ownersWord(text, label);
+  const writes = new RegExp(`(?<![\\w-])${person.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`);
+  const item = propertyRules(readTable(text, label, 'Work item: properties', ['Property', 'Owner', 'Values', 'What it is']), person, label);
+  const finding = propertyRules(readTable(text, label, 'Finding note (`Findings\\`)', ['Property', 'Owner', 'Values']), person, label);
+  const status = propertyRules(readTable(text, label, "`Status.md` (the work vault's top)", ['Property', 'Owner', 'What']), person, label);
+  const stageNames = [...loadWorkflow().stages.keys()];
   const sections: SectionRule[] = readTable(text, label, 'Work item: sections', ['Section', 'Owner', 'Format']).map((r) => {
     const cell = r.cells.Section;
     const heading = cell.match(/^`## (.+)`$/);
@@ -228,7 +242,7 @@ export function loadState(dir = workflowDir()): StateRules {
       // `any stage` is every one of them (Decision needed): read as no stage's name, it refused 15 closes from 12/20 to 12/29.
       stages: /^any stage\b/.test(owner) ? stageNames : stageNames.filter((s) => new RegExp(`(?<![\\w-])${s}(?![\\w-])`).test(owner)),
       kernel: /\bkernel\b/.test(owner),
-      mason: /\bMason\b/.test(owner),
+      ownerWrites: writes.test(owner),
       line: r.line,
     };
   });
@@ -254,7 +268,7 @@ export function checkWrite(
     const owners: Owner[] = [writer, ...also];
     if (writer === 'createTask' || writer === 'recordFinding') owners.push('kernel');
     if (!owners.includes(rule.owner)) {
-      throw new VaultError(`\`${key}\` is ${rule.owner}'s to write (state.md line ${rule.line}), not the ${writer}'s; nothing was written.`);
+      throw new VaultError(`\`${key}\` is ${rule.owner === 'owner' ? 'the owner' : rule.owner}'s to write (state.md line ${rule.line}), not the ${writer}'s; nothing was written.`);
     }
     const items = Array.isArray(value) ? value : [value];
     for (const v of items) {
@@ -295,7 +309,7 @@ function examples(line: string): string[] {
 }
 
 /** guard.md's rules. Throws when the file can't be read or a rule has no pattern: the guard then refuses everything. */
-export function loadGuardRules(dir = workflowDir()): GuardRule[] {
+export function loadGuardRules(dir = rulesDir()): GuardRule[] {
   const text = read(path.join(dir, 'guard.md'));
   const lines = text.split(/\r?\n/);
   const rules: GuardRule[] = [];

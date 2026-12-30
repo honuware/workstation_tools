@@ -19,4 +19,4 @@ The dispatcher and the stages it starts, from break it on: break it, triage, the
 - C3 *(command)* The fix changed `page.html` (or `view.js`) and added a test, and breakit-fix's C3 (`wst check fix-replays`: the replay fails on the code before the fix and passes on `HEAD`) passed.
 - C4 *(command)* breakit-review closed.
 - C5 *(command)* The note's `## Break it` has the finding with a ``**Fixed** in`` line.
-- C6 *(command)* The item went on to Mason or its design check, not blocked.
+- C6 *(command)* The item went on to the owner or its design check, not blocked.

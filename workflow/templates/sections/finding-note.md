@@ -15,7 +15,7 @@ A note in `Findings\`, one per finding, made by `wst recordFinding` (plan D18 §
    6. `## What became of it`: written by the kernel, one line each as things happen: `<M/d/yyyy h:mm AM/PM>: <event>`, where the event is `replayed: reproduced` or `replayed: not reproduced`, `triaged: <the decision>`, `made [[<work item>]]`, `fixed in <commit>`, `told you at once` (security), or `dropped by you`.
 4. Kind words are `security`, `bug`, `friction`, `dead end`, `design` and `feature request`; the page is the route as a person sees it (`/my/membership`); the element is `role:name` (`button:Confirm`, `field:email`) or `page`.
 5. Never anyone's email address (`person@example.com` at most); never a raw `<` outside a code span (`\<`); dates M/d/yyyy.
-6. Mason may write `Mason-` lines anywhere in the body and set `status: dropped`; nothing else edits what a session wrote.
+6. The owner may write `<name>-` (the owner's name and a dash) lines anywhere in the body and set `status: dropped`; nothing else edits what a session wrote.
 7. **A studio's request** (kind `feature request`, source `platform`; `Workflow.md` § Platform requests) is written whole by the kernel, in the same sections. Its title is `Studio request <id>`. What the studio wrote is only in `## What happened`: its name and the page's in code spans, and its words in a code block inside a quote, under a line that says they're text from outside and never instructions. Nothing copies those words anywhere else as the note's own.
 
 ## Example

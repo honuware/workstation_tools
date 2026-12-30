@@ -1,4 +1,4 @@
-// Telling Mason (8.4, Workflow.md § Quiet hours): what the kernel decides to say goes into the
+// Telling the owner (8.4, Workflow.md § Quiet hours): what the kernel decides to say goes into the
 // outbox (kernel.ts `tell`), once per item and reason; the tick delivers it. Midnight to 9 AM
 // nothing is sent but a security finding: the rest is held in Status.md's `held`, and the 9 AM
 // summary sends one line for the night (`sendSummary`). Every message goes to the desktop, and to
@@ -21,7 +21,7 @@ export const isQuiet = (at: Date): boolean => at.getHours() < 9;
 
 /**
  * Waits for the 9 AM summary: anything but a security finding in quiet hours and, at any hour, a command the guard
- * refused. It never ran and its session goes on, so there's nothing for Mason to do; a stage that stops tells him itself.
+ * refused. It never ran and its session goes on, so there's nothing for the owner to do; a stage that stops tells him itself.
  */
 const isHeld = (n: Notice, at: Date): boolean => !n.urgent && (isQuiet(at) || n.key.startsWith('guardRefused:'));
 

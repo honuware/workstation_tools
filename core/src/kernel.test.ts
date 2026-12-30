@@ -865,7 +865,7 @@ describe('two items in one plan doc (12.4a and 12.4f)', () => {
     set({ status: 'blocked', stage: 'build', stage_state: 'pending' });
     expect(say('blocked: waits for Mason')[0]).toMatch(/waits for Mason/);
     set({ status: 'active', waiting: '' });
-    for (const reason of ['blocked: waits for Mason', 'waits for Mason']) expect(() => say(reason)).toThrow(/isn't blocked any more/);
+    for (const reason of ['blocked: waits for Mason', 'waits for Mason', 'waits for the owner']) expect(() => say(reason)).toThrow(/isn't blocked any more/);
     expect(item('Beta 1').props.waiting || '').toBe('');
     expect(say('waits for a slot')[0]).toMatch(/waits for a slot/);
   });

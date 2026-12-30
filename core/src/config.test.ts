@@ -9,7 +9,9 @@ import { getItem, getRepo, listRepos } from './items.ts';
 import { parseArgs } from './kernel.ts';
 import { coDevLibraries, isCoDevLibrary, isLibrary, labelFor, libraries, libraryOf, needLibraryOf } from './libraries.ts';
 import { repoNoteProblems } from './reponotes.ts';
-import { ownerOnHost, pushTools } from './sync.ts';
+import { rulePath, settingsFile } from './protect.ts';
+import { ownerOnHost, pushSessionFiles, pushTools } from './sync.ts';
+import type { SyncTarget } from './sync.ts';
 import { makeHome } from './testing/cloud-host.ts';
 import { FIRST_OWNER } from './testing/first-owner.ts';
 import { makeWorld, writeItemNote, writeLibraryNote } from './testing/world.ts';
@@ -56,7 +58,7 @@ describe('wst adoptOwner', () => {
     const { config } = before();
     const was = fs.readFileSync(note('knottyyoga'), 'utf8');
     const dry = adopt('--dry-run');
-    expect(dry.join('\n')).toMatch(/would add to Repos\\knottyyoga\.md: setup, make_database, start, stop/);
+    expect(dry.join('\n')).toMatch(/would add to Repos\\knottyyoga\.md: production, setup, make_database, start, stop/);
     expect(dry).toContain(`would write ${config}`);
     expect(fs.existsSync(config)).toBe(false);
     expect(fs.readFileSync(note('knottyyoga'), 'utf8')).toBe(was);
@@ -90,6 +92,19 @@ describe('wst adoptOwner', () => {
     setNoteProperties(note('server_components'), { library: false });
     adopt();
     expect(readNote(note('server_components')).props.library).toBe(false);
+  });
+
+  it('adds to an owner.config that is there only what no session may touch and the vaults folder, and switches nothing', () => {
+    const { config } = before();
+    const kept = JSON.parse(fs.readFileSync(path.join(FIRST_OWNER, 'owner.config'), 'utf8'));
+    const { never_touch: never, ...rest } = kept;
+    const { vaults, ...folders } = kept.folders;
+    fs.writeFileSync(config, JSON.stringify({ ...rest, folders, name: 'Me' }));
+    expect(adopt('--dry-run')).toContain(`would add to ${config}: never_touch, folders.vaults`);
+    expect(JSON.parse(fs.readFileSync(config, 'utf8'))).not.toHaveProperty('never_touch');
+    expect(adopt()).toContain(`added to ${config}: never_touch, folders.vaults`);
+    expect(JSON.parse(fs.readFileSync(config, 'utf8'))).toEqual({ ...rest, name: 'Me', folders: { ...folders, vaults }, never_touch: never });
+    expect(adopt()).toContain(`${config} is there already, and was left as it is`);
   });
 
   it("keeps a property and an owner.config that are there, and doesn't write one that's wrong", () => {
@@ -201,6 +216,21 @@ describe("a repo's own commands in a prompt", () => {
   });
 });
 
+describe("a session's settings on a build machine", () => {
+  it('are sent with the rest of what the session starts with, and with that machine as one they name', () => {
+    const home = makeHome(w);
+    const file = path.join(w.state, 'owner.config');
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), rules: 'general' }));
+    const run = path.join(w.state, 'runs', '2026-12-30', 'beta-1-build-1');
+    fs.mkdirSync(run, { recursive: true });
+    settingsFile('build', run);
+    pushSessionFiles({ host: home.host(), run } as SyncTarget);
+    const there = path.join(home.root, 'wst-state', 'runs', '2026-12-30', 'beta-1-build-1', 'settings.json');
+    expect(fs.readFileSync(there, 'utf8')).toBe(fs.readFileSync(path.join(run, 'settings.json'), 'utf8'));
+    expect(JSON.parse(fs.readFileSync(there, 'utf8')).permissions.deny).toContain(`Read(${rulePath(home.root)}/.wst/**)`);
+  });
+});
+
 describe('owner.config on a build machine', () => {
   it("has that machine's folders and nothing for reaching it, and is sent when it changed or the machine is new", () => {
     const home = makeHome(w);
@@ -208,6 +238,10 @@ describe('owner.config on a build machine', () => {
     const kept = JSON.parse(fs.readFileSync(path.join(w.state, 'owner.config'), 'utf8'));
     const sent = JSON.parse(ownerOnHost(home.host()));
     expect(sent).toEqual({ ...kept, folders: { work_vault: `${home.root}/Obsidian/${path.basename(w.vault)}`, repos: `${home.root}/repos`, worktrees: `${home.root}/wt` }, machine: { cpus_per_build: 12 } });
+    // Every vault is in one folder there, when the owner's settings name theirs.
+    fs.writeFileSync(path.join(w.state, 'owner.config'), JSON.stringify({ ...kept, folders: { ...kept.folders, vaults: path.dirname(w.vault) } }));
+    expect(JSON.parse(ownerOnHost(home.host())).folders.vaults).toBe(`${home.root}/Obsidian`);
+    fs.writeFileSync(path.join(w.state, 'owner.config'), JSON.stringify(kept));
     pushTools(home.host());
     expect(JSON.parse(fs.readFileSync(there, 'utf8'))).toEqual(sent);
     // Not again while nothing changed.

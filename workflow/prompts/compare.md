@@ -1,6 +1,6 @@
 # Compare the options of {item}
 
-Every option of **{item}**'s decision has been built and walked through. Write the note Mason chooses from (D10): **{question}**
+Every option of **{item}**'s decision has been built and walked through. Write the note {owner} chooses from (D10): **{question}**
 
 The options: {options} (each with its letter, its work item, and its latest run folder).
 

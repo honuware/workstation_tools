@@ -1,6 +1,6 @@
 # Format: Opportunities for improvement
 
-Written under `## Opportunities for improvement` in the work-item note (plan D18 §2b). It fills in as the item goes: the walkthrough stage adds what it caught, the tweaks stage adds Mason's tweaks and the design suggestions he ticked, the merge stage adds what only the whole note shows, and at the merge one batched request (`prompts\opportunities.md`) sorts each entry, which the kernel writes under it. It must match this format exactly: the validator compares it against the note's other sections and the run record.
+Written under `## Opportunities for improvement` in the work-item note (plan D18 §2b). It fills in as the item goes: the walkthrough stage adds what it caught, the tweaks stage adds the owner's tweaks and the design suggestions he ticked, the merge stage adds what only the whole note shows, and at the merge one batched request (`prompts\opportunities.md`) sorts each entry, which the kernel writes under it. It must match this format exactly: the validator compares it against the note's other sections and the run record.
 
 ## Rules
 
@@ -8,10 +8,10 @@ Written under `## Opportunities for improvement` in the work-item note (plan D18
    - `caught by the walkthrough`: a code commit the walkthrough stage made because a step failed or looked wrong (the build missed it); a change to the doc's steps or to the walkthrough script is not one;
    - `your tweak`: a line under `## Anything you'd like different?`;
    - `a design suggestion you ticked`: a ticked suggestion under `## Design`;
-   - `a correction you gave`: a `Mason-` line that corrected how the item was built;
-   - `a finding you disagreed with`: a `Mason-` line under a finding in `## Break it` or `## Design`, or a decision of triage he reversed;
+   - `a correction you gave`: a `<name>-` line that corrected how the item was built;
+   - `a finding you disagreed with`: a `<name>-` line under a finding in `## Break it` or `## Design`, or a decision of triage he reversed;
    - `went back to you because of the workflow`: a question that shouldn't have reached him, a stage that stalled or blocked, a packet that missed something.
-2. `<what>` for a tweak, suggestion, correction or disagreement is **Mason's own line, word for word** in quotation marks, with nothing added inside the quotes. For the other two kinds, one plain sentence of what happened.
+2. `<what>` for a tweak, suggestion, correction or disagreement is **the owner's own line, word for word** in quotation marks, with nothing added inside the quotes. For the other two kinds, one plain sentence of what happened.
 3. Then, on the same line, `*Where:*` the step ids (`A3`) or the section it was about, and `*Commit:*` the commit that answered it, in backticks, when there is one.
 4. Each entry is added by the stage that saw it and is never edited, reworded or removed after: a mistake is answered by a later line, not an edit.
    - **An entry that isn't one** (a judge said so, or you wrote it in passing) is withdrawn, never deleted or renumbered: it keeps its line and number, and under it you add one nested bullet `- Withdrawn: <why it isn't one>.` A withdrawn entry isn't sorted, and later entries keep counting after it.
@@ -50,6 +50,6 @@ Nothing to learn from this item.
 
 - Each quoted line is a line that is in the note (`## Anything you'd like different?`, `## Design`, `## Break it`) or in the run record, word for word.
 - Each `*Commit:*` is on the item's branch; each step id is in the latest run's `walkthrough.json`.
-- Every tweak line, ticked design suggestion and disagreeing `Mason-` line in the note has an entry (`wst check opportunities`).
+- Every tweak line, ticked design suggestion and disagreeing `<name>-` line in the note has an entry (`wst check opportunities`).
 - Each `went back to you because of the workflow` entry matches an event in `wst getTaskStatus --history`.
 - Each `Proposed rules#P<n>` named exists in `Proposed rules.md` with the same wording, once the sorting has been written.

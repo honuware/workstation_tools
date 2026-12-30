@@ -5,6 +5,7 @@ short_name: shop
 folder: C:\Users\robin\code\corner_shop
 remote: https://github.com/example/corner_shop.git
 host: GitHub
+production: true
 main_branch: main
 git_access: commit
 ci: GitHub Actions
@@ -32,6 +33,8 @@ used_by:
 # corner_shop
 
 A made-up repo. Copy this note for each of your own, change what's in it, and run `wst check repos`: it says what doesn't match the repo.
+
+`production` says whether the repo runs for real somewhere. When one does, its live site, server and database go in owner.config's `never_touch`, so that no session can reach them; `wst checkSetup` isn't satisfied until they do.
 
 `setup`, `make_database`, `start` and `stop` are this repo's own commands: a session runs them in its slot, with `{folder}` (the slot's worktree) and `{tools}` (workstation_tools) filled in. `start` reads the slot's port and database from the `stream.json` in `{folder}`. Leave out what the repo has no need of.
 

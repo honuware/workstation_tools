@@ -1,4 +1,4 @@
-// The review website, from this PC's side (Workflow.md § The review website): sends the items that wait for Mason to
+// The review website, from this PC's side (Workflow.md § The review website): sends the items that wait for the owner to
 // the site, takes down the ones that don't, and collects what he answered there. The site (site\) never reaches this
 // PC, and isn't trusted: each answer is checked here again, against this PC's own list of people and the item as it is
 // now, and then written into the note as if it had been made in Obsidian. A sign-off also has to be signed by a passkey
@@ -18,7 +18,7 @@ import { appendJsonl, flag, Refusal, writeItem, writeNoteBody } from './kernel.t
 import type { Args } from './kernel.ts';
 import { queueNotice } from './notify.ts';
 import { displayTime, localStamp, now, stateDir } from './paths.ts';
-import { clean, onlyMason, siteOrigin } from './platform.ts';
+import { clean, onlyOwner, siteOrigin } from './platform.ts';
 import { commitOf, noticedOf, pageOf, siteId, stateOf } from './review-page.ts';
 import type { Known } from './review-page.ts';
 import { BY_SITE } from './signoff.ts';
@@ -28,7 +28,7 @@ import { asBool, readText, safeMarkdown, setSection, sleep, VaultError, withLock
 const COMMENTS = "Anything you'd like different?";
 const CALL_MS = 60_000;
 const UPLOAD_MS = 5 * 60_000;
-/** How long the site may not answer before Mason hears of it. */
+/** How long the site may not answer before the owner hears of it. */
 const SILENT_MS = 30 * 60_000;
 
 // ---------------------------------------------------------------- the site, its token, and who may answer
@@ -46,7 +46,7 @@ export const reviewSiteIsSet = (): boolean => fs.existsSync(siteFile());
 
 /** `wst saveReviewSite <address>`: makes the token this PC calls with, and prints its hash, which is all the site gets. */
 export function saveReviewSite(args: Args): string[] {
-  onlyMason('saveReviewSite', 'the review site');
+  onlyOwner('saveReviewSite', 'the review site');
   if (args._.length !== 1) throw new Refusal("saveReviewSite takes the site's address, like https://review.example.com.", 2);
   const site = siteOrigin(args._[0], 'The review site');
   const token = randomBytes(32).toString('hex');
@@ -73,7 +73,7 @@ export function listPeople(): Person[] {
 
 /** `wst reviewPeople`, `… add <GitHub login> --id <GitHub's number> --name "<name>" [--role owner]`, `… remove <login>`. */
 export function reviewPeople(args: Args): string[] {
-  onlyMason('reviewPeople', 'the review site');
+  onlyOwner('reviewPeople', 'the review site');
   return withLock(() => changePeople(args));
 }
 
@@ -128,7 +128,7 @@ const savePasskeys = (passkeys: Passkey[]): void => writeText(passkeysFile(), JS
  * works out each one's code here. It never lists the codes that wait: the one to type is the one on his device.
  */
 export async function reviewPasskeys(args: Args): Promise<string[]> {
-  onlyMason('reviewPasskeys', 'the review site');
+  onlyOwner('reviewPasskeys', 'the review site');
   const [what = '', typed = ''] = args._;
   const passkeys = listPasskeys();
   const line = (p: Passkey): string => `${codeOf(p)}: ${listPeople().find((x) => x.id === p.person)?.name ?? `nobody on the list (${p.person})`}, "${clean(p.name)}", added ${displayTime(new Date(p.at))}`;
@@ -249,7 +249,7 @@ function tellSignedOff(signing: Signing): Result {
 }
 
 /**
- * The rest of a sign-off that was cut off once the note had it and before its message was written: Mason is told now,
+ * The rest of a sign-off that was cut off once the note had it and before its message was written: the owner is told now,
  * wherever the item is by then, as its merge may have started. Null for any other answer, and when the sign-off in the
  * note isn't this one any more.
  */
@@ -297,7 +297,7 @@ function write(a: Answer, person: Person, item: Item, at: Date): Result {
   };
   // Kept before the note says it's signed off: a run cut off before the message is written leaves it for the next.
   writeText(signingFile(), JSON.stringify(signing));
-  writeItem(item, { signed_off: true, signed_off_by: BY_SITE, signed_off_as: signing.as }, 'kernel', ['Mason']);
+  writeItem(item, { signed_off: true, signed_off_by: BY_SITE, signed_off_as: signing.as }, 'kernel', ['owner']);
   return tellSignedOff(signing);
 }
 
@@ -370,7 +370,7 @@ function readKept(): Kept {
   }
 }
 
-/** Shown on the site: what waits for Mason, and what did, until it has merged or its media is deleted. */
+/** Shown on the site: what waits for the owner, and what did, until it has merged or its media is deleted. */
 function belongs(item: Item, onSite: boolean): boolean {
   if (isFinished(item) || prop(item, 'pushed_commit')) return false;
   if (prop(item, 'status') === 'for-you') return folderFor(item) === 'For you' || (onSite && asBool(item.props.signed_off));
@@ -386,7 +386,7 @@ async function sendPages(site: Site, there: SyncAnswer['items'], kept: Kept, out
     const id = siteId(item.name);
     if (!belongs(item, versions.has(id))) continue;
     keep.add(id);
-    // Not Mason's to answer now (worked on again, merging or stopped): said once, and the page stays as it was meanwhile.
+    // Not the owner's to answer now (worked on again, merging or stopped): said once, and the page stays as it was meanwhile.
     const away = prop(item, 'status') === 'for-you' ? '' : stateOf(item);
     if (away && versions.get(id) === away) continue;
     try {
@@ -423,7 +423,7 @@ async function sendPages(site: Site, there: SyncAnswer['items'], kept: Kept, out
   kept.known = { ...Object.fromEntries(Object.entries(kept.known).filter(([f]) => fs.existsSync(f))), ...known };
 }
 
-/** Tells Mason, once, of the items the site hasn't taken for a while: the site itself answers, so nothing else would. */
+/** Tells the owner, once, of the items the site hasn't taken for a while: the site itself answers, so nothing else would. */
 function tellUnsent(kept: Kept, at: Date): void {
   const due = Object.values(kept.unsent ?? {}).filter((u) => !u.told && at.getTime() - new Date(u.since).getTime() >= SILENT_MS);
   if (!due.length) return;
@@ -462,7 +462,7 @@ async function collect(site: Site, answers: unknown[], people: Person[], out: st
 
 /** The tick's step, in a process of its own: collects the answers, then sends and takes down pages. */
 export async function reviewSite(at: Date = now()): Promise<string[]> {
-  onlyMason('reviewSite', 'the review site');
+  onlyOwner('reviewSite', 'the review site');
   if (!reviewSiteIsSet()) return ['No review site is set up.'];
   const out: string[] = [];
   const kept = readKept();

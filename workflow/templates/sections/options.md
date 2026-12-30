@@ -1,6 +1,6 @@
 # Format: Options (the item's `## Options` section)
 
-Written in the work-item note of an item whose build asked Mason to choose by looking (D10's third kind): first by the build stage when it asks for options (`wst requestOptions`), then, once Mason ticks one in the comparison note, one line is added by whoever carries the choice on (the dispatcher session). It must match this format exactly: the validator compares it against the run record.
+Written in the work-item note of an item whose build asked the owner to choose by looking (D10's third kind): first by the build stage when it asks for options (`wst requestOptions`), then, once the owner ticks one in the comparison note, one line is added by whoever carries the choice on (the dispatcher session). It must match this format exactly: the validator compares it against the run record.
 
 ## Rules
 
@@ -44,7 +44,7 @@ Before the choice (the build of Beta 12.4f asked on 12/10/2026):
 ## What I did and why
 ```
 
-After Mason ticked option B on 12/11/2026:
+After the owner ticked option B on 12/11/2026:
 
 ```markdown
 ## Options

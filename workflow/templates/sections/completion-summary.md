@@ -17,7 +17,7 @@ Written by the merge stage, once the gates have passed on the merged tree, at th
    - one line: `- <label>: <line>` on one line;
    - two or more: `- <label>:` then each line nested, `  - <line>`.
 5. Lines are short, one fact each, in plain words. A raw `<` outside a code span becomes `\<`.
-6. **Built**: what was built, by plan item. **Choices made without asking**: each choice from `## What I did and why`, with its setting in brackets: `(setting: <name>, <where>, <default>)` or `(setting: none, an engineering choice)`. **Code review**: each finding in a few words and what happened (`fixed`, `not fixed: …`), or none. **Your tweaks**: each of Mason's tweaks and what was done, or none. **Gates on the merged tree**: each gate's result line exactly as `wst getGateResults` gives it for the merged commit.
+6. **Built**: what was built, by plan item. **Choices made without asking**: each choice from `## What I did and why`, with its setting in brackets: `(setting: <name>, <where>, <default>)` or `(setting: none, an engineering choice)`. **Code review**: each finding in a few words and what happened (`fixed`, `not fixed: …`), or none. **Your tweaks**: each of the owner's tweaks and what was done, or none. **Gates on the merged tree**: each gate's result line exactly as `wst getGateResults` gives it for the merged commit.
 7. Never anyone's email address. No screenshots or embeds here: the link carries them.
 
 ## Example
