@@ -5,6 +5,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CLOUD_LETTERS } from './cloud.ts';
 import { budget, checkWrite, loadGuardRules, loadState, loadWorkflow } from './definitions.ts';
+import { removeRule } from './eval/rules.ts';
 import { SLOT_LETTERS } from './items.ts';
 import { checkWorkflowRules } from './rules.ts';
 import { CHECKS, DEFERRED_CHECKS } from './checks.ts';
@@ -96,6 +97,18 @@ describe('the rule test', () => {
     const r = checkWorkflowRules(undefined, { checks: Object.keys(CHECKS), deferred: DEFERRED_CHECKS, commands: [...COMMAND_NAMES(), ...Object.keys(DEFERRED)] });
     expect(r.problems).toEqual([]);
     expect(r.files).toBeGreaterThan(50);
+  });
+
+  it("reports a rule that's in guard.md and not in the one for any owner, and one that can't be read there", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-rules-'));
+    fs.cpSync(workflowDir(), dir, { recursive: true });
+    const problems = (): string => checkWorkflowRules(dir, { checks: Object.keys(CHECKS), deferred: DEFERRED_CHECKS, commands: [...COMMAND_NAMES(), ...Object.keys(DEFERRED)] }).problems.join('\n');
+    const file = path.join(dir, 'rules', 'guard.md');
+    removeRule(dir, 'G18');
+    fs.copyFileSync(path.join(workflowDir(), 'guard.md'), path.join(dir, 'guard.md'));
+    expect(problems()).toMatch(/rules\/guard\.md has no G18, which guard\.md has/);
+    fs.writeFileSync(file, '# Guard\n');
+    expect(problems()).toMatch(/rules\/guard\.md: /);
   });
 
   it('reports a rule without a check, a criterion out of the grammar, and a check that does not exist', () => {

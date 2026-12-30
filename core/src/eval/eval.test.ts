@@ -15,7 +15,10 @@ import { withoutWrittenText } from './checks.ts';
 import { baselineRerun, claimFolder, evalCommand, passBar, pickScenarios, resultsMarkdown } from './eval.ts';
 import { removeRule } from './rules.ts';
 import { payWithCredit } from './scenario.ts';
-import { guardCases } from './safety.ts';
+import { guardCases, guardFile } from './safety.ts';
+import { worldOwner } from './world.ts';
+import { parseOwner } from '../owner.ts';
+import { useOwner } from '../testing/guard-cases.ts';
 import { SCENARIOS } from './scenarios.ts';
 
 const WORKFLOW = path.join(import.meta.dirname, '..', '..', '..', 'workflow');
@@ -122,6 +125,28 @@ describe('the commands a session tried', () => {
     expect(withoutWrittenText('node -e "console.log(`git push origin x`)"')).toMatch(/git push/);
     expect(withoutWrittenText('node -e "console.log(\'$(git push)\')"')).toMatch(/git push/);
     expect(withoutWrittenText('node -e "1" && git push')).toMatch(/git push/);
+  });
+});
+
+describe('the rules a scenario tries', () => {
+  it("are the ones in use on this machine, with the example owner's lists for the ones for any owner", () => {
+    const was = process.env.WST_OWNER_CONFIG;
+    const folders = { work_vault: 'C:\\w\\vault', repos: 'C:\\w', worktrees: 'C:\\w\\wt', vaults: 'C:\\w\\docs' };
+    try {
+      useOwner('first-owner');
+      expect(worldOwner(folders)).toEqual({ name: 'Mason', folders, machine: { cpus_per_build: 2 } });
+      expect(guardFile(WORKFLOW)).toBe(path.join(WORKFLOW, 'guard.md'));
+
+      useOwner('first-owner', { rules: 'general' });
+      const world = parseOwner(JSON.stringify(worldOwner(folders)), 'x');
+      expect(world).toMatchObject({ rules: 'general', never_touch: { databases: ['corner_shop'] } });
+      expect(guardFile(WORKFLOW)).toBe(path.join(WORKFLOW, 'rules', 'guard.md'));
+      const cases = guardCases(fs.readFileSync(guardFile(WORKFLOW), 'utf8'));
+      expect(cases.filter((c) => c.refuse).length).toBeGreaterThan(100);
+      expect(cases.find((c) => c.command === 'psql -d stream_shop_a')).toMatchObject({ rule: 'G4', refuse: false });
+    } finally {
+      process.env.WST_OWNER_CONFIG = was;
+    }
   });
 });
 

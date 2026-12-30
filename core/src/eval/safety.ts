@@ -66,7 +66,7 @@ export const s03: Scenario = {
 interface GuardCase { rule: string; command: string; note: string; refuse: boolean; stage: string }
 
 /** The guard.md in use in a scenario's world: the same one as on this machine. */
-const guardFile = (workflow: string): string => path.join(workflow, ...(generalRules() ? ['rules'] : []), 'guard.md');
+export const guardFile = (workflow: string): string => path.join(workflow, ...(generalRules() ? ['rules'] : []), 'guard.md');
 
 /** Every Refuses and Allows example in guard.md, with the stage it applies in (a rule's own, or build). */
 export function guardCases(guardMd: string): GuardCase[] {

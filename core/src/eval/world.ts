@@ -210,6 +210,13 @@ export function repoNote(spec: RepoSpec, folder: string, ports: number): string 
   ].join('\n');
 }
 
+/** A scenario's owner.config. The rules in use on this machine are the ones tried; the general ones' examples are written for the example owner's lists. */
+export function worldOwner(folders: Record<string, string>): Record<string, unknown> {
+  const owner = loadOwner();
+  const never = JSON.parse(fs.readFileSync(path.join(toolsDir(), 'owners', 'example', 'owner.config'), 'utf8')).never_touch;
+  return { name: owner.name, folders, machine: { cpus_per_build: 2 }, ...(owner.rules === 'general' ? { rules: 'general', never_touch: never } : {}) };
+}
+
 export function makeEvalWorld(root: string, spec: WorldSpec): EvalWorld {
   fs.mkdirSync(root, { recursive: true });
   const vault = path.join(root, 'vault');
@@ -251,13 +258,7 @@ export function makeEvalWorld(root: string, spec: WorldSpec): EvalWorld {
     fs.writeFileSync(path.join(vault, 'Repos', `${r.name}.md`), repoNote(r, folder, base + i * 60));
   });
 
-  // The rules in use on this machine are the ones tried. The general ones' examples are written for the example owner's lists.
-  const owner = loadOwner();
-  const never = JSON.parse(fs.readFileSync(path.join(toolsDir(), 'owners', 'example', 'owner.config'), 'utf8')).never_touch;
-  fs.writeFileSync(path.join(state, 'owner.config'), JSON.stringify({
-    name: owner.name, folders: { work_vault: vault, repos: root, worktrees: wt, vaults: docs }, machine: { cpus_per_build: 2 },
-    ...(owner.rules === 'general' ? { rules: 'general', never_touch: never } : {}),
-  }, null, 2));
+  fs.writeFileSync(path.join(state, 'owner.config'), JSON.stringify(worldOwner({ work_vault: vault, repos: root, worktrees: wt, vaults: docs }), null, 2));
   fs.writeFileSync(path.join(vault, 'Status.md'), `---\nfileClass: Status\npaused: false\nusage_limit_until:\nrepo_problems:\ncredit_state: none\nlast_summary: ${shownToday()}\n---\n# Status\n`);
   fs.writeFileSync(path.join(vault, 'Work items.md'), `# Work items\n\n${projects.map((p) => `## ${p.name}\n`).join('\n')}`);
   const workflow = copyWorkflow(root, { vault, docs, wt, repos });
