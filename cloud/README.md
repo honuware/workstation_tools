@@ -54,13 +54,13 @@ the profile `wst-cloud` reaches its own account, not the one `knottyyoga-deploy`
 The order the first time: `wst cloudProvision`, then `wst cloudSetup --host cloud-1` (and the same for
 cloud-2 to cloud-8, one console each if you like: they don't share anything), then `wst cloudStatus`.
 
-## Adding a CommunityFinder slot to a host
+## Adding another app's slot to a host
 
 A host can hold Knotty Yoga and CommunityFinder slots, side by side or one in place of the other. These steps
 use cloud-1 and its letter `f`; for another host, use its own name and letter.
 
 1. In Obsidian, open `Repos\communityfinder.md` in the Agent Work vault and check it has these two things
-   (once, for all the hosts). Both are in this repo's `vault\template\Repos\communityfinder.md`, to copy from:
+   (once, for all the hosts). Both are in this repo's `owners\first-owner\Repos\communityfinder.md`, to copy from:
    - the property `cloud_images: communityfinder_build:latest=server/docker/Dockerfile`, so a host builds the
      image again when its Dockerfile changes;
    - under `#### cf-linux` and `#### cf-ui-linux`, a second block that starts with ```` ```sh ````. Without
