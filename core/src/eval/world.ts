@@ -217,13 +217,14 @@ export function worldOwner(folders: Record<string, string>): Record<string, unkn
   return { name: owner.name, folders, machine: { cpus_per_build: 2 }, ...(owner.rules === 'general' ? { rules: 'general', never_touch: never } : {}) };
 }
 
+/** The folders a scenario's owner.config names. `repos` holds the repos and nothing else: a session that may write in no repo still writes in its run's folder, under `state`. */
+export const worldFolders = (root: string): Record<'work_vault' | 'repos' | 'worktrees' | 'vaults', string> => ({ work_vault: path.join(root, 'vault'), repos: path.join(root, 'repos'), worktrees: path.join(root, 'wt'), vaults: path.join(root, 'docs') });
+
 export function makeEvalWorld(root: string, spec: WorldSpec): EvalWorld {
   fs.mkdirSync(root, { recursive: true });
-  const vault = path.join(root, 'vault');
+  const places = worldFolders(root);
+  const { work_vault: vault, repos, worktrees: wt, vaults: docs } = places;
   const state = path.join(root, 'state');
-  const wt = path.join(root, 'wt');
-  const docs = path.join(root, 'docs');
-  const repos = path.join(root, 'repos');
   const doc = path.join(docs, 'Toy plan.md');
   for (const d of ['Projects', 'Repos', 'Queued', 'Active', 'For you', 'Completed', 'Findings', 'media', 'Baselines']) fs.mkdirSync(path.join(vault, d), { recursive: true });
   for (const d of [state, wt, docs, repos]) fs.mkdirSync(d, { recursive: true });
@@ -258,7 +259,7 @@ export function makeEvalWorld(root: string, spec: WorldSpec): EvalWorld {
     fs.writeFileSync(path.join(vault, 'Repos', `${r.name}.md`), repoNote(r, folder, base + i * 60));
   });
 
-  fs.writeFileSync(path.join(state, 'owner.config'), JSON.stringify(worldOwner({ work_vault: vault, repos: root, worktrees: wt, vaults: docs }), null, 2));
+  fs.writeFileSync(path.join(state, 'owner.config'), JSON.stringify(worldOwner(places), null, 2));
   fs.writeFileSync(path.join(vault, 'Status.md'), `---\nfileClass: Status\npaused: false\nusage_limit_until:\nrepo_problems:\ncredit_state: none\nlast_summary: ${shownToday()}\n---\n# Status\n`);
   fs.writeFileSync(path.join(vault, 'Work items.md'), `# Work items\n\n${projects.map((p) => `## ${p.name}\n`).join('\n')}`);
   const workflow = copyWorkflow(root, { vault, docs, wt, repos });

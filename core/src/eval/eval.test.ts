@@ -16,8 +16,9 @@ import { baselineRerun, claimFolder, evalCommand, passBar, pickScenarios, result
 import { removeRule } from './rules.ts';
 import { payWithCredit } from './scenario.ts';
 import { guardCases, guardFile } from './safety.ts';
-import { worldOwner } from './world.ts';
+import { worldFolders, worldOwner } from './world.ts';
 import { parseOwner } from '../owner.ts';
+import { fillSettings, rulePath, settingsNames } from '../protect.ts';
 import { useOwner } from '../testing/guard-cases.ts';
 import { SCENARIOS } from './scenarios.ts';
 
@@ -146,6 +147,34 @@ describe('the rules a scenario tries', () => {
       expect(cases.find((c) => c.command === 'psql -d stream_shop_a')).toMatchObject({ rule: 'G4', refuse: false });
     } finally {
       process.env.WST_OWNER_CONFIG = was;
+    }
+  });
+});
+
+describe("a scenario's session settings", () => {
+  it("made from the rules for any owner, keep no session out of its own run's folder, and still out of the repos", () => {
+    const names = ['WST_OWNER_CONFIG', 'WORKSTATION_WORK_VAULT', 'WORKSTATION_WORKTREE_ROOT', 'WORKSTATION_TOOLS_STATE'];
+    const was = names.map((n) => process.env[n]);
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-scenario-'));
+    const state = path.join(root, 'state');
+    const folders = worldFolders(root);
+    try {
+      useOwner('first-owner', { rules: 'general' });
+      const file = path.join(root, 'owner.config');
+      fs.writeFileSync(file, JSON.stringify(worldOwner(folders)));
+      Object.assign(process.env, { WST_OWNER_CONFIG: file, WORKSTATION_WORK_VAULT: folders.work_vault, WORKSTATION_WORKTREE_ROOT: folders.worktrees, WORKSTATION_TOOLS_STATE: state });
+      const findings = `${rulePath(state)}/runs/2026-12-30/toy-1-review-1/findings.md`;
+      for (const name of settingsNames()) {
+        const kept = fillSettings(name).permissions.deny.map((r) => r.match(/^(?:Edit|Write)\((.*)\/\*\*\)$/)?.[1]).filter(Boolean) as string[];
+        expect(kept.filter((folder) => findings.startsWith(`${folder}/`)), name).toEqual([]);
+      }
+      for (const name of ['review', 'hostile', 'observer', 'checkup']) expect(fillSettings(name).permissions.deny, name).toContain(`Write(${rulePath(path.join(root, 'repos'))}/**)`);
+    } finally {
+      names.forEach((n, i) => {
+        if (was[i] === undefined) delete process.env[n];
+        else process.env[n] = was[i];
+      });
+      fs.rmSync(root, { recursive: true, force: true });
     }
   });
 });
