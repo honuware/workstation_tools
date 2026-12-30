@@ -9,7 +9,7 @@ import { CHECKS, runCheck } from './checks.ts';
 import { mergeCheckup, putBack } from './checkup.ts';
 import { close, closersKnown, DEFERRED_CLOSERS } from './closers.ts';
 import { cloudProvision, cloudSetup, cloudStatus, cloudStop } from './cloud.ts';
-import { adoptOwner, configReport } from './config.ts';
+import { adoptOwner, checkOwner, configReport } from './config.ts';
 import { loadWorkflow } from './definitions.ts';
 import { recordDocEdit } from './doc-edits.ts';
 import { guardHook, stopFailureHook, stopHook } from './hooks.ts';
@@ -187,7 +187,7 @@ export async function main(argv: string[]): Promise<Outcome> {
     return { code: r.code, out: r.stdout ? [r.stdout] : [] };
   }
   // Nothing runs on settings that are missing or wrong: the message names the setting and the file. (adoptOwner makes them.)
-  if (command !== 'adoptOwner') loadOwner();
+  if (command !== 'adoptOwner') checkOwner();
   if (command === 'check') {
     const name = args._[0] ?? '';
     const r = await runCheck(name, { ...args, _: args._.slice(1) });

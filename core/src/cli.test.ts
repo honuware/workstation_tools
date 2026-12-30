@@ -12,12 +12,14 @@ const wst = (...argv: string[]): { code: number; stdout: string; stderr: string 
 
 describe('wst', () => {
   it('runs the rule check, which imports wst itself, to the end', () => {
+    makeWorld();
     const r = wst('check', 'rules');
     expect(r.stdout).toMatch(/files checked: CLEAN/);
     expect(r.code).toBe(0);
   });
 
   it('exits 2 for what is not a command, and refuses a scenario that does not exist', () => {
+    makeWorld();
     expect(wst('sparkle').code).toBe(2);
     const none = wst('eval', '99');
     expect(none.code).toBe(1);

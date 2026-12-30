@@ -34,6 +34,7 @@ beforeEach(() => {
   for (const d of ['Queued', 'Active', 'For you', 'Completed']) fs.mkdirSync(path.join(folders.work_vault, d), { recursive: true });
   fs.copyFileSync(path.join(w.vault, 'Status.md'), path.join(folders.work_vault, 'Status.md'));
 
+  fs.mkdirSync(folders.worktrees, { recursive: true });
   const repo = path.join(folders.repos, 'corner_shop');
   fs.mkdirSync(repo, { recursive: true });
   w.git(repo, 'init', '--quiet', '--initial-branch=main');

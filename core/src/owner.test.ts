@@ -94,6 +94,33 @@ describe('a kernel with a setting missing or wrong', () => {
     expect((await main(['help'])).code).toBe(0);
   });
 
+  it('stops every command when a folder is not there, naming each one, its setting and the file', async () => {
+    const w = makeWorld();
+    const file = path.join(w.state, 'owner.config');
+    const was = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const folders = (more: Record<string, string>) => fs.writeFileSync(file, JSON.stringify({ ...was, folders: { ...was.folders, ...more } }));
+    // The folders of owner.config itself, as an owner's machine has them.
+    Object.assign(process.env, { WORKSTATION_WORK_VAULT: '', WORKSTATION_WORKTREE_ROOT: '' });
+    const gone = path.join(w.root, 'valt');
+    folders({ work_vault: gone });
+    for (const argv of [['tick', '--dry-run'], ['listTasks'], ['config'], ['check', 'repos'], ['gate', 'app-item'], ['dispatchAgent', 'X']]) {
+      await expect(main(argv), argv.join(' ')).rejects.toThrow(`${file}: \`folders.work_vault\` is ${gone}, and there is no such folder.`);
+    }
+    folders({ repos: gone, worktrees: file });
+    await expect(main(['listTasks'])).rejects.toThrow(`${file}: \`folders.repos\` is ${gone}, and there is no such folder; \`folders.worktrees\` is ${file}, and there is no such folder.`);
+    // A folder that's there and isn't a vault: the one above it, say.
+    folders({ work_vault: w.root });
+    await expect(main(['listTasks'])).rejects.toThrow(`\`folders.work_vault\` is ${w.root}, which has no Repos folder.`);
+    folders({});
+    expect((await main(['listTasks'])).code).toBe(0);
+    // A variable in a setting's place is what's looked at, and named.
+    folders({ work_vault: gone });
+    process.env.WORKSTATION_WORK_VAULT = w.vault;
+    expect((await main(['listTasks'])).code).toBe(0);
+    process.env.WORKSTATION_WORK_VAULT = `${gone}2`;
+    await expect(main(['listTasks'])).rejects.toThrow(`is ${gone}2 (from WORKSTATION_WORK_VAULT), and there is no such folder`);
+  });
+
   it("says so as a process, with no other owner's value in it, and its guard refuses every command", () => {
     const run = (input: string, ...argv: string[]) => spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', path.join(import.meta.dirname, 'wst.ts'), ...argv], {
       input, encoding: 'utf8', windowsHide: true, env: { ...process.env, WST_OWNER_CONFIG: '', WORKSTATION_TOOLS_STATE: dir, WORKSTATION_WORK_VAULT: '', WORKSTATION_WORKTREE_ROOT: '', WST_ITEM: 'Beta 1', WST_STAGE: 'build' },

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { flag, Refusal } from './kernel.ts';
 import type { Args } from './kernel.ts';
-import { ownerFile, parseOwner, settingsReport } from './owner.ts';
+import { loadOwner, ownerFile, OVERRIDES, OwnerError, parseOwner, settingsReport } from './owner.ts';
 import { listPacks, packOn } from './packs.ts';
 import { workVault } from './paths.ts';
 import { asString, readNote, setNoteProperties, withLock } from './vault.ts';
@@ -35,6 +35,26 @@ export const REPO_SETTINGS: Record<string, string> = {
 };
 
 const shown = (v: unknown): string => (Array.isArray(v) ? v.map(String).join(', ') : String(v ?? ''));
+
+const isFolder = (p: string): boolean => fs.statSync(p, { throwIfNoEntry: false })?.isDirectory() ?? false;
+
+/**
+ * What only this machine can say of owner.config, asked before every command: whether its folders are there. One with a
+ * wrong letter in it would otherwise look like a vault with no items and no repos, and all well.
+ */
+export function checkOwner(): void {
+  const owner = loadOwner();
+  const problems: string[] = [];
+  for (const k of ['work_vault', 'repos', 'worktrees'] as const) {
+    const variable = OVERRIDES[`folders.${k}`];
+    const given = variable ? process.env[variable] : '';
+    const folder = given || owner.folders[k];
+    const what = `\`folders.${k}\` is ${folder}${given ? ` (from ${variable})` : ''}`;
+    if (!isFolder(folder)) problems.push(`${what}, and there is no such folder`);
+    else if (k === 'work_vault' && !isFolder(path.join(folder, 'Repos'))) problems.push(`${what}, which has no Repos folder`);
+  }
+  if (problems.length) throw new OwnerError(`${owner.file}: ${problems.join('; ')}.`);
+}
 
 export function configReport(): string[] {
   const rows = settingsReport().map((s) => [s.key, s.value, s.from]);

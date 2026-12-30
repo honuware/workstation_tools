@@ -133,8 +133,8 @@ forwarder in `%APPDATA%\npm` (on your PATH).
 
 What is about you and your machine is in one file, `owner.config` in the state folder
 (`%LOCALAPPDATA%\workstation_tools`, or where `WORKSTATION_TOOLS_STATE` says). It's JSON, read by
-`core\src\owner.ts`. Nothing runs without it: a setting that's missing or wrong stops the command with the
-setting's name and the file's path, and no value is ever taken from somebody else's.
+`core\src\owner.ts`. Nothing runs without it: a setting that's missing or wrong, or a folder that isn't there, stops
+the command with the setting's name and the file's path, and no value is ever taken from somebody else's.
 
 | Setting | What it is |
 |---|---|
@@ -156,7 +156,7 @@ setting's name and the file's path, and no value is ever taken from somebody els
 (`volume_names`); and, for a library, `library: true`, `used_by`, and how an app builds on a branch of it that isn't
 merged yet (`core\src\libraries.ts` says what each of the six properties is).
 
-**To start as a new owner:** copy `owners\example\owner.config` to the state folder and put your folders in it; copy
+**To start as a new owner:** copy `owners\example\owner.config` to the state folder and put your folders in it (make the ones that aren't there yet); copy
 `vault\template` to `folders.work_vault`; then copy its made-up project and repo notes (`Projects\Corner shop.md`,
 `Repos\corner_shop.md`) for your own, delete the made-up ones, and run `wst check repos`.
 

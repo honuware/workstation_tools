@@ -116,13 +116,17 @@ describe('wst adoptOwner', () => {
 describe('wst adoptOwner, as a command', () => {
   it("runs with no owner.config there, which it makes, and the other commands run after it", async () => {
     const file = path.join(w.state, 'owner.config');
+    // Kept as the first owner's is, with folders that are on this machine.
+    const from = path.join(w.root, 'kept');
+    fs.cpSync(FIRST_OWNER, from, { recursive: true });
+    fs.copyFileSync(file, path.join(from, 'owner.config'));
     fs.rmSync(file);
     await expect(main(['config'])).rejects.toThrow(`There is no ${file}`);
-    const dry = await main(['adoptOwner', '--from', FIRST_OWNER, '--dry-run']);
+    const dry = await main(['adoptOwner', '--from', from, '--dry-run']);
     expect([dry.code, dry.out.at(-1), fs.existsSync(file)]).toEqual([0, `would write ${file}`, false]);
-    const done = await main(['adoptOwner', '--from', FIRST_OWNER]);
+    const done = await main(['adoptOwner', '--from', from]);
     expect([done.code, done.out.at(-1)]).toEqual([0, `wrote ${file}`]);
-    expect(fs.readFileSync(file, 'utf8')).toBe(fs.readFileSync(path.join(FIRST_OWNER, 'owner.config'), 'utf8'));
+    expect(fs.readFileSync(file, 'utf8')).toBe(fs.readFileSync(path.join(from, 'owner.config'), 'utf8'));
     expect((await main(['config'])).code).toBe(0);
   });
 });
