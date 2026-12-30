@@ -3,11 +3,12 @@
 // on the shared network, published on 127.0.0.1 at the slot's port; only stream_* databases.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildCommand } from '../../dev/docker.mts';
-import { databaseCommands, helperArguments, makeDatabase, readSlot, schedulerArguments, serverArguments, slotEnvironment, slotUrl, assertStreamDatabase, SCRATCH_SETTINGS } from '../slot-server.mts';
+import { buildPrograms, builtArguments, databaseCommands, helperArguments, makeDatabase, readSlot, schedulerArguments, serverArguments, slotEnvironment, slotUrl, sourceKey, assertStreamDatabase, SCRATCH_SETTINGS } from '../slot-server.mts';
 import { containerMailSecrets, runArguments } from '../slot-mail.mts';
 
 function slotFolder(extra: Record<string, unknown> = {}): string {
@@ -155,4 +156,72 @@ test('a slot\'s blank database takes the short passwords walkthroughs sign up wi
   assert.ok(set.some(([k, v]) => k === '--key=auth_password_check_leaked' && v === '--value=false'));
   // After the schema: there is no table for them before it.
   assert.ok(commands.findIndex((c) => c.includes('--install_schema')) < commands.findIndex((c) => c.includes('--key=auth_password_min_length')));
+});
+
+/** buildPrograms with a stand-in docker and queue: what it did, in order. `answer` is built.sh's to `check`. */
+async function built(keys: (string | undefined)[], answer: string | Error, build?: Error): Promise<string[]> {
+  const did: string[] = [];
+  const run = (args: string[]): string => {
+    const action = args.includes('/tools/built.sh') ? args[args.indexOf('/tools/built.sh') + 1] : 'build';
+    did.push(action === 'stamp' ? `stamp ${args[args.indexOf('stamp') + 1]}` : action);
+    if (action === 'check') { if (answer instanceof Error) throw answer; return answer; }
+    if (action === 'build' && build) throw build;
+    return '';
+  };
+  const enter = async () => { did.push('queue'); return { release: async () => { did.push('release'); } }; };
+  await buildPrograms(readSlot(slotFolder()), () => undefined, run, enter, () => (keys.length > 1 ? keys.shift() : keys[0])).catch((e: Error) => did.push(e.message));
+  return did;
+}
+
+test('a slot whose volume still holds the programs of this code neither builds nor waits in the queue (12/30: 17 waits, up to 16 minutes each)', async () => {
+  assert.deepEqual(await built(['k1'], 'STILL-BUILT k1\n'), ['check']);
+});
+
+test('anything else builds, in the queue: another key, no answer, an error, or code that no key can be given for', async () => {
+  const builds = ['check', 'queue', 'build', 'stamp k1', 'release'];
+  assert.deepEqual(await built(['k1'], 'STILL-BUILT k0'), builds);
+  assert.deepEqual(await built(['k1'], ''), builds);
+  assert.deepEqual(await built(['k1'], new Error('no such volume')), builds);
+  assert.deepEqual(await built([undefined], 'STILL-BUILT undefined'), ['queue', 'build', 'release']);
+});
+
+test('a build that failed, or whose code changed while it ran, is not written down as built', async () => {
+  assert.deepEqual(await built(['k1'], '', new Error('it failed')), ['check', 'queue', 'build', 'release', 'it failed']);
+  assert.deepEqual(await built(['k1', 'k1', 'k2'], ''), ['check', 'queue', 'build', 'release']);
+  assert.deepEqual(await built(['k1', 'k2', 'k2'], ''), ['check', 'queue', 'build', 'stamp k2', 'release'], 'changed during the wait: what was built is the new code');
+});
+
+test('the key goes by the committed server code and the image; uncommitted or untracked server code, co-dev or no git gives none', () => {
+  const folder = slotFolder();
+  const slot = readSlot(folder);
+  const key = (image = 'sha256:1') => sourceKey(slot, () => image);
+  assert.equal(key(), undefined, 'no git');
+  const git = (...args: string[]) => execFileSync('git', ['-C', folder, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { stdio: 'pipe' });
+  mkdirSync(join(folder, 'server'));
+  writeFileSync(join(folder, 'server', 'a.cpp'), 'one\n');
+  git('init', '-q'); git('add', '.'); git('commit', '-qm', 'one');
+  const first = key();
+  assert.ok(first);
+  writeFileSync(join(folder, 'page.ts'), 'ui\n');
+  assert.equal(key(), first, 'only the server is built');
+  assert.notEqual(key('sha256:2'), first);
+  assert.equal(key(''), undefined);
+  writeFileSync(join(folder, 'server', 'b.cpp'), 'two\n');
+  assert.equal(key(), undefined, 'an untracked file');
+  git('add', 'server'); git('commit', '-qm', 'two');
+  assert.ok(key() && key() !== first);
+  writeFileSync(join(folder, 'server', 'a.cpp'), 'changed\n');
+  assert.equal(key(), undefined, 'an uncommitted change');
+  assert.equal(sourceKey({ ...slot, honuware: 'C:\\wt\\hw\\a' }, () => 'sha256:1'), undefined);
+});
+
+test('built.sh is asked about every program the build makes, on the slot\'s own volume, which a check only reads', () => {
+  const slot = readSlot(slotFolder());
+  const { args } = buildCommand(slot.app, slot.folder, slot.volume);
+  const programs = args.slice(args.indexOf('/tools/build.sh') + 2);
+  assert.ok(programs.includes('knottyyoga_the_server'));
+  const check = builtArguments(slot, 'check', 'k1');
+  assert.deepEqual(check.slice(check.indexOf('/tools/built.sh')), ['/tools/built.sh', 'check', 'k1', ...programs]);
+  assert.ok(check.includes('knottyyoga-linux-build-pinned-a:/build:ro'));
+  assert.ok(builtArguments(slot, 'stamp', 'k1').includes('knottyyoga-linux-build-pinned-a:/build'));
 });

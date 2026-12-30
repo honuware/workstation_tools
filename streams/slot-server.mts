@@ -21,10 +21,11 @@
 // The database is made with CREATE DATABASE and --install_schema, never --recreate_database
 // (which drops "knottyyoga", your own). Only databases named stream_* are ever dropped (D8).
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DB_HOST, DB_PORT, NETWORK, appByRepo, schedulerContainer, serverContainer, workerContainer } from '../dev/apps.mts';
+import { DB_HOST, DB_PORT, NETWORK, appByRepo, schedulerContainer, serverContainer, toolsMount, workerContainer } from '../dev/apps.mts';
 import type { App } from '../dev/apps.mts';
 import { buildCommand, formatCommand, programRun } from '../dev/docker.mts';
 import type { Database } from '../dev/docker.mts';
@@ -286,15 +287,54 @@ export function slotBuildCommand(slot: Slot): ReturnType<typeof buildCommand> {
 }
 
 /**
- * Builds the slot's programs from what's in its folder, holding the build queue. The slot's volume keeps whatever
- * was built last: a replay's older commit, or another item's code. About 20 seconds when nothing changed.
+ * What the slot's programs would be built from: its committed server code, the build image and the build's own command.
+ * Undefined when that can't be told for sure (uncommitted changes, the library's own checkout, no git): it then always builds.
  */
-export async function buildPrograms(slot: Slot, log: (line: string) => void = console.log): Promise<void> {
-  const command = slotBuildCommand(slot);
-  const hold = await enterQueue(`${slot.short}-build`, slot.priority, log);
+export function sourceKey(slot: Slot, imageId: () => string = () => docker(['image', 'inspect', '--format', '{{.Id}}', slot.app.image], () => undefined, true)): string | undefined {
+  if (slot.honuware) return undefined;
+  const git = (...args: string[]) => execFileSync('git', ['-C', slot.folder, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   try {
+    if (git('status', '--porcelain', '--untracked-files=all', '--', 'server')) return undefined;
+    const image = imageId().trim();
+    if (!image) return undefined;
+    return createHash('sha256').update(JSON.stringify([git('rev-parse', 'HEAD:server'), image, slotBuildCommand(slot).args])).digest('hex');
+  } catch { return undefined; }
+}
+
+/** docker's arguments for dev\linux\built.sh on the slot's volume. */
+export function builtArguments(slot: Slot, action: 'check' | 'stamp', key: string): string[] {
+  const { args } = slotBuildCommand(slot);
+  const targets = args.slice(args.indexOf('/tools/build.sh') + 2);
+  return ['run', '--rm', '-v', `${slot.volume}:/build${action === 'check' ? ':ro' : ''}`, '-v', toolsMount(), slot.app.image, 'bash', '/tools/built.sh', action, key, ...targets];
+}
+
+/**
+ * Builds the slot's programs from what's in its folder, holding the build queue. The slot's volume keeps whatever
+ * was built last: a replay's older commit, or another item's code. When it still holds the programs of exactly this
+ * code, there's nothing to build and no turn to wait for: a rehearsal's blank database waited up to 16 minutes
+ * behind other slots' gates for a build that did nothing, 17 times in one walkthrough (12/30).
+ * `run`, `enter` and `keyOf` are the real ones, except in a test.
+ */
+export async function buildPrograms(slot: Slot, log: (line: string) => void = console.log, run: typeof docker = docker, enter: typeof enterQueue = enterQueue, keyOf: (slot: Slot) => string | undefined = sourceKey): Promise<void> {
+  const command = slotBuildCommand(slot);
+  const key = keyOf(slot);
+  if (key) {
+    let answer = '';
+    try { answer = run(builtArguments(slot, 'check', key), log, true); } catch { /* not built from this, or not known: build */ }
+    if (answer.trim() === `STILL-BUILT ${key}`) {
+      log(`${slot.volume} still holds the programs built from this code: nothing to build.`);
+      return;
+    }
+  }
+  const hold = await enter(`${slot.short}-build`, slot.priority, log);
+  try {
+    // Again: the wait can be long, and the code may have changed in it.
+    const before = keyOf(slot);
     log(`> ${command.what}`);
-    docker(command.args, log, true);
+    run(command.args, log, true);
+    if (before && keyOf(slot) === before) {
+      try { run(builtArguments(slot, 'stamp', before), log, true); } catch { /* the next one builds again */ }
+    }
   } finally {
     await hold.release();
   }
