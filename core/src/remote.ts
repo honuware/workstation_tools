@@ -1,12 +1,13 @@
 // What runs on a cloud slot host (the cloud design §4.4, §4.5, §4.7, §4.9), called over ssh from the kernel:
 //   node core/src/remote.ts session --run <run> --cwd <slot> [--npm-ci <folder>] [--image <name>=<Dockerfile>] -- <claude args>
 //       stdin: one JSON line {token, forwardPort, forwardKey, env}, then the prompt. Runs claude in the slot.
-//   node core/src/remote.ts gate <job> [--lang sh] [--stream s] [--priority n] [--asked t] [--minutes m] [--min-free-gb g]
+//   node core/src/remote.ts gate <job> [--lang sh] [--stream s] [--priority n] [--asked t] [--minutes m] [--min-free-gb g] [--lanes n]
 //       stdin: the filled gate script. Starts it through this host's own queue, detached; prints {id, log}.
 //   node core/src/remote.ts follow <id> [--from <bytes>]   the gate's log from that byte on, until it ends
 //   node core/src/remote.ts bundle        stdin: {roots, have, skip, slot}; a JSON line, then a tar of what's new
 //   node core/src/remote.ts status <folder>   node core/src/remote.ts ports <port>...   node core/src/remote.ts hours [--since <date>]
-//   node core/src/remote.ts room          whether a gate sent now would start at once
+//   node core/src/remote.ts room [--lanes n]   whether a gate sent now would start at once
+//   node core/src/remote.ts health        this machine's free memory, free disk, load and processors
 // Every path here is the host's own, with `/`. Nothing here writes the Claude token anywhere: it lives only in
 // claude's environment. Below the host's side is this machine's: the calls the kernel makes to it.
 import { createHash, randomBytes } from 'node:crypto';
@@ -15,8 +16,8 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { HostUnreachable, lostConnection, openAtEnd, programFor, reachable, recordHours, remoteNode, runToFiles, ssh, sshArgs, remoteCommand, sshProgram, withSessionManagerPlugin } from './hosts.ts';
-import type { Host } from './hosts.ts';
+import { HostUnreachable, isHome, lostConnection, machineLimits, openAtEnd, programFor, reachable, recordHours, remoteNode, runToFiles, ssh, sshArgs, remoteCommand, sshProgram, withSessionManagerPlugin } from './hosts.ts';
+import type { Health, Host } from './hosts.ts';
 import { parseArgs } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { toolsDir } from './paths.ts';
@@ -185,6 +186,11 @@ const gateDir = (id: string): string => `${state()}/remote-gates/${id}`;
 
 interface GateJob { job: string; lang: 'sh' | 'bat'; stream: string; priority: number; asked?: string; minutes: number; minFreeGB?: number }
 
+/** `--lanes`: the heavy jobs at once a home machine has room for (hosts.ts machineLimits); without it, the queue's own number. The worker inherits it. */
+function useLanes(a: Args): void {
+  if (a.lanes) process.env.WST_QUEUE_LANES = String(Number(a.lanes) || 1);
+}
+
 /** Starts a gate: its script on stdin. The worker runs detached, so a dropped connection leaves it running. */
 function gate(a: Args): number {
   const job = a._[0];
@@ -192,6 +198,7 @@ function gate(a: Args): number {
     say('gate needs the gate name.');
     return 2;
   }
+  useLanes(a);
   const id = `${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}-${job.replace(/[^\w.-]+/g, '_')}-${randomBytes(3).toString('hex')}`;
   const dir = gateDir(id);
   fs.mkdirSync(dir, { recursive: true });
@@ -222,6 +229,8 @@ async function runGate(id: string): Promise<number> {
     const handle = q.enterQueue(spec.job, { stream: spec.stream, priority: spec.priority, asked: spec.asked, log, ready: q.quietCheck({ minFreeGB: spec.minFreeGB, job: spec.job }) });
     try {
       q.waitQuiet({ minFreeGB: spec.minFreeGB, job: spec.job });
+      // Which of the jobs at once this is: a home machine's script takes that lane's processors (gatedefs.ts, cpusEach).
+      process.env.WST_QUEUE_LANE = String(handle.lane);
       if (process.env.WST_QUEUE_QUIET !== '1') q.removeLeftContainer(spec.job, spec.stream);
       exitCode = q.runScript(fs.readFileSync(`${dir}/script`, 'utf8'), spec.lang, log, spec.minutes);
     } finally {
@@ -446,6 +455,13 @@ function hours(a: Args): number {
   return 0;
 }
 
+/** This machine's memory, disk (where its home is), load and processors. */
+export function machineHealth(): Health {
+  const gb = (bytes: number): number => Math.round((bytes / 1024 ** 3) * 10) / 10;
+  const disk = fs.statfsSync(remoteRoot());
+  return { freeGb: gb(os.freemem()), totalGb: gb(os.totalmem()), diskFreeGb: gb(disk.bavail * disk.bsize), load: Math.round(os.loadavg()[0] * 10) / 10, cpus: os.availableParallelism() };
+}
+
 export async function remoteMain(argv: string[]): Promise<number> {
   for (const [k, v] of Object.entries(cloudEnv())) if (!process.env[k]) process.env[k] = v;
   const [command, ...rest] = argv;
@@ -462,13 +478,15 @@ export async function remoteMain(argv: string[]): Promise<number> {
     case 'status': process.stdout.write(JSON.stringify(slotStatus(a._[0])) + '\n'); return 0;
     case 'ports': process.stdout.write(JSON.stringify({ listening: await listening(a._.map(Number).filter(Boolean)) }) + '\n'); return 0;
     case 'hours': return hours(a);
+    case 'health': process.stdout.write(JSON.stringify(machineHealth()) + '\n'); return 0;
     case 'room': {
+      useLanes(a);
       const q = await import('./queue.ts');
       process.stdout.write(JSON.stringify({ room: q.hasRoom() }) + '\n');
       return 0;
     }
     default:
-      say(`not a remote.ts command: ${command ?? ''}. They are session, gate, follow, bundle, put, has, get, status, ports, hours, room.`);
+      say(`not a remote.ts command: ${command ?? ''}. They are session, gate, follow, bundle, put, has, get, status, ports, hours, room, health.`);
       return 2;
   }
 }
@@ -521,14 +539,21 @@ export function remoteGet(host: Host, paths: string[]): Map<string, string | nul
 /** Which ports listen on the host (the slot-idle and listening checks). */
 export const remotePorts = (host: Host, ports: number[]): number[] => remoteJson<{ listening: number[] }>(host, 'ports', ports.map(String), { timeoutMs: 60_000 }).listening;
 
+/** The option that tells a home machine's queue how many heavy jobs it has room for; an AWS host's keeps its own number. */
+const laneArgs = (host: Host): string[] => {
+  const room = machineLimits(host);
+  return room ? ['--lanes', String(room.jobs)] : [];
+};
+
 /** Whether the host's queue has a lane free and nobody waiting for it (lend.ts). */
-export const remoteRoom = (host: Host): boolean => remoteJson<{ room: boolean }>(host, 'room', [], { timeoutMs: 60_000 }).room;
+export const remoteRoom = (host: Host): boolean => remoteJson<{ room: boolean }>(host, 'room', laneArgs(host), { timeoutMs: 60_000 }).room;
 
 /**
  * Asks the host its boot hours (every boot: the hosts were made for the cap), keeps them in the kernel's state,
- * and writes the spend they make into its note's spent_usd.
+ * and writes the spend they make into its note's spent_usd. A home machine costs nothing, so it isn't asked.
  */
 export function refreshSpent(host: Host): number {
+  if (isHome(host)) return 0;
   const h = remoteJson<{ hours: number; first: string }>(host, 'hours', [], { timeoutMs: 60_000 });
   return withLock(() => recordHours(host, { hours: h.hours, since: h.first }));
 }
@@ -555,7 +580,7 @@ export function runRemoteGate(host: Host, o: { job: string; script: string; lang
   fs.mkdirSync(path.dirname(o.log), { recursive: true });
   fs.writeFileSync(o.log, '');
   const minutes = o.minutes ?? 120;
-  const startArgs = [o.job, '--lang', o.lang ?? 'sh', '--stream', o.stream ?? 'master', '--priority', String(o.priority ?? 3), '--minutes', String(minutes), ...(o.asked ? ['--asked', o.asked] : []), ...(o.minFreeGB ? ['--min-free-gb', String(o.minFreeGB)] : [])];
+  const startArgs = [o.job, '--lang', o.lang ?? 'sh', '--stream', o.stream ?? 'master', '--priority', String(o.priority ?? 3), '--minutes', String(minutes), ...(o.asked ? ['--asked', o.asked] : []), ...(o.minFreeGB ? ['--min-free-gb', String(o.minFreeGB)] : []), ...laneArgs(host)];
   const lostAfter = o.lostAfterMs ?? 10 * 60_000;
   let started: { id: string; log: string } | null = null;
   let unreachableSince = 0;

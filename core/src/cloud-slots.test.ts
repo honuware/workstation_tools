@@ -10,7 +10,7 @@ import { separatorAfter } from './criteria.ts';
 import type { Criterion } from './criteria.ts';
 import { loadWorkflow } from './definitions.ts';
 import { fillScript, gateForCloud, loadGates, settingsOnHost, streamSettings } from './gatedefs.ts';
-import { HostUnreachable, toRemote } from './hosts.ts';
+import { HostUnreachable, machineLimits, notStartedLately, toRemote } from './hosts.ts';
 import { getItem, getRepo, listItems, num, prop, SLOT_LETTERS } from './items.ts';
 import { parseArgs, releaseSlot, writeItem } from './kernel.ts';
 import { outboxPath, toolsDir } from './paths.ts';
@@ -19,11 +19,11 @@ import { runGates, runReplays } from './queue.ts';
 import { buildPrompt, sessionHost, writeStreamJson } from './sessions.ts';
 import { couldUseSlot, dispatchAgent, freeSlotsFor } from './state.ts';
 import { pullUp, pushDown } from './sync.ts';
-import { remoteBundle, remoteGet } from './remote.ts';
+import { remoteBundle, remoteGet, remoteRoom } from './remote.ts';
 import { cloudTick, neverStarted, syncFolders } from './tick.ts';
 import { checkCommand, checkTrace, stageContext } from './validator.ts';
 import { readNote } from './vault.ts';
-import { makeCloud, useGitBash } from './testing/cloud-host.ts';
+import { makeCloud, makeHome, useGitBash } from './testing/cloud-host.ts';
 import type { Cloud } from './testing/cloud-host.ts';
 import { addLibrary, makeWorld, writeItemNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
@@ -805,5 +805,169 @@ describe("the tick and the cloud slots (design 4.8, 4.9)", () => {
     const later = cloudTick([item], state, new Date(at.getTime() + 11 * 60_000), false, () => undefined).join('\n');
     expect(later).toMatch(/resumed Lost's build \(resume 1 of \d+\)/);
     expect(num(getItem('Lost'), 'resumes')).toBe(1);
+  });
+});
+
+describe('a machine at home', () => {
+  let home: Cloud;
+  beforeEach(() => {
+    fs.rmSync(path.join(w.vault, 'Hosts', 'cloud-1.md'));   // each test that wants an AWS host makes it
+    home = makeHome(w);
+  });
+  const notices = (start: string): { key: string; text: string }[] => (fs.existsSync(outboxPath()) ? fs.readFileSync(outboxPath(), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((n) => String(n.key).startsWith(start)) : []);
+
+  it("is filled before this PC's slots with `use: first`, and after them with `use: when-local-full`", () => {
+    writeItemNote(w, 'One', {});
+    expect(dispatch('One').join('\n')).toMatch(/in slot n /);
+    writeItemNote(w, 'Two', {});
+    expect(dispatch('Two').join('\n')).toMatch(/in slot a /);   // only once it's full
+    writeItem(getItem('One'), { status: 'completed', stage_state: 'done', slot: '', holds: [] });
+    home = makeHome(w, { props: { use: 'when-local-full' } });
+    writeItemNote(w, 'Three', {});
+    expect(dispatch('Three').join('\n')).toMatch(/in slot b /);
+    writeItemNote(w, 'Four', {});
+    expect(dispatch('Four').join('\n')).toMatch(/in slot n /);
+  });
+
+  it('is used when the cloud cap is reached, and lends its processors then too, before any AWS host does', () => {
+    makeCloud(w, { props: { use: 'first' } });
+    expect(lenders('a', ['app']).map((h) => h.name)).toEqual(['build-1', 'cloud-1']);
+    expect(lenders('b', ['app']).map((h) => h.name)).toEqual(['build-1', 'cloud-1']);
+    makeCloud(w, { props: { spent_usd: 500, use: 'first' } });
+    expect(lenders('a', ['app']).map((h) => h.name)).toEqual(['build-1']);
+    writeItemNote(w, 'Past the cap', {});
+    expect(dispatch('Past the cap').join('\n')).toMatch(/in slot n /);
+    // With it full, the capped cloud slot is still refused.
+    for (const l of ['a', 'b']) busy(`Busy ${l.toUpperCase()}`, l);
+    writeItemNote(w, 'Waits', {});
+    expect(() => dispatch('Waits')).toThrow(/f \(cloud-1\) can't: The cloud slots have spent/);
+    expect(fs.existsSync(home.awsLog)).toBe(false);
+  });
+
+  it("with only machines at home, there is no cap to tell Mason of", () => {
+    expect(cloudTick([], {}, new Date(), false, () => undefined)).toEqual([]);
+    expect(notices('')).toEqual([]);
+  });
+
+  it('is passed over when it does not answer: said once, and used again when it answers', () => {
+    const state: Parameters<typeof cloudTick>[1] = {};
+    const at = new Date();
+    const tickAt = (minutes: number): string[] => cloudTick([], state, new Date(at.getTime() + minutes * 60_000), false, () => undefined);
+    expect(tickAt(0)).toEqual([]);
+    home.down();
+    expect(tickAt(1)).toEqual(["build-1 doesn't answer; Mason told"]);
+    expect(tickAt(2)).toEqual([]);
+    expect(notices('host-down:')).toEqual([expect.objectContaining({ text: "build-1 doesn't answer: it's off, or this PC can't reach it. The queue goes on with this PC's slots, and uses build-1 again once it answers." })]);
+
+    writeItemNote(w, 'Goes on', {});
+    expect(freeSlotsFor(getItem('Goes on'), listItems())).toEqual(['a', 'b']);
+    expect(dispatch('Goes on').join('\n')).toMatch(/in slot a /);
+    expect(lenders('a', ['app'])).toEqual([]);
+
+    home.up();
+    expect(tickAt(3)).toEqual(["build-1 answers again: it's used again"]);
+    expect(notStartedLately(home.host())).toBe('');
+    writeItemNote(w, 'Back', {});
+    expect(dispatch('Back').join('\n')).toMatch(/in slot n /);
+    // It goes a second time: that's news again.
+    home.down();
+    tickAt(4);
+    expect(notices('host-down:')).toHaveLength(2);
+    expect(fs.existsSync(home.awsLog)).toBe(false);
+  });
+
+  it("isn't asked when it's off in its note, not set up, or in a dry run", () => {
+    fs.writeFileSync(`${home.root}.calls`, '');
+    const calls = (): string => fs.readFileSync(`${home.root}.calls`, 'utf8');
+    cloudTick([], {}, new Date(), true, () => undefined);
+    expect(calls()).toBe('');
+    for (const props of [{ use: 'off' }, { set_up: '' }] as Record<string, string>[]) {
+      const other = makeHome(w, { props });
+      fs.writeFileSync(`${other.root}.calls`, '');
+      other.down();
+      expect(cloudTick([], {}, new Date(), false, () => undefined)).toEqual([]);
+      expect(fs.readFileSync(`${other.root}.calls`, 'utf8')).toBe('');
+    }
+  });
+
+  it('found off at the dispatch itself, before a tick has seen it: the item goes to the next slot, and no attempt counts', () => {
+    for (const l of ['a', 'b']) busy(`Busy ${l.toUpperCase()}`, l);
+    writeItemNote(w, 'Moves on', {});
+    home.down();
+    process.env.WST_NO_START = '0';
+    try {
+      expect(() => dispatch('Moves on', '--slot', 'n')).toThrow("Moves on can't start in slot n on build-1: build-1 doesn't answer: it's off, or this PC can't reach it.");
+      expect(() => dispatch('Moves on')).toThrow(/No free slot for Moves on: .*n \(build-1\) can't: build-1 doesn't answer: it's off, or this PC can't reach it\.$/);
+    } finally {
+      process.env.WST_NO_START = '1';
+    }
+    expect(num(getItem('Moves on'), 'attempts')).toBe(0);
+    expect(fs.existsSync(home.awsLog)).toBe(false);
+  });
+
+  it("keeps this PC's last free slot for a merge only while it answers", () => {
+    const repo = path.join(w.vault, 'Repos', 'app.md');
+    fs.writeFileSync(repo, fs.readFileSync(repo, 'utf8').replace(/^slots:.*$/m, 'slots: 3'));
+    writeItemNote(w, 'Next', {});
+    expect(freeSlotsFor(getItem('Next'), listItems())).toEqual(['a', 'b', 'n']);
+    home.down();
+    cloudTick([], {}, new Date(), false, () => undefined);
+    expect(freeSlotsFor(getItem('Next'), listItems())).toEqual(['a', 'b', 'c']);
+  });
+
+  it('never takes a merge', () => {
+    writeItemNote(w, 'Signed off', { status: 'for-you', stage: 'design', stage_state: 'done', signed_off: true });
+    expect(() => dispatch('Signed off', '--slot', 'n')).toThrow(/Slot n on build-1 can't take Signed off: the merge runs on this machine/);
+  });
+
+  it('is called by its name when a slot there has work left in it', () => {
+    writeItemNote(w, 'Left', {});
+    dispatch('Left');
+    const run = prop(getItem('Left'), 'run');
+    const shadow = path.join(w.wt, 'ky', 'n');
+    writeStreamJson(getItem('Left'), getRepo('app'), 'n');
+    pushDown({ run, host: home.host(), shadow, item: 'Left', stage: 'build' });
+    w.git(`${home.root}/wt/ky/n`, 'checkout', '-q', '-b', 'claude/ky/left');
+    fs.writeFileSync(`${home.root}/wt/ky/n/greeting.txt`, 'half done\n');
+    expect(releaseSlot(getItem('Left')).problem).toBe('uncommitted changes left in slot n on build-1');
+  });
+
+  it("gives each heavy job at once processors of its own, and its queue as many jobs as the machine has room for", () => {
+    addGates();
+    useGitBash();
+    expect(machineLimits(home.host())).toMatchObject({ jobs: 3, cpusEach: 10 });
+    const c = loadGates();
+    const s = { ...streamSettings(null), name: 'n', repos: { app: path.join(w.wt, 'ky', 'n') } };
+    const filled = fillScript(c, c.gates.get('app-cpus')!, settingsOnHost(s, (p) => toRemote(home.host(), p)), { tools: toRemote(home.host(), toolsDir()), onHost: true, cpusEach: 10 });
+    const said = (lane: string): string => spawnSync('bash', ['-c', `nproc() { echo 32; }\n${filled}`], { encoding: 'utf8', env: { ...process.env, WST_QUEUE_LANE: lane } }).stdout.trim();
+    expect(['1', '2', '3'].map(said)).toEqual(['cpus 10 cpuset 0-9', 'cpus 10 cpuset 10-19', 'cpus 10 cpuset 20-29']);
+    // Two jobs run there: an AWS host's queue is full, this one's has a third lane.
+    const dir = `${home.root}/wst-state/queue`;
+    fs.mkdirSync(dir, { recursive: true });
+    for (const lane of ['running.json', 'running-2.json']) fs.writeFileSync(`${dir}/${lane}`, JSON.stringify({ job: 'x', stream: 'o', priority: 2, pid: process.pid, since: new Date().toISOString() }));
+    expect(remoteRoom(home.host())).toBe(true);
+    const small = makeHome(w, { props: { cpus: 8 } });
+    fs.mkdirSync(`${small.root}/wst-state/queue`, { recursive: true });
+    fs.copyFileSync(`${dir}/running.json`, `${small.root}/wst-state/queue/running.json`);
+    expect(remoteRoom(small.host())).toBe(false);
+  });
+
+  it("runs a slot's gate there in its own lane, through the queue", () => {
+    addGates();
+    useGitBash();
+    fs.appendFileSync(path.join(w.vault, 'Repos', 'app.md'), ['', '#### lane-linux', '', '```sh', 'echo "lane $WST_QUEUE_LANE of $WST_QUEUE_LANES, cpuset {cpuset}"', "echo '[  PASSED  ] 3 tests.'", "echo '[==========] 3 tests from 1 test suite ran. (1 ms total)'", '```', ''].join('\n'));
+    const repo = path.join(w.vault, 'Repos', 'app.md');
+    fs.writeFileSync(repo, fs.readFileSync(repo, 'utf8').replace('| `app-cpus` |', '| `lane-linux` | `lane Linux` | |\n| `app-cpus` |'));
+    writeItemNote(w, 'Gated', {});
+    dispatch('Gated');
+    const run = prop(getItem('Gated'), 'run');
+    const shadow = path.join(w.wt, 'ky', 'n');
+    writeStreamJson(getItem('Gated'), getRepo('app'), 'n');
+    pushDown({ run, host: home.host(), shadow, item: 'Gated', stage: 'build' });
+    const lines: string[] = [];
+    const [r] = runGates(['lane-linux'], { stream: shadow, again: true, print: (l) => lines.push(l) });
+    expect(r.exitCode, lines.join('\n')).toBe(0);
+    expect(lines.join('\n')).toMatch(/lane Linux for n: queued on build-1/);
+    expect(fs.readFileSync(r.log, 'utf8')).toContain('lane 1 of 3, cpuset 0-9');
   });
 });

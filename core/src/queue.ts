@@ -15,7 +15,7 @@ import type { Catalog, GateDef, StreamSettings } from './gatedefs.ts';
 import { formatGateResult, readGateLog } from './gatelog.ts';
 import { latestPerGate, readGateRows, sameCode } from './gates.ts';
 import { git, gitOut } from './git.ts';
-import { reachable, streamHost, toRemote } from './hosts.ts';
+import { machineLimits, reachable, streamHost, toRemote } from './hosts.ts';
 import type { Host } from './hosts.ts';
 import { remoteStatus, runRemoteGate } from './remote.ts';
 import { getFinding, getItem, getRepo, list, listItems, num, prop, slotPlace } from './items.ts';
@@ -463,7 +463,7 @@ export function runGates(names: string[], o: { stream?: string; filter?: string;
     const lender = host ? undefined : borrowHost(gate, settings, print);
     const on = host ?? lender;
     const script = (at: Host | undefined): string => at
-      ? fillScript(catalog, host ? gate : gateForCloud(gate, at.name), settingsOnHost(settings, (p) => toRemote(at, p)), { filter: o.filter, running: [], tools: toRemote(at, toolsDir()), onHost: true })
+      ? fillScript(catalog, host ? gate : gateForCloud(gate, at.name), settingsOnHost(settings, (p) => toRemote(at, p)), { filter: o.filter, running: [], tools: toRemote(at, toolsDir()), onHost: true, cpusEach: machineLimits(at)?.cpusEach })
       : fillScript(catalog, gate, settings, { filter: o.filter, running });
     const running = !host && process.platform === 'win32' && gate.lang === 'bat' && gate.script.includes(':programs') ? runningFromBuild(catalog, gate, settings) : [];
     print(`[${displayTime().split(' ').slice(1).join(' ')}] ${gate.label} for ${settings.name}: queued${on ? ` on ${on.name}` : ''}, priority ${priorityName(priority)}`);
@@ -607,7 +607,7 @@ export function runReplays(repoName: string, scripts: string[], o: { commit?: st
   const out: (ReplayResult & { exitCode: number })[] = [];
   for (let i = 0; i < scripts.length; i += together) {
     const some = paths.slice(i, i + together);
-    const filled = fillScript(catalog, { ...gate, script: gate.script.replaceAll('{replay_scripts}', some.join('|')).replaceAll('{replay_script}', some[0]).replaceAll('{replay_commit}', o.commit ?? '') }, used, host ? { tools: toRemote(host, toolsDir()), onHost: true } : {});
+    const filled = fillScript(catalog, { ...gate, script: gate.script.replaceAll('{replay_scripts}', some.join('|')).replaceAll('{replay_script}', some[0]).replaceAll('{replay_commit}', o.commit ?? '') }, used, host ? { tools: toRemote(host, toolsDir()), onHost: true, cpusEach: machineLimits(host)?.cpusEach } : {});
     const at = { stream: settings.name, priority: o.priority ?? settings.priority };
     const run = host ? runCloudJob(host, def.name, filled, at) : runQueuedJob(def.name, filled, def.lang, at);
     const text = readText(run.log);

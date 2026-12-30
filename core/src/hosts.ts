@@ -3,16 +3,22 @@
 // reads them, maps paths between this machine and a host (four folder pairs, built from the host's
 // `root`), runs ssh to a host, starts a stopped one through the AWS CLI, and sums what the hosts have
 // cost against the cap. What runs on a host is remote.ts; the `wst` forwarder is forward.ts.
+//
+// A host is one of two kinds (`kind` in its note). `aws`, or no kind: an EC2 instance, as above. `home`: a machine in
+// the house, reached at its own address (home.ts adds it and sets it up). It has no instance, region, price or cap:
+// no AWS call is ever made for it, nothing here starts or stops it, and the cap neither counts it nor holds it back.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { listRepos, SLOT_LETTERS } from './items.ts';
+import { listItems, listRepos, prop, SLOT_LETTERS } from './items.ts';
 import { now, stateDir, toolsDir, workVault, worktreeRoot } from './paths.ts';
-import { asBool, asList, asNumber, asString, readNote, readText, setProperties, sleep, writeText } from './vault.ts';
+import { asBool, asList, asNumber, asString, linkTarget, readNote, readText, setProperties, sleep, writeText } from './vault.ts';
 
 export interface Host {
   name: string;              // 'cloud-1'
+  /** `aws` (also a note with no kind), or `home`: a machine in the house, never touched through AWS. */
+  kind: 'aws' | 'home';
   ssh: string;               // the ~/.ssh/config alias, 'wst-cloud-1'
   instance: string;          // EC2 instance id
   region: string;            // 'us-west-2'
@@ -27,8 +33,16 @@ export interface Host {
   setUp: string;
   /** What the kernel last wrote as the host's spend (recordHours). */
   spentUsd: number;
+  /** A home machine's address in the house, its processors and its memory in GB (hostSetup reads the two there); '' and 0 for an AWS one. */
+  address: string; cpus: number; memoryGb: number;
   path: string;
 }
+
+export const isHome = (h: Pick<Host, 'kind'>): boolean => h.kind === 'home';
+/** The hosts that cost money: only they have a cap, and count towards it. */
+export const awsHosts = (hosts: Host[]): Host[] => hosts.filter((h) => !isHome(h));
+/** A host's slot in a message: an AWS one is a cloud slot, a home machine's is called by the machine's name. */
+export const slotOn = (h: Pick<Host, 'kind' | 'name'>, letter: string): string => (isHome(h) ? `slot ${letter} on ${h.name}` : `cloud slot ${letter}`);
 
 export const HOSTS_FOLDER = 'Hosts';
 /** The cloud slots' own account's profile. The production one and the CLI's default are refused by name. */
@@ -51,8 +65,10 @@ function hostFrom(file: string): Host | null {
   if (asString(note.props.fileClass) !== 'Host') return null;
   const p = note.props;
   const use = asString(p.use) || 'when-local-full';
-  return {
+  const home = asString(p.kind) === 'home';
+  const host: Host = {
     name: note.name,
+    kind: home ? 'home' : 'aws',
     ssh: asString(p.ssh),
     instance: asString(p.instance),
     region: asString(p.region) || 'us-west-2',
@@ -68,9 +84,34 @@ function hostFrom(file: string): Host | null {
     market: asString(p.market),
     setUp: asString(p.set_up),
     spentUsd: asNumber(p.spent_usd),
+    address: asString(p.address),
+    cpus: asNumber(p.cpus),
+    memoryGb: asNumber(p.memory_gb),
     path: file,
   };
+  // Whatever a home machine's note says of AWS, there is nothing to start, stop, price or cap.
+  return home ? { ...host, instance: '', region: '', pricePerHour: 0, diskPerMonth: 0, capUsd: 0, capUntil: '', autoStart: false, idleStopMinutes: 0, market: '', spentUsd: 0 } : host;
 }
+
+/** The memory one slot is given: cloud-1 has 16 GB (15 and a bit, as Linux counts it) and runs whole items in its one slot. */
+export const GB_PER_SLOT = 15;
+/** What each heavy job at once is given of the machine: with the slots' sessions beside them, one job for every 20 GB and 8 processors. */
+const GB_PER_JOB = 20;
+const CPUS_PER_JOB = 8;
+
+/**
+ * What a home machine has room for, from its own memory and processors: its slots, its heavy jobs at once, and the
+ * processors each job gets. 64 GB and 32 threads: 4 slots, 3 jobs, 10 threads each. Undefined for an AWS host (the
+ * queue's own limits hold there, as before) and for a machine that hasn't been measured yet.
+ */
+export function machineLimits(h: Pick<Host, 'kind' | 'cpus' | 'memoryGb'>): { slots: number; jobs: number; cpusEach: number } | undefined {
+  if (!isHome(h) || !h.cpus || !h.memoryGb) return undefined;
+  const jobs = Math.min(4, Math.max(1, Math.min(Math.floor(h.cpus / CPUS_PER_JOB), Math.floor(h.memoryGb / GB_PER_JOB))));
+  return { slots: Math.floor(h.memoryGb / GB_PER_SLOT), jobs, cpusEach: Math.max(1, Math.floor(h.cpus / jobs)) };
+}
+
+/** The letters a host's note names, each once: one letter is one item at a time, whichever repo it's for. */
+export const hostLetters = (h: Pick<Host, 'slots'>): string[] => [...new Set([...h.slots.values()].flat())].sort();
 
 /** Every host note in the work vault's Hosts folder, by name. */
 export function loadHosts(vault = workVault()): Host[] {
@@ -106,10 +147,14 @@ export function hostProblems(hosts = loadHosts()): string[] {
   const reserved = SLOT_LETTERS.slice(0, Math.min(most, 9) + 1);
   const seen = new Map<string, string>();
   for (const h of hosts) {
+    const kind = asString(readNote(h.path).props.kind);
+    if (!['', 'aws', 'home'].includes(kind)) out.push(`${h.name}: kind is '${kind}'; it takes home or aws.`);
+    const room = machineLimits(h);
+    if (room && hostLetters(h).length > room.slots) out.push(`${h.name}: ${hostLetters(h).length} slots (${hostLetters(h).join(', ')}), and its ${h.memoryGb} GB of memory has room for ${room.slots}, at ${GB_PER_SLOT} GB each.`);
     if (!h.ssh) out.push(`${h.name}: no ssh alias.`);
     if (!/^([A-Za-z]:)?\//.test(h.root)) out.push(`${h.name}: root '${h.root}' isn't an absolute path on the host.`);
     if (h.autoStart && !h.instance) out.push(`${h.name}: auto_start is on but there's no instance id.`);
-    if (!h.setUp) out.push(`${h.name}: not set up yet (\`wst cloudSetup --host ${h.name}\` in a normal console).`);
+    if (!h.setUp) out.push(`${h.name}: not set up yet (\`wst ${isHome(h) ? 'hostSetup' : 'cloudSetup'} --host ${h.name}\` in a normal console).`);
     if (!h.slots.size) out.push(`${h.name}: no slots.`);
     for (const [repo, letters] of h.slots) {
       if (!repos.some((r) => r.name === repo)) out.push(`${h.name}: slots names ${repo}, which has no repo note.`);
@@ -332,17 +377,18 @@ export const sshProgram = (): { program: string; prefix: string[] } => programFo
  * word: the shape both ssh stand-ins (testing/fake-host-ssh.ts, and cloud.ts's fake-ssh.ts) read.
  */
 export function sshArgs(host: Host, o: { forwardPort?: number; quick?: boolean } = {}): string[] {
-  return sshAliasArgs(host.ssh, o);
+  return sshAliasArgs(host.ssh, { ...o, home: isHome(host) });
 }
 
 /**
  * sshArgs for an alias alone (cloud.ts sets a host up before its note is complete). `quick`: a short call that's safe
  * to run again gives a dead connection up after 45 s (15 s x 3). A dispatch copies its files with wst's lock held, and
  * on 12/23 one dead connection to cloud-8, tried twice at 2 minutes each, kept every other command waiting 5 minutes.
+ * `home`: a machine in the house takes a connection within a second or is off, so 10 s is enough to know.
  */
-export function sshAliasArgs(alias: string, o: { forwardPort?: number; quick?: boolean } = {}): string[] {
+export function sshAliasArgs(alias: string, o: { forwardPort?: number; quick?: boolean; home?: boolean } = {}): string[] {
   return [
-    '-o', 'ServerAliveInterval=15', '-o', `ServerAliveCountMax=${o.quick ? 3 : 8}`, '-o', 'BatchMode=yes', '-o', `ConnectTimeout=${o.quick ? 30 : 60}`,
+    '-o', 'ServerAliveInterval=15', '-o', `ServerAliveCountMax=${o.quick ? 3 : 8}`, '-o', 'BatchMode=yes', '-o', `ConnectTimeout=${o.home ? 10 : o.quick ? 30 : 60}`,
     ...(o.forwardPort ? ['-o', 'ExitOnForwardFailure=yes', '-o', `RemoteForward=127.0.0.1:${o.forwardPort} 127.0.0.1:${o.forwardPort}`] : []),
     alias,
   ];
@@ -462,6 +508,7 @@ export function assertCloudProfile(profile: string): void {
 export function aws(host: Host, args: string[], o: { profile?: string; timeoutMs?: number } = {}): SshResult {
   const profile = o.profile ?? CLOUD_PROFILE;
   assertCloudProfile(profile);
+  if (isHome(host)) throw new Error(`${host.name} is a machine at home: no AWS command is run for it.`);
   const env: NodeJS.ProcessEnv = { ...withSessionManagerPlugin(), AWS_PAGER: '' };
   for (const k of ['AWS_PROFILE', 'AWS_DEFAULT_PROFILE', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN']) delete env[k];
   const a = awsProgram();
@@ -473,10 +520,12 @@ export function aws(host: Host, args: string[], o: { profile?: string; timeoutMs
 /**
  * Starts a stopped host and waits up to 5 minutes for ssh to answer. `checkAccount` (cloud.ts checkAccount: the
  * profile doesn't reach the production account) runs before any AWS call, and a refusal there starts nothing.
- * Nothing else on AWS: the host stops itself after its idle minutes (setup.sh's timer).
+ * Nothing else on AWS: the host stops itself after its idle minutes (setup.sh's timer). A home machine is only asked
+ * whether it answers.
  */
 export function startHost(host: Host, o: { checkAccount: () => unknown; waitMs?: number; pollMs?: number; say?: (line: string) => void }): { ok: boolean; why: string } {
   if (reachable(host)) return { ok: true, why: '' };
+  if (isHome(host)) return { ok: false, why: notAnswering(host) };
   if (!host.autoStart) return { ok: false, why: `${host.name} doesn't answer, and auto_start is off in its note.` };
   if (!host.instance) return { ok: false, why: `${host.name} has no instance id in its note.` };
   try {
@@ -494,6 +543,9 @@ export function startHost(host: Host, o: { checkAccount: () => unknown; waitMs?:
     sleep(o.pollMs ?? 10_000);
   }
 }
+
+/** Why a home machine isn't used now. Nothing here can switch it on. */
+export const notAnswering = (host: Pick<Host, 'name'>): string => `${host.name} doesn't answer: it's off, or this PC can't reach it.`;
 
 /** How long a host that couldn't be started is passed over for another slot. */
 const NOT_STARTED_MS = 10 * 60_000;
@@ -517,6 +569,57 @@ export function recordNotStarted(host: Host, why: string): void {
 export function notStartedLately(host: Host): string {
   const noted = readNotStarted()[host.name];
   return noted && now().getTime() - new Date(noted.at).getTime() < NOT_STARTED_MS ? noted.why : '';
+}
+
+/** The host answers again: it's used at once, not when its 10 minutes are up. */
+export function clearNotStarted(host: Host): void {
+  const all = readNotStarted();
+  if (!all[host.name]) return;
+  delete all[host.name];
+  fs.writeFileSync(notStartedFile(), JSON.stringify(all, null, 2));
+}
+
+// ---------------------------------------------------------------- how a home machine is doing
+
+/** What remote.ts `health` says of the machine it runs on. */
+export interface Health { freeGb: number; totalGb: number; diskFreeGb: number; load: number; cpus: number }
+
+/** Asks a host how it's doing, in one ssh call: whether it answers, and its health when its copy of the tools can say. */
+export function askHealth(host: Host): { answers: boolean; health?: Health } {
+  const r = ssh(host, remoteNode(host, 'core/src/remote.ts', ['health']), { timeoutMs: 30_000, quick: true });
+  if (lostConnection(r.code)) return { answers: false };
+  try {
+    return r.code === 0 ? { answers: true, health: JSON.parse(r.stdout.trim().split(/\r?\n/).slice(-1)[0]) as Health } : { answers: true };
+  } catch {
+    return { answers: true };
+  }
+}
+
+/** A home machine's readings, one a tick, for the last two days: what a fourth slot is decided on. */
+export const readingsFile = (host: Pick<Host, 'name'>): string => path.join(stateDir(), 'cloud', `readings-${host.name}.jsonl`);
+
+function readReadings(host: Pick<Host, 'name'>): (Health & { at: string })[] {
+  if (!fs.existsSync(readingsFile(host))) return [];
+  return fs.readFileSync(readingsFile(host), 'utf8').split('\n').filter(Boolean).flatMap((l) => {
+    try {
+      return [JSON.parse(l) as Health & { at: string }];
+    } catch {
+      return [];   // a line cut off by a restart
+    }
+  });
+}
+
+export function recordReading(host: Pick<Host, 'name'>, health: Health, at: Date = now()): void {
+  const kept = readReadings(host).filter((r) => at.getTime() - new Date(r.at).getTime() < 2 * DAY_MS);
+  fs.mkdirSync(path.dirname(readingsFile(host)), { recursive: true });
+  fs.writeFileSync(readingsFile(host), [...kept, { at: at.toISOString(), ...health }].map((r) => JSON.stringify(r)).join('\n') + '\n');
+}
+
+/** The least memory the machine had free in the last 24 hours, and over how many hours of readings; undefined with none. */
+export function leastFree(host: Pick<Host, 'name'>, at: Date = now()): { gb: number; hours: number } | undefined {
+  const day = readReadings(host).filter((r) => at.getTime() - new Date(r.at).getTime() < DAY_MS);
+  if (!day.length) return undefined;
+  return { gb: Math.min(...day.map((r) => r.freeGb)), hours: Math.round((at.getTime() - new Date(day[0].at).getTime()) / 3_600_000) };
 }
 
 // ---------------------------------------------------------------- the cap (design §4.9, plan OQ-44)
@@ -544,6 +647,7 @@ export function readHours(): Record<string, HostHours> {
  * counts, to the cap's last day). With no hours heard yet, the note's spent_usd stands.
  */
 export function hostSpent(host: Host, hours: HostHours | undefined, at: Date = now()): number {
+  if (isHome(host)) return 0;
   if (!hours) return host.spentUsd;
   let disk = 0;
   if (hours.since && host.diskPerMonth) {
@@ -558,15 +662,16 @@ const localDay = (d: Date): string => new Date(d.getTime() - d.getTimezoneOffset
 
 export function cloudSpent(at: Date = now(), hosts = loadHosts(), hours = readHours()): { usd: number; byHost: Record<string, number> } {
   const byHost: Record<string, number> = {};
-  for (const h of hosts) byHost[h.name] = Math.round(hostSpent(h, hours[h.name], at) * 100) / 100;
+  for (const h of awsHosts(hosts)) byHost[h.name] = Math.round(hostSpent(h, hours[h.name], at) * 100) / 100;
   return { usd: Math.round(Object.values(byHost).reduce((a, b) => a + b, 0) * 100) / 100, byHost };
 }
 
 /**
  * Whether a cloud slot may start: the hosts together are under the cap, before its last day. The cap and its
- * last day are shared: the smallest cap_usd and earliest cap_until of the notes hold.
+ * last day are shared: the smallest cap_usd and earliest cap_until of the notes hold. Home machines have no part in it.
  */
-export function underCap(at: Date = now(), hosts = loadHosts(), hours = readHours()): { ok: boolean; why?: string } {
+export function underCap(at: Date = now(), all = loadHosts(), hours = readHours()): { ok: boolean; why?: string } {
+  const hosts = awsHosts(all);
   if (!hosts.length) return { ok: false, why: `There are no host notes in ${HOSTS_FOLDER}.` };
   const caps = hosts.map((h) => h.capUsd).filter((c) => c > 0);
   const untils = hosts.map((h) => h.capUntil).filter(Boolean).sort();
@@ -579,6 +684,26 @@ export function underCap(at: Date = now(), hosts = loadHosts(), hours = readHour
   return { ok: true };
 }
 
+/** A home machine's line. It's always asked how it is: it's in the house, and `--reach` is for the ones that may be stopped. */
+function homeReport(h: Host, slots: string): string {
+  const here = (repo: string, slot: string): boolean => !!slot && !!h.slots.get(repo)?.includes(slot);
+  const running = listItems().filter((i) => prop(i, 'stage_state') === 'running' && here(linkTarget(i.props.repo), prop(i, 'slot')))
+    .map((i) => `${i.name} (${prop(i, 'stage')}, slot ${prop(i, 'slot')})`);
+  const room = machineLimits(h);
+  const parts = [`${h.name} (${h.ssh}, at home): ${slots || 'no slots'}`, `use ${h.use}`, ...(room ? [`up to ${room.jobs} heavy job${room.jobs === 1 ? '' : 's'} at once, ${room.cpusEach} processors each`] : [])];
+  const asked = askHealth(h);
+  if (!asked.answers) parts.push("doesn't answer");
+  else if (!asked.health) parts.push("answers, but its copy of the tools can't say how it's doing yet");
+  else {
+    const { freeGb, totalGb, diskFreeGb, load, cpus } = asked.health;
+    parts.push(`answers: ${freeGb.toFixed(1)} of ${totalGb.toFixed(1)} GB memory free, ${Math.round(diskFreeGb)} GB disk free, load ${load.toFixed(1)} on ${cpus} processors`);
+  }
+  const least = leastFree(h);
+  if (least) parts.push(`least memory free in the last ${Math.max(1, least.hours)} h: ${least.gb.toFixed(1)} GB`);
+  parts.push(`running: ${running.join(', ') || 'nothing'}`);
+  return parts.join('; ');
+}
+
 /** `wst hosts [--reach]`: each host, its slots and spend, the cap, and any problem in the notes. */
 export function hostsReport(o: { reach?: boolean } = {}): string[] {
   const hosts = loadHosts();
@@ -586,11 +711,14 @@ export function hostsReport(o: { reach?: boolean } = {}): string[] {
   const spent = cloudSpent(now(), hosts);
   const lines = hosts.map((h) => {
     const slots = [...h.slots].map(([repo, letters]) => `${repo} ${letters.join(', ')}`).join('; ');
+    if (isHome(h)) return homeReport(h, slots);
     const answers = o.reach ? `; ${reachable(h) ? 'answers' : "doesn't answer"}` : '';
     return `${h.name} (${h.ssh}): ${slots || 'no slots'}; use ${h.use}; auto_start ${h.autoStart ? 'on' : 'off'}; about ${spent.byHost[h.name].toFixed(2)} USD${answers}`;
   });
-  const cap = underCap(now(), hosts);
-  lines.push(`Together about ${spent.usd.toFixed(2)} USD. ${cap.ok ? 'Under the cap: cloud slots may start.' : cap.why}`);
+  if (awsHosts(hosts).length) {
+    const cap = underCap(now(), hosts);
+    lines.push(`Together about ${spent.usd.toFixed(2)} USD. ${cap.ok ? 'Under the cap: cloud slots may start.' : cap.why}`);
+  }
   for (const p of hostProblems(hosts)) lines.push(`Problem: ${p}`);
   return lines;
 }

@@ -16,7 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { git, isAncestor, revParse } from './git.ts';
-import { HostUnreachable, gitSshCommand, lostConnection, mapText, runHost, runToFiles, ssh, toLocal, toRemote, withSessionManagerPlugin } from './hosts.ts';
+import { HostUnreachable, gitSshCommand, isHome, lostConnection, mapText, runHost, runToFiles, ssh, toLocal, toRemote, withSessionManagerPlugin } from './hosts.ts';
 import type { Host } from './hosts.ts';
 import { getFinding, getItem, getProject, getRepo, itemSlug, list, listItems, prop, slotPlace } from './items.ts';
 import { LIBRARY } from './carry.ts';
@@ -558,7 +558,7 @@ function nothingToSync(t: SyncTarget): TextSync[] | null {
 /**
  * The note and the doc, both ways, under the kernel's lock: here, the host's copy and the copy last synced,
  * merged three ways. A clean merge is written to both sides and becomes the base. A clash writes nothing on
- * either side, keeps the host's copy as `<run>\sync\<kind>-from-cloud.md` and the base beside it, blocks the item
+ * either side, keeps the host's copy as `<run>\sync\<kind>-from-cloud.md` (a home machine's under its own name) and the base beside it, blocks the item
  * and throws.
  */
 export function syncTexts(t: SyncTarget): TextSync[] {
@@ -577,7 +577,7 @@ export function syncTexts(t: SyncTarget): TextSync[] {
       if (s.send) send.push(s.send);
       let clash: string | undefined;
       if (s.clash) {
-        const kept = path.join(syncDir(t.run), `${x.kind}-from-cloud.md`);
+        const kept = path.join(syncDir(t.run), `${x.kind}-from-${isHome(t.host) ? t.host.name : 'cloud'}.md`);
         fs.writeFileSync(kept, s.clash.cloud);
         const from = path.join(syncDir(t.run), `${x.kind}-clash-base.md`);
         fs.writeFileSync(from, base);

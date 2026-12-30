@@ -13,7 +13,7 @@ import { dispatchAgent } from './state.ts';
 import { pushDown } from './sync.ts';
 import { cloudTick } from './tick.ts';
 import { toRemote } from './hosts.ts';
-import { makeCloud, useGitBash } from './testing/cloud-host.ts';
+import { makeCloud, makeHome, useGitBash } from './testing/cloud-host.ts';
 import type { Cloud } from './testing/cloud-host.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
@@ -89,6 +89,8 @@ const calls = (): { stage: string; wst: string[]; code: number; out: string; err
   return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((c) => c.wst) : [];
 };
 
+const notices = (): { key: string; text: string }[] => (fs.existsSync(outboxPath()) ? fs.readFileSync(outboxPath(), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
+
 /** Lets the worker answer Vitest between long stretches of waiting on processes (see testing/breathe.ts). */
 const breathe = (ms = 20): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
 
@@ -116,12 +118,13 @@ async function runSession(o: Parameters<typeof startSession>[0]): Promise<void> 
 
 /** dispatchAgent as the dispatcher calls it, then the session as its runner runs it (waited for here). */
 async function runStage(expected: string, ...more: string[]): Promise<string> {
+  const letter = [...cloud.host().slots.values()][0][0];
   await breathe();
   const out = dispatchAgent(parseArgs([ITEM, ...more])).join('\n');
-  expect(out).toMatch(new RegExp(`dispatched ${ITEM}: ${expected} in slot f`));
+  expect(out).toMatch(new RegExp(`dispatched ${ITEM}: ${expected} in slot ${letter} `));
   const item = getItem(ITEM);
   const run = prop(item, 'run');
-  const shadow = path.join(w.wt, 'ky', 'f');
+  const shadow = path.join(w.wt, 'ky', letter);
   if (!more.includes('--resume')) pushDown({ run, host: cloud.host(), shadow, item: ITEM, stage: expected });
   await breathe();
   await runSession({ item, stage: expected, run, cwd: shadow, resume: more.includes('--resume') });
@@ -379,5 +382,94 @@ describe('the cloud design 7.2 scenarios', () => {
     expect(revParse(w.repo, `refs/heads/${BRANCH}`)).toBe(w.git(w.repo, 'rev-parse', 'master'));
     expect(prop(getItem(ITEM), 'status')).toBe('blocked');
     expect(prop(getItem(ITEM), 'blocked_reason')).toMatch(/moved here .* nothing was overwritten/);
+  });
+
+  it('7. a machine at home goes away while an item runs on it: no committed work is lost, other items start on this PC, and it resumes there once the machine answers', async () => {
+    fs.rmSync(path.join(w.vault, 'Hosts', 'cloud-1.md'));
+    cloud = makeHome(w);
+    writeItemNote(w, ITEM, {});
+    standIn(`
+      build: () => {
+        if (fs.existsSync(path.join(run, 'resumed-once'))) {
+          fs.writeFileSync('greeting.txt', 'hi again\\n');
+          git('commit', '-q', '-am', 'After the resume');
+          wst('getTaskStatus');
+          return;
+        }
+        fs.writeFileSync(path.join(run, 'resumed-once'), 'x');
+        git('checkout', '-q', '-b', ${JSON.stringify(BRANCH)}, 'master');
+        fs.writeFileSync('greeting.txt', 'hi\\n');
+        git('commit', '-q', '-am', 'First commit');
+        wst('getTaskStatus');
+        fs.writeFileSync('greeting.txt', 'hi there\\n');
+        git('commit', '-q', '-am', 'Not fetched yet');
+        // Its plug is pulled: ssh drops (255), with no result line.
+        fs.writeFileSync(${JSON.stringify(`${cloud.root}.down`)}, 'down');
+        process.exit(255);
+      },`);
+
+    // It's filled first, with this PC's slots free.
+    const run = await runStage('build');
+    const there = `${cloud.root}/wt/ky/n`;
+    expect(end(run), why(run)).toMatchObject({ exit: 255, interrupted: true, host_lost: true });
+    // The commit of its last wst call is here; the later one is on the machine's own disk.
+    expect(w.git(w.repo, 'log', '--format=%s', '-1', BRANCH)).toBe('First commit');
+    expect(w.git(there, 'log', '--format=%s', '-1')).toBe('Not fetched yet');
+    expect(getItem(ITEM).props).toMatchObject({ stage: 'build', stage_state: 'running', attempts: 0, slot: 'n' });
+
+    // The tick: Mason is told once, and the item waits as one on an AWS machine does, tried every 10 minutes.
+    const state: Parameters<typeof cloudTick>[1] = {};
+    const at = new Date();
+    const tickAt = (minutes: number): string => cloudTick([getItem(ITEM)], state, new Date(at.getTime() + minutes * 60_000), false, () => undefined).join('\n');
+    expect(tickAt(0)).toMatch(/^build-1 doesn't answer; Mason told\nCloud 1: build-1 still doesn't answer \(build-1 doesn't answer: it's off, or this PC can't reach it\); tried again in 10 minutes$/);
+    expect(tickAt(5)).toBe('');
+    expect(notices().filter((n) => n.key.startsWith('host-down:'))).toHaveLength(1);
+    expect(() => dispatchAgent(parseArgs([ITEM, '--resume']))).toThrow(/ran on build-1, which doesn't answer/);
+    expect(getItem(ITEM).props).toMatchObject({ stage_state: 'running', attempts: 0, resumes: 0 });
+
+    // Other items keep starting, on this PC.
+    for (const [name, slot] of [['Other 1', 'a'], ['Other 2', 'b']]) {
+      writeItemNote(w, name, {});
+      expect(dispatchAgent(parseArgs([name])).join('\n')).toMatch(new RegExp(`dispatched ${name}: build in slot ${slot} `));
+    }
+
+    // Switched on again: the session resumes there, on every commit it had made.
+    cloud.up();
+    process.env.WST_NO_START = '1';
+    expect(tickAt(11)).toMatch(/^build-1 answers again: it's used again\nresumed Cloud 1's build/);
+    await breathe();
+    await runSession({ item: getItem(ITEM), stage: 'build', run, cwd: path.join(w.wt, 'ky', 'n'), resume: true });
+    expect(end(run), why(run)).toMatchObject({ exit: 0, interrupted: false });
+    expect(w.git(w.repo, 'log', '--format=%s', '-3', BRANCH).split('\n')).toEqual(['After the resume', 'Not fetched yet', 'First commit']);
+    expect(fs.existsSync(cloud.awsLog)).toBe(false);
+  });
+
+  it("8. a machine at home that was installed again starts the stage again, from the commit fetched here; a clash there is kept under its name", async () => {
+    fs.rmSync(path.join(w.vault, 'Hosts', 'cloud-1.md'));
+    cloud = makeHome(w);
+    writeItemNote(w, ITEM, {});
+    standIn(`
+      build: () => {
+        git('checkout', '-q', '-b', ${JSON.stringify(BRANCH)}, 'master');
+        fs.writeFileSync('greeting.txt', 'hi\\n');
+        git('commit', '-q', '-am', 'First commit');
+        wst('getTaskStatus');
+        edit(note, (t) => setSection(t, 'Hand-over', 'The session wrote this.'));
+        edit(mason.note, (t) => setSection(t, 'Hand-over', 'Mason wrote this.'));
+        wst('getTaskStatus');
+        fs.writeFileSync(${JSON.stringify(`${cloud.root}.down`)}, 'down');
+        process.exit(255);
+      },`);
+    const run = await runStage('build');
+    expect(fs.readFileSync(path.join(run, 'sync', 'note-from-build-1.md'), 'utf8')).toContain('The session wrote this.');
+    fs.rmSync(`${cloud.root}/wt`, { recursive: true, force: true });
+    cloud.up();
+    // The clash blocked it; Mason has settled it, and the stage is where the machine left it.
+    const file = getItem(ITEM).path;
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/^status:.*$/m, 'status: active').replace(/^stage_state:.*$/m, 'stage_state: running'));
+    expect(cloudTick([getItem(ITEM)], {}, new Date(), false, () => undefined).join('\n')).toMatch(/attempt/);
+    const ended = fs.readFileSync(path.join(run, 'wst.jsonl'), 'utf8') + getItem(ITEM).text;
+    expect(ended).not.toMatch(/the instance was replaced/);
+    expect(w.git(w.repo, 'log', '--format=%s', '-1', BRANCH)).toBe('First commit');
   });
 });

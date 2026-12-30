@@ -13,10 +13,10 @@ import { budget, loadWorkflow } from './definitions.ts';
 import { runsInCloud } from './gatedefs.ts';
 import type { GateDef, StreamSettings } from './gatedefs.ts';
 import { gitOut } from './git.ts';
-import { hostProblems, loadHosts, notStartedLately, reachable, underCap } from './hosts.ts';
+import { awsHosts, hostProblems, isHome, loadHosts, notStartedLately, reachable, underCap } from './hosts.ts';
 import type { Host } from './hosts.ts';
 import { SLOT_LETTERS } from './items.ts';
-import { worktreeRoot } from './paths.ts';
+import { now, worktreeRoot } from './paths.ts';
 import { remoteRoom } from './remote.ts';
 import { pushTools, sendTree } from './sync.ts';
 
@@ -35,15 +35,20 @@ export function mayBorrow(gate: Pick<GateDef, 'name' | 'repo' | 'night'>, s: Str
 /**
  * The hosts that could lend to a slot, its own first: each letter starts at another host, so a slot comes back to
  * the one holding its warm build. A host is left out when its notes have a problem, it's off, or the cap is reached.
+ * Machines at home come before the AWS ones, which cost money, and the cap doesn't hold them back.
  */
 export function lenders(letter: string, repos: string[], hosts = loadHosts()): Host[] {
-  if (budget(loadWorkflow(), 'local_gates_on_hosts') !== 1 || !hosts.length || !underCap().ok) return [];
+  if (budget(loadWorkflow(), 'local_gates_on_hosts') !== 1 || !hosts.length) return [];
+  const capped = !underCap(now(), hosts).ok;
   const bad = hostProblems(hosts);
   const good = hosts
-    .filter((h) => h.use !== 'off' && !bad.some((p) => p.startsWith(`${h.name}:`)) && repos.every((r) => h.slots.get(r)?.length) && !notStartedLately(h))
+    .filter((h) => (isHome(h) || !capped) && h.use !== 'off' && !bad.some((p) => p.startsWith(`${h.name}:`)) && repos.every((r) => h.slots.get(r)?.length) && !notStartedLately(h))
     .sort((a, b) => b.pricePerHour - a.pricePerHour || a.name.localeCompare(b.name));   // the ones with more CPUs first
-  const from = good.length ? Math.max(0, SLOT_LETTERS.indexOf(letter)) % good.length : 0;
-  return [...good.slice(from), ...good.slice(0, from)];
+  const inTurn = (some: Host[]): Host[] => {
+    const from = some.length ? Math.max(0, SLOT_LETTERS.indexOf(letter)) % some.length : 0;
+    return [...some.slice(from), ...some.slice(0, from)];
+  };
+  return [...inTurn(good.filter(isHome)), ...inTurn(awsHosts(good))];
 }
 
 /** The worktree as it stands as a commit: HEAD when nothing changed, else one on top of it no branch names. */
