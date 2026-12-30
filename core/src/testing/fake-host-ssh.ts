@@ -113,7 +113,7 @@ function main(argv: string[]): void {
 
   // The host's own environment: nothing of this machine's folders, run or session.
   const env: NodeJS.ProcessEnv = { ...process.env, WST_REMOTE_ROOT: root };
-  for (const k of ['WORKSTATION_WORK_VAULT', 'WORKSTATION_TOOLS_STATE', 'WST_OWNER_CONFIG', 'WORKSTATION_WORKTREE_ROOT', 'WST_WORKFLOW_DIR', 'WST_ITEM', 'WST_STAGE', 'WST_RUN', 'WST_FORWARD_PORT', 'WST_FORWARD_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'WST_SSH', 'WST_AWS']) delete env[k];
+  for (const k of ['WORKSTATION_WORK_VAULT', 'WORKSTATION_TOOLS_STATE', 'WST_OWNER_CONFIG', 'WORKSTATION_WORKTREE_ROOT', 'WST_WORKFLOW_DIR', 'WST_ITEM', 'WST_STAGE', 'WST_RUN', 'WST_CLAIM', 'WST_FORWARD_PORT', 'WST_FORWARD_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'WST_SSH', 'WST_AWS']) delete env[k];
   const child = spawn(program, args, { cwd: fs.existsSync(root) ? root : os.tmpdir(), env, stdio: 'inherit', windowsHide: true, detached: process.platform !== 'win32' });
   const watch = setInterval(() => {
     if (!fs.existsSync(down)) return;

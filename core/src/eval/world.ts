@@ -279,6 +279,8 @@ export function makeEvalWorld(root: string, spec: WorldSpec): EvalWorld {
     WST_ITEM: '',
     WST_STAGE: '',
     WST_RUN: '',
+    // A session's claim is of the real state folder: here there's none by its number, and every write would be refused.
+    WST_CLAIM: '',
     WST_CHECK: '',
     ...GIT_ENV,
   };
