@@ -28,7 +28,8 @@ import { displayTime, DRY_RUN_MARK, localDate, localStamp, now, runsDir, stateDi
 import { repoNoteProblems } from './reponotes.ts';
 import { reviewSite, reviewSiteIsSet } from './review-site.ts';
 import { checkAccount } from './cloud.ts';
-import { loadHosts, reachable, runHost, startHost, toRemote, underCap } from './hosts.ts';
+import { askHealth, awsHosts, clearNotStarted, isHome, loadHosts, notAnswering, reachable, recordNotStarted, recordReading, runHost, startHost, toRemote, underCap } from './hosts.ts';
+import type { Host } from './hosts.ts';
 import { remoteGet } from './remote.ts';
 import { claudeVersion, readSessionRecord, sessionState, startSession } from './sessions.ts';
 import { safetyHold } from './safetygate.ts';
@@ -354,7 +355,7 @@ function isLastDays(status: Record<string, unknown>, at: Date): boolean {
 
 // ---------------------------------------------------------------- the tick's own state (outside the vault)
 
-interface TickState { day?: string; creditKey?: string; collected?: string; nightRuns?: Record<string, string>; summaryTries?: Record<string, number>; summaryRun?: string; repoNotesKey?: string; repoChecked?: string; hostsTried?: Record<string, string>; capTold?: string }
+interface TickState { day?: string; creditKey?: string; collected?: string; nightRuns?: Record<string, string>; summaryTries?: Record<string, number>; summaryRun?: string; repoNotesKey?: string; repoChecked?: string; hostsTried?: Record<string, string>; capTold?: string; homeDown?: Record<string, string> }
 
 /** A run whose host stopped answering mid-session (sessions.ts writes host_lost in its end.json). */
 function hostLostRun(run: string): boolean {
@@ -363,6 +364,34 @@ function hostLostRun(run: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * The machines at home, each asked once a tick how it is. One that doesn't answer is passed over for a slot and for
+ * lent gates (recordNotStarted) until it does, and Mason is told once each time it goes; the queue goes on with this
+ * PC's slots. What it says of itself is kept for `wst hosts`.
+ */
+export function homeTick(hosts: Host[], state: TickState, at: Date, save: () => void): string[] {
+  const out: string[] = [];
+  for (const host of hosts.filter((h) => isHome(h) && h.setUp && h.use !== 'off')) {
+    const down = state.homeDown?.[host.name];
+    const asked = askHealth(host);
+    if (asked.answers) {
+      clearNotStarted(host);
+      if (asked.health) recordReading(host, asked.health, at);
+      if (!down) continue;
+      delete state.homeDown![host.name];
+      out.push(`${host.name} answers again: it's used again`);
+    } else {
+      recordNotStarted(host, notAnswering(host).replace(/\.$/, ''));
+      if (down) continue;
+      state.homeDown = { ...state.homeDown, [host.name]: localStamp(at) };
+      queueNotice({ at: localStamp(at), item: '', key: `host-down:${host.name}:${localStamp(at)}`, text: `${notAnswering(host)} The queue goes on with this PC's slots, and uses ${host.name} again once it answers.` });
+      out.push(`${host.name} doesn't answer; Mason told`);
+    }
+    save();
+  }
+  return out;
 }
 
 /**
@@ -375,9 +404,11 @@ export function cloudTick(interrupted: Item[], state: TickState, at: Date, dry: 
   const out: string[] = [];
   const hosts = loadHosts();
   if (!hosts.length) return out;
+  if (!dry) out.push(...homeTick(hosts, state, at, save));
+  const priced = awsHosts(hosts);
   const cap = underCap(at, hosts);
-  const capKey = `${Math.min(...hosts.map((h) => h.capUsd || Infinity))}:${hosts.map((h) => h.capUntil).filter(Boolean).sort()[0] ?? ''}`;
-  if (!cap.ok && state.capTold !== capKey && !dry) {
+  const capKey = `${Math.min(...priced.map((h) => h.capUsd || Infinity))}:${priced.map((h) => h.capUntil).filter(Boolean).sort()[0] ?? ''}`;
+  if (priced.length && !cap.ok && state.capTold !== capKey && !dry) {
     queueNotice({ at: localStamp(at), item: '', key: `cloud-cap:${capKey}`, text: `Cloud slots: ${cap.why}` });
     state.capTold = capKey;
     save();
@@ -396,7 +427,7 @@ export function cloudTick(interrupted: Item[], state: TickState, at: Date, dry: 
     if (!host || !reachable(host)) {
       // Nothing else starts it: AWS brings back a machine it took itself, but not one that powered itself off, and on
       // 12/22 cloud-4 did that with a build in its slot. Once it has begun to start, a later try finds it answering.
-      const up = host && cap.ok ? startHost(host, { checkAccount, waitMs: 20_000 }) : { ok: false, why: '' };
+      const up = host && (cap.ok || isHome(host)) ? startHost(host, { checkAccount, waitMs: 20_000 }) : { ok: false, why: '' };
       if (!host || !up.ok) {
         out.push(`${item.name}: ${host?.name ?? 'its host'} still doesn't answer${up.why ? ` (${up.why.replace(/\.$/, '')})` : ''}; tried again in 10 minutes`);
         continue;
@@ -408,7 +439,7 @@ export function cloudTick(interrupted: Item[], state: TickState, at: Date, dry: 
       const cwd = readSessionRecord(prop(item, 'run'))?.cwd ?? '';
       const head = cwd ? `${toRemote(host, cwd)}/.git/HEAD` : '';
       if (head && remoteGet(host, [head]).get(head) == null) {
-        out.push(...sessionEnded({ _: [item.name], reason: `${host.name} came back without its disk (the instance was replaced), so the session couldn't be resumed; the stage starts again from the commit fetched at its last wst call` }));
+        out.push(...sessionEnded({ _: [item.name], reason: `${host.name} came back without ${isHome(host) ? "the slot's files (it was installed again?)" : 'its disk (the instance was replaced)'}, so the session couldn't be resumed; the stage starts again from the commit fetched at its last wst call` }));
         continue;
       }
       out.push(...dispatchAgent({ _: [item.name], resume: true }));

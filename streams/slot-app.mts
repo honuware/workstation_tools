@@ -10,7 +10,8 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CPUS, dockerPath } from '../dev/apps.mts';
+import { buildCpus, dockerPath } from '../dev/apps.mts';
+import type { HeavyJobs } from '../dev/apps.mts';
 import { enterQueue } from '../dev/queue.mts';
 import { readStreamFile } from './slot-mail.mts';
 
@@ -21,7 +22,7 @@ export const DESKTOP_APPS: Record<string, DesktopApp> = {
   creator_studio: { repo: 'creator_studio', short: 'cs', image: 'creator_studio_app_build:latest', source: 'creator_app', volume: 'creator_app', program: 'creator_app', built: 'bin/creator_app' },
 };
 
-export interface AppSlot { app: DesktopApp; folder: string; slot: string; volume: string; priority: number }
+export interface AppSlot { app: DesktopApp; folder: string; slot: string; volume: string; priority: number; heavyJobs?: HeavyJobs }
 
 export function readAppSlot(folder: string): AppSlot {
   const stream = readStreamFile(folder) as ReturnType<typeof readStreamFile> & { linuxVolumes?: Record<string, string>; priority?: number };
@@ -29,7 +30,7 @@ export function readAppSlot(folder: string): AppSlot {
   if (!app) throw new Error(`${folder}: stream.json's repo '${stream.repo}' has no desktop app.`);
   const volume = stream.linuxVolumes?.[app.volume];
   if (!volume) throw new Error(`${folder}: stream.json has no linuxVolumes.${app.volume}.`);
-  return { app, folder, slot: stream.slot, volume, priority: [1, 2, 3, 4, 5].includes(stream.priority ?? 0) ? stream.priority! : 3 };
+  return { app, folder, slot: stream.slot, volume, priority: [1, 2, 3, 4, 5].includes(stream.priority ?? 0) ? stream.priority! : 3, heavyJobs: stream.heavyJobs };
 }
 
 const name = (s: AppSlot, what: string): string => `wst-app-${what}-${s.app.short}-${s.slot}`;
@@ -46,9 +47,10 @@ const START = (s: AppSlot): string => `app=/build/${s.app.built}; [ -f "$app" ] 
 /** After a build: the program is where START looks, or the build fails and says which setting to change. */
 const CHECK = (s: AppSlot): string => `[ -f /build/${s.app.built} ] && [ -x /build/${s.app.built} ] || { echo "The build made no /build/${s.app.built}: 'built' in streams/slot-app.mts says where the program is." >&2; exit 3; }`;
 
-export function buildArguments(s: AppSlot): string[] {
-  return [...base(s, 'build'), `--cpuset-cpus=0-${CPUS - 1}`, '-v', `${dockerPath(s.folder)}:/src:ro`, '-v', `${s.volume}:/build`, s.app.image, 'bash', '-c',
-    `set -e; cmake -S /src/${s.app.source} -B /build -G Ninja -DCMAKE_BUILD_TYPE=Debug; cmake --build /build -j ${CPUS} --target ${s.app.program}; ${CHECK(s)}`];
+export function buildArguments(s: AppSlot, lane = 1): string[] {
+  const cpus = buildCpus(s.heavyJobs, lane);
+  return [...base(s, 'build'), `--cpuset-cpus=${cpus.set}`, '-v', `${dockerPath(s.folder)}:/src:ro`, '-v', `${s.volume}:/build`, s.app.image, 'bash', '-c',
+    `set -e; cmake -S /src/${s.app.source} -B /build -G Ninja -DCMAKE_BUILD_TYPE=Debug; cmake --build /build -j ${cpus.count} --target ${s.app.program}; ${CHECK(s)}`];
 }
 
 export function picturesArguments(s: AppSlot, out: string): string[] {
@@ -66,9 +68,9 @@ function docker(args: string[]): void {
 }
 
 export async function buildApp(s: AppSlot, log: (line: string) => void = console.log): Promise<void> {
-  const hold = await enterQueue(`${s.app.short}-build`, s.priority, log);
+  const hold = await enterQueue(`${s.app.short}-build`, s.priority, log, s.heavyJobs?.lanes);
   try {
-    docker(buildArguments(s));
+    docker(buildArguments(s, hold.lane));
     log(`${s.app.program} is built from ${s.folder}.`);
   } finally {
     await hold.release();

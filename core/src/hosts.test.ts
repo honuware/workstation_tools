@@ -5,13 +5,14 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
-  aws, cloudSpent, fixPromptPaths, getHost, gitSshCommand, hostForSlot, hostProblems, hostSpent, hostsReport, isCloudSlot, loadHosts, mapJson, mapText,
-  parseSlots, reachable, readHours, recordHours, remoteCommand, SESSION_MANAGER_PLUGIN, ssh, sshArgs, startHost, toLocal, toRemote, underCap, withSessionManagerPlugin,
+  askHealth, aws, clearNotStarted, cloudSpent, fixPromptPaths, getHost, gitSshCommand, hostForSlot, hostProblems, hostSpent, hostsReport, isCloudSlot, leastFree, loadHosts, machineLimits, mapJson, mapText, notStartedLately,
+  parseSlots, reachable, readHours, readingsFile, recordHours, recordNotStarted, recordReading, remoteCommand, SESSION_MANAGER_PLUGIN, ssh, sshArgs, startHost, toLocal, toRemote, underCap, withSessionManagerPlugin,
 } from './hosts.ts';
 import type { Host } from './hosts.ts';
 import { toolsDir } from './paths.ts';
-import { makeCloud } from './testing/cloud-host.ts';
-import { makeWorld } from './testing/world.ts';
+import { refreshSpent } from './remote.ts';
+import { makeCloud, makeHome } from './testing/cloud-host.ts';
+import { makeWorld, writeItemNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 
 let w: World;
@@ -21,9 +22,9 @@ beforeEach(() => {
 
 /** A host as the real notes give it, and this machine's real folders, as Windows strings (pure functions). */
 const HOST: Host = {
-  name: 'cloud-1', ssh: 'wst-cloud-1', instance: 'i-1', region: 'us-west-2', root: '/home/ubuntu', slots: new Map([['knottyyoga', ['f']]]),
+  name: 'cloud-1', kind: 'aws', ssh: 'wst-cloud-1', instance: 'i-1', region: 'us-west-2', root: '/home/ubuntu', slots: new Map([['knottyyoga', ['f']]]),
   pricePerHour: 0.4, diskPerMonth: 12, capUsd: 200, capUntil: '2027-01-03', use: 'when-local-full', autoStart: true, idleStopMinutes: 30,
-  market: 'spot', setUp: '2026-12-21 09:00', spentUsd: 0, path: '',
+  market: 'spot', setUp: '2026-12-21 09:00', spentUsd: 0, address: '', cpus: 0, memoryGb: 0, path: '',
 };
 const WINDOWS = {
   WORKSTATION_WORK_VAULT: 'C:\\Users\\mason\\Documents\\Obsidian\\Agent Work',
@@ -307,5 +308,147 @@ describe('the cap', () => {
     makeCloud(w, { name: 'cloud-1', letter: 'f', props: { spent_usd: 12 } });
     makeCloud(w, { name: 'cloud-2', letter: 'g', props: { cap_usd: 10 } });
     expect(underCap(new Date(2026, 11, 26)).why).toMatch(/about 12\.00 USD of their 10 USD cap/);
+  });
+});
+
+describe('a machine at home', () => {
+  const write = (name: string, lines: string[]): void => {
+    fs.mkdirSync(path.join(w.vault, 'Hosts'), { recursive: true });
+    fs.writeFileSync(path.join(w.vault, 'Hosts', `${name}.md`), ['---', 'fileClass: Host', ...lines, '---', `# ${name}`, ''].join('\n'));
+  };
+
+  it('is read from its note, with nothing of AWS, whatever the note says of it', () => {
+    write('build-1', ['kind: home', 'ssh: wst-build-1', 'address: 192.168.1.50', 'root: /home/ubuntu', 'slots: app=n o p', 'use: first', 'cpus: 32', 'memory_gb: 62', 'set_up: 2026-12-31T09:00:00',
+      'instance: i-1', 'region: us-west-2', 'price_per_hour: 0.4', 'disk_per_month: 12', 'cap_usd: 1', 'cap_until: 2020-01-01', 'auto_start: true', 'spent_usd: 500']);
+    expect(getHost('build-1')).toEqual({
+      name: 'build-1', kind: 'home', ssh: 'wst-build-1', address: '192.168.1.50', root: '/home/ubuntu', slots: new Map([['app', ['n', 'o', 'p']]]), use: 'first', cpus: 32, memoryGb: 62,
+      setUp: '2026-12-31T09:00:00', instance: '', region: '', pricePerHour: 0, diskPerMonth: 0, capUsd: 0, capUntil: '', autoStart: false, idleStopMinutes: 0, market: '', spentUsd: 0,
+      path: path.join(w.vault, 'Hosts', 'build-1.md'),
+    });
+    expect(hostProblems()).toEqual([]);
+  });
+
+  it("leaves today's two AWS notes, which have no kind, as they were: every property, no problem, the same cap", () => {
+    // The two notes as they stood on 12/29/2026, less their account's ids.
+    const note = (n: number, slots: string, price: number, spent: number): string[] => [`ssh: wst-cloud-${n}`, `instance: i-${n}`, 'region: us-west-2', 'root: /home/ubuntu', `slots: ${slots}`, 'market: spot', `price_per_hour: ${price}`,
+      'disk_per_month: 12', 'cap_usd: 102', 'cap_until: 2027-01-03', 'use: off', 'auto_start: true', 'idle_stop_minutes: 30', 'set_up: 2026-12-22T02:38:32', `spent_usd: ${spent}`];
+    write('cloud-1', note(1, 'app=f', 0.1872, 18.43));
+    write('cloud-2', note(2, 'app=g o u', 0.2832, 24.87));
+    const both = loadHosts();
+    expect(both[0]).toEqual({
+      name: 'cloud-1', kind: 'aws', ssh: 'wst-cloud-1', instance: 'i-1', region: 'us-west-2', root: '/home/ubuntu', slots: new Map([['app', ['f']]]), pricePerHour: 0.1872, diskPerMonth: 12, capUsd: 102,
+      capUntil: '2027-01-03', use: 'off', autoStart: true, idleStopMinutes: 30, market: 'spot', setUp: '2026-12-22T02:38:32', spentUsd: 18.43, address: '', cpus: 0, memoryGb: 0, path: path.join(w.vault, 'Hosts', 'cloud-1.md'),
+    });
+    expect(both[1]).toMatchObject({ kind: 'aws', slots: new Map([['app', ['g', 'o', 'u']]]), pricePerHour: 0.2832, spentUsd: 24.87, autoStart: true });
+    expect(hostProblems()).toEqual([]);
+    const at = new Date(2026, 11, 29);
+    const alone = { cap: underCap(at), spent: cloudSpent(at), report: hostsReport() };
+    expect(alone.report).toEqual([
+      'cloud-1 (wst-cloud-1): app f; use off; auto_start on; about 18.43 USD',
+      'cloud-2 (wst-cloud-2): app g, o, u; use off; auto_start on; about 24.87 USD',
+      expect.stringMatching(/^Together about 43\.30 USD\. /),
+    ]);
+    // A machine at home beside them changes none of it.
+    makeHome(w);
+    expect({ cap: underCap(at), spent: cloudSpent(at), report: hostsReport().filter((l) => !l.startsWith('build-1')) }).toEqual(alone);
+    expect(loadHosts().filter((h) => h.name !== 'build-1')).toEqual(both);
+  });
+
+  it('never has an AWS command run for it, answering or not', () => {
+    const home = makeHome(w);
+    const accounts: string[] = [];
+    const checkAccount = (): void => void accounts.push('asked');
+    expect(startHost(home.host(), { checkAccount })).toEqual({ ok: true, why: '' });
+    home.down();
+    expect(startHost(home.host(), { checkAccount, pollMs: 50, waitMs: 1_000 })).toEqual({ ok: false, why: "build-1 doesn't answer: it's off, or this PC can't reach it." });
+    hostsReport({ reach: true });
+    home.up();
+    hostsReport({ reach: true });
+    expect(refreshSpent(home.host())).toBe(0);
+    expect(() => aws(home.host(), ['ec2', 'start-instances'])).toThrow('build-1 is a machine at home: no AWS command is run for it.');
+    expect(accounts).toEqual([]);
+    expect(fs.existsSync(home.awsLog)).toBe(false);
+  });
+
+  it('is no part of the cap: it spends nothing, and its note sets none', () => {
+    const home = makeHome(w);
+    expect(hostSpent(home.host(), { hours: 1000, since: new Date(2026, 0, 1).toISOString(), at: '' })).toBe(0);
+    expect(underCap()).toMatchObject({ ok: false });   // no AWS host, so no cloud slot
+    makeCloud(w, { props: { spent_usd: 12 } });
+    expect(cloudSpent().byHost).toEqual({ 'cloud-1': 12 });
+    expect(underCap(new Date(2026, 11, 26))).toEqual({ ok: true });
+  });
+
+  it('gets its limits from its own memory and processors', () => {
+    const limits = (memoryGb: number, cpus: number) => machineLimits({ kind: 'home', memoryGb, cpus });
+    expect(limits(62, 32)).toEqual({ slots: 4, jobs: 3, cpusEach: 10 });
+    expect(limits(125, 64)).toEqual({ slots: 8, jobs: 4, cpusEach: 16 });
+    expect(limits(31, 12)).toEqual({ slots: 2, jobs: 1, cpusEach: 12 });
+    expect(limits(15, 4)).toEqual({ slots: 1, jobs: 1, cpusEach: 4 });
+    expect(limits(0, 0)).toBeUndefined();   // not measured yet
+    expect(machineLimits({ kind: 'aws', memoryGb: 62, cpus: 32 })).toBeUndefined();
+  });
+
+  it("names more slots than its memory holds, a kind it doesn't know, and its own set-up command", () => {
+    makeHome(w, { props: { slots: 'app=n o p q r' } });
+    expect(hostProblems()).toEqual(['build-1: 5 slots (n, o, p, q, r), and its 62 GB of memory has room for 4, at 15 GB each.']);
+    makeHome(w, { props: { set_up: '' } });
+    expect(hostProblems()).toEqual(['build-1: not set up yet (`wst hostSetup --host build-1` in a normal console).']);
+    makeHome(w);
+    makeCloud(w, { props: { kind: 'hom' } });
+    expect(hostProblems()).toEqual(["cloud-1: kind is 'hom'; it takes home or aws."]);
+  });
+
+  it('is given up after 10 seconds without a connection, an AWS host as before', () => {
+    expect(sshArgs(makeHome(w).host(), { quick: true })).toContain('ConnectTimeout=10');
+    expect(sshArgs(makeCloud(w).host())).toContain('ConnectTimeout=60');
+  });
+
+  it('shows its free memory, free disk, load and what runs on it, by its name', () => {
+    const home = makeHome(w);
+    writeItemNote(w, 'At work', { status: 'active', stage: 'build', stage_state: 'running', slot: 'n', holds: ['slot:n'] }, 'Active');
+    writeItemNote(w, 'Elsewhere', { status: 'active', stage: 'build', stage_state: 'running', slot: 'a', holds: ['slot:a'] }, 'Active');
+    writeItemNote(w, 'Between stages', { status: 'active', stage: 'review', stage_state: 'pending', slot: 'n' }, 'Active');
+    const asked = askHealth(home.host());
+    expect(asked.answers).toBe(true);
+    for (const n of Object.values(asked.health!)) expect(Number.isFinite(n)).toBe(true);
+    expect(asked.health!.totalGb).toBeGreaterThan(asked.health!.freeGb);
+    const [line, ...rest] = hostsReport();
+    expect(line).toMatch(/^build-1 \(wst-build-1, at home\): app n; use first; up to 3 heavy jobs at once, 10 processors each; answers: [\d.]+ of [\d.]+ GB memory free, \d+ GB disk free, load [\d.]+ on \d+ processors; running: At work \(build, slot n\)$/);
+    expect(line).not.toMatch(/cloud|USD/);
+    expect(rest).toEqual([]);   // no cap to report
+    for (const [hoursAgo, freeGb] of [[5, 9.4], [1, 21]]) recordReading(home.host(), { freeGb, totalGb: 62, diskFreeGb: 800, load: 1, cpus: 32 }, new Date(Date.now() - hoursAgo * 3_600_000));
+    expect(hostsReport()[0]).toMatch(/ processors; least memory free in the last 5 h: 9\.4 GB; running: At work \(build, slot n\)$/);
+    fs.rmSync(readingsFile(home.host()));
+    home.down();
+    expect(hostsReport()[0]).toMatch(/; doesn't answer; running: At work \(build, slot n\)$/);
+  });
+
+  it('says so when its copy of the tools is too old to tell how it is doing', () => {
+    const home = makeHome(w);
+    fs.writeFileSync(`${home.root}.broken`, 'remote.ts health');
+    expect(askHealth(home.host())).toEqual({ answers: true });
+    expect(hostsReport()[0]).toContain("answers, but its copy of the tools can't say how it's doing yet");
+    fs.rmSync(`${home.root}.broken`);
+  });
+
+  it('keeps two days of readings, and says the least memory free in the last one', () => {
+    const host = makeHome(w).host();
+    const at = new Date(2027, 0, 5, 12);
+    const reading = (hoursAgo: number, freeGb: number): void => recordReading(host, { freeGb, totalGb: 62, diskFreeGb: 800, load: 1, cpus: 32 }, new Date(at.getTime() - hoursAgo * 3_600_000));
+    expect(leastFree(host, at)).toBeUndefined();
+    for (const [hoursAgo, freeGb] of [[60, 1], [30, 5], [20, 18.5], [2, 11.2], [0, 40]]) reading(hoursAgo, freeGb);
+    expect(leastFree(host, at)).toEqual({ gb: 11.2, hours: 20 });
+    expect(fs.readFileSync(readingsFile(host), 'utf8').trim().split('\n')).toHaveLength(4);   // the one from 60 hours ago is gone
+    fs.appendFileSync(readingsFile(host), '{"at":"2027-');   // cut off by a restart
+    expect(leastFree(host, at)).toEqual({ gb: 11.2, hours: 20 });
+  });
+
+  it("is used again as soon as it answers, not when its 10 minutes are up", () => {
+    const host = makeHome(w).host();
+    recordNotStarted(host, 'off');
+    expect(notStartedLately(host)).toBe('off');
+    clearNotStarted(host);
+    expect(notStartedLately(host)).toBe('');
   });
 });

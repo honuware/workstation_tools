@@ -33,6 +33,14 @@ const STUBS: Record<string, string> = {
     'chmod +x "$dir/bin/python" "$dir/bin/playwright"',
   ].join('\n'),
   pgrep: 'case "$*" in *claude*) [ "${FAKE_CLAUDE:-}" = 1 ];; *sshd*) [ "${FAKE_SSHD:-}" = 1 ];; *) exit 1;; esac',
+  // A machine at home's: sudo asks for a password with FAKE_SUDO=asks; ss, ip, hostname, nproc and df say what the test sets.
+  sudo: 'if [ "$1" = -n ]; then [ "${FAKE_SUDO:-}" = asks ] && exit 1; shift; fi; [ "${FAKE_SUDO:-}" = asks ] && exit 1; "$@"',
+  iw: 'exit "${FAKE_IW:-0}"',
+  ss: 'printf "%b" "${FAKE_SS:-}"',
+  ip: 'echo "default via 192.168.1.1 dev ${FAKE_DEVICE:-eno1} proto dhcp src 192.168.1.50"',
+  hostname: 'echo "192.168.1.50 172.17.0.1 "',
+  nproc: 'echo 32',
+  df: 'printf "Filesystem 1024-blocks Used Available Capacity Mounted\\n/dev/x 1 1 %s 1%% /\\n" "$(( ${FAKE_FREE_GB:-870} * 1024 * 1024 ))"',
   // Docker's state is files in FAKE_DOCKER: net-<name>, container-<name>, label-<image> (a build image's), ps (running names).
   docker: [
     'd="$FAKE_DOCKER"',
@@ -410,5 +418,107 @@ describe.skipIf(!onLinux)('setup.sh idle-check', () => {
     fs.writeFileSync(path.join(box.docker, 'ps'), 'knotty-postgres-docker\nwst-gate-ky-linux-f\n');
     aged(40);
     expect(poweredOff(setup('idle-check', '30'))).toBe(false);
+  });
+});
+
+describe.skipIf(!onLinux)('setup.sh for a machine at home', () => {
+  const HOME = ['install', '--slot', 'wt/ky/n', '--git-name', 'Kernel Test', '--git-email', 'kernel-test@example.com', '--home'];
+  beforeEach(() => {
+    fs.writeFileSync(path.join(box.etc, 'os-release'), 'ID=ubuntu\nVERSION_ID="24.04"\nVERSION_CODENAME=noble\n');
+    const sys = path.join(box.root, 'sys');
+    for (const d of ['eno1', 'wlp3s0/wireless']) fs.mkdirSync(path.join(sys, 'class', 'net', d), { recursive: true });
+    fs.writeFileSync(path.join(box.root, 'meminfo'), 'MemTotal:       65612345 kB\nMemFree: 1 kB\n');
+    Object.assign(box.env, { WST_SETUP_SYS: sys, WST_SETUP_MEMINFO: path.join(box.root, 'meminfo'), WST_SETUP_SUDO: 'sudo' });
+  });
+  const noWifi = (): void => fs.rmSync(path.join(box.env.WST_SETUP_SYS!, 'class', 'net', 'wlp3s0'), { recursive: true });
+  const check = (...more: string[]): { problems: string[]; lines: string[]; calls: string[] } => {
+    const r = setup('check', '--home', '--port', '19480', ...more);
+    expect(r.code, r.out).toBe(0);
+    const lines = r.stdout.trim().split('\n');
+    return { lines, problems: lines.filter((l) => l.startsWith('problem ')).map((l) => l.slice(8)), calls: r.calls };
+  };
+
+  it('installs what a cloud host gets, but no idle power-off', () => {
+    noWifi();
+    const r = setup(...HOME);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain('== this uses sudo for: installing packages (Docker, Node 22, git, ffmpeg), adding ubuntu to the docker group');
+    expect(r.calls.some((c) => c.startsWith('docker run -d --name knotty-postgres-docker '))).toBe(true);
+    expect(fs.existsSync(path.join(box.home, 'wt', 'ky', 'n', '.git'))).toBe(true);
+    expect(r.calls.filter((c) => /wst-idle|^iw|^systemctl/.test(c))).toEqual([]);
+    expect(fs.existsSync(path.join(box.etc, 'systemd'))).toBe(false);
+    expect(fs.existsSync(box.lib)).toBe(false);
+  });
+
+  it('turns Wi-Fi power saving off, now and at each start, and goes on when the device cannot', () => {
+    const r = setup(...HOME);
+    expect(r.code, r.out).toBe(0);
+    expect(r.calls).toContain('apt-get install -y -qq --no-install-recommends iw');
+    expect(r.calls).toContain('iw dev wlp3s0 set power_save off');
+    expect(fs.readFileSync(path.join(box.etc, 'udev', 'rules.d', '70-wst-wifi-power-saving.rules'), 'utf8')).toBe('ACTION=="add", SUBSYSTEM=="net", KERNEL=="wl*", RUN+="/usr/sbin/iw dev $name set power_save off"\n');
+    box.env.FAKE_IW = '161';
+    const cannot = setup(...HOME);
+    expect(cannot.code, cannot.out).toBe(0);
+    expect(cannot.out).toContain("wlp3s0 can't turn its power saving off");
+  });
+
+  it('stops before it changes anything when sudo asks for a password', () => {
+    box.env.FAKE_SUDO = 'asks';
+    const r = setup(...HOME);
+    expect(r.code).toBe(3);
+    expect(r.out).toMatch(/== this uses sudo for: .*\nsetup\.sh: sudo asks for a password on this machine, and the set-up can't type one\. Nothing was changed\./);
+    expect(r.calls.filter((c) => !c.startsWith('sudo -n true'))).toEqual([]);
+    expect(fs.readdirSync(box.home)).toEqual([]);
+    expect(check().problems).toEqual([expect.stringMatching(/^sudo asks for a password on this machine, and the set-up can't type one \(it's for installing packages/)]);
+  });
+
+  it("check says what the machine has, finds nothing in the way of a fresh one, and changes nothing", () => {
+    const r = check();
+    expect(r.lines).toEqual(['machine cpus=32 memory_gb=62 disk_free_gb=870', `home ${box.home}`, 'address 192.168.1.50', 'address 172.17.0.1']);
+    expect(r.calls.filter((c) => /^(apt-get|iw|systemctl|usermod|npm|curl)/.test(c))).toEqual([]);
+    expect(fs.readdirSync(box.home)).toEqual([]);
+    box.env.FAKE_DEVICE = 'wlp3s0';
+    expect(check().lines).toContain('wifi wlp3s0');
+  });
+
+  it("check names each thing in the way: Ubuntu's version, the disk, the memory", () => {
+    fs.writeFileSync(path.join(box.etc, 'os-release'), 'ID=ubuntu\nVERSION_ID="22.04"\n');
+    box.env.FAKE_FREE_GB = '96';
+    fs.writeFileSync(path.join(box.root, 'meminfo'), 'MemTotal:       8000000 kB\n');
+    expect(check().problems).toEqual([
+      'it runs ubuntu 22.04, and the set-up is for Ubuntu Server 24.04',
+      expect.stringMatching(/^it has 96 GB of disk free, and needs 300\..*`sudo lvextend -l \+100%FREE \/dev\/ubuntu-vg\/ubuntu-lv`/),
+      'it has 7 GB of memory, and one slot needs 15',
+    ]);
+    box.env.FAKE_FREE_GB = '300';
+    expect(check().problems).toHaveLength(2);
+  });
+
+  it('check names the folders, names and ports something else uses, and after the set-up knows them for its own', () => {
+    fs.mkdirSync(path.join(box.home, 'repos', 'mine'), { recursive: true });
+    fs.mkdirSync(path.join(box.home, 'wt'));   // empty: not in the way
+    for (const f of ['container-knotty-postgres-docker', 'net-knotty-net']) fs.writeFileSync(path.join(box.docker, f), '');
+    box.env.FAKE_SS = 'LISTEN 0 244 127.0.0.1:5432 0.0.0.0:*\\nLISTEN 0 128 [::]:19480 [::]:*\\nLISTEN 0 128 0.0.0.0:22 0.0.0.0:*\\n';
+    expect(check('--port', '4440').problems).toEqual([
+      `the folder ${box.home}/repos is there already, with something in it`,
+      'a container named knotty-postgres-docker is there already',
+      'a Docker network named knotty-net is there already',
+      'something listens on port 5432 already',
+      'something listens on port 19480 already',
+    ]);
+    fs.rmSync(path.join(box.home, 'repos'), { recursive: true });
+    expect(setup(...HOME).code).toBe(0);
+    box.env.FAKE_FREE_GB = '120';   // its own builds took some
+    expect(check().problems).toEqual([]);
+  });
+
+  it('check names a machine that was a cloud host, as that would power itself off', () => {
+    fs.mkdirSync(path.join(box.etc, 'systemd', 'system'), { recursive: true });
+    fs.writeFileSync(path.join(box.etc, 'systemd', 'system', 'wst-idle.timer'), '');
+    expect(check().problems).toEqual([expect.stringContaining('would power itself off')]);
+  });
+
+  it('check is for a machine at home', () => {
+    expect(setup('check')).toMatchObject({ code: 2, out: 'setup.sh check is for a machine at home: --home\n' });
   });
 });

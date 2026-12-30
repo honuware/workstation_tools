@@ -1,4 +1,4 @@
-# Cloud slots
+# Cloud slots, and a build machine at home
 
 Work-item slots on AWS EC2 spot instances, beside the slots on this machine (agentic plan, D9.2 and D9.3,
 Phase 12.2 and 12.3; OQ-44, decided 12/21/2026: a cap of 200 USD to 1/3/2027).
@@ -87,6 +87,42 @@ use cloud-1 and its letter `f`; for another host, use its own name and letter.
 If step 4 stops part-way, run it again: it carries on with the slot that isn't finished. To take the slot away
 again, delete `communityfinder=f` from `slots`; its files stay on the host's disk.
 
-**To delete a host for good**, in the EC2 console (browser): cancel its spot request first (Spot Requests,
+**To delete a cloud host for good**, in the EC2 console (browser): cancel its spot request first (Spot Requests,
 the request tagged `wst:host`, Actions, Cancel), then terminate the instance; a persistent request whose
 instance is terminated starts a new one. Then delete `Hosts\cloud-K.md`.
+
+## A build machine at home
+
+A PC in the house with Ubuntu Server 24.04 can be a host too. The queue uses it over SSH as it uses the cloud
+hosts, and no AWS command is ever run for it: it has no price and no cap, and it stays on. How to install Ubuntu on
+it, click by click, is in the plan doc *One orchestrator and many execution nodes*, 1c.5.
+
+Both commands run in a **normal console** (no admin) on this PC, from any folder:
+
+1. **`wst hostAdd --host build-1 --address 192.168.1.50`**, with the machine's own name and address. It writes
+   `Hosts\build-1.md` with three slots (`--slots N` for another number), makes the key
+   `%USERPROFILE%\.ssh\wst-build-1` for this machine alone, and adds its entry to `%USERPROFILE%\.ssh\config`.
+   Then the machine asks for its password once, in the console, to take the key. The slots are for the repos whose
+   note has `cloud_images`, and `server_components`; `--repos a,b` names others. Run it again when the address
+   changes: it changes only that.
+2. **`wst hostSetup --host build-1`**. It looks at the machine first, and says what's wrong before it changes
+   anything: Ubuntu's version, free disk (300 GB), memory, `sudo`, and names, folders and ports that something else
+   uses. Then it does what `cloudSetup` does, without the idle power-off, and turns off Wi-Fi power saving when the
+   machine is on Wi-Fi.
+   - **When `sudo` asks for a password there,** it stops and prints the one command that allows it. Run that in the
+     same console, then `hostSetup` again. The command makes one file on the machine, `/etc/sudoers.d/wst`, which can
+     be deleted after the set-up. A later `hostSetup`, for a new slot, needs it again.
+   - **When a second router stands between the two,** it says so: a mesh unit that gives out its own addresses, say.
+
+`wst hosts` then shows how the machine is doing. In its note, `use` says when it's filled: `first`,
+`when-local-full` or `off`.
+
+**For a fourth slot,** once `wst hosts` shows memory to spare:
+
+1. Open `Hosts\build-1.md`. Write down what `use` says, then set `use: off`, so no new stage starts there during the
+   set-up. Without it, an item could take the new slot before it's ready: `hostSetup` would then find the slot there
+   and not warm it up. A stage already running there carries on.
+2. In the same note, add a letter to each repo in `slots`: `app=n o p` becomes `app=n o p q`.
+3. In a normal console, from any folder: `wst hostSetup --host build-1`. It should say `already set up; adding` and
+   the new slot, and end with a `set_up` line and the `wst hosts` hint. If it stops part-way, run it again.
+4. In `Hosts\build-1.md`, set `use` back to what it was.

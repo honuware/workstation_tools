@@ -7,9 +7,11 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { CPUS } from '../../dev/apps.mts';
 import { buildCommand } from '../../dev/docker.mts';
 import { buildPrograms, builtArguments, databaseCommands, helperArguments, makeDatabase, readSlot, schedulerArguments, serverArguments, slotEnvironment, slotUrl, sourceKey, assertStreamDatabase, SCRATCH_SETTINGS } from '../slot-server.mts';
 import { containerMailSecrets, runArguments } from '../slot-mail.mts';
+import { moduleUrl, withFakeDocker } from './fake-docker.mts';
 
 function slotFolder(extra: Record<string, unknown> = {}): string {
   const folder = mkdtempSync(join(tmpdir(), 'slot-'));
@@ -44,6 +46,36 @@ test("its builds wait in the queue at its item's priority", () => {
   assert.equal(readSlot(slotFolder()).priority, 3);
   assert.equal(readSlot(slotFolder({ priority: 1 })).priority, 1);
   assert.equal(readSlot(slotFolder({ priority: 0 })).priority, 3);
+});
+
+/** A slot's own build, through the real queue with jobs in `taken` lanes: the docker command it ran, or '' when it was still waiting after 20 seconds. */
+async function builtBeside(taken: number[], which: 'server' | 'app', extra: Record<string, unknown>): Promise<string> {
+  const state = mkdtempSync(join(tmpdir(), 'slot-queue-'));
+  mkdirSync(join(state, 'queue'));
+  for (const lane of taken) {
+    writeFileSync(join(state, 'queue', lane === 1 ? 'running.json' : `running-${lane}.json`), JSON.stringify({ job: `gate${lane}-linux`, stream: 'o', priority: 3, pid: process.pid, since: new Date().toISOString() }));
+  }
+  const folder = slotFolder(which === 'app' ? { repo: 'creator_studio', linuxVolumes: { creator_app: 'cs-n' }, ...extra } : extra);
+  const script = which === 'app'
+    ? `const { buildApp, readAppSlot } = await import(${JSON.stringify(moduleUrl(import.meta.dirname, '..', 'slot-app.mts'))}); await buildApp(readAppSlot(process.argv[2]));`
+    : `const { buildPrograms, readSlot } = await import(${JSON.stringify(moduleUrl(import.meta.dirname, '..', 'slot-server.mts'))}); await buildPrograms(readSlot(process.argv[2]));`;
+  const { commands, output } = await withFakeDocker(`setTimeout(() => process.exit(9), 20_000).unref();\n${script}`, [folder], { WORKSTATION_TOOLS_STATE: state, WST_QUEUE_QUIET: '1', WST_QUEUE_LANES: '' });
+  assert.ok(commands.length || /Queued behind/.test(output), output);
+  return commands.find((c) => c[0] === 'run')?.join(' ') ?? '';
+}
+
+test("a slot's own build on a machine at home takes the third lane its gates have, and that lane's processors", async () => {
+  const heavyJobs = { lanes: 3, cpusEach: 10 };
+  const server = await builtBeside([1, 2], 'server', { heavyJobs });
+  assert.match(server, /--cpuset-cpus=20-29 -e JOBS=10 /);
+  const app = await builtBeside([1, 2], 'app', { heavyJobs });
+  assert.match(app, /--cpuset-cpus=20-29 [^]*cmake --build \/build -j 10 /);
+  // With a gate in the third lane only, the first is free.
+  assert.match(await builtBeside([3], 'server', { heavyJobs }), /--cpuset-cpus=0-9 -e JOBS=10 /);
+});
+
+test("a slot's build elsewhere keeps the usual processors, whichever lane it has", async () => {
+  assert.match(await builtBeside([1], 'server', {}), new RegExp(`--cpuset-cpus=0-${CPUS - 1} -e JOBS=${CPUS} `));
 });
 
 test('the server listens on every address inside its container; Docker publishes it on 127.0.0.1 at the slot\'s port', () => {

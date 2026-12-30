@@ -14,6 +14,7 @@ import { recordDocEdit } from './doc-edits.ts';
 import { guardHook, stopFailureHook, stopHook } from './hooks.ts';
 import { listenCommand } from './forward.ts';
 import { hostsReport } from './hosts.ts';
+import { hostAdd, hostSetup } from './home.ts';
 import { getItem, prop } from './items.ts';
 import { appendJsonl, parseArgs, Refusal } from './kernel.ts';
 import type { Args } from './kernel.ts';
@@ -79,6 +80,9 @@ const COMMANDS: Record<string, (args: Args, argv: string[]) => Outcome> = {
   cloudStatus: (a) => ok(cloudStatus(a)),
   cloudSetup: (a) => ok(cloudSetup(a)),
   cloudStop: (a) => ok(cloudStop(a)),
+  // A build machine at home (home.ts): its note and SSH entry, then its set-up. Mason's, in a normal console; no AWS.
+  hostAdd: (a) => ok(hostAdd(a)),
+  hostSetup: (a) => ok(hostSetup(a)),
   // A repo's new address, in its note and the note's template copy at once. Mason's.
   moveRepo: (a) => ok(moveRepo(a)),
   // The review website: its address and this PC's token, and the people who may sign in there. Both Mason's.

@@ -41,14 +41,27 @@ export function useGitBash(): void {
 export const FAKE_SSH = path.join(import.meta.dirname, 'fake-host-ssh.ts');
 export const FAKE_AWS = path.join(import.meta.dirname, 'fake-host-aws.ts');
 
+type HostProps = Record<string, string | number | boolean>;
+
+/**
+ * A machine at home, `build-1`, slot `n`, filled first, as `wst hostAdd` and `wst hostSetup` leave its note. The AWS
+ * stand-in is on too, so a test can see that nothing called it (`awsLog` isn't there).
+ */
+export function makeHome(world: World, o: { name?: string; letter?: string; props?: HostProps } = {}): Cloud {
+  return makeCloud(world, { name: o.name ?? 'build-1', letter: o.letter ?? 'n', props: o.props, home: true });
+}
+
 /** Makes a host `cloud-1` (or `name`) for the world's repo `app`, slot `f`, set up, with the stand-ins switched on. */
-export function makeCloud(world: World, o: { name?: string; repo?: string; letter?: string; props?: Record<string, string | number | boolean> } = {}): Cloud {
+export function makeCloud(world: World, o: { name?: string; repo?: string; letter?: string; props?: HostProps; home?: boolean } = {}): Cloud {
   const name = o.name ?? 'cloud-1';
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-cloud-')).replace(/\\/g, '/');
   for (const d of ['Obsidian', 'wst-state', 'wt', 'repos']) fs.mkdirSync(path.join(root, d), { recursive: true });
-  const props: Record<string, string | number | boolean> = {
+  const slots = `${o.repo ?? 'app'}=${o.letter ?? 'f'}`;
+  const props: HostProps = o.home ? {
+    fileClass: 'Host', kind: 'home', ssh: `wst-${name}`, address: '192.168.1.50', root, slots, use: 'first', cpus: 32, memory_gb: 62, set_up: '2026-12-31 09:00', ...o.props,
+  } : {
     fileClass: 'Host', ssh: `wst-${name}`, instance: `i-${name.replace(/\W/g, '')}0000`, region: 'us-west-2', root,
-    slots: `${o.repo ?? 'app'}=${o.letter ?? 'f'}`, market: 'spot', price_per_hour: 0.4, disk_per_month: 12, cap_usd: 200,
+    slots, market: 'spot', price_per_hour: 0.4, disk_per_month: 12, cap_usd: 200,
     cap_until: '2027-01-03', use: 'when-local-full', auto_start: true, idle_stop_minutes: 30, set_up: '2026-12-21 09:00',
     ...o.props,
   };

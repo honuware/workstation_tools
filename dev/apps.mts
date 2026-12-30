@@ -20,6 +20,16 @@ export const CACHE_VOLUME = 'wst-ccache';
 export const cpusFor = (has: number): number => Math.max(1, Math.min(12, has));
 export const CPUS = cpusFor(availableParallelism());
 
+/** What a build machine at home has room for (core/src/hosts.ts machineLimits), in its slots' stream.json there (sync.ts): heavy jobs at once, and the processors of each. */
+export interface HeavyJobs { lanes: number; cpusEach: number }
+/** A build's processors: how many (its -j), and which (docker's --cpuset-cpus). */
+export interface Cpus { count: number; set: string }
+/** A build's own processors on such a machine, by the queue's lane it runs in, as its gates' (core/src/gatedefs.ts laneCpus); elsewhere the usual ones, from 0. */
+export function buildCpus(jobs?: HeavyJobs, lane = 1): Cpus {
+  if (!jobs) return { count: CPUS, set: `0-${CPUS - 1}` };
+  return { count: jobs.cpusEach, set: `${(lane - 1) * jobs.cpusEach}-${lane * jobs.cpusEach - 1}` };
+}
+
 export type AppName = 'knottyyoga' | 'communityfinder' | 'creator_studio';
 
 export interface App {

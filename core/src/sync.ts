@@ -16,7 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { git, isAncestor, revParse } from './git.ts';
-import { HostUnreachable, gitSshCommand, lostConnection, mapText, runHost, runToFiles, ssh, toLocal, toRemote, withSessionManagerPlugin } from './hosts.ts';
+import { HostUnreachable, gitSshCommand, isHome, lostConnection, machineLimits, mapText, runHost, runToFiles, ssh, toLocal, toRemote, withSessionManagerPlugin } from './hosts.ts';
 import type { Host } from './hosts.ts';
 import { getFinding, getItem, getProject, getRepo, itemSlug, list, listItems, prop, slotPlace } from './items.ts';
 import { LIBRARY } from './carry.ts';
@@ -431,6 +431,9 @@ export function pushStreamJson(t: SyncTarget): void {
   const had = got.files.get(exclude) ?? '';
   // The slot's tools there (the gates' docker, the app's own slot-server) take its cpus: no more than the host has.
   if (got.cpus) there.cpus = Math.min(Number(there.cpus) || 12, got.cpus);
+  // A machine at home: what it has room for, so a slot's own build there queues and takes processors as its gates do.
+  const room = machineLimits(t.host);
+  if (room) there.heavyJobs = { lanes: room.jobs, cpusEach: room.cpusEach };
   const files: SentFile[] = [{ path: `${clone}/stream.json`, data: Buffer.from(JSON.stringify(there, null, 4) + '\n').toString('base64') }];
   if (!had.split(/\r?\n/).includes('/stream.json')) files.push({ path: exclude, data: Buffer.from(`${had}${had && !had.endsWith('\n') ? '\n' : ''}/stream.json\n`).toString('base64') });
   remotePut(t.host, files);
@@ -558,7 +561,7 @@ function nothingToSync(t: SyncTarget): TextSync[] | null {
 /**
  * The note and the doc, both ways, under the kernel's lock: here, the host's copy and the copy last synced,
  * merged three ways. A clean merge is written to both sides and becomes the base. A clash writes nothing on
- * either side, keeps the host's copy as `<run>\sync\<kind>-from-cloud.md` and the base beside it, blocks the item
+ * either side, keeps the host's copy as `<run>\sync\<kind>-from-cloud.md` (a home machine's under its own name) and the base beside it, blocks the item
  * and throws.
  */
 export function syncTexts(t: SyncTarget): TextSync[] {
@@ -577,7 +580,7 @@ export function syncTexts(t: SyncTarget): TextSync[] {
       if (s.send) send.push(s.send);
       let clash: string | undefined;
       if (s.clash) {
-        const kept = path.join(syncDir(t.run), `${x.kind}-from-cloud.md`);
+        const kept = path.join(syncDir(t.run), `${x.kind}-from-${isHome(t.host) ? t.host.name : 'cloud'}.md`);
         fs.writeFileSync(kept, s.clash.cloud);
         const from = path.join(syncDir(t.run), `${x.kind}-clash-base.md`);
         fs.writeFileSync(from, base);

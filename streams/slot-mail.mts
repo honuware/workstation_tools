@@ -24,6 +24,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { HeavyJobs } from '../dev/apps.mts';
 import { runToTheEnd } from './keep-alive.mts';
 
 export const MAILPIT_IMAGE = 'axllent/mailpit:v1.34.1';
@@ -81,7 +82,7 @@ export function containerMailSecrets(slot: string): Record<string, string> {
   return { ...mailSecrets(slot), mail_server_name: containerName(slot), mail_server_port: String(MAIL_CONTAINER_SMTP) };
 }
 
-export interface StreamFile { slot: string; env?: Record<string, string>; repo?: string; server?: { port?: number } }
+export interface StreamFile { slot: string; env?: Record<string, string>; repo?: string; server?: { port?: number }; heavyJobs?: HeavyJobs }
 
 export function readStreamFile(folder: string): StreamFile {
   const path = join(folder, 'stream.json');

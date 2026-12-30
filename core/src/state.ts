@@ -26,7 +26,7 @@ import { displayTime, dryRunOnCopy, localStamp, now, stateDir, workVault } from 
 import { replayingIn, replayingInSlot } from './replays.ts';
 import { sessionState, startSession, writeStreamJson } from './sessions.ts';
 import { checkAccount } from './cloud.ts';
-import { HostUnreachable, hostForSlot, hostProblems, loadHosts, notStartedLately, reachable, recordNotStarted, runHost, startHost, underCap } from './hosts.ts';
+import { HostUnreachable, hostForSlot, hostProblems, isHome, loadHosts, notStartedLately, reachable, recordNotStarted, runHost, slotOn, startHost, underCap } from './hosts.ts';
 import type { Host } from './hosts.ts';
 import { pushDown, sendMediaAhead, takeLeftBehind } from './sync.ts';
 import { assertTransitionsMatch } from './transitions.ts';
@@ -200,7 +200,9 @@ export const mergeSlot = (repo: Repo): string => 'abcdefghij'[Math.min(Math.max(
 /**
  * Why a cloud slot can't take this item now, or '' (the cloud design 4.3.1): its host is off or has a problem in its
  * note, the hosts together are at their cap, the item builds on a library branch and the host has no slot for the
- * library, or the host doesn't answer and may not be started. The merge never runs there.
+ * library, or the host doesn't answer and may not be started. The merge never runs there. A home machine has no cap,
+ * and isn't asked here whether it answers: the dispatch asks (startHost) and passes over one that doesn't, and the
+ * tick keeps note of it (homeTick), so choosing a slot for a line of items doesn't wait on a machine that's off.
  */
 export function cloudSlotRefusal(host: Host, coDev: boolean, stage: string, hosts: Host[]): string {
   if (stage === 'merge') return 'the merge runs on this machine';
@@ -208,6 +210,7 @@ export function cloudSlotRefusal(host: Host, coDev: boolean, stage: string, host
   const problems = hostProblems(hosts).filter((p) => p.startsWith(`${host.name}:`));
   if (problems.length) return problems.join(' ');
   if (coDev && !host.slots.get(CO_DEV_REPO)?.length) return `it builds on a library branch, and ${host.name}'s slots name none for ${CO_DEV_REPO}`;
+  if (isHome(host)) return '';
   const cap = underCap(now(), hosts);
   if (!cap.ok) return cap.why ?? 'the cloud slots are at their cap';
   if (!host.autoStart && !reachable(host)) return `${host.name} doesn't answer, and auto_start is off in its note`;
@@ -219,10 +222,15 @@ export function cloudSlotRefusal(host: Host, coDev: boolean, stage: string, host
  * here. On 12/24 three low priority fixes and a build took all four while cloud slots were starting up, and a page
  * Mason had just signed off couldn't merge. Only where the repo has cloud slots to use instead, and three or more here:
  * with every host off, the kept slot stood empty while 20 items waited (12/27), and merges have their own beside it.
+ * A home machine that no item can use is as good as off: one that doesn't answer, isn't set up yet or has a problem
+ * in its note. It may stay so for days, and `wst hostAdd` writes `use: first` before the machine is set up.
  */
 function localSlotsFor(item: Item, repo: Repo, items: Item[], stage: string, hosts: Host[]): string[] {
   const letters = 'abcdefghij'.slice(0, Math.max(repo.slots, 1)).split('');
-  if (stage === 'merge' || prop(item, 'status') === 'for-you' || letters.length < 3 || !cloudLetters(repo, hosts.filter((h) => h.use !== 'off')).length) return letters;
+  if (stage === 'merge' || prop(item, 'status') === 'for-you' || letters.length < 3) return letters;
+  const problems = hosts.some(isHome) ? hostProblems(hosts) : [];
+  const unusable = (h: Host): boolean => h.use === 'off' || (isHome(h) && (problems.some((p) => p.startsWith(`${h.name}:`)) || !!notStartedLately(h)));
+  if (!cloudLetters(repo, hosts.filter((h) => !unusable(h))).length) return letters;
   const own = letters.filter((l) => holds(item).includes(`slot:${l}`));
   const free = letters.filter((l) => !own.includes(l) && !holdersOf(`slot:${l}`, item.name, items).length);
   return letters.filter((l) => l !== free[free.length - 1]);
@@ -266,7 +274,7 @@ function chooseSlot(item: Item, repo: Repo, requested: string, items: Item[], st
     if (on) {
       const why = cloudSlotRefusal(on.host, coDev, stage, hosts) || (requested ? '' : notStartedLately(on.host));
       if (why) {
-        if (requested) throw new Refusal(`Cloud slot ${slot} (${on.host.name}) can't take ${item.name}: ${why}.`);
+        if (requested) throw new Refusal(`${isHome(on.host) ? `Slot ${slot} on ${on.host.name}` : `Cloud slot ${slot} (${on.host.name})`} can't take ${item.name}: ${why}.`);
         passed.push(`${slot} (${on.host.name}) can't: ${why}`);
         continue;
       }
@@ -954,7 +962,7 @@ export function dispatchAgent(args: Args): string[] {
     if (host && startsSessions(args)) {
       const up = startHost(host, { checkAccount });
       if (!up.ok) {
-        if (flag(args, 'slot')) throw new Refusal(`${item.name} can't start in cloud slot ${slot}: ${up.why}`);
+        if (flag(args, 'slot')) throw new Refusal(`${item.name} can't start in ${slotOn(host, slot)}: ${up.why}`);
         // Nothing is written yet: choose again, with this host passed over for 10 minutes. One machine AWS has no
         // room for mustn't keep the item from the ones after it (12/22).
         recordNotStarted(host, up.why.replace(/\.$/, ''));

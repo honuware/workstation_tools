@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# A cloud slot host's set-up (agentic plan Phase 12.3), run as ubuntu by `wst cloudSetup` over ssh.
+# A slot host's set-up, run as ubuntu over ssh: a cloud one's by `wst cloudSetup` (agentic plan Phase 12.3), a machine
+# at home's by `wst hostSetup` (--home).
 # Every step checks first, so running it again changes only what's missing.
 #
 #   setup.sh install --slot wt/ky/f [--slot ...] [--repo repos/server_components ...]
@@ -16,6 +17,13 @@
 #       With no slot missing (one taken off the host's note and put back is still here), it does the whole
 #       set-up again, unless something is at work on the host: then it changes nothing and prints
 #       `at work: <what>` on stdout, which tells wst to push to and warm nothing.
+#       With --home, for a machine in the house: no idle power-off, and on Wi-Fi its power saving is turned off, as it
+#       can drop connections. It uses sudo, says for what, and stops at once if sudo would ask for a password.
+#   setup.sh check --home [--port N ...]
+#       Looks at a machine at home before anything is changed, and changes nothing. On stdout, for wst to read:
+#       `machine cpus=N memory_gb=N disk_free_gb=N`, `home <folder>`, `address <ip>` for each it has, `wifi <name>` when
+#       it's on Wi-Fi, and `problem <what's wrong>` for each thing in the way: Ubuntu's version, free disk, memory, sudo,
+#       and names, folders and ports (--port: the slots') that something else uses already.
 #   setup.sh warm --slot wt/ky/f [--slot ...]
 #       After the push, for each slot: its app's build image from the slot's server/docker/Dockerfile,
 #       a first Linux build in the slot's own volume, the UI's packages and Playwright's browsers, so the
@@ -42,6 +50,14 @@ IDLE_IGNORE='^(knotty-postgres-docker|mailpit-.*|wst-server-.*|wst-scheduler-.*|
 
 say() { echo "== $*" >&2; }
 
+# For the tests: where the machine describes itself, and its least free disk.
+SYS="${WST_SETUP_SYS:-/sys}"
+MEMINFO="${WST_SETUP_MEMINFO:-/proc/meminfo}"
+NEEDS_DISK_GB=300
+NEEDS_MEMORY_GB=15
+# Made by the first set-up of a machine at home: what's there after it is ours, not something in the way.
+OURS="$HOME/.wst-host"
+
 command="${1:-}"
 [ $# -gt 0 ] && shift
 slots=()
@@ -49,6 +65,8 @@ repos=()
 git_name=""
 git_email=""
 idle_minutes=30
+at_home=""
+ports=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --slot) slots+=("$2"); shift 2 ;;
@@ -56,6 +74,8 @@ while [ $# -gt 0 ]; do
     --git-name) git_name="$2"; shift 2 ;;
     --git-email) git_email="$2"; shift 2 ;;
     --idle-minutes) idle_minutes="$2"; shift 2 ;;
+    --home) at_home=1; shift ;;
+    --port) ports+=("$2"); shift 2 ;;
     *) if [ "$command" = idle-check ]; then idle_minutes="$1"; shift; else echo "setup.sh: unknown argument $1" >&2; exit 2; fi ;;
   esac
 done
@@ -202,6 +222,77 @@ npm_ci_if_changed() {
   fi
 }
 
+# Whether sudo runs without asking. An EC2 machine's does; a fresh Ubuntu Server's asks, and nobody is there to answer.
+sudo_ready() { [ -z "$SUDO" ] || $SUDO -n true 2> /dev/null; }
+SUDO_USES="installing packages (Docker, Node 22, git, ffmpeg), adding ubuntu to the docker group, starting Postgres, and on Wi-Fi turning its power saving off"
+SUDO_ASKS="sudo asks for a password on this machine, and the set-up can't type one"
+
+# The network devices that are Wi-Fi.
+wifi_devices() {
+  local dir
+  for dir in "$SYS"/class/net/*/wireless; do
+    if [ -d "$dir" ]; then basename "$(dirname "$dir")"; fi
+  done
+}
+
+wifi_power_saving_off() {
+  local devices device
+  devices="$(wifi_devices)"
+  [ -n "$devices" ] || return 0
+  say "Wi-Fi power saving off (it can drop connections)"
+  apt_install iw
+  # Now, and each time the device comes up, at a boot too.
+  for device in $devices; do
+    $SUDO iw dev "$device" set power_save off || say "$device can't turn its power saving off; the set-up goes on"
+  done
+  $SUDO mkdir -p "$ETC/udev/rules.d"
+  echo 'ACTION=="add", SUBSYSTEM=="net", KERNEL=="wl*", RUN+="/usr/sbin/iw dev $name set power_save off"' \
+    | $SUDO tee "$ETC/udev/rules.d/70-wst-wifi-power-saving.rules" > /dev/null
+}
+
+# What check_machine finds in the way.
+problem() { echo "problem $*"; }
+
+check_machine() {
+  local id version free_gb memory_gb route device address name listening port
+  id="$(. "$ETC/os-release" && echo "${ID:-}")"
+  version="$(. "$ETC/os-release" && echo "${VERSION_ID:-}")"
+  if [ "$id $version" != "ubuntu 24.04" ]; then
+    problem "it runs ${id:-an unknown system} ${version:-}, and the set-up is for Ubuntu Server 24.04"
+  fi
+  free_gb=$(( $(df -Pk "$HOME" | awk 'NR==2 {print $4}') / 1024 / 1024 ))
+  memory_gb=$(( $(awk '/^MemTotal:/ {print $2}' "$MEMINFO") / 1024 / 1024 ))
+  echo "machine cpus=$(nproc) memory_gb=$memory_gb disk_free_gb=$free_gb"
+  echo "home $HOME"
+  if [ ! -f "$OURS" ] && [ "$free_gb" -lt "$NEEDS_DISK_GB" ]; then
+    problem "it has $free_gb GB of disk free, and needs $NEEDS_DISK_GB. If the disk is larger than that, Ubuntu's installer left part of it unused: on the machine, \`sudo lvextend -l +100%FREE /dev/ubuntu-vg/ubuntu-lv\`, then \`sudo resize2fs /dev/ubuntu-vg/ubuntu-lv\`"
+  fi
+  if [ "$memory_gb" -lt "$NEEDS_MEMORY_GB" ]; then problem "it has $memory_gb GB of memory, and one slot needs $NEEDS_MEMORY_GB"; fi
+  sudo_ready || problem "$SUDO_ASKS (it's for $SUDO_USES)"
+
+  for address in $(hostname -I 2> /dev/null); do echo "address $address"; done
+  route="$(ip route show default 2> /dev/null | head -1 || true)"
+  device="$(sed -n 's/.* dev \([^ ]*\).*/\1/p' <<< "$route")"
+  if [ -n "$device" ] && [ -d "$SYS/class/net/$device/wireless" ]; then echo "wifi $device"; fi
+
+  # After the first set-up, all of these are its own.
+  [ ! -f "$OURS" ] || return 0
+  for name in wt repos workstation_tools wst-state Obsidian; do
+    if [ -n "$(ls -A "$HOME/$name" 2> /dev/null)" ]; then problem "the folder $HOME/$name is there already, with something in it"; fi
+  done
+  for name in "$LIB" "$ETC/systemd/system/wst-idle.timer"; do
+    if [ -e "$name" ]; then problem "$name is there already: it was set up as a cloud host once, and would power itself off"; fi
+  done
+  if command -v docker > /dev/null 2>&1 && sudo_ready; then
+    if docker_ container inspect knotty-postgres-docker > /dev/null 2>&1; then problem "a container named knotty-postgres-docker is there already"; fi
+    if docker_ network inspect knotty-net > /dev/null 2>&1; then problem "a Docker network named knotty-net is there already"; fi
+  fi
+  listening="$(ss -ltnH 2> /dev/null | awk '{print $4}' | sed 's/.*://' | sort -u || true)"
+  for port in 5432 "${ports[@]}"; do
+    if grep -qx "$port" <<< "$listening"; then problem "something listens on port $port already"; fi
+  done
+}
+
 install_idle_timer() {
   say "idle power-off after $idle_minutes minutes"
   $SUDO mkdir -p "$LIB" "$ETC/systemd/system"
@@ -304,6 +395,10 @@ idle_check() {
 case "$command" in
   install)
     [ ${#slots[@]} -gt 0 ] || { echo "setup.sh install needs at least one --slot" >&2; exit 2; }
+    if [ -n "$at_home" ]; then
+      say "this uses sudo for: $SUDO_USES"
+      sudo_ready || { echo "setup.sh: $SUDO_ASKS. Nothing was changed." >&2; exit 3; }
+    fi
     mapfile -t missing < <(missing_slots)
     busy=""
     if [ ${#missing[@]} -eq 0 ]; then busy="$(at_work)"; fi
@@ -318,10 +413,11 @@ case "$command" in
       say "every slot is here, and $busy is at work: nothing changed"
       echo "at work: $busy"
     else
+      if [ -n "$at_home" ]; then touch "$OURS"; fi
       install_packages
       install_docker_pieces
       install_clones
-      install_idle_timer
+      if [ -n "$at_home" ]; then wifi_power_saving_off; else install_idle_timer; fi
       say "installed"
     fi
     ;;
@@ -333,8 +429,12 @@ case "$command" in
   idle-check)
     idle_check
     ;;
+  check)
+    [ -n "$at_home" ] || { echo "setup.sh check is for a machine at home: --home" >&2; exit 2; }
+    check_machine
+    ;;
   *)
-    echo "setup.sh takes install, warm or idle-check" >&2
+    echo "setup.sh takes install, warm, check or idle-check" >&2
     exit 2
     ;;
 esac

@@ -250,6 +250,11 @@ export interface FillOptions {
    * --cpuset-cpus=0-11 there (12/22).
    */
   onHost?: boolean;
+  /**
+   * A home machine's processors for each heavy job at once (hosts.ts machineLimits). Each job then takes its own
+   * lane's (WST_QUEUE_LANE, from remote.ts): from 0 for all of them, three jobs would share a third of the machine.
+   */
+  cpusEach?: number;
 }
 
 /** Whether a cloud host can run the gate: it's written in `sh`, or has an `sh` block beside its `bat` one. */
@@ -272,6 +277,9 @@ export function settingsOnHost(s: StreamSettings, map: (p: string) => string): S
 
 /** A shell expression for the host's CPU count, at most `cpus`. */
 export const hostCpus = (cpus: number): string => `$(( $(nproc) < ${cpus} ? $(nproc) : ${cpus} ))`;
+
+/** A shell expression for a lane's own processors, `each` of them: 0-9 in the first lane, 10-19 in the second. */
+const laneCpus = (each: number): string => `$(( (\${WST_QUEUE_LANE:-1} - 1) * ${each} ))-$(( \${WST_QUEUE_LANE:-1} * ${each} - 1 ))`;
 
 /** The network the Postgres that is always running is on: a container on it can reach the database every gate would share. */
 const SHARED_DATABASE_NETWORK = /--network knotty-net\b/;
@@ -352,8 +360,8 @@ export function fillScript(catalog: Catalog, gate: GateDef, s: StreamSettings, o
     asan_volume: volume(`${baseKey}-asan`),
     npm_cache_volume: volume('npm-cache'),
     npm_cache: volume('npm-cache'),
-    cpus: o.onHost ? hostCpus(s.cpus) : String(s.cpus),
-    cpuset: o.onHost ? `0-$((${hostCpus(s.cpus)} - 1))` : `0-${s.cpus - 1}`,
+    cpus: o.onHost ? hostCpus(o.cpusEach ?? s.cpus) : String(s.cpus),
+    cpuset: o.onHost && o.cpusEach ? laneCpus(o.cpusEach) : o.onHost ? `0-$((${hostCpus(s.cpus)} - 1))` : `0-${s.cpus - 1}`,
     stream: s.name,
     container: containerName(gate.name, s.name),
     tools_folder: tools,
