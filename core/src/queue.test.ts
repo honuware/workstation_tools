@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { fillScript, gateForCloud, loadGates, mountReadBeside, resolveGates, streamSettings } from './gatedefs.ts';
 import { gateCoverage, gateLines, gatesPassedOn, groupGates, readBeside, readGateRows, sameCode } from './gates.ts';
 import type { GateRow } from './gates.ts';
@@ -446,6 +446,9 @@ async function withEnv<T>(vars: Record<string, string>, fn: () => Promise<T> | T
 }
 
 describe('two jobs at once (Mason, 12/19)', () => {
+  // Its owner.config names the Postgres that is always running.
+  beforeEach(() => { makeWorld(); });
+
   it("reads the lanes, the queue's own containers and the second job's memory from Workflow.md", () => {
     const r = quietRules();
     expect(r.lanes).toBe(2);
@@ -455,6 +458,18 @@ describe('two jobs at once (Mason, 12/19)', () => {
 
   it("doesn't wait for a slot's programs that stay up: its server, scheduler, site worker and Mailpit", () => {
     expect(heavyWork([], ['wst-server-ky-a', 'wst-scheduler-ky-a', 'wst-worker-ky-a', 'mailpit-a'], quietRules())).toEqual([]);
+  });
+
+  it("doesn't wait for the owner's own Postgres, whatever its container is called, and does for another owner's", () => {
+    const w = makeWorld();
+    const base = { procs: [], ignorePids: new Set<number>(), queueJobs: 0, windowsJob: false, minFreeGB: 10, freeGB: () => 20, dockerRoomGB: () => 20 };
+    const reasons = (container: string): string[] => busyReasons({ ...base, containers: [container], rules: quietRules() });
+    const folders = { work_vault: w.vault, repos: w.root, worktrees: w.wt };
+    writeOwner(w.state, folders, { test_database: { network: 'shop-net', container: 'shop-postgres', host: 'db', image: 'postgres:16' } });
+    expect(reasons('shop-postgres')).toEqual([]);
+    expect(reasons('knotty-postgres-docker')).toEqual(['container knotty-postgres-docker']);
+    writeOwner(w.state, folders, { test_database: undefined });
+    expect(reasons('shop-postgres')).toEqual(['container shop-postgres']);
   });
 
   it("doesn't wait for the demo app a walkthrough drives, but does for an app build (12/26: a walkthrough's own gate waited for the app it had left open)", () => {
@@ -626,7 +641,7 @@ exit 1
     expect(usedGB(['3.289GiB / 31.34GiB', '30.54MiB / 31.34GiB', '512KiB / 31.34GiB', ''].join('\n'))).toBeCloseTo(3.289 + 30.54 / 1024 + 512 / 1024 / 1024, 4);
   });
 
-  it('lets a second job in beside a Linux one, never beside or as a Windows job', () => withEnv({ WST_QUEUE_LANES: '2', WORKSTATION_TOOLS_STATE: fs.mkdtempSync(path.join(os.tmpdir(), 'wst-lanes-')) }, () => {
+  it('lets a second job in beside a Linux one, never beside or as a Windows job', () => withEnv({ WST_QUEUE_LANES: '2', WST_OWNER_CONFIG: path.join(process.env.WORKSTATION_TOOLS_STATE!, 'owner.config'), WORKSTATION_TOOLS_STATE: fs.mkdtempSync(path.join(os.tmpdir(), 'wst-lanes-')) }, () => {
     expect(mayJoin('ky-linux', [])).toBe(true);
     expect(mayJoin('ky-linux', [{ job: 'ky-ui-linux' }])).toBe(true);
     expect(mayJoin('ky-win', [{ job: 'ky-linux' }])).toBe(false);
@@ -646,7 +661,7 @@ exit 1
 });
 
 describe('the same gate of the same slot (12/26: docker refused the second one its container name)', () => {
-  it('waits for the first to end, and holds up nobody else', () => withEnv({ WST_QUEUE_LANES: '2', WORKSTATION_TOOLS_STATE: fs.mkdtempSync(path.join(os.tmpdir(), 'wst-twin-')) }, () => {
+  it('waits for the first to end, and holds up nobody else', () => withEnv({ WST_QUEUE_LANES: '2', WST_OWNER_CONFIG: path.join(process.env.WORKSTATION_TOOLS_STATE!, 'owner.config'), WORKSTATION_TOOLS_STATE: fs.mkdtempSync(path.join(os.tmpdir(), 'wst-twin-')) }, () => {
     expect(isTwin({ job: 'cs-app-linux', stream: 'o' }, [{ job: 'cs-app-linux', stream: 'g' }])).toBe(false);
     const first = enterQueue('cs-app-linux', { stream: 'o', ready: () => true });
     expect(() => enterQueue('cs-app-linux', { stream: 'o', ready: () => true, maxWaitMinutes: 0.02 })).toThrow(/Gave up waiting/);

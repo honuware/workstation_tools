@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { loadOwner } from './owner.ts';
 import { workflowDir } from './paths.ts';
 import { codeWords } from './vault.ts';
 
@@ -89,14 +90,15 @@ export const freeMemoryGB = (): number => Math.round((os.freemem() / 1024 ** 3) 
 
 export interface QuietRules { programs: string[]; services: string[]; minFreeGB: number; maxWaitMinutes: number; lanes: number; queueContainers: string[]; secondJobGB: number; ciContainers: string[] }
 
-/** Workflow.md § Build queue's bullets: the programs, the containers that always run, the memory and the wait. */
+/** Workflow.md § Build queue's bullets: the programs, the containers that always run (and owner.config's own Postgres), the memory and the wait. */
 export function quietRules(dir = workflowDir()): QuietRules {
   const text = fs.readFileSync(path.join(dir, 'Workflow.md'), 'utf8');
   const section = text.split(/^## Build queue\s*$/m)[1]?.split(/^## /m)[0] ?? '';
+  const postgres = loadOwner().test_database?.container;
   const line = (start: RegExp): string => section.split(/\r?\n/).find((l) => start.test(l)) ?? '';
   return {
     programs: codeWords(line(/^\s+- programs:/)),
-    services: codeWords(line(/^\s+- any Docker container/)),
+    services: [...codeWords(line(/^\s+- any Docker container/)), ...(postgres ? [postgres] : [])],
     minFreeGB: Number(section.match(/at least \*\*(\d+(?:\.\d+)?) GB\*\*/)?.[1] ?? 10),
     maxWaitMinutes: 60 * Number(section.match(/after \*\*(\d+(?:\.\d+)?) hours\*\*/)?.[1] ?? 3),
     lanes: Number(process.env.WST_QUEUE_LANES || section.match(/at most \*\*(\d+)\*\* heavy jobs at once/i)?.[1] || 1),
