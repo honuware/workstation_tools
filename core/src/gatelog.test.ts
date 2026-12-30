@@ -96,6 +96,17 @@ describe('the logs of the tools other owners use', () => {
     expect(readGateLog(fixture('pytest_quiet.log') + fixture('pytest_fail.log'))).toMatchObject({ passed: 9, failed: 1, skipped: 2, total: 12 });
     expect(readGateLog(fixture('junit_pass.log') + fixture('junit_fail.log'))).toMatchObject({ passed: 6, failed: 2, skipped: 2, total: 10 });
   });
+  it("reads pytest's summary whatever else it counts: its subtests, and a plugin's words", () => {
+    const good = readGateLog(fixture('pytest_subtests_pass.log'));
+    expect(good).toMatchObject({ kind: 'pytest', passed: 3, failed: 0, skipped: 1, total: 4, failedTests: [] });
+    expect(formatGateResult('shop', good)).toBe('shop: 3 passed, 1 skipped');
+    const bad = readGateLog(fixture('pytest_subtests_fail.log'));
+    expect(bad).toMatchObject({ kind: 'pytest', passed: 2, failed: 2, skipped: 1, total: 5, failedTests: ['test_cart.py::test_prices'] });
+    expect(readGateLog('2 passed, 2 subtests passed in 0.04s\n')).toMatchObject({ passed: 2, total: 2 });
+    expect(readGateLog('2 rerun, 1 passed in 61.20s (0:01:01)\n')).toMatchObject({ passed: 1, total: 1 });
+    // Another tool's line of the same shape has none of pytest's words.
+    expect(readGateLog('123 modules transformed in 2.1s\n').kind).toBeNull();
+  });
   it("finds no count in `go test` without -v, which names no test, and counts a package that didn't build as failed", () => {
     expect(formatGateResult('shop', readGateLog(fixture('go_plain.log')))).toBe('shop: FAILED: no test count in the log');
     expect(readGateLog(fixture('go_pass.log') + 'FAIL\texample.com/shop/pay [build failed]\n')).toMatchObject({ passed: 3, failed: 1, failedTests: ['example.com/shop/pay'] });

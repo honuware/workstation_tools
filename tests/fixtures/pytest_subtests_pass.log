@@ -1,0 +1,12 @@
+collecting ... collected 4 items
+
+test_cart.py::test_empty PASSED                                          [ 25%]
+test_cart.py::test_prices SUBPASSED[price] (price=1)                     [ 50%]
+test_cart.py::test_prices SUBPASSED[price] (price=2)                     [ 50%]
+test_cart.py::test_prices PASSED                                         [ 50%]
+test_cart.py::test_stock RERUN                                           [ 75%]
+test_cart.py::test_stock RERUN                                           [ 75%]
+test_cart.py::test_stock PASSED                                          [ 75%]
+test_cart.py::test_till SKIPPED (no till)                                [100%]
+
+========== 3 passed, 1 skipped, 2 subtests passed, 2 rerun in 0.13s ===========

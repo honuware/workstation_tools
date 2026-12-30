@@ -19,7 +19,8 @@ export const DEFAULT_PATTERNS: Patterns = {
   karma_failed_names: '(?m)^\\S.*?\\) (.+?) FAILED\\r?$',
   vitest: '(?m)^\\s*Tests\\s+(?:(\\d+) failed \\| )?(\\d+) passed(?: \\| (\\d+) skipped)? \\((\\d+)\\)',
   // Read only when none of those above is there. A log with several runs of the same tool (its modules, its crates) is their sum.
-  pytest: '(?m)^(?:=+ )?((?:\\d+ (?:passed|failed|errors?|skipped|xfailed|xpassed|deselected|warnings?)(?:, )?)+) in [\\d.]+s(?: \\([\\d:]+\\))?(?: =+)?\\r?$',
+  // Its last line may count anything (`2 subtests passed`, a plugin's `2 rerun`): it's pytest's when one of the counts is a word of its own.
+  pytest: '(?m)^(?:=+ )?(?=.*\\d+ (?:passed|failed|errors?|skipped|xfailed|xpassed|deselected|warnings?)\\b)(\\d+ [A-Za-z][\\w-]*(?: [A-Za-z][\\w-]*)*(?:, \\d+ [A-Za-z][\\w-]*(?: [A-Za-z][\\w-]*)*)*) in [\\d.]+s(?: \\([\\d:]+\\))?(?: =+)?\\r?$',
   pytest_failed_names: '(?m)^(?:FAILED|ERROR) (\\S+?\\.py(?:::.+?)?)(?: - .*)?\\r?$',
   junit: '(?m)^(?:\\[\\w+\\] )?Tests run: (\\d+), Failures: (\\d+), Errors: (\\d+), Skipped: (\\d+)\\r?$',
   junit_failed_names: '(?m)^(?:\\[ERROR\\] )?(\\S+) -- Time elapsed: .*<<< (?:FAILURE|ERROR)!\\r?$',
@@ -119,6 +120,7 @@ function otherCounts(t: string, p: Patterns): Counts | null {
 
   const pytest = all(t, p.pytest);
   if (pytest.length) {
+    // `2 subtests passed` is no word below: they're parts of a test that's counted, and pytest counts a failed one in `failed`.
     const of = byWord(pytest.flatMap((m) => [...m[1].matchAll(/(\d+) (\w+)/g)]));
     return { kind: 'pytest', passed: of('passed', 'xpassed'), failed: of('failed', 'error', 'errors'), skipped: of('skipped', 'xfailed'), failedTests: names(p.pytest_failed_names) };
   }

@@ -1,0 +1,29 @@
+collecting ... collected 4 items
+
+test_cart.py::test_empty PASSED                                          [ 25%]
+test_cart.py::test_prices SUBFAILED[price] (price=1)                     [ 50%]
+test_cart.py::test_prices SUBPASSED[price] (price=2)                     [ 50%]
+test_cart.py::test_prices FAILED                                         [ 50%]
+test_cart.py::test_stock RERUN                                           [ 75%]
+test_cart.py::test_stock RERUN                                           [ 75%]
+test_cart.py::test_stock PASSED                                          [ 75%]
+test_cart.py::test_till SKIPPED (no till)                                [100%]
+
+================================== FAILURES ===================================
+________________________ test_prices [price] (price=1) ________________________
+
+subtests = <_pytest.subtests.Subtests object at 0x000001AB4172E3C0>
+
+    def test_prices(subtests):
+        for price in (1, 2):
+>           with subtests.test("price", price=price): assert price > (1 if FAIL else 0)
+                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E           assert 1 > 1
+
+test_cart.py:13: AssertionError
+_________________________________ test_prices _________________________________
+contains 1 failed subtest
+=========================== short test summary info ===========================
+SUBFAILED[price] (price=1) test_cart.py::test_prices - assert 1 > 1
+FAILED test_cart.py::test_prices - contains 1 failed subtest
+===== 2 failed, 2 passed, 1 skipped, 1 subtests passed, 2 rerun in 0.13s ======

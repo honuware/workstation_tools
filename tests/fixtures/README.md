@@ -13,6 +13,7 @@ the whole log in `karma_windows_fail.log`), copied byte for byte, colour codes i
 | `vitest_windows_pass.log` | CommunityFinder Angular (Vitest) on Windows, 713 passed |
 | `vitest_linux_pass.log` | CommunityFinder Angular (Vitest) on Linux, 733 passed |
 | `pytest_pass.log`, `pytest_fail.log`, `pytest_quiet.log` | pytest 9.2 on a six-test project made for this (12/30/2026), as the five below |
+| `pytest_subtests_pass.log`, `pytest_subtests_fail.log` | pytest 9.2 with `-v` on a four-test project made for this (12/30/2026), one with its `subtests` fixture and one that pytest-rerunfailures 16.7 ran again; from the line where it collects them |
 | `junit_pass.log`, `junit_fail.log` | JUnit 5 through Maven Surefire 3.5 (the passing one without its first download lines) |
 | `go_pass.log`, `go_fail.log`, `go_plain.log` | Go 1.23, `go test -v ./...`; the last one without `-v` |
 | `dotnet_pass.log`, `dotnet_fail.log` | .NET 8, `dotnet test`, xUnit |
