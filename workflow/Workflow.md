@@ -317,7 +317,7 @@ The worker always calls, never the orchestrator:
 - **Each claim has a number,** never used twice, and is a file in the state folder (`claims\open`, then `claims\closed` with why it ended). `wst claims` lists those that hold. One that's over is refused in every call, the session's `wst` commands included; the guard refuses that session's shell commands, and the worker stops it.
 - **A worker that isn't heard for `claim_minutes`** loses its claims: the stage waits again and carries on from what was committed. It counts as one of the stage's `resumes`, not an attempt. This PC speaks before the late claims are looked at, so a restart doesn't lose its own.
 - **What a worker says isn't proof.** A gate it reports is written as its word ("reported by"). That can close a build, but a merge counts only the gates this machine's queue ran, and `wst gate` runs a reported one again. That a session ended is an attempt, unless the note shows its closer ran.
-- **A worker that can't start a stage** gives it back: the item is as it was before the claim.
+- **A worker that can't start a stage** gives it back: the item is as it was before the claim, but for anything edited in its note since, which stays.
 - **Going back to 0** changes nothing for what's running: its claims are kept up until its sessions end, and the next stage starts the present way. An interrupted session started one way may be resumed the other way.
 
 ## Small items
