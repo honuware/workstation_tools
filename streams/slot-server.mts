@@ -184,12 +184,20 @@ export function schedulerArguments(slot: Slot, from: NodeJS.ProcessEnv = process
   });
 }
 
-/** The test helper on the slot's database, or with `--site=<key>` on that site's. */
+/**
+ * The test helper on the slot's database, or with `--site=<key>` on that site's. Without a `--command` it opens its menu,
+ * which nobody here can answer (12/29: `helper <slot> seed_helpdesk_studio` sat in it, and its container kept the build
+ * queue from starting anything for 9 minutes), so that is refused before a container starts.
+ */
 export function helperArguments(slot: Slot, args: string[], from: NodeJS.ProcessEnv = process.env): string[] {
   const keys = args.filter((a) => a.startsWith('--site=')).map((a) => a.slice('--site='.length));
   const missing = keys.find((key) => !slot.sites.some((s) => s.key === key));
   if (missing !== undefined) throw new Error(`Slot ${slotName(slot)} has no site '${missing}': ${slot.sites.map((s) => s.key).join(', ') || 'its database was made without --sites'}.`);
   if (keys.length > 1) throw new Error('One --site at a time.');
+  if (!args.some((a, i) => /^--?command=./.test(a) || (/^--?command$/.test(a) && !!args[i + 1] && !args[i + 1].startsWith('-')))) {
+    const bare = args.find((a) => !a.startsWith('-'));
+    throw new Error(`The test helper needs --command=<name>${bare ? `: --command=${bare}, not ${bare}` : ' (--command=help lists them)'}. Without it, it opens a menu and never ends.`);
+  }
   const plain = slotEnvironment(slot, from);
   if (keys.length) plain.HONUWARE_DB_NAME = siteDatabase(slot.database, keys[0]);
   return programRun({ app: slot.app, volume: slot.volume, name: `wst-helper-${slotName(slot)}`, database: DATABASE, program: slot.app.testHelper, args: args.filter((a) => !a.startsWith('--site=')), plain });
@@ -357,7 +365,7 @@ export function slotFor(command: string, folder: string, args: string[]): Slot {
 
 export async function main(argv: string[]): Promise<number> {
   const [command, folder, ...rest] = argv;
-  if (!command || !folder) { console.error('Usage: slot-server.mts database|start|scheduler|worker|stop|logs <slot folder>, database <slot folder> --sites=<site>,<site>, or helper <slot folder> [--site=<site>] <args...>'); return 2; }
+  if (!command || !folder) { console.error('Usage: slot-server.mts database|start|scheduler|worker|stop|logs <slot folder>, database <slot folder> --sites=<site>,<site>, or helper <slot folder> [--site=<site>] --command=<name> <args...>'); return 2; }
   const slot = slotFor(command, folder, rest);
   if (command === 'database') { await buildPrograms(slot); makeDatabase(slot); }
   else if (command === 'start') await startServer(slot);

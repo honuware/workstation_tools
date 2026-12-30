@@ -155,9 +155,9 @@ test("no command makes, drops or opens a database that isn't the slot's own stre
   const several = threeSites(addWorker(slotFolder()));
   const one = { ...several, sites: [] };
   const commands = [
-    ...databaseCommands(one, {}), serverArguments(one, {}), schedulerArguments(one, {}), helperArguments(one, [], {}),
+    ...databaseCommands(one, {}), serverArguments(one, {}), schedulerArguments(one, {}), helperArguments(one, ['--command=list_users'], {}),
     ...databaseCommands(several, {}, ['stream_ky_z_old']), serverArguments(several, {}), schedulerArguments(several, {}),
-    helperArguments(several, [], {}), helperArguments(several, ['--site=acme'], {}), ...workerCommands(several, {}),
+    helperArguments(several, ['--command=list_users'], {}), helperArguments(several, ['--site=acme', '--command=list_users'], {}), ...workerCommands(several, {}),
   ];
   for (const c of commands) {
     assert.ok(databasesIn(c).length, `names its database: ${c.join(' ')}`);

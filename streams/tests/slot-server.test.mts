@@ -95,6 +95,13 @@ test('the scheduler signs in to the slot\'s server by its container name; the he
   assert.equal(helper[1], '--rm');
 });
 
+test("the test helper isn't started without a --command: it would sit in its menu and hold the build queue", () => {
+  const slot = readSlot(slotFolder());
+  assert.throws(() => helperArguments(slot, ['seed_helpdesk_studio'], {}), /--command=seed_helpdesk_studio, not seed_helpdesk_studio/);
+  for (const args of [[], ['--command='], ['--command'], ['--command', '--key=k'], ['--repl']]) assert.throws(() => helperArguments(slot, args, {}), /needs --command=<name>/, args.join(' '));
+  assert.deepEqual(helperArguments(slot, ['--command', 'list_users'], {}).slice(-2), ['--command', 'list_users']);
+});
+
 test('the slot\'s Mailpit joins the shared network, so the server reaches it as mailpit-<slot>:1025', () => {
   assert.deepEqual(after(runArguments('a'), '--network'), ['knotty-net']);
   assert.deepEqual(after(runArguments('a'), '-p'), ['127.0.0.1:21125:1025', '127.0.0.1:28125:8025']);
