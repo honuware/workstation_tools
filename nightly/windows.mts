@@ -235,7 +235,7 @@ export async function runNight(o: Options, log: (l: string) => void = console.lo
   const night = nightRepos(o.vault);
   // A run of some repos or gates, by hand, is only about those.
   for (const { gate, namedIn } of o.repos || o.gates ? [] : night.missing) {
-    // As below: it's told where Mason looks, and every other gate still runs.
+    // As below: it's told where the owner looks, and every other gate still runs.
     const why = `the group nightly-win names ${gate}, and no note in ${join(o.vault, 'Repos')} has a script under a heading of that name`;
     failures++;
     log(`${gate} can't run: ${why}`);
