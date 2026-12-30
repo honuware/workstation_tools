@@ -71,6 +71,14 @@ describe('a gate on the shared Postgres network', () => {
     expect(withOwn(detached, 'sh')).toEqual(detached);
   });
 
+  it('is refused, naming the property and the note, when nothing says how its tests are told their server', () => {
+    const none = { name: 'shop', variable: '' };
+    expect(() => ownTestDatabase([RUN], 'sh', SHARED, none)).toThrow(/^shop\.md: `database_host_variable` is missing, and a gate of shop's runs on knotty-net/);
+    // One that can't reach the shared Postgres needs none.
+    const alone = ['docker run --rm --name {container} image npm test'];
+    expect(ownTestDatabase(alone, 'sh', SHARED, none)).toEqual(alone);
+  });
+
   it("never tests in the shared Postgres, whichever repo's gate it is, and two slots' gates never in the same one", () => {
     const c = templateGates();
     const a = { ...streamSettings(null), name: 'a' };

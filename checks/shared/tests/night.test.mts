@@ -1,6 +1,7 @@
 import '../../../core/src/testing/use-first-owner.mts';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -113,4 +114,26 @@ test('the client keeps cookies and echoes the csrf token on writes', async () =>
     assert.match(String(seen[1].cookie), /session_token=abc/);
     assert.equal(seen[0]['x-csrf-token'], undefined);
   } finally { server.close(); }
+});
+
+test("a check's line goes in the owner's vault, unless another is named", () => {
+  const folder = mkdtempSync(join(tmpdir(), 'night-vault-'));
+  try {
+    const log = join(folder, 'gate.log');
+    writeFileSync(log, 'NIGHT passed: 3 pages, none failed\n');
+    const file = join(folder, 'owner.config');
+    const owner = JSON.parse(readFileSync(process.env.WST_OWNER_CONFIG!, 'utf8'));
+    writeFileSync(file, JSON.stringify({ ...owner, folders: { ...owner.folders, work_vault: join(folder, 'theirs') } }));
+    const record = (...more: string[]): string => {
+      const r = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', join(import.meta.dirname, '..', 'record-night.mts'), '--check', 'monkey crawl', '--repo', 'shop', '--folder', folder, '--log', log, ...more],
+        { encoding: 'utf8', env: { ...process.env, WST_OWNER_CONFIG: file } });
+      assert.equal(r.status, 0, r.stderr);
+      return /^Night report: (.*)$/m.exec(r.stdout)![1].trim();
+    };
+    const usual = record();
+    assert.ok(usual.startsWith(join(folder, 'theirs')) && existsSync(usual), usual);
+    assert.ok(record('--vault', join(folder, 'named')).startsWith(join(folder, 'named')));
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 });

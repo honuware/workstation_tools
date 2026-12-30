@@ -9,10 +9,11 @@ import {
   CLOUD_LETTERS, cloudProvision, cloudSetup, cloudStatus, cloudStop, hostNotePath, keyFile, launchRequest, parseOnDemand, parseSlots, parseSpot, perDay,
   publicKeyFingerprint, replaceMarkedBlock, setupScriptPath, SSH_BEGIN, sshConfigBlock,
 } from './cloud.ts';
+import { ownerSentFile } from './hosts.ts';
 import { parseArgs } from './kernel.ts';
 import { freshState } from './testing/fake-aws.ts';
 import type { FakeAccount, FakeState } from './testing/fake-aws.ts';
-import { makeWorld, writeLibraryNote } from './testing/world.ts';
+import { makeWorld, writeLibraryNote, writeOwner } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 import { readNote, readText, setNoteProperties } from './vault.ts';
 
@@ -105,6 +106,13 @@ describe('wst cloudProvision', () => {
     // The next run without --type is back to the default.
     cloudProvision(args('--hosts', '2'));
     expect(account().instances.map((i) => i.request.InstanceType)).toEqual(['c7i.2xlarge', 'c7i.4xlarge']);
+  });
+
+  it('starts nothing when owner.config names no repo to give a host a slot for, and says which setting', () => {
+    writeOwner(w.state, { work_vault: w.vault, repos: w.root, worktrees: w.wt }, { cloud_repos: undefined });
+    expect(() => cloudProvision(args('--hosts', '1'))).toThrow(`${path.join(w.state, 'owner.config')}: \`cloud_repos\` is missing`);
+    expect(awsCalls()).toEqual([]);
+    expect(fs.existsSync(hostNotePath('cloud-1'))).toBe(false);
   });
 
   it('makes eight hosts from nothing: the role, the security group, the key, the instances, the ssh block and the notes', () => {
@@ -326,7 +334,11 @@ describe('wst cloudSetup', () => {
 
   it('copies setup.sh, installs, pushes master to the slot and server_components, warms, and notes it', () => {
     const { clone, library, libraryRepo } = oneHost();
+    // What says the machine has this owner.config: a machine just set up hasn't, so the next stage sends it.
+    fs.mkdirSync(path.dirname(ownerSentFile('cloud-1')), { recursive: true });
+    for (const host of ['cloud-1', 'cloud-2']) fs.writeFileSync(ownerSentFile(host), 'sent before');
     const out = cloudSetup(args('--host', 'cloud-1'));
+    expect(['cloud-1', 'cloud-2'].map((host) => fs.existsSync(ownerSentFile(host)))).toEqual([false, true]);
     expect(fs.readFileSync(path.join(cloud, 'wst-cloud-1', 'wst-setup', 'setup.sh'), 'utf8')).toBe(readText(setupScriptPath()).replace(/\r\n/g, '\n'));
     const commands = sshCalls().map((c) => c.command).filter((c) => c !== 'true');
     expect(commands[0]).toBe('mkdir -p ~/wst-setup && cat > ~/wst-setup/setup.sh');

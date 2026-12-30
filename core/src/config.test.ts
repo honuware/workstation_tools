@@ -16,6 +16,7 @@ import { makeWorld, writeItemNote, writeLibraryNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 import { REPO_COMMANDS, withRepoCommands } from './sessions.ts';
 import { readNote, setNoteProperties } from './vault.ts';
+import { main } from './wst.ts';
 
 let w: World;
 const note = (name: string): string => path.join(w.vault, 'Repos', `${name}.md`);
@@ -92,6 +93,20 @@ describe('wst adoptOwner', () => {
     expect(() => adoptOwner(parseArgs(['--from', w.root]))).toThrow(/takes --from <folder>/);
     process.env.WORKSTATION_WORK_VAULT = path.join(w.root, 'nowhere');
     try { expect(() => adopt()).toThrow(/`folders\.work_vault` is .*nowhere, which has no Repos folder/); } finally { process.env.WORKSTATION_WORK_VAULT = w.vault; }
+  });
+});
+
+describe('wst adoptOwner, as a command', () => {
+  it("runs with no owner.config there, which it makes, and the other commands run after it", async () => {
+    const file = path.join(w.state, 'owner.config');
+    fs.rmSync(file);
+    await expect(main(['config'])).rejects.toThrow(`There is no ${file}`);
+    const dry = await main(['adoptOwner', '--from', FIRST_OWNER, '--dry-run']);
+    expect([dry.code, dry.out.at(-1), fs.existsSync(file)]).toEqual([0, `would write ${file}`, false]);
+    const done = await main(['adoptOwner', '--from', FIRST_OWNER]);
+    expect([done.code, done.out.at(-1)]).toEqual([0, `wrote ${file}`]);
+    expect(fs.readFileSync(file, 'utf8')).toBe(fs.readFileSync(path.join(FIRST_OWNER, 'owner.config'), 'utf8'));
+    expect((await main(['config'])).code).toBe(0);
   });
 });
 

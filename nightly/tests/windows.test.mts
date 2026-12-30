@@ -6,10 +6,10 @@ import '../../core/src/testing/use-first-owner.mts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { decide, failureDetails, nightRepos, readGateOutput, runNight } from '../windows.mts';
+import { decide, failureDetails, nightRepos, parseOptions, readGateOutput, runNight } from '../windows.mts';
 import { addMasterListLine, setFrontmatter, workItemText, yamlScalar } from '../work-item.mts';
 
 const MSVC_LOG = [
@@ -234,4 +234,20 @@ test("a gate the queue never started didn't run: no work item, a line in the 9 A
   assert.equal(await night(11, true), 0);
   assert.deepEqual(gates, ['ky-win', 'ky-ui-win', 'ky-win', 'ky-ui-win']);
   assert.equal(state().lastGreen, s.head);
+});
+
+test("the night works in the owner's vault and state folder, unless it's told others", () => {
+  const saved = process.env.WORKSTATION_TOOLS_STATE;
+  const folder = mkdtempSync(join(tmpdir(), 'wst-night-state-'));
+  try {
+    process.env.WORKSTATION_TOOLS_STATE = folder;
+    const owner = JSON.parse(readFileSync(process.env.WST_OWNER_CONFIG!, 'utf8'));
+    const usual = parseOptions([]);
+    assert.deepEqual([usual.vault, usual.state, usual.held], [owner.folders.work_vault, join(folder, 'nightly'), join(folder, 'outbox.jsonl')]);
+    const told = parseOptions(['--vault', 'v', '--state', 's', '--held', 'h']);
+    assert.deepEqual([told.vault, told.state, told.held], ['v', 's', 'h']);
+  } finally {
+    if (saved === undefined) delete process.env.WORKSTATION_TOOLS_STATE; else process.env.WORKSTATION_TOOLS_STATE = saved;
+    rmSync(folder, { recursive: true, force: true });
+  }
 });

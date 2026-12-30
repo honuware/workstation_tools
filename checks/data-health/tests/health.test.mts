@@ -1,7 +1,10 @@
 import '../../../core/src/testing/use-first-owner.mts';
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { describeViolations, parseInvariants, runInvariants } from '../health.mts';
+import { describeViolations, loadInvariants, parseInvariants, productNote, runInvariants } from '../health.mts';
 
 const note = `# Repo
 ## Gates
@@ -57,4 +60,18 @@ test('rows returned are violations; a query that throws is reported as one', () 
 test('healthy data says so', () => {
   const result = runInvariants('stream_ky_b', parseInvariants(note), () => []);
   assert.equal(describeViolations(result), '2 invariants, none broken');
+});
+
+test("the invariants are the ones in the product's note in the owner's vault, unless another file is named", () => {
+  const vault = mkdtempSync(join(tmpdir(), 'health-'));
+  try {
+    process.env.WORKSTATION_WORK_VAULT = vault;
+    assert.equal(productNote(), join(vault, 'Repos', 'knottyyoga.md'));
+    mkdirSync(join(vault, 'Repos'));
+    writeFileSync(productNote(), note);
+    assert.deepEqual(loadInvariants().map((i) => i.name), ['seats-within-capacity', 'payments-add-up']);
+  } finally {
+    delete process.env.WORKSTATION_WORK_VAULT;
+    rmSync(vault, { recursive: true, force: true });
+  }
 });

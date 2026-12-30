@@ -256,3 +256,19 @@ test("a build uses at most the owner's cpus_per_build, and never more than the m
   assert.deepEqual([4, 8, 32].map((has) => cpusFor(has, 6)), [4, 6, 6]);
   assert.equal(cpusFor(0), 1);
 });
+
+test("with the honuware pack off it says so and plans nothing, and still lists its commands", () => {
+  const folder = mkdtempSync(join(tmpdir(), 'dev-packs-'));
+  try {
+    const file = join(folder, 'owner.config');
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(process.env.WST_OWNER_CONFIG!, 'utf8')), packs: [] }));
+    const run = (...args: string[]) => spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', DEV, ...args], { encoding: 'utf8', cwd: folder, env: { ...process.env, WST_OWNER_CONFIG: file } });
+    const off = run('knottyyoga', 'build', '--dry-run');
+    assert.equal(off.status, 2);
+    assert.match(off.stderr, /This command is part of the pack 'honuware', which is off/);
+    assert.doesNotMatch(off.stdout, /docker/);
+    assert.equal(run('help').status, 0);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});

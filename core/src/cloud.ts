@@ -559,6 +559,8 @@ export function cloudProvision(args: Args): string[] {
   profileFrom(args);
   typeFrom(args);
   const count = hostCount(args);
+  // Asked first: the notes need them, and by then a host that costs money would be running.
+  cloudRepos();
   const account = checkAccount();
   const out: string[] = [`Account ${account} (profile ${CLOUD_PROFILE}, ${REGION}), not the production one.`];
   const freshProfile = ensureRole(out);

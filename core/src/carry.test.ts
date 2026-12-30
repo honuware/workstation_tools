@@ -187,6 +187,27 @@ describe("an app item's own honuware commits", () => {
     expect(withLock(() => carryStrayBranches())).toEqual([]);
   });
 
+  it("carries for whichever library the app's note is named in, by that library's own names, and a batch pins it by its own pin", () => {
+    vamp12();
+    const notes = path.join(w.vault, 'Repos');
+    const asFlour = (usedBy: string): void => fs.writeFileSync(path.join(notes, 'flour.md'), text.replace('library_label: honuware', 'library_label: flour')
+      .replace('pin_pattern: (GIT_TAG|_PIN)', 'pin_pattern: (FLOUR_COMMIT|_PIN)').replace('used_by:\n  - app\n', `used_by:\n  - ${usedBy}\n`));
+    const text = fs.readFileSync(path.join(notes, 'server_components.md'), 'utf8');
+    fs.rmSync(path.join(notes, 'server_components.md'));
+    set('Beta 1 hw', { repo: '[[flour]]' });
+    // An app the library's note doesn't name builds on none: the same branch there is nothing of its items'.
+    asFlour('bakery');
+    expect(strayBranches(item('Beta 1'))).toEqual([]);
+    expect(withLock(() => carryStrayBranches(true))).toEqual([]);
+    expect(batchItemsText([item('Beta 1')], listItems())).not.toContain('It was built on');
+    asFlour('app');
+    expect(withLock(() => carryStrayBranches(true))).toEqual(["would carry Beta 1's 1 flour commit(s) on claude/hw/beta-1-breakit-fix: an item of flour that merges first"]);
+    const pushed = prop(item('Beta 1 hw'), 'pushed_commit');
+    expect(batchItemsText([item('Beta 1')], listItems())).toContain(`It was built on Beta 1 hw in flour: step 2a applies to it: pin \`FLOUR_COMMIT\` to \`${pushed}\``);
+    withLock(() => carryStrayBranches());
+    expect(linkTarget(item(CARRY).props.repo)).toBe('flour');
+  });
+
   it('names a second carrying item apart from the first, and the bare branch "commits"', () => {
     vamp12();
     withLock(() => carryStrayBranches());
