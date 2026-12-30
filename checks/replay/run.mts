@@ -17,6 +17,8 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { option, TOOLS } from '../shared/slot.mts';
+import { buildCpus } from '../../dev/apps.mts';
+import type { Cpus } from '../../dev/apps.mts';
 import { keepAlive, runToTheEnd } from '../../streams/keep-alive.mts';
 
 type SlotServer = typeof import('../../streams/slot-server.mts');
@@ -186,9 +188,12 @@ async function replayOne(server: SlotServer, slot: ReturnType<SlotServer['readSl
   return replayLine(run.status, output, answers);
 }
 
-/** The slot's build, as its own build does it: a co-dev slot's volume is configured for the honuware it mounts. */
-export function replayBuild<T>(build: (app: SlotOf['app'], folder: string, volume: string, honuware?: string) => T, slot: Pick<SlotOf, 'app' | 'volume' | 'honuware'>, folder: string): T {
-  return build(slot.app, folder, slot.volume, slot.honuware);
+/**
+ * The slot's build, as its own build does it: a co-dev slot's volume is configured for the honuware it mounts, and on
+ * a machine at home it takes the processors of the lane this replay has in the queue there (core/src/remote.ts says which).
+ */
+export function replayBuild<T>(build: (app: SlotOf['app'], folder: string, volume: string, honuware: string | undefined, extra: string[], cpus: Cpus) => T, slot: Pick<SlotOf, 'app' | 'volume' | 'honuware' | 'heavyJobs'>, folder: string, lane = Number(process.env.WST_QUEUE_LANE) || 1): T {
+  return build(slot.app, folder, slot.volume, slot.honuware, [], buildCpus(slot.heavyJobs, lane));
 }
 
 export { keepAlive };

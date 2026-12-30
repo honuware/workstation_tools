@@ -566,6 +566,7 @@ export function holdQueue(args: Args): { code: number; out: string[] } {
   const handle = enterQueue(job, { stream: flag(args, 'stream') || 'dev', priority, say, ready: quietCheck({ minFreeGB, say, job }) });
   try {
     waitQuiet({ minFreeGB, say, job });
+    say(`WST-QUEUE-LANE ${handle.lane}`);
     say('WST-QUEUE-READY');
     try {
       fs.readFileSync(0);

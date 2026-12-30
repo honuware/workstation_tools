@@ -969,6 +969,8 @@ describe('a machine at home', () => {
     const shadow = path.join(w.wt, 'ky', 'n');
     writeStreamJson(getItem('Gated'), getRepo('app'), 'n');
     pushDown({ run, host: home.host(), shadow, item: 'Gated', stage: 'build' });
+    // A walkthrough's own build there reads the same limits from its slot's stream.json (streams/tests/slot-server.test.mts).
+    expect(JSON.parse(fs.readFileSync(`${home.root}/wt/ky/n/stream.json`, 'utf8')).heavyJobs).toEqual({ lanes: 3, cpusEach: 10 });
     const lines: string[] = [];
     const [r] = runGates(['lane-linux'], { stream: shadow, again: true, print: (l) => lines.push(l) });
     expect(r.exitCode, lines.join('\n')).toBe(0);

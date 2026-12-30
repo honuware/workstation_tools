@@ -24,8 +24,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DB_HOST, DB_PORT, NETWORK, appByRepo, schedulerContainer, serverContainer, workerContainer } from '../dev/apps.mts';
-import type { App } from '../dev/apps.mts';
+import { DB_HOST, DB_PORT, NETWORK, appByRepo, buildCpus, schedulerContainer, serverContainer, workerContainer } from '../dev/apps.mts';
+import type { App, HeavyJobs } from '../dev/apps.mts';
 import { buildCommand, formatCommand, programRun } from '../dev/docker.mts';
 import type { Database } from '../dev/docker.mts';
 import { enterQueue } from '../dev/queue.mts';
@@ -61,6 +61,8 @@ export interface Slot {
   honuware?: string;
   /** The port its pages are served on (`npm run serve:stream`); its server's when its repo has no website, which the kernel writes as 0. */
   uiPort: number;
+  /** On a build machine at home: its heavy jobs at once, and the processors of each. */
+  heavyJobs?: HeavyJobs;
   /** Empty for a slot with one site, as nearly all have. */
   sites: Site[];
 }
@@ -91,7 +93,7 @@ export function readSlotWithOneSite(folder: string): Slot {
   if (stream.honuwareCoDev && !honuware) throw new Error(`${folder}: stream.json says co-dev, and has no repos.server_components.`);
   const priority = [1, 2, 3, 4, 5].includes(stream.priority ?? 0) ? stream.priority! : 3;
   return { priority, honuware, folder, slot: stream.slot, repo: app.name, app, short: app.short, port: stream.server.port, database: stream.server.database, volume, env: stream.env ?? {},
-    uiPort: stream.ui?.port || stream.server.port, sites: [] };
+    uiPort: stream.ui?.port || stream.server.port, heavyJobs: stream.heavyJobs, sites: [] };
 }
 
 export function slotName(slot: Slot): string {
@@ -280,9 +282,9 @@ export function makeDatabase(slot: Slot, log: (line: string) => void = console.l
 }
 
 /** The slot's programs, and its app's site worker when it has sites to add to. */
-export function slotBuildCommand(slot: Slot): ReturnType<typeof buildCommand> {
+export function slotBuildCommand(slot: Slot, lane = 1): ReturnType<typeof buildCommand> {
   const worker = slot.sites.length ? siteWorker(slot) : undefined;
-  return buildCommand(slot.app, slot.folder, slot.volume, slot.honuware, worker ? [worker] : []);
+  return buildCommand(slot.app, slot.folder, slot.volume, slot.honuware, worker ? [worker] : [], buildCpus(slot.heavyJobs, lane));
 }
 
 /**
@@ -290,9 +292,9 @@ export function slotBuildCommand(slot: Slot): ReturnType<typeof buildCommand> {
  * was built last: a replay's older commit, or another item's code. About 20 seconds when nothing changed.
  */
 export async function buildPrograms(slot: Slot, log: (line: string) => void = console.log): Promise<void> {
-  const command = slotBuildCommand(slot);
-  const hold = await enterQueue(`${slot.short}-build`, slot.priority, log);
+  const hold = await enterQueue(`${slot.short}-build`, slot.priority, log, slot.heavyJobs?.lanes);
   try {
+    const command = slotBuildCommand(slot, hold.lane);
     log(`> ${command.what}`);
     docker(command.args, log, true);
   } finally {

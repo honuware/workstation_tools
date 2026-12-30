@@ -156,6 +156,7 @@ describe('down to the host and back', () => {
     expect(JSON.parse(fs.readFileSync(`${clone}/stream.json`, 'utf8')).repos.app).toBe(clone);
     // No more CPUs than the host has (12/22: cloud-1 has 8, and docker refused the slot's 12); the shadow keeps its own.
     expect(JSON.parse(fs.readFileSync(`${clone}/stream.json`, 'utf8')).cpus).toBe(os.availableParallelism());
+    expect(JSON.parse(fs.readFileSync(`${clone}/stream.json`, 'utf8')).heavyJobs).toBeUndefined(); // a machine at home's only
     expect(JSON.parse(fs.readFileSync(path.join(shadow, 'stream.json'), 'utf8')).cpus).toBe(999);
     expect(JSON.parse(fs.readFileSync(path.join(shadow, 'stream.json'), 'utf8')).host).toBe('cloud-1');
     expect(fs.readFileSync(`${clone}/.git/info/exclude`, 'utf8')).toContain('/stream.json');

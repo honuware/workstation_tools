@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { moduleUrl, withFakeDocker, withHealth } from '../../../streams/tests/fake-docker.mts';
 import { slotFolder } from '../../../streams/tests/slot-commands.mts';
+import { CPUS } from '../../../dev/apps.mts';
 import { mailPorts } from '../../../streams/slot-mail.mts';
 import { parseSites, rememberSites } from '../../../streams/slot-sites.mts';
 
@@ -98,7 +99,27 @@ test("a co-dev slot's replay builds with its honuware mounted, like its own buil
   const slot = { app: { name: 'knottyyoga' } as never, volume: 'ky-a-codev', honuware: 'C:/wt/server_components/a' };
   const seen: unknown[][] = [];
   replayBuild((...a: unknown[]) => { seen.push(a); return null; }, slot, 'C:/wt/ky/a');
-  assert.deepEqual(seen[0], [slot.app, 'C:/wt/ky/a', 'ky-a-codev', 'C:/wt/server_components/a']);
+  assert.deepEqual(seen[0].slice(0, 4), [slot.app, 'C:/wt/ky/a', 'ky-a-codev', 'C:/wt/server_components/a']);
+});
+
+test("a replay on a machine at home builds on its own lane's processors, and one elsewhere on the usual ones", async () => {
+  const build = async (extra: Record<string, unknown>, env: Record<string, string>): Promise<string[]> => {
+    const folder = mkdtempSync(join(tmpdir(), 'replay-lane-'));
+    mkdirSync(join(folder, 'ui'));
+    const script = join(folder, 'fixed.mjs');
+    writeFileSync(script, 'process.exit(0);\n');
+    const ran = await withHealth(() => withHealth(async (port) => {
+      writeFileSync(join(folder, 'stream.json'), JSON.stringify({
+        slot: 'n', repo: 'knottyyoga', linuxVolumes: { 'knottyyoga-pinned': 'ky-n' }, server: { port, database: 'stream_ky_n' }, ...extra,
+      }));
+      return withFakeDocker(`const { main } = await import(${JSON.stringify(moduleUrl(import.meta.dirname, '..', 'run.mts'))}); process.exitCode = await main(process.argv.slice(2));`, ['--slot', folder, '--script', script], env);
+    }), mailPorts('n').web);
+    return ran.commands.find((c) => c.includes('wst-build-ky-n')) ?? [ran.output];
+  };
+  const home = await build({ heavyJobs: { lanes: 3, cpusEach: 10 } }, { WST_QUEUE_LANE: '2' });
+  assert.ok(home.includes('--cpuset-cpus=10-19') && home.includes('JOBS=10'), home.join(' '));
+  const usual = await build({}, { WST_QUEUE_LANE: '2' });
+  assert.ok(usual.includes(`--cpuset-cpus=0-${CPUS - 1}`) && usual.includes(`JOBS=${CPUS}`), usual.join(' '));
 });
 
 test('a script whose helper reads REPLAY_UI_URL gets the site (12/19: lib.mjs held it, and the replay ended with no result)', () => {

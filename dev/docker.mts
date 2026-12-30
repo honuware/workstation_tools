@@ -1,7 +1,7 @@
 // The `docker` commands `wst dev` (plan 6e.4) and the slots' servers (6e.3) run. Pure: each
 // returns the arguments, plus the values Docker reads from its own environment (`-e NAME` with no
 // value), so a printed command never holds a secret. Tested in dev\tests\dev.test.mts.
-import { CACHE_VOLUME, CONAN_VOLUME, CPUS, HONUWARE, cacheMount, dockerPath, programs, toolsMount } from './apps.mts';
+import { CACHE_VOLUME, CONAN_VOLUME, CPUS, HONUWARE, buildCpus, cacheMount, dockerPath, programs, toolsMount } from './apps.mts';
 import type { App } from './apps.mts';
 
 export interface DockerCommand {
@@ -53,13 +53,13 @@ function sourceMounts(repoFolder: string, volume: string, honuwareFolder?: strin
   return args;
 }
 
-/** `extra`: programs only some checkouts have (a slot's site worker). */
-export function buildCommand(app: App, repoFolder: string, volume: string, honuwareFolder?: string, extra: string[] = []): DockerCommand {
+/** `extra`: programs only some checkouts have (a slot's site worker). `cpus`: its lane's own, on a machine at home. */
+export function buildCommand(app: App, repoFolder: string, volume: string, honuwareFolder?: string, extra: string[] = [], cpus = buildCpus()): DockerCommand {
   const targets = [...programs(app), ...extra];
   return {
     what: `build every ${app.name} program (${targets.join(', ')}) in ${volume}`,
     // Named for its volume: two slots' builds can run at once (12/19), and 12/18's collided on one name.
-    args: ['run', '--rm', '--name', `wst-build-${volume}`, `--cpuset-cpus=0-${CPUS - 1}`, '-e', `JOBS=${CPUS}`,
+    args: ['run', '--rm', '--name', `wst-build-${volume}`, `--cpuset-cpus=${cpus.set}`, '-e', `JOBS=${cpus.count}`,
       ...sourceMounts(repoFolder, volume, honuwareFolder), '-v', toolsMount(), '-w', '/src',
       app.image, 'bash', '/tools/build.sh', app.buildFunction, ...targets],
     env: {},
