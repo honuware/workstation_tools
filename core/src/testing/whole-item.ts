@@ -28,11 +28,11 @@ export function greetingWorld(): World {
   // Ports nothing real uses, as item.test.ts does.
   const text = fs.readFileSync(note, 'utf8').replace('server_port: 18080', 'server_port: 28081').replace('ng_serve_port: 4200', 'ng_serve_port: 24200')
     .replace('main_branch: master', 'main_branch: master\nhost: github');
-  const gate = (name: string, tests: number): string[] => [
-    '', `#### ${name}`, '',
-    '```bat', '@echo off', 'findstr /b "hi" greeting.txt >nul || (echo [  FAILED  ] 1 test, listed below:& echo [  FAILED  ] Greeting.SaysHi& echo [==========] 1 tests from 1 test suite ran. ^(1 ms total^)& exit /b 1)', `echo [==========] ${tests} tests from 1 test suite ran. (1 ms total)`, `echo [  PASSED  ] ${tests} tests.`, '```', '',
-    '```sh', `if ! grep -q '^hi' greeting.txt; then echo '[  FAILED  ] 1 test, listed below:'; echo '[  FAILED  ] Greeting.SaysHi'; echo '[==========] 1 tests from 1 test suite ran. (1 ms total)'; exit 1; fi`, `echo '[==========] ${tests} tests from 1 test suite ran. (1 ms total)'`, `echo '[  PASSED  ] ${tests} tests.'`, '```', '',
-  ];
+  // This platform's script only: with both, the queue here takes the Windows one wherever it runs.
+  const script = (tests: number): string[] => (process.platform === 'win32'
+    ? ['```bat', '@echo off', 'findstr /b "hi" greeting.txt >nul || (echo [  FAILED  ] 1 test, listed below:& echo [  FAILED  ] Greeting.SaysHi& echo [==========] 1 tests from 1 test suite ran. ^(1 ms total^)& exit /b 1)', `echo [==========] ${tests} tests from 1 test suite ran. (1 ms total)`, `echo [  PASSED  ] ${tests} tests.`, '```']
+    : ['```sh', `if ! grep -q '^hi' greeting.txt; then echo '[  FAILED  ] 1 test, listed below:'; echo '[  FAILED  ] Greeting.SaysHi'; echo '[==========] 1 tests from 1 test suite ran. (1 ms total)'; exit 1; fi`, `echo '[==========] ${tests} tests from 1 test suite ran. (1 ms total)'`, `echo '[  PASSED  ] ${tests} tests.'`, '```']);
+  const gate = (name: string, tests: number): string[] => ['', `#### ${name}`, '', ...script(tests), ''];
   fs.writeFileSync(note, [text, '### The gates', '', '| Gate | Result label | Notes |', '|---|---|---|', '| `app-win` | `app Windows` | |', '| `app-linux` | `app Linux` | |', ...gate('app-win', 3), ...gate('app-linux', 4)].join('\n'));
   writeItemNote(w, ITEM, { walkthrough: 'none' });
   standIn(w);
