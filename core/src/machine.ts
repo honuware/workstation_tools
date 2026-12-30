@@ -130,6 +130,8 @@ export interface BusyInput {
   dockerRoomGB: () => number;
   /** For a job that runs in Docker: the memory Docker already holds and can give it. */
   dockerSpareGB?: () => number;
+  /** For a Windows job that only memory keeps waiting: asks Docker to give its file cache back to Windows. */
+  freeDockerCache?: () => void;
 }
 
 /**
@@ -151,6 +153,7 @@ export function busyReasons(b: BusyInput): string[] {
     if (free < b.minFreeGB) {
       const spare = b.windowsJob ? 0 : b.dockerSpareGB?.() ?? 0;
       if (free + spare < b.minFreeGB) reasons.push(`only ${free.toFixed(1)} GB free${spare ? ` and ${spare.toFixed(1)} GB spare in Docker` : ''}, needs ${b.minFreeGB}`);
+      if (b.windowsJob && reasons.length === 1) b.freeDockerCache?.();
     }
   }
   return reasons;
@@ -206,6 +209,16 @@ export function dockerSpareGB(): number {
   const stats = spawnSync('docker', ['stats', '--no-stream', '--format', '{{.MemUsage}}'], { encoding: 'utf8', windowsHide: true, timeout: 30_000 });
   if (held.status !== 0 || stats.status !== 0) return 0;
   return spareGB(Number(held.stdout.trim()) || 0, usedGB(stats.stdout));
+}
+
+/**
+ * Has Docker's Linux machine drop its file cache, so that Windows gets the memory back: a Windows job can't use what
+ * Docker holds. On 12/30 the night's UI tests gave up after 3 hours with 7.5 GB free while Docker held 31 GB, about
+ * 21 of it cache. Only clean cache goes, which is read from the disk again when it's needed: no data, no container.
+ */
+export function freeDockerCache(run: typeof spawnSync = spawnSync, platform: NodeJS.Platform = process.platform): void {
+  if (platform !== 'win32') return;
+  run('wsl.exe', ['-d', 'docker-desktop', '-u', 'root', '--', 'sh', '-c', 'echo 1 > /proc/sys/vm/drop_caches'], { windowsHide: true, timeout: 30_000 });
 }
 
 /** The sum of docker stats' "used / limit" lines' used parts, in GB. */

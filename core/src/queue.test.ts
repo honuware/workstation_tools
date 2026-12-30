@@ -15,7 +15,7 @@ import { getFinding, getRepo, prop } from './items.ts';
 import { recordFinding } from './tasks.ts';
 import { parseArgs } from './kernel.ts';
 import { effectivePriority, enterQueue, exitQueue, gatesForFilter, isDockerJob, isTwin, jobMinutes, mayJoin, normalizeGateArgs, queueOrder, refuseOtherWindowsGates, removeLeftContainer, replaysGive, runningJobs } from './queue.ts';
-import { busyReasons, ciJobs, dockerContainers, heavyWork, inContainer, namedContainers, PROCESS_LIST, parseProcesses, processes, quietRules, runnerHasJob, spareGB, usedGB } from './machine.ts';
+import { busyReasons, ciJobs, dockerContainers, freeDockerCache, heavyWork, inContainer, namedContainers, PROCESS_LIST, parseProcesses, processes, quietRules, runnerHasJob, spareGB, usedGB } from './machine.ts';
 import { ownerAlive, selfStarted, setProperties, withLock } from './vault.ts';
 import type { Ticket } from './queue.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
@@ -598,6 +598,26 @@ exit 1
     expect(busyReasons({ ...base, dockerSpareGB: () => 11.6, windowsJob: true })).toEqual(['only 7.9 GB free, needs 10']);
     expect(['ky-linux', 'hw-asan', 'ky-replay', 'ky-build', 'dev-knottyyoga-test'].every(isDockerJob)).toBe(true);
     expect(['ky-win', 'ky-ui-win', 'night-races', 'dev'].some(isDockerJob)).toBe(false);
+  });
+
+  it("asks Docker for its file cache only when memory is all a Windows job waits for (12/30)", () => {
+    let asked = 0;
+    const base = { procs: [], containers: [], rules: quietRules(), ignorePids: new Set<number>(), queueJobs: 0, windowsJob: true, minFreeGB: 10, freeGB: () => 7.5, dockerRoomGB: () => 20, freeDockerCache: () => { asked++; } };
+    // It still waits: only memory that Windows really has free starts it.
+    expect(busyReasons(base)).toEqual(['only 7.5 GB free, needs 10']);
+    expect(asked).toBe(1);
+    busyReasons({ ...base, containers: ['wq-ky-linux-a'] });
+    busyReasons({ ...base, windowsJob: false });
+    busyReasons({ ...base, queueJobs: 1, dockerRoomGB: () => 5 });
+    expect(busyReasons({ ...base, freeGB: () => 12 })).toEqual([]);
+    expect(asked).toBe(1);
+
+    const ran: string[][] = [];
+    const run = ((cmd: string, args: string[]) => { ran.push([cmd, ...args]); return { status: 0 }; }) as unknown as typeof spawnSync;
+    freeDockerCache(run, 'linux');
+    expect(ran).toEqual([]);
+    freeDockerCache(run, 'win32');
+    expect(ran).toEqual([['wsl.exe', '-d', 'docker-desktop', '-u', 'root', '--', 'sh', '-c', 'echo 1 > /proc/sys/vm/drop_caches']]);
   });
 
   it("adds up docker stats' memory", () => {

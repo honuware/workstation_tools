@@ -21,7 +21,7 @@ import { remoteStatus, runRemoteGate } from './remote.ts';
 import { getFinding, getItem, getRepo, list, listItems, num, prop, slotPlace } from './items.ts';
 import { appendJsonl, ctx, flag, Refusal, writeItem } from './kernel.ts';
 import type { Args } from './kernel.ts';
-import { busyReasons, dockerContainers, dockerHeadroomGB, dockerSpareGB, freeMemoryGB, heavyWork, processes, quietRules, runningFrom } from './machine.ts';
+import { busyReasons, dockerContainers, dockerHeadroomGB, dockerSpareGB, freeDockerCache, freeMemoryGB, heavyWork, processes, quietRules, runningFrom } from './machine.ts';
 import { displayTime, localStamp, now, resultsLog, stateDir, toolsDir, workVault } from './paths.ts';
 import { blockItem } from './state.ts';
 import { borrowHost } from './lend.ts';
@@ -203,13 +203,21 @@ export function quietCheck(o: { minFreeGB?: number; noWait?: boolean; say?: (l: 
   const start = Date.now();
   let last = '';
   let lookedAt = 0;
+  let freedAt = 0;
+  // Every ten minutes at most: the cache fills again as Docker works.
+  const freeCache = (): void => {
+    if (freedAt && Date.now() - freedAt < 10 * 60_000) return;
+    freedAt = Date.now();
+    o.say?.("Asking Docker to give its file cache back to Windows, for this job's memory");
+    freeDockerCache();
+  };
   return () => {
     if (lookedAt && Date.now() - lookedAt < 15_000) return false;
     lookedAt = Date.now();
     const reasons = busyReasons({
       procs: processes(), containers: dockerContainers(), rules, ignorePids: new Set([process.pid]), queueJobs: runningJobs(process.pid).length,
       windowsJob: !!o.job && isWindowsJob(o.job), minFreeGB: minFree, freeGB: freeMemoryGB, dockerRoomGB: dockerHeadroomGB,
-      dockerSpareGB: o.job && isDockerJob(o.job) ? dockerSpareGB : undefined,
+      dockerSpareGB: o.job && isDockerJob(o.job) ? dockerSpareGB : undefined, freeDockerCache: freeCache,
     });
     if (!reasons.length) return true;
     const said = reasons.join('; ');
