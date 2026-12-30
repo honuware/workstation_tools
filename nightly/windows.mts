@@ -48,24 +48,26 @@ export function readRepoNote(vault: string, name: string): RepoNote {
 /**
  * The night's repos and gates: the group `nightly-win` in the repo notes' tables of groups, in the order it's written
  * there (a library before the apps that build on it; each repo's server gate, then its UI's). A gate is the repo's whose
- * note has its script, under a heading of its name.
+ * note has its script, under a heading of its name; `missing` has the ones no note has a script for, each with the first
+ * note that names it.
  */
-export function nightRepos(vault: string): NightRepo[] {
+export function nightRepos(vault: string): { repos: NightRepo[]; missing: { gate: string; namedIn: string }[] } {
   const folder = join(vault, 'Repos');
   const notes = readdirSync(folder).filter((f) => f.endsWith('.md')).sort().map((f) => ({ name: f.slice(0, -3), text: readFileSync(join(folder, f), 'utf8') }));
-  const gates = new Set<string>();
-  for (const { text } of notes) for (const row of text.matchAll(/^\|\s*`nightly-win`\s*\|([^|]*)\|/gm)) for (const g of row[1].matchAll(/`([\w-]+)`/g)) gates.add(g[1]);
+  const gates = new Map<string, string>();
+  for (const { name, text } of notes) for (const row of text.matchAll(/^\|\s*`nightly-win`\s*\|([^|]*)\|/gm)) for (const g of row[1].matchAll(/`([\w-]+)`/g)) if (!gates.has(g[1])) gates.set(g[1], name);
   const repos = new Map<string, NightRepo>();
-  for (const gate of gates) {
+  const missing: { gate: string; namedIn: string }[] = [];
+  for (const [gate, namedIn] of gates) {
     const owner = notes.find(({ text }) => new RegExp(`^#{3,5} ${gate}\\s*$`, 'm').test(text));
-    if (!owner) throw new Error(`The group nightly-win names ${gate}, and no note in ${folder} has a script under a heading of that name.`);
+    if (!owner) { missing.push({ gate, namedIn }); continue; }
     const { short } = readRepoNote(vault, owner.name);
     const r = repos.get(owner.name) ?? { repo: owner.name, short, gates: [] };
     r.gates.push(gate);
     if (gate.includes('ui-')) r.ui = /^ui_folder:[ \t]*(\S.*?)\s*$/m.exec(owner.text)?.[1] ?? '.';
     repos.set(owner.name, r);
   }
-  return [...repos.values()];
+  return { repos: [...repos.values()], missing };
 }
 
 export interface RepoState { lastRun?: string; lastGreen?: string; lastRunAt?: string; uiLock?: string }
@@ -230,7 +232,21 @@ export async function runNight(o: Options, log: (l: string) => void = console.lo
   const statePath = join(o.state, 'windows.json');
   const state = readState(statePath);
   let failures = 0;
-  const repos = nightRepos(o.vault).filter((r) => !o.repos || o.repos.some((x) => x === r.repo || x === r.short));
+  const night = nightRepos(o.vault);
+  // A run of some repos or gates, by hand, is only about those.
+  for (const { gate, namedIn } of o.repos || o.gates ? [] : night.missing) {
+    // As below: it's told where Mason looks, and every other gate still runs.
+    const why = `the group nightly-win names ${gate}, and no note in ${join(o.vault, 'Repos')} has a script under a heading of that name`;
+    failures++;
+    log(`${gate} can't run: ${why}`);
+    if (o.dryRun) continue;
+    const note = readRepoNote(o.vault, namedIn);
+    let commit = 'none';
+    try { commit = git(note.folder, ['rev-parse', `${o.ref ?? note.main}^{commit}`]); } catch { /* the line is about the note, not a commit */ }
+    appendNightResult(o.vault, { check: `${CHECK}: ${gate}`, repo: namedIn, commit, status: 'failed', summary: `couldn't run: ${why}.`, finding: "none, it's the repo note that needs a change." }, now());
+    holdNotification(o.held, `Windows nightly ${gate}`, `Windows nightly: ${gate} couldn't run: ${why}.`, now());
+  }
+  const repos = night.repos.filter((r) => !o.repos || o.repos.some((x) => x === r.repo || x === r.short));
   for (const r of repos) {
     const note = readRepoNote(o.vault, r.repo);
     const folder = o.worktrees[note.short] ?? join(worktreesFolder(), note.short, 'night');

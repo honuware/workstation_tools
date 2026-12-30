@@ -24,23 +24,45 @@ const MSVC_LOG = [
 
 test('the night runs every repo on Windows, honuware first, each C++ gate then its UI\'s, and nothing else', () => {
   // What nightly\\windows.mts had written in it before the notes' own group was read (12/30).
-  assert.deepEqual(nightRepos(join(import.meta.dirname, '..', '..', 'owners', 'first-owner')), [
+  assert.deepEqual(nightRepos(join(import.meta.dirname, '..', '..', 'owners', 'first-owner')), { missing: [], repos: [
     { repo: 'server_components', short: 'hw', gates: ['hw-win'] },
     { repo: 'knottyyoga', short: 'ky', gates: ['ky-win', 'ky-ui-win'], ui: 'ui' },
     { repo: 'communityfinder', short: 'cf', gates: ['cf-win', 'cf-ui-win'], ui: 'ui' },
     { repo: 'honuware-web-components', short: 'hwui', gates: ['hwui-win'], ui: '.' },
     { repo: 'creator_studio', short: 'cs', gates: ['obs-win', 'cs-win'] },
     { repo: 'workstation_tools', short: 'tools', gates: ['tools-core-win'] },
-  ]);
+  ] });
 });
 
-test('a night gate no repo note has a script for stops the night, naming the gate and the folder', () => {
+test('the night finds the gates no repo note has a script for, and none where no note has the group', () => {
   const vault = mkdtempSync(join(tmpdir(), 'wst-night-'));
   mkdirSync(join(vault, 'Repos'));
   writeFileSync(join(vault, 'Repos', 'shop.md'), '---\nfileClass: Repo\nshort_name: sh\n---\n#### sh-win\n\n| Group | Gates |\n| --- | --- |\n| `nightly-win` | `sh-win`, `gone-win`: every night |\n');
-  assert.throws(() => nightRepos(vault), (e: Error) => e.message.includes('gone-win') && e.message.includes(join(vault, 'Repos')));
+  assert.deepEqual(nightRepos(vault), { repos: [{ repo: 'shop', short: 'sh', gates: ['sh-win'] }], missing: [{ gate: 'gone-win', namedIn: 'shop' }] });
   writeFileSync(join(vault, 'Repos', 'shop.md'), '---\nfileClass: Repo\nshort_name: sh\n---\nNo group here.\n');
-  assert.deepEqual(nightRepos(vault), []);
+  assert.deepEqual(nightRepos(vault), { repos: [], missing: [] });
+});
+
+test("a gate no note has a script for is in the Night report and the 9 AM summary, and every other gate still runs", async () => {
+  const s = scratch();
+  const note = join(s.vault, 'Repos', 'knottyyoga.md');
+  writeFileSync(note, readFileSync(note, 'utf8').replace('`ky-win`, `ky-ui-win`', '`ky-win`, `gone-win`, `ky-ui-win`'));
+  const gates: string[] = [];
+  const run = (more: object) => runNight({ vault: s.vault, state: s.state, held: s.held, worktrees: { ky: s.repo }, force: true, dryRun: false,
+    now: () => new Date(2026, 11, 10, 2, 0), runGate: (g) => { gates.push(g); return { stdout: `${g}: 10 passed\n`, status: 0 }; }, ...more }, () => undefined);
+  const report = join(s.vault, 'Night reports', '2026-12-09.md');
+  // A look at what would run writes nothing, and a run of one repo by hand is only about that one.
+  assert.equal(await run({ dryRun: true }), 1);
+  assert.deepEqual([gates, existsSync(report), existsSync(s.held)], [[], false, false]);
+  assert.equal(await run({ repos: ['ky'] }), 0);
+  assert.equal(existsSync(s.held), false);
+  gates.length = 0;
+  assert.equal(await run({}), 1);
+  assert.deepEqual(gates, ['ky-win', 'ky-ui-win']);
+  const text = readFileSync(report, 'utf8');
+  assert.match(text, /\*\*Windows build and tests: gone-win\*\* \(knottyyoga, `.{7}`\): failed: couldn't run: the group nightly-win names gone-win, and no note in .* Finding: none, it's the repo note/);
+  assert.match(text, /\*\*Windows build and tests\*\* \(knottyyoga, `.{7}`\): passed: ky-win: 10 passed; ky-ui-win: 10 passed/);
+  assert.match(readFileSync(s.held, 'utf8'), /Windows nightly: gone-win couldn't run/);
 });
 
 test('a night whose master hasn\'t moved since the last run doesn\'t run, and says why', () => {

@@ -67,6 +67,10 @@ export function repoNoteProblems(vault = workVault()): string[] {
     if (catalog) for (const g of r.gates.split(',').map((s) => s.trim()).filter(Boolean)) {
       if (!catalog.gates.has(g) && !catalog.groups.has(g)) problems.push(`${r.name}: gates '${g}' is neither a gate nor a group in any repo note's ## Gates.`);
     }
+    // The night runs without a gate that's in no note; `wst gate` refuses any other group with one, by name.
+    if (catalog?.groupRepo.get('nightly-win') === r.name) for (const g of catalog.groups.get('nightly-win')!) {
+      if (!catalog.gates.has(g)) problems.push(`${r.name}: the group nightly-win names the gate ${g}, which no repo note's ## Gates has.`);
+    }
     if (catalog && !loadOwner().test_database) for (const g of catalog.gates.values()) {
       const missing = g.repo === r.name ? [g.script, g.sh ?? ''].map((s) => testDatabaseMissing(s.split('\n'), { name: r.name, variable: r.databaseHostVariable })).find(Boolean) : '';
       if (missing) { problems.push(`${r.name}: ${g.name} can't run. ${missing}`); break; }

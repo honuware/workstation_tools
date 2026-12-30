@@ -36,6 +36,8 @@ export interface GateDef {
 export interface Catalog {
   gates: Map<string, GateDef>;
   groups: Map<string, string[]>;
+  /** Per group: the first repo whose note has it. */
+  groupRepo: Map<string, string>;
   /** Per repo note: placeholder → its "Filled with" cell, and what else of the note its scripts are filled in from. */
   notes: Map<string, {
     placeholders: Map<string, string>; volumes: string[]; folder: string; shortName: string;
@@ -108,7 +110,7 @@ function tables(lines: string[], first: string): { heading: string; header: stri
 const cell = (header: string[], row: string[], name: string): string => row[header.indexOf(name)] ?? '';
 
 export function loadGates(vault = workVault()): Catalog {
-  const catalog: Catalog = { gates: new Map(), groups: new Map(), notes: new Map() };
+  const catalog: Catalog = { gates: new Map(), groups: new Map(), groupRepo: new Map(), notes: new Map() };
   const dir = path.join(vault, 'Repos');
   const repos = listRepos(vault);
   for (const repo of repos) {
@@ -163,6 +165,7 @@ export function loadGates(vault = workVault()): Catalog {
         const before = catalog.groups.get(group);
         if (before && before.join(',') !== members.join(',')) throw new VaultError(`${where}: the group ${group} is ${members.join(', ')} here and ${before.join(', ')} in another note.`);
         catalog.groups.set(group, members);
+        if (!before) catalog.groupRepo.set(group, repo.name);
       }
     }
   }
