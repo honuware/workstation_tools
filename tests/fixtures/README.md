@@ -12,6 +12,12 @@ the whole log in `karma_windows_fail.log`), copied byte for byte, colour codes i
 | `karma_windows_fail.log` | a Karma run with 9 failures (Beta feedback Phase 10, mid-work) |
 | `vitest_windows_pass.log` | CommunityFinder Angular (Vitest) on Windows, 713 passed |
 | `vitest_linux_pass.log` | CommunityFinder Angular (Vitest) on Linux, 733 passed |
+| `pytest_pass.log`, `pytest_fail.log`, `pytest_quiet.log` | pytest 9.2 on a six-test project made for this (12/30/2026), as the five below |
+| `junit_pass.log`, `junit_fail.log` | JUnit 5 through Maven Surefire 3.5 (the passing one without its first download lines) |
+| `go_pass.log`, `go_fail.log`, `go_plain.log` | Go 1.23, `go test -v ./...`; the last one without `-v` |
+| `dotnet_pass.log`, `dotnet_fail.log` | .NET 8, `dotnet test`, xUnit |
+| `cargo_pass.log`, `cargo_fail.log` | Rust, `cargo test`; the failing one with `--no-fail-fast` |
+| `playwright_pass.log`, `playwright_fail.log` | Playwright 1.49, the `list` reporter; the failing one with one retry, which one test needed |
 
 `github-superseded-runs.json` isn't a log: it's what `gh run list` and `gh run view` gave for `server_components`' runs of
 three merges pushed on 12/20/2026, each cancelled by the next but the last, and a nightly one of 12/27, with the fields

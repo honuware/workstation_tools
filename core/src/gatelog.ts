@@ -18,6 +18,21 @@ export const DEFAULT_PATTERNS: Patterns = {
   karma_executed: 'Executed (\\d+) of (\\d+)(?: \\((\\d+) FAILED\\))?(?: \\(skipped (\\d+)\\))?',
   karma_failed_names: '(?m)^\\S.*?\\) (.+?) FAILED\\r?$',
   vitest: '(?m)^\\s*Tests\\s+(?:(\\d+) failed \\| )?(\\d+) passed(?: \\| (\\d+) skipped)? \\((\\d+)\\)',
+  // Read only when none of those above is there. A log with several runs of the same tool (its modules, its crates) is their sum.
+  pytest: '(?m)^(?:=+ )?((?:\\d+ (?:passed|failed|errors?|skipped|xfailed|xpassed|deselected|warnings?)(?:, )?)+) in [\\d.]+s(?: \\([\\d:]+\\))?(?: =+)?\\r?$',
+  pytest_failed_names: '(?m)^(?:FAILED|ERROR) (\\S+?\\.py(?:::.+?)?)(?: - .*)?\\r?$',
+  junit: '(?m)^(?:\\[\\w+\\] )?Tests run: (\\d+), Failures: (\\d+), Errors: (\\d+), Skipped: (\\d+)\\r?$',
+  junit_failed_names: '(?m)^(?:\\[ERROR\\] )?(\\S+) -- Time elapsed: .*<<< (?:FAILURE|ERROR)!\\r?$',
+  go: '(?m)^--- (PASS|FAIL|SKIP): (\\S+) \\([\\d.]+s\\)\\r?$',
+  go_failed_names: '(?m)^\\s*--- FAIL: (\\S+) \\(',
+  go_not_built: '(?m)^FAIL\\s+(\\S+) \\[(?:build|setup) failed\\]\\r?$',
+  dotnet: '(?m)^(?:Passed|Failed|Skipped)!\\s+- Failed:\\s*(\\d+), Passed:\\s*(\\d+), Skipped:\\s*(\\d+), Total:\\s*(\\d+)',
+  dotnet_failed_names: '(?m)^ {2}Failed (\\S.*?) \\[[^\\]]+\\]\\r?$',
+  cargo: '(?m)^test result: (?:ok|FAILED)\\. (\\d+) passed; (\\d+) failed; (\\d+) ignored;',
+  cargo_failed_names: '(?m)^test (.+?) \\.\\.\\. FAILED\\r?$',
+  playwright_run: '(?m)^Running \\d+ tests? using \\d+ workers?',
+  playwright: '(?m)^ {2}(\\d+) (passed|failed|flaky|skipped|interrupted|did not run)(?: \\([\\d.]+\\w+\\))?\\r?$',
+  playwright_failed_names: '(?m)^ {2}\\d+ (?:failed|interrupted)\\r?\\n((?: {4}\\S.*\\r?\\n?)+)',
   night: '(?m)^NIGHT (passed|failed): (.+?)\\r?$',
   step: '(?m)^STEP (\\S+) (exit=(-?\\d+)|skipped (.*?))\\r?$',
 };
@@ -73,7 +88,7 @@ function last(text: string, pattern: string | undefined): RegExpExecArray | null
 export interface Step { name: string; exit: number | null; skipped: string | null }
 
 export interface GateSummary {
-  kind: 'gtest' | 'karma' | 'vitest' | 'night' | null;
+  kind: 'gtest' | 'karma' | 'vitest' | 'night' | 'pytest' | 'junit' | 'go' | 'dotnet' | 'cargo' | 'playwright' | null;
   total: number | null;
   passed: number | null;
   failed: number;
@@ -88,6 +103,52 @@ export interface GateSummary {
 }
 
 const unique = (xs: string[]): string[] => [...new Set(xs)];
+
+interface Counts { kind: NonNullable<GateSummary['kind']>; passed: number; failed: number; skipped: number; failedTests: string[] }
+
+/** The counts of a log that is none of the first owner's three kinds, or null when it has no summary this knows. */
+function otherCounts(t: string, p: Patterns): Counts | null {
+  const names = (pattern: string): string[] => unique(all(t, pattern).map((m) => m[1].trim()));
+  const sum = (runs: RegExpExecArray[], group: number): number => runs.reduce((n, m) => n + Number(m[group]), 0);
+  /** `3 failed, 4 passed` and a line each, both as word -> count. */
+  const byWord = (found: Iterable<RegExpMatchArray>): (...words: string[]) => number => {
+    const counts = new Map<string, number>();
+    for (const m of found) counts.set(m[2], (counts.get(m[2]) ?? 0) + Number(m[1]));
+    return (...words) => words.reduce((n, w) => n + (counts.get(w) ?? 0), 0);
+  };
+
+  const pytest = all(t, p.pytest);
+  if (pytest.length) {
+    const of = byWord(pytest.flatMap((m) => [...m[1].matchAll(/(\d+) (\w+)/g)]));
+    return { kind: 'pytest', passed: of('passed', 'xpassed'), failed: of('failed', 'error', 'errors'), skipped: of('skipped', 'xfailed'), failedTests: names(p.pytest_failed_names) };
+  }
+  const junit = all(t, p.junit);
+  if (junit.length) {
+    const failed = sum(junit, 2) + sum(junit, 3);
+    return { kind: 'junit', passed: sum(junit, 1) - failed - sum(junit, 4), failed, skipped: sum(junit, 4), failedTests: names(p.junit_failed_names) };
+  }
+  // Only `go test -v` names its tests; without it a log says which packages passed, and has no count.
+  const go = all(t, p.go);
+  const notBuilt = names(p.go_not_built);
+  if (go.length || notBuilt.length) {
+    const how = (word: string): number => go.filter((m) => m[1] === word).length;
+    const failed = names(p.go_failed_names);
+    // A failed subtest fails the test it's in: only the subtest is named.
+    return { kind: 'go', passed: how('PASS'), failed: how('FAIL') + notBuilt.length, skipped: how('SKIP'), failedTests: [...failed.filter((x) => !failed.some((y) => y.startsWith(`${x}/`))), ...notBuilt] };
+  }
+  const dotnet = all(t, p.dotnet);
+  if (dotnet.length) return { kind: 'dotnet', passed: sum(dotnet, 2), failed: sum(dotnet, 1), skipped: sum(dotnet, 3), failedTests: names(p.dotnet_failed_names) };
+  const cargo = all(t, p.cargo);
+  if (cargo.length) return { kind: 'cargo', passed: sum(cargo, 1), failed: sum(cargo, 2), skipped: sum(cargo, 3), failedTests: names(p.cargo_failed_names) };
+  const playwright = last(t, p.playwright_run) ? all(t, p.playwright) : [];
+  if (playwright.length) {
+    const of = byWord(playwright);
+    const failedTests = all(t, p.playwright_failed_names).flatMap((m) => m[1].split(/\r?\n/)).map((l) => l.replace(/\s*\u2500+\s*$/, '').trim()).filter(Boolean);
+    // One that passed when it was tried again passed; one that never ran didn't.
+    return { kind: 'playwright', passed: of('passed', 'flaky'), failed: of('failed', 'interrupted', 'did not run'), skipped: of('skipped'), failedTests: unique(failedTests) };
+  }
+  return null;
+}
 
 export function readGateLog(raw: string, notePatterns: Patterns = {}): GateSummary {
   const p = { ...DEFAULT_PATTERNS, ...notePatterns };
@@ -145,6 +206,9 @@ export function readGateLog(raw: string, notePatterns: Patterns = {}): GateSumma
     r.passed = n(vitest[2]);
     if (vitest[3] !== undefined) r.skipped = n(vitest[3]);
     r.total = n(vitest[4]);
+  } else {
+    const other = otherCounts(t, p);
+    if (other) Object.assign(r, other, { total: other.passed + other.failed + other.skipped });
   }
   if (r.kind === 'karma') r.failedTests = unique(all(t, p.karma_failed_names).map((m) => m[1].trim()).filter((s) => !s.startsWith('Executed ')));
 

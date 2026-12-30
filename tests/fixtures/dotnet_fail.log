@@ -1,0 +1,22 @@
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  shop -> /w/bin/Debug/net8.0/shop.dll
+Test run for /w/bin/Debug/net8.0/shop.dll (.NETCoreApp,Version=v8.0)
+VSTest version 17.11.2 (x64)
+
+Starting test execution, please wait...
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:00.12]     Shop.CartTests.TotalWithTax [FAIL]
+[xUnit.net 00:00:00.12]     Shop.CartTests.Pays [SKIP]
+  Failed Shop.CartTests.TotalWithTax [4 ms]
+  Error Message:
+   Assert.Equal() Failure: Values differ
+Expected: 12
+Actual:   11
+  Stack Trace:
+     at Shop.CartTests.TotalWithTax() in /w/CartTests.cs:line 5
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+  Skipped Shop.CartTests.Pays [1 ms]
+
+Failed!  - Failed:     1, Passed:     3, Skipped:     1, Total:     5, Duration: 2 ms - shop.dll (net8.0)

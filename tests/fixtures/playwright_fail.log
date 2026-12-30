@@ -1,0 +1,60 @@
+
+Running 4 tests using 1 worker
+
+  ✓  1 cart.spec.ts:2:5 › adds an item (5ms)
+  ✘  2 cart.spec.ts:4:7 › totals › with tax (3ms)
+  ✘  3 cart.spec.ts:4:7 › totals › with tax (retry #1) (7ms)
+  -  4 cart.spec.ts:6:6 › pays
+  ✘  5 cart.spec.ts:7:5 › counts the stock (6ms)
+  ✓  6 cart.spec.ts:7:5 › counts the stock (retry #1) (4ms)
+
+
+  1) cart.spec.ts:4:7 › totals › with tax ──────────────────────────────────────────────────────────
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m12[39m
+    Received: [31m11[39m
+
+      2 | test('adds an item', () => { expect(1 + 1).toBe(2); });
+      3 | test.describe('totals', () => {
+    > 4 |   test('with tax', () => { expect(11).toBe(process.env.FAIL === '1' ? 12 : 11); });
+        |                                       ^
+      5 | });
+      6 | test.skip('pays', () => {});
+      7 | test('counts the stock', ({}, info) => { if (process.env.FAIL === '1' && info.retry === 0) throw new Error('once'); });
+        at /w/cart.spec.ts:4:39
+
+    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Error: [2mexpect([22m[31mreceived[39m[2m).[22mtoBe[2m([22m[32mexpected[39m[2m) // Object.is equality[22m
+
+    Expected: [32m12[39m
+    Received: [31m11[39m
+
+      2 | test('adds an item', () => { expect(1 + 1).toBe(2); });
+      3 | test.describe('totals', () => {
+    > 4 |   test('with tax', () => { expect(11).toBe(process.env.FAIL === '1' ? 12 : 11); });
+        |                                       ^
+      5 | });
+      6 | test.skip('pays', () => {});
+      7 | test('counts the stock', ({}, info) => { if (process.env.FAIL === '1' && info.retry === 0) throw new Error('once'); });
+        at /w/cart.spec.ts:4:39
+
+  2) cart.spec.ts:7:5 › counts the stock ───────────────────────────────────────────────────────────
+
+    Error: once
+
+      5 | });
+      6 | test.skip('pays', () => {});
+    > 7 | test('counts the stock', ({}, info) => { if (process.env.FAIL === '1' && info.retry === 0) throw new Error('once'); });
+        |                                                                                                  ^
+      8 |
+        at /w/cart.spec.ts:7:98
+
+  1 failed
+    cart.spec.ts:4:7 › totals › with tax ───────────────────────────────────────────────────────────
+  1 flaky
+    cart.spec.ts:7:5 › counts the stock ────────────────────────────────────────────────────────────
+  1 skipped
+  1 passed (1.4s)

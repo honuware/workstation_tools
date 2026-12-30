@@ -1,0 +1,41 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.01s
+     Running unittests src/lib.rs (target/debug/build/shop/8f2ac055ffc0a727/out/shop-8f2ac055ffc0a727)
+
+running 3 tests
+test tests::pays ... ignored
+test tests::adds_an_item ... ok
+test tests::total_with_tax ... FAILED
+
+failures:
+
+---- tests::total_with_tax stdout ----
+
+thread 'tests::total_with_tax' (118) panicked at src/lib.rs:10:35:
+assertion `left == right` failed
+  left: 11
+ right: 12
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::total_with_tax
+
+test result: FAILED. 1 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
+     Running tests/cart.rs (target/debug/build/shop/ec15813419742990/out/cart-ec15813419742990)
+
+running 1 test
+test an_empty_cart_is_free ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests shop
+
+running 1 test
+test src/lib.rs - add (line 1) ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+error: 1 target failed:
+    `--lib`

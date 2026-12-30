@@ -1,0 +1,8 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.15, pytest-9.2.0, pluggy-1.7.0
+rootdir: /w
+collected 6 items
+
+test_cart.py .....s                                                      [100%]
+
+========================= 5 passed, 1 skipped in 0.04s =========================
