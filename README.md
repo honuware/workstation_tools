@@ -285,10 +285,16 @@ Plan Phase 7 (D17): *Markdown decides and does; code only refuses and counts.* T
 work vault, and keeps no state of its own: one lock file (`%LOCALAPPDATA%\workstation_tools\wst.lock`),
 every note written through a temporary file and a rename, a property at a time.
 
+It has two halves: the orchestrator (`core\src\calls.ts`, `claims.ts`) decides what starts and keeps the notes, and a
+worker (`core\src\worker.ts`, this PC) prepares the slot and runs the session. `workflow\Workflow.md` § The six calls has
+what they say to each other. The setting `six_calls` there says which items start that way: 0, as it is now, is none, and
+`dispatchAgent` does both. To try one item, set it to 1 and add `six_calls: true` to the item's note; 0 goes back at any time.
+
 ```text
 wst help                              every command, closer, check and hook
 wst listTasks | getTaskStatus <item>  read-only, no lock
 wst dispatchAgent <item> [--dry-run]  claims a slot and hot files, names the branch, starts the stage's run folder
+wst claims                            the workers of the six calls, and the claims that hold (Workflow.md § The six calls)
 wst requestReview                     a closer: runs the stage's Done when; refuses with what's unmet, or moves the item on
 wst check <name> [--flags]            the checks the Done when lines run (wst check repos: the repo notes)
 wst hook guard | stop | stop-failure  the plugin's hooks (workflow\hooks\hooks.json), reading the hook input on stdin
