@@ -13,6 +13,7 @@ import { resultsLog, rulesDir, workflowDir } from './paths.ts';
 import { dispatchAgent, prepareSlot } from './state.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
+import { inZone } from './testing/zone.ts';
 import { readText, setProperties } from './vault.ts';
 
 let w: World;
@@ -381,6 +382,20 @@ describe("a worker that isn't heard", () => {
     takeBackLate(later(16));
     expect(getItem('Beta 1').props).toMatchObject({ stage_state: 'pending', slot: 'a' });
     expect(fs.readFileSync(path.join(work.folder, 'greeting.txt'), 'utf8')).toBe('half done\n');
+  });
+
+  it('keeps its claim through the hour the clocks go back, and loses it when its time is out', () => {
+    inZone('America/Los_Angeles', () => {
+      // 1:50 AM, ten minutes before 2:00 AM is 1:00 AM again.
+      const at = new Date('2027-11-07T08:50:00Z');
+      expect(at.getHours()).toBe(1);
+      const after = (minutes: number): Date => new Date(at.getTime() + minutes * 60_000);
+      claimed('Beta 1');
+      ok(answer({ call: 'here', worker: 'laptop', claim: 1 }, at));
+      expect(takeBackLate(at)).toEqual([]);
+      expect(takeBackLate(after(14))).toEqual([]);
+      expect(takeBackLate(after(16))).toHaveLength(1);
+    });
   });
 
   it("can't make an item go round for ever: past the limit on stops it's blocked", () => {

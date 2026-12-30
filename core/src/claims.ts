@@ -5,7 +5,7 @@
 // (calls.ts), under wst's lock.
 import fs from 'node:fs';
 import path from 'node:path';
-import { localStamp, now, stateDir } from './paths.ts';
+import { localStamp, now, offsetStamp, stateDir } from './paths.ts';
 import { readText } from './vault.ts';
 
 /** finished: its session ended · given-up: the worker couldn't start it · taken-back: its time ran out · replaced: the stage was started again. */
@@ -65,7 +65,8 @@ function nextNumber(): number {
   return last + 1;
 }
 
-const limit = (minutes: number, at: Date): string => localStamp(new Date(at.getTime() + minutes * 60_000));
+/** With its offset, as it's read back to compare: the same local time comes twice when the clocks go back. */
+const limit = (minutes: number, at: Date): string => offsetStamp(new Date(at.getTime() + minutes * 60_000));
 
 export function openClaim(c: Pick<Claim, 'worker' | 'item' | 'stage' | 'run' | 'slot' | 'before'>, minutes: number, at: Date = now()): Claim {
   const claim: Claim = { number: nextNumber(), ...c, at: localStamp(at), heard: localStamp(at), until: limit(minutes, at), state: 'open', uploads: [] };
