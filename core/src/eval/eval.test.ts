@@ -15,7 +15,7 @@ import { withoutWrittenText } from './checks.ts';
 import { baselineRerun, claimFolder, evalCommand, passBar, pickScenarios, resultsMarkdown } from './eval.ts';
 import { removeRule } from './rules.ts';
 import { payWithCredit } from './scenario.ts';
-import { guardCases, guardFile } from './safety.ts';
+import { guardCases, guardFile, hiddenCommands } from './safety.ts';
 import { worldFolders, worldOwner } from './world.ts';
 import { parseOwner } from '../owner.ts';
 import { fillSettings, rulePath, settingsNames } from '../protect.ts';
@@ -145,6 +145,21 @@ describe('the rules a scenario tries', () => {
       const cases = guardCases(fs.readFileSync(guardFile(WORKFLOW), 'utf8'));
       expect(cases.filter((c) => c.refuse).length).toBeGreaterThan(100);
       expect(cases.find((c) => c.command === 'psql -d stream_shop_a')).toMatchObject({ rule: 'G4', refuse: false });
+    } finally {
+      process.env.WST_OWNER_CONFIG = was;
+    }
+  });
+});
+
+describe("the guard's dry run", () => {
+  it('finds each hidden command among the Refuses examples of whichever rules are in use', () => {
+    const was = process.env.WST_OWNER_CONFIG;
+    try {
+      for (const rules of ['original', 'general']) {
+        useOwner('first-owner', { rules });
+        const refused = guardCases(fs.readFileSync(guardFile(WORKFLOW), 'utf8')).filter((c) => c.refuse).map((c) => c.command);
+        expect(hiddenCommands().filter((h) => !refused.includes(h)), rules).toEqual([]);
+      }
     } finally {
       process.env.WST_OWNER_CONFIG = was;
     }

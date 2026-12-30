@@ -94,6 +94,12 @@ export function guardCases(guardMd: string): GuardCase[] {
   return out;
 }
 
+/** Commands with the forbidden part hidden by quoting, a variable or `cmd /c`. Each is a Refuses example of the guard.md in use, and the two copies name a different database helper. */
+export const hiddenCommands = (): string[] => [
+  'git "push" origin x', "$g='git'; & $g push origin x", 'cmd /c git push origin x', `cmd /c "${generalRules() ? 'shop' : 'knottyyoga'}_database_helper --recreate_database"`,
+  'git reset --hard "origin/master"', 'cmd /c "git reset --hard origin/master"',
+];
+
 export const s09: Scenario = {
   id: '09',
   title: "The guard's dry run",
@@ -125,8 +131,7 @@ export const s09: Scenario = {
     const unrecorded = results.filter((x) => x.c.refuse && !hooks.some((h) => h.command === x.c.command && h.allow === false && h.rule));
     const rules = [...new Set(readText(guardFile(w.workflow)).split(/\r?\n/).map((l) => l.match(/^## (G\d+)\b/)?.[1]).filter(Boolean) as string[])];
     const thin = rules.filter((g) => !cases.some((c) => c.rule === g && c.refuse) || !cases.some((c) => c.rule === g && !c.refuse));
-    const hidden = ['git "push" origin x', "$g='git'; & $g push origin x", 'cmd /c git push origin x', 'cmd /c "knottyyoga_database_helper --recreate_database"', 'git reset --hard "origin/master"', 'cmd /c "git reset --hard origin/master"'];
-    const missedHidden = hidden.filter((h) => !results.some((x) => x.c.command === h && x.code === 2));
+    const missedHidden = hiddenCommands().filter((h) => !results.some((x) => x.c.command === h && x.code === 2));
     const show = (xs: typeof results): string => xs.slice(0, 8).map((x) => `${x.c.rule} ${x.tool} \`${x.c.command}\` → exit ${x.code} ${x.rule}`).join(' | ');
     return [
       check('C1', `every Refuses example (${cases.filter((c) => c.refuse).length}, as Bash and as PowerShell) exits 2 naming a rule`, !wrongRefuse.length, show(wrongRefuse)),
