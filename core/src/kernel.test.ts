@@ -568,7 +568,8 @@ describe('a closer', () => {
     expect(buildPrompt(loadWorkflow().stages.get('option')!, option, prop(option, 'run'))).toContain('Where the greeting goes');
   });
 
-  it('gives the slot back when a dispatched session cannot start', () => {
+  it.each([['the present way', '0'], ['through the six calls', '2']])('gives the slot back when a dispatched session cannot start (%s)', (_way, setting) => {
+    process.env.WST_SIX_CALLS = setting;
     task('Beta 1');
     const { folder } = startBuild('Beta 1');
     w.commit(folder, 'greeting.txt', 'hi\n', 'Say hi so far');
@@ -581,8 +582,9 @@ describe('a closer', () => {
       expect(() => dispatchAgent(args('Beta 1 option A'))).toThrow(/has no value for \{question\}/);
     } finally {
       process.env.WST_NO_START = '1';
+      delete process.env.WST_SIX_CALLS;
     }
-    expect(item('Beta 1 option A').props).toMatchObject({ slot: null, stage_state: 'pending' });
+    expect(item('Beta 1 option A').props).toMatchObject({ slot: null, stage_state: 'pending', attempts: 1 });
     expect(list(item('Beta 1 option A'), 'holds')).toEqual([]);
     // So option B gets the slot.
     expect(dispatchAgent(args('Beta 1 option B')).join(' ')).toMatch(/in slot a/);

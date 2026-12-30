@@ -9,6 +9,7 @@ import { answer, askFor, takeBackLate, workers } from './calls.ts';
 import { closeClaim, openClaims, readClaim } from './claims.ts';
 import { getItem, num, prop } from './items.ts';
 import { parseArgs } from './kernel.ts';
+import { workflowDir } from './paths.ts';
 import { dispatchAgent, getTaskStatus } from './state.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
@@ -90,6 +91,40 @@ describe('this PC as the first worker', () => {
   });
 });
 
+describe('resuming', () => {
+  beforeEach(() => {
+    dispatchAgent(args('Beta 1'));
+    session(run(), 1);
+    write(run(), 'end.json', { interrupted: true });
+  });
+
+  it('an interrupted session carries on in the same run, under a new claim: the old number is refused', () => {
+    const was = run();
+    const out = dispatchAgent(args('Beta 1', '--resume'));
+    expect(out[0]).toMatch(/^resumed Beta 1's build \(resume 1 of \d+\)$/);
+    expect(out.at(-1)).toMatch(/^claim 2, until/);
+    expect(run()).toBe(was);
+    expect(readClaim(1)).toMatchObject({ state: 'replaced', why: 'its session was resumed under a new claim' });
+    expect(readClaim(2)).toMatchObject({ state: 'open', stage: 'build', run: was, slot: 'a' });
+    expect(holding()).toEqual([{ claim: 2, item: 'Beta 1', run: was }]);
+  });
+
+  it('is only for the worker it ran on', () => {
+    answer({ call: 'join', worker: { ...thisWorker(), name: 'laptop' }, holding: [] });
+    askFor('Beta 1', args('Beta 1', '--resume'));
+    expect(answer({ call: 'claim', worker: 'laptop', holding: [] })).toMatchObject({ ok: true, lines: ['nothing now'], settled: [] });
+    expect(num(getItem('Beta 1'), 'resumes')).toBe(0);
+    expect(answer({ call: 'claim', worker: THIS_PC, holding: [1] })).toMatchObject({ ok: true, work: { claim: 2, resume: true } });
+  });
+
+  it('the present way, after the setting went back, ends the claim too', () => {
+    process.env.WST_SIX_CALLS = '0';
+    dispatchAgent(args('Beta 1', '--resume'));
+    expect(readClaim(1)).toMatchObject({ state: 'replaced', why: 'its session was resumed without a claim' });
+    expect(openClaims()).toEqual([]);
+  });
+});
+
 describe('each tick', () => {
   beforeEach(() => {
     dispatchAgent(args('Beta 1'));
@@ -140,6 +175,24 @@ describe('each tick', () => {
     fs.rmSync(path.join(w.state, 'claims', 'workers.json'));
     expect(keepUp()).toEqual([]);
     expect(workers()).toEqual({});
+  });
+});
+
+describe("the guard's rules", () => {
+  it('have to come with the work, or nothing starts and the stage is given back', () => {
+    // A workflow folder whose guard.md is empty.
+    const dir = path.join(w.root, 'workflow-unguarded');
+    fs.cpSync(workflowDir(), dir, { recursive: true });
+    for (const f of ['guard.md', path.join('rules', 'guard.md')]) fs.writeFileSync(path.join(dir, f), '');
+    process.env.WST_WORKFLOW_DIR = dir;
+    try {
+      expect(() => dispatchAgent(args('Beta 1'))).toThrow(/Beta 1 can't start: the guard's rules didn't come with the work/);
+    } finally {
+      delete process.env.WST_WORKFLOW_DIR;
+    }
+    expect(getItem('Beta 1').props.status).toBe('queued');
+    expect(readClaim(1)?.state).toBe('given-up');
+    expect(fs.existsSync(path.join(w.wt, 'ky', 'a'))).toBe(false);
   });
 });
 

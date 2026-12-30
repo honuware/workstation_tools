@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { refuse } from './closers.ts';
 import { separatorAfter } from './criteria.ts';
 import type { Criterion } from './criteria.ts';
@@ -35,6 +35,12 @@ beforeEach(() => {
   w = makeWorld();
   cloud = makeCloud(w);
 });
+afterEach(() => {
+  delete process.env.WST_SIX_CALLS;
+});
+
+/** Both ways of starting a stage (Workflow.md § The six calls), by the setting. */
+const WAYS = [['the present way', '0'], ['through the six calls', '2']];
 
 const busy = (name: string, slot: string): string => writeItemNote(w, name, { status: 'active', stage: 'build', stage_state: 'running', slot, holds: [`slot:${slot}`], branch: `claude/ky/${name.toLowerCase().replace(/\W+/g, '-')}`, base: 'master', base_commit: w.git(w.repo, 'rev-parse', 'master') }, 'Active');
 const dispatch = (name: string, ...more: string[]): string[] => dispatchAgent(parseArgs([name, ...more]));
@@ -183,7 +189,8 @@ describe('choosing a cloud slot (design 4.3.1)', () => {
     expect(dispatch('Eager').join('\n')).toMatch(/in slot f /);
   });
 
-  it("goes to the next cloud slot when AWS won't start a host, and tries that host again after 10 minutes", () => {
+  it.each(WAYS)("goes to the next cloud slot when AWS won't start a host, and tries that host again after 10 minutes (%s)", (_way, setting) => {
+    process.env.WST_SIX_CALLS = setting;
     busy('Busy A', 'a');
     busy('Busy B', 'b');
     const second = makeCloud(w, { name: 'cloud-2', letter: 'g' });
@@ -710,7 +717,8 @@ describe("a cloud run's prompt and checks see the host's paths (design 3.3.5, 3.
     expect(Date.now() - from).toBeLessThan(10_000);
   });
 
-  it("a host that stops answering while a stage's files go down counts no attempt, and gives the slot back", () => {
+  it.each(WAYS)("a host that stops answering while a stage's files go down counts no attempt, and gives the slot back (%s)", (_way, setting) => {
+    process.env.WST_SIX_CALLS = setting;
     busy('Busy A', 'a');
     busy('Busy B', 'b');
     writeItemNote(w, 'Mid-dispatch', {});
