@@ -62,8 +62,13 @@ describe('the packs', () => {
       expect(r.status, p).not.toBe(0);
       expect(r.stdout + r.stderr, p).toContain("is part of the pack 'studio-checks', which is off");
     }
-    for (const [p, command] of [['streams/slot-server.mts', 'start'], ['streams/slot-app.mts', 'build']]) {
-      const r = run(path.join(ROOT, p), command, 'nowhere');
+    // Every program there is in the pack, found by the line that starts it, so that one added later isn't left out.
+    const files = spawnSync('git', ['-C', ROOT, 'ls-files', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8', windowsHide: true }).stdout.split('\n');
+    const programs = files.filter((f) => /\.m[jt]s$/.test(f) && !/\.test\./.test(f) && packOf(f) === 'honuware' && fs.existsSync(path.join(ROOT, f)) && /^if \(process\.argv\[1\]/m.test(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+    expect(programs).toEqual(expect.arrayContaining(['checks/replay/run.mts', 'dev/dev.mts', 'streams/slot-app.mts', 'streams/slot-mail.mts', 'streams/slot-server.mts']));
+    const commands: Record<string, string[]> = { 'streams/slot-app.mts': ['build', 'nowhere'], 'streams/slot-mail.mts': ['ports', 'nowhere'], 'checks/replay/run.mts': ['--slot', 'nowhere', '--script', 's.mjs'] };
+    for (const p of programs) {
+      const r = run(path.join(ROOT, p), ...(commands[p] ?? ['start', 'nowhere']));
       expect(r.status, p).not.toBe(0);
       expect(r.stdout + r.stderr, p).toContain("is part of the pack 'honuware', which is off");
     }

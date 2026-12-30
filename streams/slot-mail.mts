@@ -27,6 +27,7 @@ import { fileURLToPath } from 'node:url';
 import type { HeavyJobs } from '../dev/apps.mts';
 import { runToTheEnd } from './keep-alive.mts';
 import { testDatabase } from '../core/src/owner.ts';
+import { requirePack } from '../core/src/packs.ts';
 
 export const MAILPIT_IMAGE = 'axllent/mailpit:v1.34.1';
 // This machine's slots and merge slot come first (a to e for knottyyoga); the cloud slots' follow (f to m, in
@@ -154,6 +155,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
 export async function cli(argv: string[]): Promise<number> {
   const [command, folder, program] = argv;
   if (!command || !folder) { console.error('Usage: slot-mail.mts start|stop|ports <slot folder>, or secrets <slot folder> <server program>'); return 2; }
+  requirePack('honuware', 'streams\\slot-mail.mts');
   const stream = readStreamFile(folder);
   if (command === 'start') await startMailpit(stream.slot);
   else if (command === 'stop') stopMailpit(stream.slot);
