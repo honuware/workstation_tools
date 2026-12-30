@@ -626,6 +626,7 @@ What `sessions` fills into a prompt. A placeholder with no value is an error, so
 | `{branch}`, `{base}`, `{base_commit}` | the item's |
 | `{base_now}` | the base branch's tip now (restack) |
 | `{honuware_branch}`, `{honuware_folder}` | co-dev: the branch of the library the repo builds on (the note with `library: true` and the repo in its `used_by`), and the slot's worktree of it, or empty |
+| `{library}`, `{library_pin}`, `{library_pin_files}` | the library the repo builds on, and its note's `pin_pattern` and `pin_files` (the lines that say which commit of it the app builds with, and the files they're in), or `none` |
 | `{gates}` | the repo note's group (`gates`), or "none: its own tests" |
 | `{gate_runs_limit}` | the `gate_runs` budget (**Budgets**), so a prompt never names a limit of its own |
 | `{stack_line}` | the build stage: empty when `{base}` is `{main}`; otherwise ", which is **{base item}**'s branch: it isn't merged yet, so build on it as it is" |

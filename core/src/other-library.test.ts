@@ -3,12 +3,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { loadWorkflow } from './definitions.ts';
 import { fillScript, loadGates, streamSettings } from './gatedefs.ts';
 import { formatGateResult, readGateLog } from './gatelog.ts';
 import { getItem, getRepo } from './items.ts';
 import { reposOf } from './lend.ts';
 import { needLibraryOf } from './libraries.ts';
-import { writeStreamJson } from './sessions.ts';
+import { workflowDir } from './paths.ts';
+import { buildPrompt, writeStreamJson } from './sessions.ts';
 import { pinsMissing } from './state.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
@@ -113,6 +115,38 @@ describe("another owner's library, on a branch that isn't merged", () => {
     w.commit(w.repo, 'deps.lock', `GIT_TAG ${old}\nFLOUR_COMMIT ${pinned}\n`, 'lock');
     expect(pinsMissing(getRepo('app'), needLibraryOf('app'), 'claude/fl/bread-1')).toEqual([pinned]);
     expect(pinsMissing(getRepo('app'), needLibraryOf('app'), 'main')).toEqual([]);
+  });
+
+  it("is what the sessions that move its pin are told: build, merge and a batch's merge, by its own name, lines and files", () => {
+    slot('claude/fl/bread-1');
+    const brief = (stage: string, prompt = ''): string => {
+      const def = loadWorkflow().stages.get(stage)!;
+      const extra: Record<string, string> = {};
+      for (let tries = 0; ; tries++) {
+        // What a stage's own caller adds is named by the refusal.
+        try { return buildPrompt(prompt ? { ...def, prompt } : def, getItem('Bread 1'), path.join(w.root, 'run'), extra); } catch (e) {
+          const holes = [...(e as Error).message.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
+          if (!holes.length || tries > 2) throw e;
+          for (const h of holes) extra[h] = `(${h})`;
+        }
+      }
+    };
+    const step = (text: string, start: RegExp): string => text.split('\n').find((l) => start.test(l)) ?? '';
+    const pin = 'the commit on the line that pins `flour` (it matches `FLOUR_COMMIT`, in one of the files `*deps.lock`;';
+    const steps = (): string[] => [step(brief('build'), /^\s+3\. Only when/), step(brief('merge'), /^2a\./), step(brief('merge', 'merge-batch'), /^2a\./)];
+    for (const text of steps()) expect(text).toContain(pin);
+    for (const text of steps().slice(0, 2)) expect(text).toContain("`depends_on` names an item in `flour`");
+    expect(steps()[2]).toContain('every `flour` item it was built on');
+    // An app that builds on none is told so.
+    setNoteProperties(path.join(w.vault, 'Repos', 'flour.md'), { used_by: ['bakery'] });
+    setNoteProperties(getItem('Bread 1').path, { honuware_branch: '' });
+    for (const text of steps().slice(0, 2)) expect(text).toContain('names an item in `none`, the library this repo builds on (`none`: it builds on none, so skip this)');
+  });
+
+  it("is in no prompt under the first owner's names", () => {
+    const folder = path.join(workflowDir(), 'prompts');
+    const named = fs.readdirSync(folder).filter((f) => /server_components|GIT_TAG|CMakeLists/.test(fs.readFileSync(path.join(folder, f), 'utf8')));
+    expect(named).toEqual([]);
   });
 
   it("is named in a gate's result by its label, from its own lines or the ones the app's note gives", () => {

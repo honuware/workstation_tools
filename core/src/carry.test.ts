@@ -266,7 +266,7 @@ describe("an app item's own honuware commits", () => {
     expect(text).not.toContain(half);
     // Step 2a of the batch prompt says the same as the single merge's: every one of them, and the latest.
     const step = fs.readFileSync(path.join(workflowDir(), 'prompts', 'merge-batch.md'), 'utf8').split('\n').find((l) => l.startsWith('2a.'))!;
-    expect(step).toMatch(/every server_components item it was built on/);
+    expect(step).toMatch(/every `\{library\}` item it was built on/);
     expect(step).toMatch(/the `pushed_commit` of each of them .* set it to the latest of them/);
     // One not pushed yet: no pin named, and step 2a's own text decides.
     set(CARRY, { pushed_commit: '' });

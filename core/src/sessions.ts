@@ -14,7 +14,7 @@ import { PLACEHOLDER, separatorAfter } from './criteria.ts';
 import { loadWorkflow } from './definitions.ts';
 import type { StageDef } from './definitions.ts';
 import { git, revParse } from './git.ts';
-import { needLibraryOf } from './libraries.ts';
+import { libraryOf, needLibraryOf } from './libraries.ts';
 import { loadOwner } from './owner.ts';
 import { getItem, getProject, getRepo, listItems, num, prop, readStatus, slotPlace } from './items.ts';
 import { madeTonight } from './tasks.ts';
@@ -74,6 +74,9 @@ export function promptValues(item: Item | null, run: string, extra: Record<strin
       const hwBranch = prop(item, 'honuware_branch');
       v.honuware_branch = hwBranch;
       v.honuware_folder = hwBranch && slot ? slotPlace(needLibraryOf(repo.name), slot).folder : '';
+      // The library this app can take before it merges, and where the app says which commit of it it builds with.
+      const library = libraryOf(repo.name);
+      Object.assign(v, { library: library?.name ?? 'none', library_pin: library?.unmerged.pinPattern ?? 'none', library_pin_files: library?.unmerged.pinFiles ?? 'none' });
       const base = prop(item, 'base');
       const baseItem = base && base !== repo.main ? listItems().find((i) => prop(i, 'branch') === base) : undefined;
       v.stack_line = baseItem ? `, which is **${baseItem.name}**'s branch: it isn't merged yet, so build on it as it is` : '';
