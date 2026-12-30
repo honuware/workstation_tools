@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { readClaim } from './claims.ts';
 import { refuse } from './closers.ts';
 import { separatorAfter } from './criteria.ts';
 import type { Criterion } from './criteria.ts';
@@ -202,6 +203,10 @@ describe('choosing a cloud slot (design 4.3.1)', () => {
     process.env.WST_FAKE_AWS_FAIL = 'no spot capacity';
     try {
       expect(() => dispatch('Moves on', '--slot', 'f')).toThrow(/can't start in cloud slot f: AWS wouldn't start cloud-1: .*no spot capacity/);
+      // Asked for by name, it's refused, and the item is as it was: through the calls, its claim was given back.
+      expect(getItem('Moves on').props).toMatchObject({ status: 'queued' });
+      expect(prop(getItem('Moves on'), 'run')).toBe('');
+      if (setting === '2') expect(readClaim(1)).toMatchObject({ item: 'Moves on', slot: 'f', state: 'given-up', why: expect.stringMatching(/^Moves on can't start in cloud slot f: AWS wouldn't start cloud-1/) });
       expect(() => dispatch('Moves on')).toThrow(/cloud-2 stopped answering while Moves on's files went to it/);
       // Neither host can start: the refusal says so for both, and AWS isn't asked about cloud-1 again.
       second.down();

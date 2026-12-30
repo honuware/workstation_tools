@@ -134,6 +134,29 @@ describe('join and claim', () => {
     expect(getItem('Beta 2').props.status).toBe('for-you');
   });
 
+  it.each(['merge', 'ci'])("leave a %s that waits to start again for the machine that pushes", (stage) => {
+    w.git(w.repo, 'branch', 'claude/ky/beta-2');
+    writeItemNote(w, 'Beta 2', { status: 'active', stage, stage_state: 'pending', signed_off: true, branch: 'claude/ky/beta-2', base: 'master', base_commit: w.git(w.repo, 'rev-parse', 'master') }, 'Active');
+    join({ ...LAPTOP, slots: { app: ['a', 'b', 'c'] } });
+    ask('Beta 2');
+    expect(ok(answer({ call: 'claim', worker: 'laptop', holding: [] }, NOW))).toMatchObject({ lines: ['nothing now'], settled: [] });
+    expect(getItem('Beta 2').props.stage_state).toBe('pending');
+    join(PC);
+    expect(ok(answer({ call: 'claim', worker: 'pc', holding: [] }, NOW)).work).toMatchObject({ item: 'Beta 2', stage });
+  });
+
+  it('say what became of one that needs no worker after all: a resume past the limit blocks the item', () => {
+    const work = claimed('Beta 1');
+    fs.writeFileSync(path.join(work.run, 'session.json'), JSON.stringify({ stage: 'build', item: 'Beta 1', started: 'x' }));
+    fs.writeFileSync(path.join(work.run, 'end.json'), JSON.stringify({ interrupted: true }));
+    fs.writeFileSync(getItem('Beta 1').path, setProperties(readText(getItem('Beta 1').path), { resumes: 3 }));
+    ask('Beta 1', '--resume');
+    const a = ok(answer({ call: 'claim', worker: 'laptop', holding: [1] }, NOW));
+    expect(a.work).toBeUndefined();
+    expect(a.settled).toEqual([{ item: 'Beta 1', lines: ['Beta 1 is blocked: the build stage stopped 3 times.'], refused: false }]);
+    expect(getItem('Beta 1').props.status).toBe('blocked');
+  });
+
   it("settle what can't start after all, and go on to the next", () => {
     writeItemNote(w, 'Beta 2', {});
     writeItemNote(w, 'Beta 3', { status: 'active', stage: 'build', stage_state: 'running', run: 'x' }, 'Active');
@@ -301,6 +324,21 @@ describe('give up', () => {
   });
 });
 
+describe("a slot's host that goes away", () => {
+  it('counts nothing before the session ran, and an attempt once its record says it did', () => {
+    const first = claimed('Beta 1');
+    const a = ok(answer({ call: 'give-up', worker: 'laptop', claim: 1, how: 'host-lost', reason: 'no answer' }, NOW));
+    expect(a.lines.join(' ')).toMatch(/No attempt counted: its build waits for a slot again/);
+    expect(getItem('Beta 1').props).toMatchObject({ stage: 'build', stage_state: 'pending', attempts: 0 });
+    expect(prop(getItem('Beta 1'), 'slot')).toBe('');
+    expect(fs.existsSync(first.run)).toBe(true);
+    const work = claimed('Beta 1');
+    fs.writeFileSync(path.join(work.run, 'session.jsonl'), '{}\n');
+    ok(answer({ call: 'give-up', worker: 'laptop', claim: 2, how: 'host-lost', reason: 'no answer' }, NOW));
+    expect(num(getItem('Beta 1'), 'attempts')).toBe(1);
+  });
+});
+
 describe("a worker that isn't heard", () => {
   it('loses its claim when the time is out, not before: the stage waits again, as a stop and not an attempt', () => {
     const work = claimed('Beta 1');
@@ -359,6 +397,45 @@ describe('a stage started again', () => {
     replaceClaims(getItem('Beta 1'), 'started again');
     expect(readClaim(1)).toMatchObject({ state: 'replaced', why: 'started again' });
     expect(openClaims().map((c) => c.item)).toEqual(['Beta 2']);
+  });
+});
+
+describe('a claim whose session still runs', () => {
+  it("isn't replaced by the next stage's start: its worker finishes it", () => {
+    const work = claimed('Beta 1');
+    fs.writeFileSync(path.join(work.run, 'session.json'), JSON.stringify({ stage: 'build', item: 'Beta 1', started: 'x' }));
+    fs.writeFileSync(path.join(work.run, 'runner.json'), JSON.stringify({ pid: process.pid }));
+    replaceClaims(getItem('Beta 1'), 'started again');
+    expect(readClaim(1)?.state).toBe('open');
+    ok(answer({ call: 'finish', worker: 'laptop', claim: 1, reason: 'exit 0' }, NOW));
+    expect(readClaim(1)?.state).toBe('finished');
+  });
+});
+
+describe("a claim whose item's note is gone", () => {
+  beforeEach(() => {
+    claimed('Beta 1');
+    fs.rmSync(getItem('Beta 1').path);
+  });
+
+  it('takes no files or gates', () => {
+    const before = everything();
+    const a = refused(answer({ call: 'upload', worker: 'laptop', claim: 1, files: [{ area: 'run', name: 'session.jsonl', data: 'eA==' }], gates: [{ gate: 'app-win', commit: 'abcdef1', passed: true, line: 'x' }] }, NOW));
+    expect(a).toEqual({ ok: false, why: "Beta 1 isn't a work item any more.", over: [] });
+    // Only the claim was touched: its worker was heard.
+    const after = everything();
+    expect(Object.keys(after).filter((f) => after[f] !== before[f] && !f.includes(`claims${path.sep}`))).toEqual([]);
+    expect(Object.keys(after)).toEqual(Object.keys(before));
+  });
+
+  it.each([
+    ['finish', 'finished', (): unknown => ok(answer({ call: 'finish', worker: 'laptop', claim: 1, reason: 'exit 0' }, NOW))],
+    ['give up', 'given-up', (): unknown => ok(answer({ call: 'give-up', worker: 'laptop', claim: 1, how: 'failed', reason: 'gone' }, NOW))],
+    ['no call in its time', 'finished', (): unknown => expect(takeBackLate(later(16))).toEqual([])],
+  ])('is ended by %s all the same', (_what, state, end) => {
+    end();
+    expect(readClaim(1)?.state).toBe(state);
+    expect(openClaims()).toEqual([]);
   });
 });
 

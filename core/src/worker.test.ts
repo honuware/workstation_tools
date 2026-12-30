@@ -4,12 +4,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { answer, askFor, takeBackLate, workers } from './calls.ts';
 import { closeClaim, openClaims, readClaim } from './claims.ts';
 import { getItem, num, prop } from './items.ts';
 import { parseArgs } from './kernel.ts';
 import { workflowDir } from './paths.ts';
+import { runSession } from './sessions.ts';
 import { dispatchAgent, getTaskStatus } from './state.ts';
 import { makeWorld, writeItemNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
@@ -95,6 +96,45 @@ describe('this PC as the first worker', () => {
     expect(startByCalls('Beta 1', args('Beta 1'))[0]).toMatch(/dispatched Beta 1/);
     expect(openClaims().map((c) => c.item)).toEqual(['Beta 2', 'Beta 1']);
     expect(holding().map((h) => h.item)).toEqual(['Beta 2', 'Beta 1']);
+  });
+
+  it("says what became of a stage that needs no session after all", () => {
+    dispatchAgent(args('Beta 1'));
+    session(run(), 1);
+    write(run(), 'end.json', { interrupted: true });
+    fs.writeFileSync(getItem('Beta 1').path, setProperties(readText(getItem('Beta 1').path), { resumes: 3 }));
+    expect(dispatchAgent(args('Beta 1', '--resume'))).toEqual(['Beta 1 is blocked: the build stage stopped 3 times.']);
+  });
+
+  it("gives back one chosen before that can't start, and still starts the one it was asked for", () => {
+    fs.mkdirSync(path.join(w.wt, 'ky', 'a'), { recursive: true });
+    fs.writeFileSync(path.join(w.wt, 'ky', 'a', 'mine.txt'), 'x');
+    writeItemNote(w, 'Beta 2', {});
+    askFor('Beta 2', args('Beta 2', '--slot', 'a'), new Date(Date.now() - 60_000));
+    expect(startByCalls('Beta 1', args('Beta 1', '--slot', 'b'))[0]).toMatch(/dispatched Beta 1: build in slot b/);
+    expect(readClaim(1)).toMatchObject({ item: 'Beta 2', state: 'given-up' });
+    expect(getItem('Beta 2').props.status).toBe('queued');
+    expect(openClaims().map((c) => c.item)).toEqual(['Beta 1']);
+    expect(holding().map((h) => h.item)).toEqual(['Beta 1']);
+  });
+
+  it("counts an attempt, and gives the slot back, when the session's process can't be started", () => {
+    process.env.WST_NO_START = '';
+    process.env.WST_CLAUDE = path.join(w.root, 'none.mjs');
+    const real = fs.writeFileSync;
+    const full = vi.spyOn(fs, 'writeFileSync').mockImplementation((file, ...rest) => {
+      if (String(file).endsWith('session.json')) throw new Error('the disk is full');
+      (real as (...a: unknown[]) => void)(file, ...rest);
+    });
+    try {
+      expect(() => dispatchAgent(args('Beta 1'))).toThrow('the disk is full');
+    } finally {
+      full.mockRestore();
+    }
+    expect(getItem('Beta 1').props).toMatchObject({ stage: 'build', stage_state: 'pending', attempts: 1 });
+    expect(prop(getItem('Beta 1'), 'slot')).toBe('');
+    expect(readClaim(1)).toMatchObject({ state: 'given-up', why: 'the disk is full' });
+    expect(holding()).toEqual([]);
   });
 
   it("gives a stage back when its slot can't be prepared: the item is as it was", () => {
@@ -249,6 +289,29 @@ describe('a session that ended', () => {
     expect(sessionOver(1, run(), 'exit 0').join('\n')).toMatch(/attempt 1 of 3/);
     expect(readClaim(1)).toMatchObject({ state: 'finished', uploads: ['run/session.jsonl', 'run/end.json'] });
     expect(holding()).toEqual([]);
+  });
+
+  it("that couldn't be paid for never runs, and its runner finishes the claim: an attempt", () => {
+    dispatchAgent(args('Beta 1'));
+    // The build pays with the credit, and there's none.
+    const dir = path.join(w.root, 'workflow-credit');
+    fs.cpSync(workflowDir(), dir, { recursive: true });
+    const file = path.join(dir, 'Workflow.md');
+    const paid = readText(file).replace(/^(\| build \|.*\| )plan( \|)\r?$/m, '$1credit$2');
+    expect(paid).not.toBe(readText(file));
+    fs.writeFileSync(file, paid);
+    process.env.WST_WORKFLOW_DIR = dir;
+    process.env.WST_CLAUDE = path.join(w.root, 'none.mjs');
+    session(run(), 1);
+    try {
+      runSession(run());
+    } finally {
+      delete process.env.WST_WORKFLOW_DIR;
+    }
+    expect(JSON.parse(readText(path.join(run(), 'end.json')))).toMatchObject({ exit: 1, paidWith: 'none' });
+    expect(fs.existsSync(path.join(run(), 'session.jsonl'))).toBe(false);
+    expect(readClaim(1)?.state).toBe('finished');
+    expect(getItem('Beta 1').props).toMatchObject({ stage_state: 'pending', attempts: 1 });
   });
 
   it('that comes back after its claim was taken is told so, and the item stays as it is', () => {

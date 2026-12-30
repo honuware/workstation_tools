@@ -3,7 +3,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { answer } from './calls.ts';
 import { runCheck } from './checks.ts';
+import { readClaim } from './claims.ts';
 import { close } from './closers.ts';
 import { loadWorkflow } from './definitions.ts';
 import { itemHistory } from './history.ts';
@@ -30,6 +32,7 @@ beforeEach(() => {
 afterEach(() => {
   for (const k of ['WST_ITEM', 'WST_STAGE', 'WST_RUN']) process.env[k] = '';
   delete process.env.WST_WORKFLOW_DIR;
+  delete process.env.WST_SIX_CALLS;
 });
 
 /** A signed-off item whose branch has one commit of its own, cut from `on` (master, or the branch it's stacked on). */
@@ -409,5 +412,44 @@ describe("a batch's push", () => {
     expect(close('submitMerge', args())[0]).toBe(`pushed ${head.slice(0, 7)} to master; Alone goes to its CI check.`);
     expect(prop(item('Alone'), 'stage')).toBe('ci');
     expect(prop(item('Alone'), 'merge_alone')).toBe('');
+  });
+});
+
+describe('a batch claimed through the six calls (Workflow.md § The six calls)', () => {
+  const BATCH = ['Beta 1', 'Beta 2', 'Beta 3'];
+  /** An item's properties that hold something. */
+  const filled = (name: string): Record<string, unknown> => Object.fromEntries(Object.entries(item(name).props).filter(([, v]) => v !== null && v !== '' && !(Array.isArray(v) && !v.length)));
+  beforeEach(() => {
+    for (const name of BATCH) signed(name);
+    process.env.WST_SIX_CALLS = '2';
+  });
+
+  it('is one claim, the lead\'s, with every item at its merge in a run of its own', () => {
+    expect(dispatchAgent(args('Beta 1', '--no-start'))[0]).toMatch(/with Beta 2, Beta 3 in its batch/);
+    for (const name of BATCH) expect(item(name).props, name).toMatchObject({ status: 'active', stage: 'merge', stage_state: 'running', merge_batch: BATCH });
+    expect(readClaim(1)).toMatchObject({ item: 'Beta 1', stage: 'merge', slot: 'c', run: prop(item('Beta 1'), 'run') });
+    expect(readClaim(1)!.before!.map((b) => [b.item, b.run])).toEqual(BATCH.map((name) => [name, prop(item(name), 'run')]));
+    expect(readClaim(2)).toBeNull();
+  });
+
+  it('given back before anything started leaves every item of it as it was, with no run', () => {
+    const before = BATCH.map(filled);
+    dispatchAgent(args('Beta 1', '--no-start'));
+    const runs = BATCH.map((name) => prop(item(name), 'run'));
+    expect(answer({ call: 'give-up', worker: 'this-pc', claim: 1, how: 'not-started', reason: 'no room' }).ok).toBe(true);
+    expect(BATCH.map(filled)).toEqual(before);
+    expect(runs.map((r) => fs.existsSync(r))).toEqual([false, false, false]);
+  });
+
+  it('whose session could not start counts an attempt for the lead, and lets the others go', () => {
+    dispatchAgent(args('Beta 1', '--no-start'));
+    expect(answer({ call: 'give-up', worker: 'this-pc', claim: 1, how: 'failed', reason: 'no claude' }).ok).toBe(true);
+    expect(item('Beta 1').props).toMatchObject({ stage: 'merge', stage_state: 'pending', attempts: 1 });
+    expect(list(item('Beta 1'), 'merge_batch')).toEqual([]);
+    for (const name of ['Beta 2', 'Beta 3']) {
+      expect(prop(item(name), 'stage_state'), name).not.toBe('running');
+      expect(list(item(name), 'merge_batch'), name).toEqual([]);
+      expect(num(item(name), 'attempts'), name).toBe(0);
+    }
   });
 });
