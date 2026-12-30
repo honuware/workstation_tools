@@ -4,14 +4,17 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addFileBoxes, fileIssues, knownIssues, noticedBullets, outsideLines, tickedComments, titleFrom } from './filed.ts';
 import { getItem, list, listItems, openTweaks, prop } from './items.ts';
-import { makeWorld, writeItemNote } from './testing/world.ts';
+import { makeWorld, writeItemNote, writeLibraryNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 import { ownershipProblems } from './validator.ts';
 import { fileWorkItemLine, readNote, setProperties, setSection, withLock } from './vault.ts';
 
 const ITEM = 'Beta 1';
 let w: World;
-beforeEach(() => { w = makeWorld(); });
+beforeEach(() => {
+  w = makeWorld();
+  writeLibraryNote(w, w.repo, ['app']);
+});
 afterEach(() => { for (const k of ['WST_ITEM', 'WST_STAGE', 'WST_RUN']) process.env[k] = ''; });
 
 const NOTICED = ['**What changed:**', '- It works.', '', '**Noticed, not changed:**', '- A free event (price \\$0) shows no way to book it: no button. Not part of this.', '  - [ ] File work item: Free events can\'t be booked', '- The `key` is padded, which the server rejects.', '  More about it.'];
@@ -247,7 +250,7 @@ describe('filing', () => {
     for (const [kind, title] of [['Bug', 'The menu hides'], ['Feature', 'Gift cards']]) {
       const text = fs.readFileSync(path.join(templates, `${kind}.md`), 'utf8').replaceAll('{{TITLE}}', title).replaceAll('{{DATE:MM/DD/YYYY}}', '12/16/2026');
       expect(text).not.toMatch(/\{\{/);
-      fs.writeFileSync(filed(title), text.replace('[[knottyyoga]]', '[[app]]'));
+      fs.writeFileSync(filed(title), text.replace('[[corner_shop]]', '[[app]]'));
     }
     expect(withLock(() => fileIssues())).toEqual([]);
     for (const title of ['The menu hides', 'Gift cards']) fs.writeFileSync(filed(title), setProperties(fs.readFileSync(filed(title), 'utf8'), { ready: true }));

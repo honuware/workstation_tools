@@ -4,7 +4,7 @@ kind: Bug
 ready: false
 priority:
 size: small
-repo: "[[knottyyoga]]"
+repo: "[[corner_shop]]"
 filed_from:
 filed_on: {{DATE:MM/DD/YYYY}}
 problem:
