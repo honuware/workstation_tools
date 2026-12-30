@@ -47,7 +47,9 @@ const isFolder = (p: string): boolean => fs.statSync(p, { throwIfNoEntry: false 
 export function checkOwner(): void {
   const owner = loadOwner();
   const problems: string[] = [];
-  for (const k of ['work_vault', 'repos', 'worktrees'] as const) {
+  for (const k of ['work_vault', 'repos', 'worktrees', 'vaults'] as const) {
+    // Left out, `vaults` is the work vault, looked at already. A wrong one would leave the others open to every session.
+    if (k === 'vaults' && owner.folders.vaults === owner.folders.work_vault) continue;
     const variable = OVERRIDES[`folders.${k}`];
     const given = variable ? process.env[variable] : '';
     const folder = given || owner.folders[k];

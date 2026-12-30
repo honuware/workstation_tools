@@ -116,6 +116,11 @@ describe('a kernel with a setting missing or wrong', () => {
     // A folder that's there and isn't a vault: the one above it, say.
     folders({ work_vault: w.root });
     await expect(main(['listTasks'])).rejects.toThrow(`\`folders.work_vault\` is ${w.root}, which has no Repos folder.`);
+    // The folder all the vaults are in, when it's named.
+    folders({ vaults: gone });
+    await expect(main(['listTasks'])).rejects.toThrow(`${file}: \`folders.vaults\` is ${gone}, and there is no such folder.`);
+    folders({ vaults: w.root });
+    expect((await main(['listTasks'])).code).toBe(0);
     folders({});
     expect((await main(['listTasks'])).code).toBe(0);
     // A variable in a setting's place is what's looked at, and named.
