@@ -10,7 +10,9 @@ import { option } from '../shared/slot.mts';
 import { fuzzAll, uniqueFindings } from './fuzz.mts';
 import type { Finding } from './fuzz.mts';
 import { loadRoutes } from './routes.mts';
+import { requirePack } from '../../core/src/packs.ts';
 
+requirePack('studio-checks', 'checks\\api-fuzzer');
 const args = process.argv.slice(2);
 const runs = Number(option(args, 'runs', '12'));
 const seed = Number(option(args, 'seed', String(Date.now() % 100000)));

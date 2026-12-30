@@ -16,7 +16,7 @@ import { StandInDevice } from './testing/stand-in-device.ts';
 import { FolderStore } from '../../site/src/media.ts';
 import { codeOf } from '../../site/src/passkeys.ts';
 import type { Answer } from '../../site/src/protocol.ts';
-import { makeWorld, writeItemNote } from './testing/world.ts';
+import { makeWorld, writeItemNote, writeLibraryNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 import { tick, tickLock } from './tick.ts';
 import { getSection, setProperties, withLock } from './vault.ts';
@@ -220,8 +220,7 @@ describe('an answer is checked here, whatever the site says', () => {
   it('counts the library half: a new commit there is a new version too', () => {
     const item = getItem(ITEM);
     fs.writeFileSync(item.path, setProperties(item.text, { honuware_branch: 'claude/hw/beta-7.9' }));
-    const lib = path.join(w.vault, 'Repos', 'server_components.md');
-    fs.writeFileSync(lib, fs.readFileSync(path.join(w.vault, 'Repos', 'app.md'), 'utf8'));
+    writeLibraryNote(w, w.repo, ['app']);
     w.git(w.repo, 'branch', 'claude/hw/beta-7.9', 'master');
     const half = w.git(w.repo, 'rev-parse', 'master');
     expect(applyAnswer(answer(), [MASON]).reason).toContain(`the latest is ${tip.slice(0, 7)} + ${half.slice(0, 7)}`);

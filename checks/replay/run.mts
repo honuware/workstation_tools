@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { option, TOOLS } from '../shared/slot.mts';
+import { requirePack } from '../../core/src/packs.ts';
 import { buildCpus } from '../../dev/apps.mts';
 import type { Cpus } from '../../dev/apps.mts';
 import { keepAlive, runToTheEnd } from '../../streams/keep-alive.mts';
@@ -199,6 +200,7 @@ export function replayBuild<T>(build: (app: SlotOf['app'], folder: string, volum
 export { keepAlive };
 
 export async function main(argv: string[]): Promise<number> {
+  requirePack('honuware', 'checks\\replay');
   const folder = option(argv, 'slot');
   const scripts = option(argv, 'script').split('|').filter(Boolean);
   const commit = option(argv, 'commit', '');

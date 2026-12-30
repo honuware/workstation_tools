@@ -14,8 +14,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { loadGates, resolveGates, runsInCloud } from './gatedefs.ts';
-import { parseSlots, programFor, sshAliasArgs, sshProgram, withSessionManagerPlugin } from './hosts.ts';
+import { cloudReposProblem } from './config.ts';
+import { parseSlots, programFor, sshAliasArgs, sshProgram, withSessionManagerPlugin, ownerSentFile } from './hosts.ts';
 import { listRepos } from './items.ts';
+import { coDevLibraries, libraryOf } from './libraries.ts';
+import { loadOwner } from './owner.ts';
+import { requirePack } from './packs.ts';
 import { flag, Refusal } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { localStamp, now, stateDir, toolsDir, workVault } from './paths.ts';
@@ -487,6 +491,15 @@ export const hostNotePath = (name: string): string => path.join(hostsFolder(), `
 /** `knottyyoga=f` (or `knottyyoga=f g, other=h`, or a list of those) -> repo -> letters: the kernel's own reading (hosts.ts). */
 export { parseSlots };
 
+/** The repos a new host gets a slot for: owner.config's, and the libraries they build on. */
+function cloudRepos(): string[] {
+  const { cloud_repos: named, file } = loadOwner();
+  if (!named.length) throw new Refusal(`${file}: \`cloud_repos\` is missing, so there's no repo to give a cloud host a slot for.`);
+  const problem = cloudReposProblem();
+  if (problem) throw new Refusal(`${file}: ${problem}.`);
+  return [...new Set([...named, ...named.map((r) => libraryOf(r)?.name ?? '').filter(Boolean)])];
+}
+
 export function hostNoteText(n: number, h: { instance: string; market: string; price: number }): string {
   return [
     '---',
@@ -495,7 +508,7 @@ export function hostNoteText(n: number, h: { instance: string; market: string; p
     `instance: ${h.instance}`,
     `region: ${REGION}`,
     `root: ${ROOT}`,
-    `slots: knottyyoga=${CLOUD_LETTERS[n - 1]}, server_components=${CLOUD_LETTERS[n - 1]}`,
+    `slots: ${cloudRepos().map((r) => `${r}=${CLOUD_LETTERS[n - 1]}`).join(', ')}`,
     `market: ${h.market}`,
     `price_per_hour: ${h.price}`,
     `disk_per_month: ${diskPerMonth()}`,
@@ -508,7 +521,7 @@ export function hostNoteText(n: number, h: { instance: string; market: string; p
     '---',
     `# ${hostName(n)}`,
     '',
-    `A cloud slot host on AWS (agentic plan, Phase 12.3): a ${instanceType} ${h.market === 'spot' ? 'spot instance (persistent; it stops, not terminates, when AWS takes the room back)' : 'on-demand instance'} in ${REGION} with a ${DISK_GB} GB disk that is kept while it's stopped. It holds knottyyoga's slot \`${CLOUD_LETTERS[n - 1]}\`.`,
+    `A cloud slot host on AWS (agentic plan, Phase 12.3): a ${instanceType} ${h.market === 'spot' ? 'spot instance (persistent; it stops, not terminates, when AWS takes the room back)' : 'on-demand instance'} in ${REGION} with a ${DISK_GB} GB disk that is kept while it's stopped. It holds ${loadOwner().cloud_repos.join(' and ')}'s slot \`${CLOUD_LETTERS[n - 1]}\`.`,
     '',
     `- \`wst cloudProvision\` wrote this note; running it again updates only \`instance\`, \`market\` and \`price_per_hour\` when the instance changed. The other properties are yours to change (\`use\`, \`auto_start\`, the cap), and the kernel keeps its own here.`,
     `- \`wst cloudSetup --host ${hostName(n)}\` (a normal console) sets the machine up and fills in \`set_up\`.`,
@@ -522,7 +535,7 @@ function writeHostNote(n: number, h: { instance: string; market: string; price: 
   withLock(() => {
     if (!fs.existsSync(file)) {
       writeText(file, hostNoteText(n, h));
-      out.push(`Hosts\\${hostName(n)}.md: written (slot ${CLOUD_LETTERS[n - 1]}, for knottyyoga and server_components).`);
+      out.push(`Hosts\\${hostName(n)}.md: written (slot ${CLOUD_LETTERS[n - 1]}, for ${cloudRepos().join(' and ')}).`);
       return;
     }
     const note = readNote(file);
@@ -540,7 +553,7 @@ function writeHostNote(n: number, h: { instance: string; market: string; price: 
 function hostCount(args: Args): number {
   const given = args.hosts === undefined ? String(MAX_HOSTS) : flag(args, 'hosts');
   const n = Number(given);
-  if (!Number.isInteger(n) || n < 1 || n > MAX_HOSTS) throw new Refusal(`--hosts takes 1 to ${MAX_HOSTS} (the knottyyoga letters ${CLOUD_LETTERS.split('').join(', ')}), not ${given}.`);
+  if (!Number.isInteger(n) || n < 1 || n > MAX_HOSTS) throw new Refusal(`--hosts takes 1 to ${MAX_HOSTS} (the letters ${CLOUD_LETTERS.split('').join(', ')}), not ${given}.`);
   return n;
 }
 
@@ -549,6 +562,8 @@ export function cloudProvision(args: Args): string[] {
   profileFrom(args);
   typeFrom(args);
   const count = hostCount(args);
+  // Asked first: the notes need them, and by then a host that costs money would be running.
+  cloudRepos();
   const account = checkAccount();
   const out: string[] = [`Account ${account} (profile ${CLOUD_PROFILE}, ${REGION}), not the production one.`];
   const freshProfile = ensureRole(out);
@@ -704,9 +719,6 @@ export const setupScriptPath = (): string => path.join(toolsDir(), 'cloud', 'set
 /** A repo's clone on the host: a slot's under wt/<short>/<letter>, a library's under repos/<name>. */
 export const slotClone = (short: string, letter: string): string => `wt/${short}/${letter}`;
 export const libraryClone = (name: string): string => `repos/${name}`;
-/** The repos whose main branch every host gets besides its slots' own (honuware, for co-dev later and its database files). */
-const LIBRARIES = ['server_components'];
-
 /** These repos' own gates that only have a bat script, which no host can run: "cf-linux has only a bat script in communityfinder.md". */
 function gatesNotForCloud(repos: Set<string>): string[] {
   try {
@@ -717,6 +729,12 @@ function gatesNotForCloud(repos: Set<string>): string[] {
   } catch {
     return [];   // `wst check repos` says what's wrong with a note
   }
+}
+
+/** What setup.sh is told of owner.config's test database, so that a machine has the network and Postgres its gates are run with; nothing without one. */
+export function databaseArgs(): string[] {
+  const d = loadOwner().test_database;
+  return d ? ['--network', shq(d.network), '--postgres', shq(d.container), '--postgres-host', shq(d.host), '--postgres-image', shq(d.image)] : [];
 }
 
 /** wst cloudSetup --host cloud-K: sets the machine up (cloud/setup.sh), pushes it the code, warms it. */
@@ -748,7 +766,10 @@ export const warmMinutes = (slots: number, home: boolean): number => (home ? Mat
  * there and before it changes anything.
  */
 export function setUpMachine(m: { name: string; file: string; alias: string; root: string; command: string; out: string[]; home?: { check: () => void } }): string[] {
+  // setup.sh is the pack's: it warms the slots by building the framework's programs.
+  requirePack('honuware', 'Setting up a machine for slots');
   const { name, file, alias, root, out } = m;
+  const shared = loadOwner().test_database;
   const note = readNote(file);
   const repos = listRepos();
   let slots: { folder: string; branch: string; clone: string }[] = [];
@@ -762,14 +783,13 @@ export function setUpMachine(m: { name: string; file: string; alias: string; roo
       slotRepos.add(repo.name);
     }
   }
-  if (!slots.length) throw new Refusal(`${file}: slots names no slot (it should read like \`knottyyoga=f\`).`);
+  if (!slots.length) throw new Refusal(`${file}: slots names no slot (it should read like \`<repo>=f\`).`);
   const libraries: typeof slots = [];
   const libraryArgs: string[] = [];
-  for (const lib of LIBRARIES) {
-    const repo = repos.find((r) => r.name === lib);
-    if (!repo) continue;
-    libraryArgs.push('--repo', shq(libraryClone(lib)));
-    libraries.push({ folder: repo.folder, branch: repo.main, clone: libraryClone(lib) });
+  // The libraries' main branches, besides the slots' own repos: for co-dev later, and their database files.
+  for (const repo of coDevLibraries(repos)) {
+    libraryArgs.push('--repo', shq(libraryClone(repo.name)));
+    libraries.push({ folder: repo.folder, branch: repo.main, clone: libraryClone(repo.name) });
   }
   const identity = (key: string): string => {
     const r = spawnSync('git', ['-C', slots[0].folder, 'config', key], { encoding: 'utf8', windowsHide: true });
@@ -787,9 +807,9 @@ export function setUpMachine(m: { name: string; file: string; alias: string; roo
   // others, it makes only those and names them, and only those are pushed to and warmed: the rest may have items at
   // work in them. With nothing missing, the whole set-up runs again, unless something is at work there: then
   // setup.sh changes nothing and says what. A slot taken off the note and put back is such a case: the host still has it.
-  const install = sshRun(alias, ['bash ~/wst-setup/setup.sh install', ...slotArgs(), ...libraryArgs, '--git-name', shq(identity('user.name')), '--git-email', shq(identity('user.email')), ...(m.home ? ['--home'] : ['--idle-minutes', String(idle)])].join(' '), { timeoutMs: 90 * 60_000, show: 'stderr' });
+  const install = sshRun(alias, ['bash ~/wst-setup/setup.sh install', ...slotArgs(), ...libraryArgs, '--git-name', shq(identity('user.name')), '--git-email', shq(identity('user.email')), ...(m.home ? ['--home'] : ['--idle-minutes', String(idle)]), ...databaseArgs()].join(' '), { timeoutMs: 90 * 60_000, show: 'stderr' });
   if (install.code !== 0) throw new Refusal(`${alias}: setup.sh install failed (exit ${install.code}). It can be run again: \`${m.command}\`.${install.stderr ? `\n${install.stderr.trim().split(/\r?\n/).slice(-20).join('\n')}` : ''}`);
-  const careful = gatesNotForCloud(slotRepos).map((g) => `Careful: ${g}, so an item in a ${m.home ? `slot on ${name}` : 'cloud slot'} can't run it. Give its "#### ${g.split(' ')[0]}" a second, \`\`\`sh block (cloud\\README.md, "Adding a CommunityFinder slot").`);
+  const careful = gatesNotForCloud(slotRepos).map((g) => `Careful: ${g}, so an item in a ${m.home ? `slot on ${name}` : 'cloud slot'} can't run it. Give its "#### ${g.split(' ')[0]}" a second, \`\`\`sh block (cloud\\README.md, "Adding another app's slot").`);
   const atWork = install.stdout.match(/^at work: (.+?)\r?$/m)?.[1];
   if (atWork) {
     if (!asString(note.props.set_up)) throw new Refusal(`${alias}: its first set-up never finished, and ${atWork} is running there, so nothing was changed. Run \`${m.command}\` again when it has ended.`);
@@ -802,7 +822,7 @@ export function setUpMachine(m: { name: string; file: string; alias: string; roo
   if (adding) {
     out.push(`${alias}: already set up; adding ${[...added].join(', ')}, and leaving ${slots.filter((s) => !added.has(s.clone)).map((s) => s.clone).join(', ')} alone.`);
     slots = slots.filter((s) => added.has(s.clone));
-  } else out.push(`${alias}: installed (Docker, Node 22, git, ffmpeg, Claude Code, knotty-net, Postgres 13.1, the clones, workstation_tools, LayoutLens${m.home ? '; it stays on, with no idle power-off' : `, the ${idle}-minute idle power-off`}).`);
+  } else out.push(`${alias}: installed (Docker, Node 22, git, ffmpeg, Claude Code, ${shared ? `${shared.network}, ${shared.image}, ` : ''}the clones, workstation_tools, LayoutLens${m.home ? '; it stays on, with no idle power-off' : `, the ${idle}-minute idle power-off`}).`);
 
   const pushes = [...slots, ...libraries];
   for (const p of pushes) {
@@ -812,10 +832,12 @@ export function setUpMachine(m: { name: string; file: string; alias: string; roo
     out.push(`${alias}: pushed ${path.basename(p.folder)} ${p.branch} to ${root}/${p.clone}.`);
   }
 
-  const warm = sshRun(alias, ['bash ~/wst-setup/setup.sh warm', ...slotArgs()].join(' '), { timeoutMs: warmMinutes(slots.length, !!m.home) * 60_000, show: true });
+  const warm = sshRun(alias, ['bash ~/wst-setup/setup.sh warm', ...slotArgs(), ...databaseArgs()].join(' '), { timeoutMs: warmMinutes(slots.length, !!m.home) * 60_000, show: true });
   if (warm.code !== 0) throw new Refusal(`${alias}: setup.sh warm failed (exit ${warm.code}). It can be run again: \`${m.command}\`.${warm.stdout ? `\n${warm.stdout.trim().split(/\r?\n/).slice(-20).join('\n')}` : ''}`);
   out.push(`${alias}: warmed (the build image, a first Linux build, the UI's packages and Playwright's browsers).`);
 
+  // The next stage there sends it owner.config afresh (sync.ts).
+  fs.rmSync(ownerSentFile(name), { force: true });
   withLock(() => setNoteProperties(file, { set_up: localStamp() }));
   out.push(`Hosts\\${name}.md: set_up ${localStamp()}.`);
   return [...out, ...careful];

@@ -9,7 +9,7 @@ main_branch: master
 git_access: commit
 ci: "GitHub Actions: checks on GitHub's machines, the nightly and releases on this PC (runner github-runner)"
 gates: ky-item
-slots: 2
+slots: 4
 server_port: 18080
 ng_serve_port: 4200
 walkthrough_port: 4300
@@ -24,6 +24,20 @@ server_program: server\knottyyoga_server\out\build\x64-Debug\knottyyoga_the_serv
 database_helper: server\knottyyoga_server\out\build\x64-Debug\src\database_helper\knottyyoga_database_helper.exe
 claude_md: CLAUDE.md
 scheduler_program: server\knottyyoga_server\out\build\x64-Debug\src\scheduler\knottyyoga_helper.exe
+cloud_images: knottyyoga_build:latest=server/docker/Dockerfile
+setup: npm ci --no-audit --no-fund
+make_database: node --no-warnings --experimental-strip-types {tools}\streams\slot-server.mts database {folder}
+start: node --no-warnings --experimental-strip-types {tools}\streams\slot-server.mts start {folder}
+stop: node --no-warnings --experimental-strip-types {tools}\streams\slot-server.mts stop {folder}
+server_log: node --experimental-strip-types {tools}\streams\slot-server.mts logs {folder}
+test_helper: node --experimental-strip-types {tools}\streams\slot-server.mts helper {folder}
+database_host_variable: HONUWARE_DB_HOST
+volume_names:
+  - knottyyoga-pinned=knottyyoga-linux-build-pinned
+  - knottyyoga-codev=knottyyoga-linux-build
+  - knottyyoga-asan=knottyyoga-linux-build-asan
+gates_read_beside:
+  - "ky-ui-linux=server: server/knottyyoga_server/src/business_logic/assistant, server/knottyyoga_server/src/endpoints/assistant_tools"
 ---
 ## Gates
 
@@ -60,7 +74,7 @@ The build queue (`wst gate`, plan 8.3) reads this section: it fills in the place
 | Gate | Platform | Steps (in order, each a command) | Count pattern | Floor | Notes |
 |---|---|---|---|---|---|
 | `ky-linux` | Linux: Docker, image `knottyyoga_build:latest` | The `docker run` in `#### ky-linux`. Inside it `app_gate.sh` runs: `tests` (`server/docker/build_and_test.sh`: build and run `knottyyoga_tests`), then each of the four programs built with `knotty_yoga_build`, then the `HONUWARE` line | gtest | 4800: `GATE_FLOOR` in the script (and `MIN_EXPECTED_TESTS` in `server/docker/build_and_test.sh`, for a filtered or hand run), checked inside the container against gtest's `[==========] Running N tests` line, skipped with a filter. Below it the script exits 1 and the result line ends `exit code 1` | Result label `knottyyoga Linux`. Network `knotty-net` (the Postgres container). The Conan volume `honuware-conan2` is shared by every app and honuware gate |
-| `ky-ui-linux` | Linux: Docker, image `node:22-bookworm` | The `docker run` in `#### ky-ui-linux`. Inside it `angular_gate.sh` runs: `setup` (apt: `rsync`, `chromium`), a copy of `/src` to `/work` without `node_modules` and build output, `npm-ci`, then `test`: `npx ng test --watch=false --browsers=ChromeHeadlessNoSandbox` and `tools`: `npm run test:tools`, `build`: `npx ng build`, and `lint`: `npx ng lint`, which CI requires too (12/17: VAMP 1 was pushed with two lint errors) | Karma | None, as `ky-ui-win`. A failed `setup` or `npm-ci` ends the container before any test, so the log has no count and the gate fails | Result label `knottyyoga ui Linux`. The ui folder is mounted read-only, and the queue mounts `server` beside it, read-only too (`READ_BESIDE` in `core\src\gates.ts`): `test:tools` compares the UI's copy of the helpdesk's labels with the server's |
+| `ky-ui-linux` | Linux: Docker, image `node:22-bookworm` | The `docker run` in `#### ky-ui-linux`. Inside it `angular_gate.sh` runs: `setup` (apt: `rsync`, `chromium`), a copy of `/src` to `/work` without `node_modules` and build output, `npm-ci`, then `test`: `npx ng test --watch=false --browsers=ChromeHeadlessNoSandbox` and `tools`: `npm run test:tools`, `build`: `npx ng build`, and `lint`: `npx ng lint`, which CI requires too (12/17: VAMP 1 was pushed with two lint errors) | Karma | None, as `ky-ui-win`. A failed `setup` or `npm-ci` ends the container before any test, so the log has no count and the gate fails | Result label `knottyyoga ui Linux`. The ui folder is mounted read-only |
 
 An item's gates are the two above (`gates: ky-item`, OQ-40, plan 6e.2): Linux only. Windows runs once a night instead, below.
 
@@ -139,6 +153,15 @@ set CODE=%ERRORLEVEL%
 docker rm -f wst-scratch-{container} >nul 2>&1
 exit /b %CODE%
 ```
+```sh
+docker rm -f wst-scratch-{container} > /dev/null 2>&1
+docker run -d --rm --name wst-scratch-{container} --network knotty-net --tmpfs /data:mode=777 -e POSTGRES_USER=docker -e POSTGRES_PASSWORD=docker -v "{tools_folder_docker}/queue/linux:/tools:ro" postgres:13.1 bash /tools/test_databases.sh > /dev/null
+docker run --rm --name {container} --network knotty-net --cpuset-cpus={cpuset} -v "{repo_folder_docker}/server:/src"{codev_mounts} -v honuware-conan2:/root/.conan2 -v {volume}:/build -v wst-ccache:/ccache -v "{tools_folder_docker}/queue/linux:/tools:ro" -e HONUWARE_DB_SSLMODE=disable -e GATE_BUILD_FUNCTION=knotty_yoga_build -e GATE_TESTS=knottyyoga_tests -e "GATE_PROGRAMS=knottyyoga_database_helper knottyyoga_helper knottyyoga_test_helper knottyyoga_the_server" -e GATE_TEST_DATABASES=wst-scratch-{container} -e GATE_FLOOR=4800 -e "GATE_TOGETHER=PageHeadTest.ThePageTagsLookupCanBeRegisteredAndCleared:GetPageHeadTest.*:PageRouteTest.*" -w /src knottyyoga_build:latest bash /tools/app_gate.sh{filter_arg}
+code=$?
+docker rm -f wst-scratch-{container} > /dev/null 2>&1
+exit $code
+```
+
 
 **The tests run in eight parts at once** (12/15/2026: 290 seconds became 36, with every test still run): `split_tests.sh` starts eight copies of the test program, each with its own Postgres in memory, all in the container `wst-scratch-{container}` that the script starts and removes. Your `knotty-postgres-docker` isn't used. With a filter, the old single run happens instead. `GATE_TOGETHER` names tests that still run in order, in a copy of their own: three honuware tests need an earlier one to have cleared the app's page titles. They're fixed in `server_components`; the setting goes once the app is pinned past that fix.
 
@@ -175,6 +198,10 @@ exit /b %FAILED%
 @echo off
 docker run --rm --name {container} --cpuset-cpus={cpuset} -v "{repo_folder_docker}/ui:/src:ro" -v "{tools_folder_docker}/queue/linux:/tools:ro" -v {npm_cache_volume}:/root/.npm{karma_filter} -e GATE_CHROMIUM=1 -e "GATE_STEP_1=test=npx ng test --watch=false --browsers=ChromeHeadlessNoSandbox" -e "GATE_STEP_2=tools=npm run test:tools" -e "GATE_STEP_3=build=npx ng build" -e "GATE_STEP_4=lint=npx ng lint" node:22-bookworm bash /tools/angular_gate.sh
 ```
+```sh
+docker run --rm --name {container} --cpuset-cpus={cpuset} -v "{repo_folder_docker}/ui:/src:ro" -v "{tools_folder_docker}/queue/linux:/tools:ro" -v {npm_cache_volume}:/root/.npm{karma_filter} -e GATE_CHROMIUM=1 -e "GATE_STEP_1=test=npx ng test --watch=false --browsers=ChromeHeadlessNoSandbox" -e "GATE_STEP_2=tools=npm run test:tools" -e "GATE_STEP_3=build=npx ng build" -e "GATE_STEP_4=lint=npx ng lint" node:22-bookworm bash /tools/angular_gate.sh
+```
+
 
 ### Count patterns
 
@@ -216,7 +243,7 @@ A group's gates run one at a time, in this order. `wst gate` also takes a comma 
 
 ### What each gate covers
 
-A gate that passed isn't run again for the same item until something in its folders changes: the result counts at the later commit too (`wst gate --again` runs it all the same). A gate that isn't here counts only on the commit it ran on. `ky-ui-linux` also covers the server's helpdesk folders its tests read (`READ_BESIDE` in `core\src\gates.ts`).
+A gate that passed isn't run again for the same item until something in its folders changes: the result counts at the later commit too (`wst gate --again` runs it all the same). A gate that isn't here counts only on the commit it ran on.
 
 | A pass of | Covers |
 |---|---|
@@ -299,6 +326,14 @@ set CODE=%ERRORLEVEL%
 echo STEP replay exit=%CODE%
 exit /b %CODE%
 ```
+```sh
+cd "{tools_folder}" || exit 1
+node --no-warnings --experimental-strip-types "{tools_folder}/checks/replay/run.mts" --slot "{night_slot}" --script "{replay_scripts}" --commit "{replay_commit}"
+code=$?
+echo "STEP replay exit=$code"
+exit $code
+```
+
 
 ### Checked against gate.ps1
 

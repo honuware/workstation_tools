@@ -9,7 +9,7 @@ main_branch: master
 git_access: commit-and-push
 ci: GitHub Actions
 gates: hw-item
-slots: 2
+slots: 4
 server_port:
 ng_serve_port:
 walkthrough_port:
@@ -22,6 +22,22 @@ migrations: components/platform/business_logic/migration/framework_migrations.cp
 server_program:
 database_helper:
 claude_md: CLAUDE.md
+setup: npm ci --no-audit --no-fund
+library: true
+used_by:
+  - knottyyoga
+  - communityfinder
+  - creator_studio
+library_label: honuware
+unmerged_define: FETCHCONTENT_SOURCE_DIR_HONUWARE
+unmerged_mount: /honuware
+unmerged_variable: HONUWARE_SRC_DIR
+pin_pattern: (GIT_TAG|_PIN)
+pin_files: '*CMakeLists.txt'
+database_host_variable: HONUWARE_DB_HOST
+volume_names:
+  - honuware=honuware-linux-build
+  - honuware-asan=honuware-linux-build-asan
 ---
 An app item that depends on an unmerged honuware item builds against its branch in the same slot's `wt\hw\<slot>` (co-dev); once honuware is pushed, the app's pin moves (D15).
 
@@ -97,6 +113,12 @@ exit /b %FAILED%
 @echo off
 docker run --rm --name {container} --network knotty-net --cpuset-cpus={cpuset} -v "{repo_folder_docker}:/src" -v honuware-conan2:/root/.conan2 -v {volume}:/build -v wst-ccache:/ccache -v "{tools_folder_docker}/queue/linux:/tools:ro" -e HONUWARE_DB_SSLMODE=disable -w /src honuware_build:latest bash /tools/with_cache.sh docker/build_and_test.sh{filter_arg}
 ```
+```sh
+docker image inspect honuware_build:latest > /dev/null 2>&1 || docker build -q -t honuware_build:latest "{repo_folder_docker}/docker" > /dev/null
+docker run --rm --name {container} --network knotty-net --cpuset-cpus={cpuset} -v "{repo_folder_docker}:/src" -v honuware-conan2:/root/.conan2 -v {volume}:/build -v wst-ccache:/ccache -v "{tools_folder_docker}/queue/linux:/tools:ro" -e HONUWARE_DB_SSLMODE=disable -w /src honuware_build:latest bash /tools/with_cache.sh docker/build_and_test.sh{filter_arg}
+```
+
+The `sh` block is the cloud slots' (12/22/2026): the first run on a machine builds the image.
 
 ### Sanitizers
 
@@ -144,4 +166,4 @@ A group's gates run one at a time, in this order. A honuware change an app needs
 | Rule | server_components |
 |---|---|
 | **What Claude may do in git** | In a slot's worktree: commit on `claude/...` branches as each step lands, rebase them onto `master` and rerun the gates; merge into `master` only after you tick `signed_off`, with the gates rerun on the merged tree; delete a merged `claude/...` branch. **Push `master` after sign-off** (OQ-27): done by the kernel's `submitMerge` only, never by a session, never forced. No tags and no other branch pushed. Outside streams, today's rule stands: Claude commits and pushes this repo from its own folder and waits for CI. |
-| **What a push to `master` starts** | GitHub Actions, `.github\workflows\ci.yml`: `on: push: branches: [ master ]` (lines 19–23; also pull requests, and by hand). One job, `linux` ("Linux build + component tests", lines 31–41), on GitHub's `ubuntu-latest` in `gcc:14.2.0` with a `postgres:13.1` service: Conan install, CMake configure, build, then `honuware_test_runner` with a floor of 1700 (`MIN_EXPECTED_TESTS`, line 113; checked at lines 250–273), uploading `test-output.txt` (lines 275–281). A newer push cancels a run in progress (lines 26–28). **Nothing is published or deployed**, and the apps don't move: they build honuware at their pinned commit until the pin is bumped. |
+| **What a push to `master` starts** | *Since 12/21/2026:* one quick job, `push` ("Push to master (full run is nightly)"), which only prints a line and passes in seconds; the full `linux` job's own `if:` skips it on a push (conclusion `skipped`, in a run that reports `success`: green, per ci.R3). The full run happens on pull requests, nightly at 10:00 UTC on `master`, on a tag, and by hand: each pushed commit already passed the same suite in the local Linux gate. *The full run:* GitHub Actions, `.github\workflows\ci.yml`. One job, `linux` ("Linux build + component tests", lines 31–41), on GitHub's `ubuntu-latest` in `gcc:14.2.0` with a `postgres:13.1` service: Conan install, CMake configure, build, then `honuware_test_runner` with a floor of 1700 (`MIN_EXPECTED_TESTS`, line 113; checked at lines 250–273), uploading `test-output.txt` (lines 275–281). A newer push cancels a run in progress (lines 26–28). **Nothing is published or deployed**, and the apps don't move: they build honuware at their pinned commit until the pin is bumped. |

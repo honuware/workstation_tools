@@ -25,6 +25,7 @@ import { checkFiles, formatFinding, isAllowed } from './engine.mts';
 import type { Finding } from './lib.mts';
 import { makeRules } from './rules.mts';
 import { runSemgrep } from './semgrep.mts';
+import { requirePack } from '../../core/src/packs.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -123,6 +124,7 @@ function main(): number {
 }
 
 try {
+  requirePack('studio-checks', 'checks\\house-rules');
   process.exitCode = main();
 } catch (error) {
   process.stderr.write(`house-rules: ${(error as Error).message}\n`);

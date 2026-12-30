@@ -9,7 +9,7 @@ main_branch: master
 git_access: commit-and-push
 ci: GitHub Actions
 gates: hwui-item
-slots: 2
+slots: 3
 server_port:
 ng_serve_port:
 walkthrough_port:
@@ -21,6 +21,12 @@ migrations:
 server_program:
 database_helper:
 claude_md: CLAUDE.md
+setup: npm ci --no-audit --no-fund
+library: true
+used_by:
+  - knottyyoga
+  - communityfinder
+  - creator_studio
 ---
 ## Gates
 

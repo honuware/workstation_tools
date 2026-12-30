@@ -21,6 +21,7 @@ migrations:
 server_program:
 database_helper:
 claude_md:
+setup: npm ci --no-audit --no-fund
 ---
 ## Gates
 

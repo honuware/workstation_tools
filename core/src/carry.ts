@@ -6,14 +6,12 @@
 // library half is, and the app item depends on it, so the app's merge waits for it and then pins the commit it was
 // pushed as (`prompts\merge.md` step 2a).
 import { git, gitOut, revParse } from './git.ts';
-import { getItem, getProject, itemSlug, list, listItems, listRepos, openTweaks, prop, signedOff } from './items.ts';
-import type { Item, Repo } from './items.ts';
+import { getItem, getProject, itemSlug, list, listItems, openTweaks, prop, signedOff } from './items.ts';
+import type { Item } from './items.ts';
+import { libraryOf } from './libraries.ts';
 import { writeItem } from './kernel.ts';
 import { createCarryItem } from './tasks.ts';
 import { linkTarget } from './vault.ts';
-
-/** The library whose apps' items may change it on branches of their own. */
-export const LIBRARY = 'server_components';
 
 export interface StrayBranch {
   branch: string;
@@ -23,18 +21,14 @@ export interface StrayBranch {
   commits: string[];
 }
 
-function libraryRepo(): Repo | undefined {
-  return listRepos().find((r) => r.name === LIBRARY);
-}
-
 /**
  * The item's own branches in the library (`claude/hw/<its slug>`, or that and `-` and more) that hold commits the
  * library's main branch doesn't have and that no unfinished item merges. A branch is the item's whose slug is the
  * longest that names it: `beta-1-extras-breakit-fix` is Beta 1 extras', not Beta 1's.
  */
 export function strayBranches(item: Item, items: Item[] = listItems()): StrayBranch[] {
-  const lib = libraryRepo();
-  if (!lib || linkTarget(item.props.repo) === lib.name) return [];
+  const lib = libraryOf(linkTarget(item.props.repo));
+  if (!lib) return [];
   const prefix = `claude/${getProject(lib.project).shortName}/`;
   const names = (slug: string, branch: string): boolean => branch === `${prefix}${slug}` || branch.startsWith(`${prefix}${slug}-`);
   const own = itemSlug(item.name);
@@ -69,14 +63,14 @@ export function nameSafe(suffix: string): string {
  * merged gets an item of the library for each, which it then depends on. Under the caller's lock.
  */
 export function carryStrayBranches(dry = false): string[] {
-  const lib = libraryRepo();
-  if (!lib) return [];
   const out: string[] = [];
   const items = listItems();
   for (const item of items) {
     if (prop(item, 'status') !== 'for-you' || !signedOff(item, items) || openTweaks(item).length) continue;
+    const lib = libraryOf(linkTarget(item.props.repo));
+    if (!lib) continue;
     for (const s of strayBranches(item, items)) {
-      const what = `${item.name}'s ${s.commits.length} honuware commit(s) on ${s.branch}`;
+      const what = `${item.name}'s ${s.commits.length} ${lib.unmerged.label} commit(s) on ${s.branch}`;
       if (dry) {
         out.push(`would carry ${what}: an item of ${lib.name} that merges first`);
         continue;

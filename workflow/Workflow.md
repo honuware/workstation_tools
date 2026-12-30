@@ -226,7 +226,7 @@ One merge session merges several signed-off items of a repo, one after another, 
 
 ## Moving a repo to another address
 
-A repo's address is written in its repo note (`remote`, `host`, `ci`, and what a push starts in `## Git`) and in the note's copy in `workstation_tools\vault\template\Repos\`. Git keeps it in the repo's own folder, whose settings every slot shares. The build hosts keep none: their clones have no `origin`, as this PC pushes to them and does every push and CI check itself.
+A repo's address is written in its repo note (`remote`, `host`, `ci`, and what a push starts in `## Git`) and in the note's copy in `workstation_tools\owners\{owner}\Repos\`. Git keeps it in the repo's own folder, whose settings every slot shares. The build hosts keep none: their clones have no `origin`, as this PC pushes to them and does every push and CI check itself.
 
 Mason, or a session he's in, does this; no stage does. In order:
 
@@ -460,7 +460,7 @@ At most **2** heavy jobs at once on this machine, for every session and every re
 - **A quiet machine first.** Before a job starts, it waits until none of this runs outside the queue, and says what it's waiting for. It waits first in line, without taking the queue, so a higher-priority job that comes meanwhile still goes first:
   - programs: `cl`, `link`, `ninja`, `knottyyoga_tests`, `honuware_test_runner`, `communityfinder_tests`, `obs_probe_tests`, `creator_tests`;
   - `node` running `ng test`, `ng build`, `ng lint`, Karma, vitest or `playwright test` (not `ng serve`);
-  - any Docker container except the ones always running: `gitlab-runner`, `github-runner*`, `knotty-postgres-docker`, `mailpit-*`, `wst-server-*`, `wst-scheduler-*`, `wst-worker-*`, `wst-scratch-*`, `wst-app-drive-*` (a slot's or `wst dev`'s servers, its site worker and Mailpit, a test's throwaway database, and the demo app a walkthrough drives, which mostly waits for its next command: on 12/26 one left open while its session waited for a gate kept every gate on that host from starting, its own too);
+  - any Docker container except the ones always running: `gitlab-runner`, `github-runner*`, the shared Postgres (the container that owner.config's test_database names), `mailpit-*`, `wst-server-*`, `wst-scheduler-*`, `wst-worker-*`, `wst-scratch-*`, `wst-app-drive-*` (a slot's or `wst dev`'s servers, its site worker and Mailpit, a test's throwaway database, and the demo app a walkthrough drives, which mostly waits for its next command: on 12/26 one left open while its session waited for a gate kept every gate on that host from starting, its own too);
   - a program inside a container isn't counted by itself, only its container is: a cloud host's process list shows both (12/24: a gate's own `creator_tests` kept the second job from starting there);
   - and at least **10 GB** of memory free. For a job that runs in Docker (`*-linux`, `*-asan`, `*-replay`, `*-build`, `dev-*`), what Docker already holds and its containers don't use counts as free too, less 2 GB for Docker itself (12/27: builds waited with 8 GB free while Docker held 14 GB and its containers used under 1). A Windows job needs it all free in Windows: when memory is all it waits for, the queue has Docker drop its file cache, at most every 10 minutes (12/30: the night's UI tests gave up after 3 hours with 7.5 GB free while Docker held 31 GB, about 21 of it cache).
   - **A second job beside a running one:** the queue's own containers don't count as work outside it:
@@ -501,7 +501,7 @@ As many slots as the repo note's `slots` says: `a`, `b` and `c` for Knotty Yoga 
 | Linux volumes | each of `linux_volumes` + `-a` | + `-b` |
 | Listening address | `127.0.0.1` | `127.0.0.1` |
 
-`sessions` writes the slot's `stream.json` from these before each stage (its fields: `name`, `slot`, `repo`, `project`, `item`, `branch`, `priority`, `repos`, `honuwareCoDev`, `linuxVolumes`, `cpus` 12, `server`, `env`, `ui`), so the gates and the repos' own tools pick up the slot's numbers.
+`sessions` writes the slot's `stream.json` from these before each stage (its fields: `name`, `slot`, `repo`, `project`, `item`, `branch`, `priority`, `repos`, `honuwareCoDev`, `linuxVolumes`, `cpus` (owner.config's `machine.cpus_per_build`), `server`, `env`, `ui`), so the gates and the repos' own tools pick up the slot's numbers.
 
 Letters run `a` to `z`: this machine's slots and the merges' letter first (`a` to `e`, for every repo), then the hosts' (the cloud hosts' from `f` on, a machine at home's from `n` on, each named in a host note; **Cloud slots**). A host's slot's numbers come from the same table, on its host.
 
@@ -625,7 +625,8 @@ What `sessions` fills into a prompt. A placeholder with no value is an error, so
 | `{slot}`, `{folder}` | the slot, and the item repo's worktree in it |
 | `{branch}`, `{base}`, `{base_commit}` | the item's |
 | `{base_now}` | the base branch's tip now (restack) |
-| `{honuware_branch}`, `{honuware_folder}` | co-dev: the honuware branch and the slot's honuware worktree, or empty |
+| `{honuware_branch}`, `{honuware_folder}` | co-dev: the branch of the library the repo builds on (the note with `library: true` and the repo in its `used_by`), and the slot's worktree of it, or empty |
+| `{library}`, `{library_pin}`, `{library_pin_files}` | the library the repo builds on, and its note's `pin_pattern` and `pin_files` (the lines that say which commit of it the app builds with, and the files they're in), or `none` |
 | `{gates}` | the repo note's group (`gates`), or "none: its own tests" |
 | `{gate_runs_limit}` | the `gate_runs` budget (**Budgets**), so a prompt never names a limit of its own |
 | `{stack_line}` | the build stage: empty when `{base}` is `{main}`; otherwise ", which is **{base item}**'s branch: it isn't merged yet, so build on it as it is" |
@@ -633,6 +634,7 @@ What `sessions` fills into a prompt. A placeholder with no value is an error, so
 | `{migrations}` | the repo note's `migrations` file (`none: the repo has no migrations` when it names none) |
 | `{database}`, `{server_port}`, `{ng_serve_port}` | the slot's walkthrough database and ports (**Slots and ports**) |
 | `{server_program}`, `{database_helper}`, `{scheduler_program}`, `{ui_folder}` | the repo note's |
+| `{setup}`, `{make_database}`, `{start}`, `{stop}`, `{server_log}`, `{test_helper}`, `{build_app}` | the repo note's command of that name, with the `{tools}` and `{folder}` in it filled in; one the note hasn't got reads `none: the repo's note names no …` |
 | `{host}` | the repo note's `host` (`GitHub` or `GitLab`) |
 | `{troubles}`, `{fix_folder}`, `{fix_branch}`, `{put_backs}` | the checkup: what the tick found wrong, its worktree and branch of `workstation_tools`, and how often it may put one item back |
 | `{name}`, `{priority}` | the planner: the work item name and priority Mason gave |

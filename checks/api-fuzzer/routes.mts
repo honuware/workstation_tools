@@ -3,13 +3,15 @@
 // honuware's `route_census_test.cpp` (the framework's routes) and the app's
 // `app_permission_matrix_test.cpp`.
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { reposFolder } from '../../core/src/owner.ts';
 
 /** `access` is the matrix row's who-may-call-it name: `kPublicAccess`, `kSignedInAccess`, `kStaffAccess`, `kAdminAccess`, or another. */
 export interface Route { method: string; rule: string; access?: string }
 
-export const DEFAULT_MATRIX_FILES = [
-  'C:\\Users\\mason\\source\\repos\\server_components\\components\\testing\\endpoints\\route_census_test.cpp',
-  'C:\\Users\\mason\\source\\repos\\knottyyoga\\server\\knottyyoga_server\\src\\endpoints\\app_permission_matrix_test.cpp',
+export const matrixFiles = (): string[] => [
+  join(reposFolder(), 'server_components', 'components', 'testing', 'endpoints', 'route_census_test.cpp'),
+  join(reposFolder(), 'knottyyoga', 'server', 'knottyyoga_server', 'src', 'endpoints', 'app_permission_matrix_test.cpp'),
 ];
 
 const ROW = /\b(?:Row|ProbedRow|OwnedRow)\(\s*"(GET|POST|PUT|PATCH|DELETE)"\s*,\s*"([^"]+)"(?:\s*,\s*(k\w+Access))?/g;
@@ -26,7 +28,7 @@ export function parseRoutes(source: string): Route[] {
   return routes;
 }
 
-export function loadRoutes(files: string[] = DEFAULT_MATRIX_FILES): Route[] {
+export function loadRoutes(files: string[] = matrixFiles()): Route[] {
   const seen = new Set<string>();
   const routes: Route[] = [];
   for (const file of files) {

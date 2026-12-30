@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, appendFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { inflateSync } from 'node:zlib';
+import { workVaultFolder } from '../../core/src/owner.ts';
 
 // ---------------------------------------------------------------- hashes
 
@@ -124,8 +125,7 @@ export function compareImages(a: Uint8Array, b: Uint8Array, options: Partial<Com
  * screenshots are compared only with Linux ones). Each has its own seen.md.
  */
 export function defaultBaselinesRoot(platform: string = process.platform): string {
-  const vault = process.env.WORKSTATION_WORK_VAULT || 'C:\\Users\\mason\\Documents\\Obsidian\\Agent Work';
-  return join(vault, 'media', platform === 'win32' ? 'Baselines' : 'Baselines-linux');
+  return join(workVaultFolder(), 'media', platform === 'win32' ? 'Baselines' : 'Baselines-linux');
 }
 
 export function baselinePath(root: string, repo: string, walkthrough: string, step: string, captureId: string): string {

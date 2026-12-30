@@ -2,6 +2,7 @@
 // `wst dev` (plan 6e.4): the docker command built for each part and app; CommunityFinder's db runs
 // both steps in order; no secret appears in a printed command or in a program's output;
 // --local-honuware uses its own volume; and it refuses a slot.
+import '../../core/src/testing/use-first-owner.mts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync, execFileSync } from 'node:child_process';
@@ -9,7 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { APPS, cpusFor, devVolume, programs } from '../apps.mts';
+import { APPS, appByName, appByRepo, cpusFor, devVolume, programs } from '../apps.mts';
 import { formatCommand, gtestFilter } from '../docker.mts';
 import { PRIORITY, USAGE, parseArgs, planSteps, refuseInStream, usageText } from '../dev.mts';
 import type { Step } from '../dev.mts';
@@ -250,7 +251,41 @@ test('a real container\'s output has the secret replaced by ***, and the docker 
     assert.ok(!(run.stdout + run.stderr).includes(SECRET_SCHEDULER));
   });
 
-test("a build uses at most 12 CPUs, and never more than the machine has (cloud-1 has 8; 12/23)", () => {
-  assert.deepEqual([4, 8, 12, 16, 32].map(cpusFor), [4, 8, 12, 12, 12]);
+test("a build uses at most the owner's cpus_per_build, and never more than the machine has (cloud-1 has 8; 12/23)", () => {
+  assert.deepEqual([4, 8, 12, 16, 32].map((has) => cpusFor(has)), [4, 8, 12, 12, 12]);
+  assert.deepEqual([4, 8, 32].map((has) => cpusFor(has, 6)), [4, 6, 6]);
   assert.equal(cpusFor(0), 1);
+});
+
+test("with the honuware pack off it says so and plans nothing, and still lists its commands", () => {
+  const folder = mkdtempSync(join(tmpdir(), 'dev-packs-'));
+  try {
+    const file = join(folder, 'owner.config');
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(process.env.WST_OWNER_CONFIG!, 'utf8')), packs: [] }));
+    const run = (...args: string[]) => spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', DEV, ...args], { encoding: 'utf8', cwd: folder, env: { ...process.env, WST_OWNER_CONFIG: file } });
+    const off = run('knottyyoga', 'build', '--dry-run');
+    assert.equal(off.status, 2);
+    assert.match(off.stderr, /This command is part of the pack 'honuware', which is off/);
+    assert.doesNotMatch(off.stdout, /docker/);
+    assert.equal(run('help').status, 0);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("your own run uses the Postgres of owner.config unless it's told another, and an app there is none of is refused with the ones there are", () => {
+  const before = process.env.WST_OWNER_CONFIG!;
+  const folder = mkdtempSync(join(tmpdir(), 'other-owner-'));
+  try {
+    process.env.WST_OWNER_CONFIG = join(folder, 'owner.config');
+    writeFileSync(process.env.WST_OWNER_CONFIG, JSON.stringify({ ...JSON.parse(readFileSync(before, 'utf8')), test_database: { network: 'shop-net', container: 'shop-postgres', host: 'shop-db', image: 'postgres:17' } }));
+    assert.deepEqual(parseArgs(['knottyyoga', 'test']).database, { host: 'shop-db', port: '5432', network: 'shop-net' });
+    assert.deepEqual(parseArgs(['knottyyoga', 'test', '--db-host', 'mine', '--db-port', '5433']).database, { host: 'mine', port: '5433', network: 'shop-net' });
+    assert.equal(appByRepo('communityfinder'), APPS.communityfinder);
+    assert.equal(appByRepo('shop'), undefined);
+    assert.throws(() => appByName('shop'), /No app called 'shop': knottyyoga, communityfinder, creator_studio\./);
+  } finally {
+    process.env.WST_OWNER_CONFIG = before;
+    rmSync(folder, { recursive: true, force: true });
+  }
 });

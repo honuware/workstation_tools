@@ -1,0 +1,77 @@
+{
+  "library": {
+    "name": "honuware",
+    "repo": "server_components",
+    "image": "honuware_build:latest",
+    "volume": "honuware-linux-build-dev"
+  },
+  "apps": {
+    "knottyyoga": {
+      "short": "ky",
+      "serverFolder": "knottyyoga_server",
+      "image": "knottyyoga_build:latest",
+      "buildFunction": "knotty_yoga_build",
+      "tests": "knottyyoga_tests",
+      "databaseHelper": "knottyyoga_database_helper",
+      "testHelper": "knottyyoga_test_helper",
+      "server": "knottyyoga_the_server",
+      "scheduler": "knottyyoga_helper",
+      "worker": "knottyyoga_site_worker",
+      "port": 18080,
+      "database": "knottyyoga",
+      "dbSteps": [
+        [
+          "--recreate_database"
+        ]
+      ]
+    },
+    "communityfinder": {
+      "short": "cf",
+      "serverFolder": "communityfinder_server",
+      "image": "communityfinder_build:latest",
+      "buildFunction": "cf_build",
+      "tests": "communityfinder_tests",
+      "databaseHelper": "communityfinder_database_helper",
+      "testHelper": "communityfinder_test_helper",
+      "server": "communityfinder_server",
+      "scheduler": "communityfinder_helper",
+      "port": 18081,
+      "database": "communityfinder",
+      "dbSteps": [
+        [
+          "--recreate_database"
+        ],
+        [
+          "--populate_sample_data"
+        ]
+      ]
+    },
+    "creator_studio": {
+      "short": "cs",
+      "serverFolder": "creator_server",
+      "image": "knottyyoga_build:latest",
+      "buildFunction": "cs_build",
+      "tests": "creator_server_tests",
+      "databaseHelper": "creator_database_helper",
+      "testHelper": "creator_test_helper",
+      "server": "creator_server",
+      "scheduler": "",
+      "port": 18082,
+      "database": "creator_studio",
+      "volumeKey": "creator-server",
+      "dbSteps": [
+        [
+          "--recreate_database"
+        ],
+        [
+          "--populate_sample_data"
+        ]
+      ],
+      "slotSteps": [
+        [
+          "--populate_sample_data"
+        ]
+      ]
+    }
+  }
+}

@@ -2,13 +2,14 @@
 // The nightly Windows run (plan 6e.2): a skipped night says so in the Night report; a failure
 // becomes a `2 High` work item with the failing test or compiler error and the commits since the
 // last green night, and a held notification for the 9 AM summary.
+import '../../core/src/testing/use-first-owner.mts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { NIGHT_REPOS, decide, failureDetails, readGateOutput, runNight } from '../windows.mts';
+import { decide, failureDetails, nightRepos, parseOptions, readGateOutput, runNight } from '../windows.mts';
 import { addMasterListLine, setFrontmatter, workItemText, yamlScalar } from '../work-item.mts';
 
 const MSVC_LOG = [
@@ -22,7 +23,46 @@ const MSVC_LOG = [
 ].join('\r\n');
 
 test('the night runs every repo on Windows, honuware first, each C++ gate then its UI\'s, and nothing else', () => {
-  assert.deepEqual(NIGHT_REPOS.flatMap((r) => r.gates), ['hw-win', 'ky-win', 'ky-ui-win', 'cf-win', 'cf-ui-win', 'hwui-win', 'obs-win', 'cs-win', 'tools-core-win']);
+  // What nightly\\windows.mts had written in it before the notes' own group was read (12/30).
+  assert.deepEqual(nightRepos(join(import.meta.dirname, '..', '..', 'owners', 'first-owner')), { missing: [], repos: [
+    { repo: 'server_components', short: 'hw', gates: ['hw-win'] },
+    { repo: 'knottyyoga', short: 'ky', gates: ['ky-win', 'ky-ui-win'], ui: 'ui' },
+    { repo: 'communityfinder', short: 'cf', gates: ['cf-win', 'cf-ui-win'], ui: 'ui' },
+    { repo: 'honuware-web-components', short: 'hwui', gates: ['hwui-win'], ui: '.' },
+    { repo: 'creator_studio', short: 'cs', gates: ['obs-win', 'cs-win'] },
+    { repo: 'workstation_tools', short: 'tools', gates: ['tools-core-win'] },
+  ] });
+});
+
+test('the night finds the gates no repo note has a script for, and none where no note has the group', () => {
+  const vault = mkdtempSync(join(tmpdir(), 'wst-night-'));
+  mkdirSync(join(vault, 'Repos'));
+  writeFileSync(join(vault, 'Repos', 'shop.md'), '---\nfileClass: Repo\nshort_name: sh\n---\n#### sh-win\n\n| Group | Gates |\n| --- | --- |\n| `nightly-win` | `sh-win`, `gone-win`: every night |\n');
+  assert.deepEqual(nightRepos(vault), { repos: [{ repo: 'shop', short: 'sh', gates: ['sh-win'] }], missing: [{ gate: 'gone-win', namedIn: 'shop' }] });
+  writeFileSync(join(vault, 'Repos', 'shop.md'), '---\nfileClass: Repo\nshort_name: sh\n---\nNo group here.\n');
+  assert.deepEqual(nightRepos(vault), { repos: [], missing: [] });
+});
+
+test("a gate no note has a script for is in the Night report and the 9 AM summary, and every other gate still runs", async () => {
+  const s = scratch();
+  const note = join(s.vault, 'Repos', 'knottyyoga.md');
+  writeFileSync(note, readFileSync(note, 'utf8').replace('`ky-win`, `ky-ui-win`', '`ky-win`, `gone-win`, `ky-ui-win`'));
+  const gates: string[] = [];
+  const run = (more: object) => runNight({ vault: s.vault, state: s.state, held: s.held, worktrees: { ky: s.repo }, force: true, dryRun: false,
+    now: () => new Date(2026, 11, 10, 2, 0), runGate: (g) => { gates.push(g); return { stdout: `${g}: 10 passed\n`, status: 0 }; }, ...more }, () => undefined);
+  const report = join(s.vault, 'Night reports', '2026-12-09.md');
+  // A look at what would run writes nothing, and a run of one repo by hand is only about that one.
+  assert.equal(await run({ dryRun: true }), 1);
+  assert.deepEqual([gates, existsSync(report), existsSync(s.held)], [[], false, false]);
+  assert.equal(await run({ repos: ['ky'] }), 0);
+  assert.equal(existsSync(s.held), false);
+  gates.length = 0;
+  assert.equal(await run({}), 1);
+  assert.deepEqual(gates, ['ky-win', 'ky-ui-win']);
+  const text = readFileSync(report, 'utf8');
+  assert.match(text, /\*\*Windows build and tests: gone-win\*\* \(knottyyoga, `.{7}`\): failed: couldn't run: the group nightly-win names gone-win, and no note in .* Finding: none, it's the repo note/);
+  assert.match(text, /\*\*Windows build and tests\*\* \(knottyyoga, `.{7}`\): passed: ky-win: 10 passed; ky-ui-win: 10 passed/);
+  assert.match(readFileSync(s.held, 'utf8'), /Windows nightly: gone-win couldn't run/);
 });
 
 test('a night whose master hasn\'t moved since the last run doesn\'t run, and says why', () => {
@@ -90,7 +130,7 @@ function scratch() {
   const vault = join(root, 'vault');
   mkdirSync(join(vault, 'Repos'), { recursive: true });
   mkdirSync(join(vault, 'Templates'), { recursive: true });
-  writeFileSync(join(vault, 'Repos', 'knottyyoga.md'), `---\nfileClass: Repo\nproject: "[[Knotty Yoga]]"\nshort_name: ky\nfolder: ${repo}\nmain_branch: master\n---\n`);
+  writeFileSync(join(vault, 'Repos', 'knottyyoga.md'), `---\nfileClass: Repo\nproject: "[[Knotty Yoga]]"\nshort_name: ky\nfolder: ${repo}\nmain_branch: master\nui_folder: ui\n---\n#### ky-win\n\n#### ky-ui-win\n\n| \`nightly-win\` | \`ky-win\`, \`ky-ui-win\`: every night |\n`);
   writeFileSync(join(vault, 'Templates', 'Work item.md'), '---\nfileClass: Work item\nproject:\nrepo:\npriority: 3 Normal\nstatus: queued\nqueued:\n---\n# {{title}}\n\n**Plan:** [[...]]\n\n**Touches:** repos: · hot files: · migration: · depends on:\n\n## What I did and why\n');
   writeFileSync(join(vault, 'Work items.md'), '# Work items\n\n## Knotty Yoga\n');
   const log = join(root, 'ky-win.log');
@@ -216,4 +256,48 @@ test("a gate the queue never started didn't run: no work item, a line in the 9 A
   assert.equal(await night(11, true), 0);
   assert.deepEqual(gates, ['ky-win', 'ky-ui-win', 'ky-win', 'ky-ui-win']);
   assert.equal(state().lastGreen, s.head);
+});
+
+test("the night works in the owner's vault and state folder, unless it's told others", () => {
+  const saved = process.env.WORKSTATION_TOOLS_STATE;
+  const folder = mkdtempSync(join(tmpdir(), 'wst-night-state-'));
+  try {
+    process.env.WORKSTATION_TOOLS_STATE = folder;
+    const owner = JSON.parse(readFileSync(process.env.WST_OWNER_CONFIG!, 'utf8'));
+    const usual = parseOptions([]);
+    assert.deepEqual([usual.vault, usual.state, usual.held], [owner.folders.work_vault, join(folder, 'nightly'), join(folder, 'outbox.jsonl')]);
+    const told = parseOptions(['--vault', 'v', '--state', 's', '--held', 'h']);
+    assert.deepEqual([told.vault, told.state, told.held], ['v', 's', 'h']);
+  } finally {
+    if (saved === undefined) delete process.env.WORKSTATION_TOOLS_STATE; else process.env.WORKSTATION_TOOLS_STATE = saved;
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("the night worktree is in the owner's worktrees folder, and its builds use the processors the owner gives one", async () => {
+  const s = scratch();
+  const [config, worktrees] = [process.env.WST_OWNER_CONFIG!, join(s.root, 'wt')];
+  try {
+    process.env.WST_OWNER_CONFIG = join(s.root, 'owner.config');
+    const owner = JSON.parse(readFileSync(config, 'utf8'));
+    writeFileSync(process.env.WST_OWNER_CONFIG, JSON.stringify({ ...owner, folders: { ...owner.folders, worktrees }, machine: { cpus_per_build: 6 } }));
+    mkdirSync(join(worktrees, 'ky'), { recursive: true });
+    const run = () => runNight({ vault: s.vault, state: s.state, held: s.held, repos: ['ky'], worktrees: {}, force: true, dryRun: false, runGate: (g) => ({ stdout: `${g}: 3 passed\n`, status: 0 }) }, () => undefined);
+    await run();
+    const night = join(worktrees, 'ky', 'night');
+    assert.equal(git(night, 'rev-parse', 'HEAD'), s.head);
+    const stream = JSON.parse(readFileSync(join(night, 'stream.json'), 'utf8'));
+    assert.deepEqual([stream.cpus, stream.repos], [6, { knottyyoga: night }]);
+    // A changed setting reaches the worktree the next night; a slot's own stream.json is left as it is.
+    writeFileSync(process.env.WST_OWNER_CONFIG, JSON.stringify({ ...owner, folders: { ...owner.folders, worktrees }, machine: { cpus_per_build: 3 } }));
+    await run();
+    assert.deepEqual(JSON.parse(readFileSync(join(night, 'stream.json'), 'utf8')), { ...stream, cpus: 3 });
+    const slots = JSON.stringify({ name: 'a', slot: 'a', cpus: 6 });
+    writeFileSync(join(night, 'stream.json'), slots);
+    await run();
+    assert.equal(readFileSync(join(night, 'stream.json'), 'utf8'), slots);
+  } finally {
+    process.env.WST_OWNER_CONFIG = config;
+    rmSync(s.root, { recursive: true, force: true });
+  }
 });

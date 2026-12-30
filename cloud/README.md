@@ -36,7 +36,7 @@ the profile `wst-cloud` reaches its own account, not the one `knottyyoga-deploy`
    - It prints the price it expects per hour and per day.
 2. **`wst cloudSetup --host cloud-K`**, once per host after `cloudProvision` (30 to 60 minutes the first
    time; the host is started first if it's stopped). Copies `setup.sh` there and runs it: Docker, Node 22,
-   git, ffmpeg, Claude Code, Playwright's browsers, the network `knotty-net`, Postgres 13.1, a clone for the
+   git, ffmpeg, Claude Code, Playwright's browsers, the network and Postgres of owner.config's `test_database`, a clone for the
    slot and one for `server_components`, `workstation_tools` from GitHub, LayoutLens for the walkthroughs'
    layout scan (in `checks/python/.venv`, with its own Chromium), and the timer that powers the machine off
    after 30 idle minutes. Then it pushes the `master` of each repo in the note's `slots`, and
@@ -54,13 +54,13 @@ the profile `wst-cloud` reaches its own account, not the one `knottyyoga-deploy`
 The order the first time: `wst cloudProvision`, then `wst cloudSetup --host cloud-1` (and the same for
 cloud-2 to cloud-8, one console each if you like: they don't share anything), then `wst cloudStatus`.
 
-## Adding a CommunityFinder slot to a host
+## Adding another app's slot to a host
 
 A host can hold Knotty Yoga and CommunityFinder slots, side by side or one in place of the other. These steps
 use cloud-1 and its letter `f`; for another host, use its own name and letter.
 
 1. In Obsidian, open `Repos\communityfinder.md` in the Agent Work vault and check it has these two things
-   (once, for all the hosts). Both are in this repo's `vault\template\Repos\communityfinder.md`, to copy from:
+   (once, for all the hosts). Both are in this repo's `owners\first-owner\Repos\communityfinder.md`, to copy from:
    - the property `cloud_images: communityfinder_build:latest=server/docker/Dockerfile`, so a host builds the
      image again when its Dockerfile changes;
    - under `#### cf-linux` and `#### cf-ui-linux`, a second block that starts with ```` ```sh ````. Without

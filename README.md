@@ -53,7 +53,8 @@ knottyyoga Windows (pinned a3fd7ef): 6356 passed; knottyyoga_the_server not buil
   `STEP <name> exit=<code>`.
 - **Your running server is left alone.** If a program is running from the build folder (your
   server, say), that program isn't linked, and the result line says so.
-- **12 CPUs** per build (`-j 12`, `--cpuset-cpus=0-11`), measured in the plan's 0.2.
+- **As many CPUs** per build as owner.config's `machine.cpus_per_build` (12 here: `-j 12`, `--cpuset-cpus=0-11`,
+  measured in the plan's 0.2).
 
 ### Gates
 
@@ -128,9 +129,60 @@ volume (`<app>-linux-build-dev-local`). Secrets come from the app's
 `launch_defaults.local.json`, as Visual Studio's do. `wst` is `wst.cmd` here, with a one-line
 forwarder in `%APPDATA%\npm` (on your PATH).
 
+## owner.config
+
+What is about you and your machine is in one file, `owner.config` in the state folder
+(`%LOCALAPPDATA%\workstation_tools`, or where `WORKSTATION_TOOLS_STATE` says). It's JSON, read by
+`core\src\owner.ts`. Nothing runs without it: a setting that's missing or wrong, a folder that isn't there,
+or a pack or repo that is none, stops the command with the setting's name and the file's path, and no value
+is ever taken from somebody else's.
+
+| Setting | What it is |
+|---|---|
+| `name` | your name |
+| `folders.work_vault` | the vault with the work items and the repo notes |
+| `folders.repos` | the folder your own checkouts are in |
+| `folders.worktrees` | the folder the slots' worktrees are made in |
+| `machine.cpus_per_build` | the processors one build or gate may use (a change reaches a slot at its next stage) |
+| `machine.aws_session_plugin` | only with cloud hosts: where the AWS Session Manager plugin is |
+| `test_database` | only when gates share a Postgres that's always running: its `network`, `container`, `host` and `image` |
+| `slot_env` | what every slot's programs get in their environment (`{database}` is the slot's own) |
+| `cloud_repos` | the repos a new cloud host gets a slot for |
+| `packs` | the add-on packs that are on (below) |
+
+`wst config` prints every setting, its value and where it came from, and what each repo note says for the kernel.
+
+**What is about a repo** is in its note in the work vault: its own commands (`setup`, `make_database`, `start`,
+`stop`, `server_log`, `test_helper`, `build_app`), which a session runs in its slot; its Docker volumes
+(`volume_names`); and, for a library, `library: true`, `used_by`, and how an app builds on a branch of it that isn't
+merged yet (`core\src\libraries.ts` says what each of the six properties is).
+
+**To start as a new owner:** copy `owners\example\owner.config` to the state folder and put your folders in it (make the ones that aren't there yet); copy
+`vault\template` to `folders.work_vault`; then copy its made-up project and repo notes (`Projects\Corner shop.md`,
+`Repos\corner_shop.md`) for your own, delete the made-up ones, and run `wst check repos`.
+
+**Before you let a session run, change `workflow\settings\*.json`.** They list the files a session may not read or
+write, as full paths of the first owner's machine, so on yours they protect nothing. `wst config` doesn't show them,
+and nothing makes them from `owner.config` yet. The same goes for AWS: the cloud hosts' commands compare
+`wst-cloud`'s account with the first owner's production profile only (`knottyyoga-deploy`), so check for yourself that
+`wst-cloud` isn't your production account before `wst cloudProvision`.
+
+**Packs** are what fits one owner's product and nobody else's. Each is a folder in `packs\` whose `pack.json` names
+its files, which stay where they are. All are off unless `packs` names them, and a program of one that's off says so
+and stops: `honuware` (servers, databases and builds of an app on that framework), `studio-checks` (the checks written
+for one studio product), `platform-requests` (feature requests from a live site).
+
+**`owners\first-owner`** is the first owner's own configuration: `owner.config` and copies of the repo, project and
+host notes. `wst adoptOwner --from owners\first-owner` puts it in use on a machine that ran the version before
+`owner.config`: it adds to each repo note the properties it lacks or has with no value, and writes `owner.config` if there is none. It
+changes nothing that's there (`--dry-run` says what it would do).
+
+**Going back to the version before it** takes nothing but checking that version out: it reads the same notes and state
+files, ignores the new properties and `owner.config`, and has its old values in its code.
+
 ## The work vault
 
-`C:\Users\mason\Documents\Obsidian\Agent Work` (plan D11, D16): the work items, one note each
+`folders.work_vault` (plan D11, D16): the work items, one note each
 for its whole life, in `Queued\`, `Active\`, `For you\` and `Completed\<year>\<month>\<day>\`; the
 master list `Work items.md`; `Status.md` (the kernel's own state); `Project Info.md`; a note
 per project (`Projects\`) and per repo (`Repos\`); and the views in `views\`:
@@ -140,8 +192,7 @@ per project (`Projects\`) and per repo (`Repos\`); and the views in `views\`:
 - `Completed.base`: finished items and decisions, newest first.
 - `Findings.base`: what break it and explore found, and what became of each.
 
-`vault\template\` is a copy of its notes without the work items, to make a new vault from or
-compare against. Work items come from a plan doc's phase: `wst createTask` (the plan-to-tasks
+`vault\template\` is a vault to start from, with one made-up project and repo. Work items come from a plan doc's phase: `wst createTask` (the plan-to-tasks
 prompt reads the phase's **Touches** line, plan D7), from `workflow\templates\Work item.md`.
 `wst check repos` checks the repo notes against the repos, and that no two slots share a port,
 database or volume; the tick keeps its answer in `Status.md`.
@@ -272,7 +323,7 @@ node --experimental-strip-types core\scripts\review-local.ts   # the site here, 
 ```
 
 **A repo that moves to another address** (`core\src\move-repo.ts`): `wst moveRepo` changes the repo note and its copy
-in `vault\template` at once. The steps around it are in `workflow\Workflow.md` § Moving a repo to another address.
+in `owners\<owner>\Repos` at once. The steps around it are in `workflow\Workflow.md` § Moving a repo to another address.
 
 Exit codes: 0 done, 1 refused (the reason on stderr), 2 not a command, 3 the night cap held a
 finding. `wst.cmd` is the shim for PowerShell and cmd, `wst` for Git Bash.
@@ -314,4 +365,6 @@ they never touch the real queue; the result-line tests read excerpts of real gat
 (`packet\tests`, `checks\*\tests`, `nightly\tests`, `streams\tests`, `dev\tests`), including a
 real two-window recording when Playwright and ffmpeg are on the machine.
 The review website's tests are the kernel's too (`core\src\site.test.ts`, `review-*.test.ts`), so the gate runs them.
+`core\src\first-owner.test.ts` holds the first owner's gates, slots, folders and briefs to what they were before
+`owner.config` (`testing\asItWas.json`), and `leaks.test.ts` fails when one of their names comes back into the code.
 `core\scripts\stop-hook-live.ts` checks the hooks with real Haiku sessions, a few cents a run.

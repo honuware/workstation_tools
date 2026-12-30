@@ -10,6 +10,9 @@ plan is `Better using Claude for Agentic development.md` in
   use the file's extension and `import type` for types. No new PowerShell: Mason can't read it.
   The only PowerShell left is `gate.ps1`, a one-line shim for `wst gate`, and the toast script
   `core\src\notify.ts` writes at run time.
+- What is one owner's (folders, repos, library, database, names) is never written in the code: it's in
+  `owner.config` (`core\src\owner.ts`), a repo note's property, or an add-on pack (`packs\`). `leaks.test.ts` fails
+  when it comes back. A changed repo note or gate of `owners\first-owner` changes `testing\asItWas.json` with it.
 - `wst` is `node --experimental-strip-types core\src\wst.ts`; `wst.cmd` and `wst` are its shims.
   `wst help` lists the commands.
 - Tests: `wst gate tools-item` for every change: tsc and vitest in Docker, Linux only. Never run the

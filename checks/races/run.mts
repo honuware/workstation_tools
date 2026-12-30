@@ -8,13 +8,15 @@ import { withSite } from '../shared/bootstrap.mts';
 import { finishNight } from '../shared/night.mts';
 import { option, runTestHelper } from '../shared/slot.mts';
 import { signIn } from '../shared/world.mts';
-import { loadInvariants, DEFAULT_NOTE } from '../data-health/health.mts';
+import { loadInvariants, productNote } from '../data-health/health.mts';
 import { describeRaces, lastSpot, payTwice, squareDoublePay, twoAdmins } from './races.mts';
 import type { RaceResult } from './races.mts';
+import { requirePack } from '../../core/src/packs.ts';
 
+requirePack('studio-checks', 'checks\\races');
 const args = process.argv.slice(2);
 const members = Number(option(args, 'members', '20'));
-const invariants = loadInvariants(option(args, 'note', DEFAULT_NOTE));
+const invariants = loadInvariants(option(args, 'note', '') || productNote());
 const results: RaceResult[] = [];
 
 await withSite(args, { check: 'races', members }, async ({ slot, world }) => {

@@ -250,6 +250,7 @@ export function makeEvalWorld(root: string, spec: WorldSpec): EvalWorld {
     fs.writeFileSync(path.join(vault, 'Repos', `${r.name}.md`), repoNote(r, folder, base + i * 60));
   });
 
+  fs.writeFileSync(path.join(state, 'owner.config'), JSON.stringify({ name: 'Mason', folders: { work_vault: vault, repos: root, worktrees: wt }, machine: { cpus_per_build: 2 } }, null, 2));
   fs.writeFileSync(path.join(vault, 'Status.md'), `---\nfileClass: Status\npaused: false\nusage_limit_until:\nrepo_problems:\ncredit_state: none\nlast_summary: ${shownToday()}\n---\n# Status\n`);
   fs.writeFileSync(path.join(vault, 'Work items.md'), `# Work items\n\n${projects.map((p) => `## ${p.name}\n`).join('\n')}`);
   const workflow = copyWorkflow(root, { vault, docs, wt, repos });
@@ -257,6 +258,7 @@ export function makeEvalWorld(root: string, spec: WorldSpec): EvalWorld {
   const env: Record<string, string> = {
     WORKSTATION_WORK_VAULT: vault,
     WORKSTATION_TOOLS_STATE: state,
+    WST_OWNER_CONFIG: '',
     WORKSTATION_WORKTREE_ROOT: wt,
     WST_WORKFLOW_DIR: workflow,
     WST_CREDIT_KEY_FILE: path.join(root, 'credit_key'),

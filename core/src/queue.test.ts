@@ -6,19 +6,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { fillScript, gateForCloud, loadGates, mountReadBeside, resolveGates, streamSettings } from './gatedefs.ts';
-import { gateCoverage, gateLines, gatesPassedOn, groupGates, READ_BESIDE, readGateRows, sameCode } from './gates.ts';
+import { gateCoverage, gateLines, gatesPassedOn, groupGates, readBeside, readGateRows, sameCode } from './gates.ts';
 import type { GateRow } from './gates.ts';
 import { runCheck } from './checks.ts';
 import { getFinding, getRepo, prop } from './items.ts';
 import { recordFinding } from './tasks.ts';
 import { parseArgs } from './kernel.ts';
 import { effectivePriority, enterQueue, exitQueue, gatesForFilter, isDockerJob, isTwin, jobMinutes, mayJoin, normalizeGateArgs, queueOrder, refuseOtherWindowsGates, removeLeftContainer, replaysGive, runningJobs } from './queue.ts';
-import { busyReasons, ciJobs, dockerContainers, freeDockerCache, heavyWork, inContainer, namedContainers, PROCESS_LIST, parseProcesses, processes, quietRules, runnerHasJob, spareGB, usedGB } from './machine.ts';
+import { busyReasons, ciJobs, dockerContainers, freeDockerCache, heavyWork, inContainer, namedContainers, PROCESS_LIST, parseProcesses, processes, runnerHasJob, spareGB, usedGB, workRules } from './machine.ts';
 import { ownerAlive, selfStarted, setProperties, withLock } from './vault.ts';
 import type { Ticket } from './queue.ts';
-import { makeWorld, writeItemNote } from './testing/world.ts';
+import { makeWorld, writeItemNote, writeOwner } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 
 const WST = path.join(import.meta.dirname, 'wst.ts');
@@ -174,6 +174,7 @@ describe('taking the queue', () => {
     const state = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-queue-'));
     const before = process.env.WORKSTATION_TOOLS_STATE;
     process.env.WORKSTATION_TOOLS_STATE = state;
+    writeOwner(state, { work_vault: state, repos: state, worktrees: state });
     try {
       const waiting = path.join(state, 'queue', 'waiting');
       let asked = 0;
@@ -199,6 +200,7 @@ describe('taking the queue', () => {
 
   it("a wst dev part (holdQueue) waits for a quiet machine in line too (12/19: a dev build held three High gates behind CI)", async () => {
     const state = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-queue-'));
+    writeOwner(state, { work_vault: state, repos: state, worktrees: state });
     const child = spawn(process.execPath, ['--no-warnings', '--experimental-strip-types', WST, 'holdQueue', '--job', 'ky-build', '--stream', 'dev', '--priority', '2', '--min-free-gb', '100000'], {
       env: { ...process.env, WORKSTATION_TOOLS_STATE: state, WST_QUEUE_QUIET: '0' }, windowsHide: true,
     });
@@ -234,7 +236,7 @@ describe('the gates, from the repo notes', () => {
 describe('a repo with several Linux builds (creator_studio: the app, its server and the OBS probe)', () => {
   it("builds each in its own volume, a slot's own in a slot, and the server on the right honuware", () => {
     const w = makeWorld();
-    const template = path.join(import.meta.dirname, '..', '..', 'vault', 'template', 'Repos');
+    const template = path.join(import.meta.dirname, '..', '..', 'owners', 'first-owner', 'Repos');
     for (const file of fs.readdirSync(template).filter((x) => x.endsWith('.md'))) fs.copyFileSync(path.join(template, file), path.join(w.vault, 'Repos', file));
     const c = loadGates();
     const volumeOf = (gate: string, s: ReturnType<typeof streamSettings>) => fillScript(c, c.gates.get(gate)!, s).match(/-v (\S+):\/build\b/)?.[1];
@@ -250,7 +252,7 @@ describe('a repo with several Linux builds (creator_studio: the app, its server 
 
   it("runs an item's gates on Linux only, and the app's with no network", () => {
     const w = makeWorld();
-    const template = path.join(import.meta.dirname, '..', '..', 'vault', 'template', 'Repos');
+    const template = path.join(import.meta.dirname, '..', '..', 'owners', 'first-owner', 'Repos');
     for (const file of fs.readdirSync(template).filter((x) => x.endsWith('.md'))) fs.copyFileSync(path.join(template, file), path.join(w.vault, 'Repos', file));
     const c = loadGates();
     expect(resolveGates(c, ['cs-item'])).toEqual(['cs-app-linux', 'cs-server-linux', 'cs-ui-linux', 'obs-linux']);
@@ -260,7 +262,7 @@ describe('a repo with several Linux builds (creator_studio: the app, its server 
 
   it("gives a filter only to the gates it's for (12/27: the UI gate failed on every C++ filter)", () => {
     const w = makeWorld();
-    const template = path.join(import.meta.dirname, '..', '..', 'vault', 'template', 'Repos');
+    const template = path.join(import.meta.dirname, '..', '..', 'owners', 'first-owner', 'Repos');
     for (const file of fs.readdirSync(template).filter((x) => x.endsWith('.md'))) fs.copyFileSync(path.join(template, file), path.join(w.vault, 'Repos', file));
     const c = loadGates();
     const cs = resolveGates(c, ['cs-item']);
@@ -280,7 +282,7 @@ describe("a closer's gates check", () => {
 
   it("asks for the gates the queue runs, in every repo note's groups (the pilot, 12/15: it asked for one called `gates`)", () => {
     const w = makeWorld();
-    const template = path.join(import.meta.dirname, '..', '..', 'vault', 'template', 'Repos');
+    const template = path.join(import.meta.dirname, '..', '..', 'owners', 'first-owner', 'Repos');
     let item = 0;
     for (const file of fs.readdirSync(template).filter((x) => x.endsWith('.md'))) {
       fs.copyFileSync(path.join(template, file), path.join(w.vault, 'Repos', file));
@@ -305,7 +307,7 @@ describe("a closer's gates check", () => {
 describe('one spec file through the queue (12/19: a stage ran Karma by hand to try one, holding the second lane)', () => {
   it("fills every Angular Linux gate's filter, and only when there is one", () => {
     const w = makeWorld();
-    const template = path.join(import.meta.dirname, '..', '..', 'vault', 'template', 'Repos');
+    const template = path.join(import.meta.dirname, '..', '..', 'owners', 'first-owner', 'Repos');
     for (const file of fs.readdirSync(template).filter((x) => x.endsWith('.md'))) fs.copyFileSync(path.join(template, file), path.join(w.vault, 'Repos', file));
     const c = loadGates();
     for (const name of ['ky-ui-linux', 'cf-ui-linux', 'hwui-linux']) {
@@ -335,7 +337,7 @@ describe('one spec file through the queue (12/19: a stage ran Karma by hand to t
 describe("what a gate's tests read beside the folder it mounts (12/24: a stale copy of the helpdesk's labels passed the Linux UI gate)", () => {
   it("gives knottyyoga's UI gate the server's source, read-only, where its tests look, here and on a cloud host", () => {
     const w = makeWorld();
-    const template = path.join(import.meta.dirname, '..', '..', 'vault', 'template', 'Repos');
+    const template = path.join(import.meta.dirname, '..', '..', 'owners', 'first-owner', 'Repos');
     for (const file of fs.readdirSync(template).filter((x) => x.endsWith('.md'))) fs.copyFileSync(path.join(template, file), path.join(w.vault, 'Repos', file));
     const c = loadGates();
     const settings = streamSettings(null);
@@ -355,14 +357,15 @@ describe("what a gate's tests read beside the folder it mounts (12/24: a stale c
   });
 
   it('names only parts of the folder it mounts', () => {
-    for (const [gate, r] of Object.entries(READ_BESIDE)) for (const f of r.reads) expect(f.startsWith(`${r.mount}/`), `${gate}: ${f}`).toBe(true);
+    expect(readBeside(['ui=server: server/a, server/b/c'], 'shop.md').get('ui')).toEqual({ mount: 'server', reads: ['server/a', 'server/b/c'] });
+    for (const wrong of ['ui', 'ui=server', 'ui=server: other/a', 'ui=server: server/a, b']) expect(() => readBeside([wrong], 'shop.md'), wrong).toThrow(/shop\.md: `gates_read_beside`/);
   });
 
   it('leaves a script that mounts it itself, another gate, and a container started in the background as written', () => {
     const own = ['docker run --rm -v "{repo_folder_docker}/server:/server:ro" image'];
-    expect(mountReadBeside(own, 'ky-ui-linux')).toEqual(own);
-    expect(mountReadBeside(['docker run --rm image'], 'cf-ui-linux')).toEqual(['docker run --rm image']);
-    expect(mountReadBeside(['docker run -d image', 'docker run image'], 'ky-ui-linux')).toEqual(['docker run -d image', 'docker run -v "{repo_folder_docker}/server:/server:ro" image']);
+    expect(mountReadBeside(own, 'server')).toEqual(own);
+    expect(mountReadBeside(['docker run --rm image'], undefined)).toEqual(['docker run --rm image']);
+    expect(mountReadBeside(['docker run -d image', 'docker run image'], 'server')).toEqual(['docker run -d image', 'docker run -v "{repo_folder_docker}/server:/server:ro" image']);
   });
 });
 
@@ -408,7 +411,7 @@ describe("a passed gate, until what it covers changes (the pilot, 12/15: 14 of 2
 
   it("a pass of knottyyoga's UI gate ends when the server's helpdesk text changes, which its tests read, and not with the rest of the server (12/24)", () => {
     const w = makeWorld();
-    const template = path.join(import.meta.dirname, '..', '..', 'vault', 'template', 'Repos', 'knottyyoga.md');
+    const template = path.join(import.meta.dirname, '..', '..', 'owners', 'first-owner', 'Repos', 'knottyyoga.md');
     fs.copyFileSync(template, path.join(w.vault, 'Repos', 'knottyyoga.md'));
     expect(gateCoverage('knottyyoga').get('ky-linux')).toEqual(['server']);
     const slot = w.slot('a');
@@ -444,26 +447,41 @@ async function withEnv<T>(vars: Record<string, string>, fn: () => Promise<T> | T
 }
 
 describe('two jobs at once (Mason, 12/19)', () => {
+  // Its owner.config names the Postgres that is always running.
+  beforeEach(() => { makeWorld(); });
+
   it("reads the lanes, the queue's own containers and the second job's memory from Workflow.md", () => {
-    const r = quietRules();
+    const r = workRules();
     expect(r.lanes).toBe(2);
     expect(r.secondJobGB).toBe(14);
     expect(r.queueContainers).toEqual(['wq-*', 'wst-build-*', 'wst-dev-*', 'wst-db-*', 'wst-helper-*']);
   });
 
   it("doesn't wait for a slot's programs that stay up: its server, scheduler, site worker and Mailpit", () => {
-    expect(heavyWork([], ['wst-server-ky-a', 'wst-scheduler-ky-a', 'wst-worker-ky-a', 'mailpit-a'], quietRules())).toEqual([]);
+    expect(heavyWork([], ['wst-server-ky-a', 'wst-scheduler-ky-a', 'wst-worker-ky-a', 'mailpit-a'], workRules())).toEqual([]);
+  });
+
+  it("doesn't wait for the owner's own Postgres, whatever its container is called, and does for another owner's", () => {
+    const w = makeWorld();
+    const base = { procs: [], ignorePids: new Set<number>(), queueJobs: 0, windowsJob: false, minFreeGB: 10, freeGB: () => 20, dockerRoomGB: () => 20 };
+    const reasons = (container: string): string[] => busyReasons({ ...base, containers: [container], rules: workRules() });
+    const folders = { work_vault: w.vault, repos: w.root, worktrees: w.wt };
+    writeOwner(w.state, folders, { test_database: { network: 'shop-net', container: 'shop-postgres', host: 'db', image: 'postgres:16' } });
+    expect(reasons('shop-postgres')).toEqual([]);
+    expect(reasons('knotty-postgres-docker')).toEqual(['container knotty-postgres-docker']);
+    writeOwner(w.state, folders, { test_database: undefined });
+    expect(reasons('shop-postgres')).toEqual(['container shop-postgres']);
   });
 
   it("doesn't wait for the demo app a walkthrough drives, but does for an app build (12/26: a walkthrough's own gate waited for the app it had left open)", () => {
-    expect(heavyWork([], ['wst-app-drive-probe-cs-o', 'wst-app-drive-you-cs-a'], quietRules())).toEqual([]);
-    expect(heavyWork([], ['wst-app-build-cs-o'], quietRules())).toEqual(['container wst-app-build-cs-o']);
+    expect(heavyWork([], ['wst-app-drive-probe-cs-o', 'wst-app-drive-you-cs-a'], workRules())).toEqual([]);
+    expect(heavyWork([], ['wst-app-build-cs-o'], workRules())).toEqual(['container wst-app-build-cs-o']);
   });
 
   it("doesn't count the queue's own containers as outside work beside a running job, but still counts CI's and Mason's", () => {
     const containers = ['wq-ky-linux-a', 'wst-build-knottyyoga-linux-build-pinned-c', 'runner-abc-build', 'knotty-postgres-docker'];
-    expect(heavyWork([], containers, quietRules())).toEqual(['container wq-ky-linux-a', 'container wst-build-knottyyoga-linux-build-pinned-c', 'container runner-abc-build']);
-    expect(heavyWork([], containers, quietRules(), new Set(), true)).toEqual(['container runner-abc-build']);
+    expect(heavyWork([], containers, workRules())).toEqual(['container wq-ky-linux-a', 'container wst-build-knottyyoga-linux-build-pinned-c', 'container runner-abc-build']);
+    expect(heavyWork([], containers, workRules(), new Set(), true)).toEqual(['container runner-abc-build']);
   });
 
   it("knows a process in a container by its cgroup, however Docker names it", () => {
@@ -484,7 +502,7 @@ describe('two jobs at once (Mason, 12/19)', () => {
   });
 
   it('counts a CI job on this machine as one of the two jobs, not as work that stops both (12/21)', () => {
-    const rules = quietRules();
+    const rules = workRules();
     expect(rules.ciContainers).toEqual(['runner-*-project-*', 'github-job-*', 'job in github-runner*']);
     const ciA = ['runner-rctvdlgk6-project-19889610-concurrent-0-d967aa5db0c643d8-build', 'runner-rctvdlgk6-project-19889610-concurrent-0-d967aa5db0c643d8-postgres-0'];
     const ciB = ['runner-rctvdlgk6-project-19889610-concurrent-1-67a0638eac758b6c-build'];
@@ -538,7 +556,7 @@ exit 1
   });
 
   it("counts a GitHub job on this machine as one of the two jobs, as it does GitLab's", () => {
-    const rules = quietRules();
+    const rules = workRules();
     const base = { procs: [], rules, ignorePids: new Set<number>(), windowsJob: false, minFreeGB: 10, freeGB: () => 30, dockerRoomGB: () => 20 };
     // The runner waiting for work holds nothing up, a Windows job included.
     const idle = namedContainers('github-runner\tbridge', () => false);
@@ -591,7 +609,7 @@ exit 1
   it('counts the memory Docker holds and does not use for a job in Docker, never for a Windows one (12/27)', () => {
     expect(spareGB(14.3 * 1024 ** 3, 0.7)).toBe(11.6);
     expect(spareGB(0, 0.7)).toBe(0);
-    const base = { procs: [], containers: [], rules: quietRules(), ignorePids: new Set<number>(), queueJobs: 0, windowsJob: false, minFreeGB: 10, freeGB: () => 7.9, dockerRoomGB: () => 20 };
+    const base = { procs: [], containers: [], rules: workRules(), ignorePids: new Set<number>(), queueJobs: 0, windowsJob: false, minFreeGB: 10, freeGB: () => 7.9, dockerRoomGB: () => 20 };
     expect(busyReasons({ ...base, dockerSpareGB: () => 11.6 })).toEqual([]);
     expect(busyReasons({ ...base, dockerSpareGB: () => 1.5 })).toEqual(['only 7.9 GB free and 1.5 GB spare in Docker, needs 10']);
     expect(busyReasons({ ...base, dockerSpareGB: undefined })).toEqual(['only 7.9 GB free, needs 10']);
@@ -602,7 +620,7 @@ exit 1
 
   it("asks Docker for its file cache only when memory is all a Windows job waits for (12/30)", () => {
     let asked = 0;
-    const base = { procs: [], containers: [], rules: quietRules(), ignorePids: new Set<number>(), queueJobs: 0, windowsJob: true, minFreeGB: 10, freeGB: () => 7.5, dockerRoomGB: () => 20, freeDockerCache: () => { asked++; } };
+    const base = { procs: [], containers: [], rules: workRules(), ignorePids: new Set<number>(), queueJobs: 0, windowsJob: true, minFreeGB: 10, freeGB: () => 7.5, dockerRoomGB: () => 20, freeDockerCache: () => { asked++; } };
     // It still waits: only memory that Windows really has free starts it.
     expect(busyReasons(base)).toEqual(['only 7.5 GB free, needs 10']);
     expect(asked).toBe(1);
@@ -624,7 +642,7 @@ exit 1
     expect(usedGB(['3.289GiB / 31.34GiB', '30.54MiB / 31.34GiB', '512KiB / 31.34GiB', ''].join('\n'))).toBeCloseTo(3.289 + 30.54 / 1024 + 512 / 1024 / 1024, 4);
   });
 
-  it('lets a second job in beside a Linux one, never beside or as a Windows job', () => withEnv({ WST_QUEUE_LANES: '2', WORKSTATION_TOOLS_STATE: fs.mkdtempSync(path.join(os.tmpdir(), 'wst-lanes-')) }, () => {
+  it('lets a second job in beside a Linux one, never beside or as a Windows job', () => withEnv({ WST_QUEUE_LANES: '2', WST_OWNER_CONFIG: path.join(process.env.WORKSTATION_TOOLS_STATE!, 'owner.config'), WORKSTATION_TOOLS_STATE: fs.mkdtempSync(path.join(os.tmpdir(), 'wst-lanes-')) }, () => {
     expect(mayJoin('ky-linux', [])).toBe(true);
     expect(mayJoin('ky-linux', [{ job: 'ky-ui-linux' }])).toBe(true);
     expect(mayJoin('ky-win', [{ job: 'ky-linux' }])).toBe(false);
@@ -644,7 +662,7 @@ exit 1
 });
 
 describe('the same gate of the same slot (12/26: docker refused the second one its container name)', () => {
-  it('waits for the first to end, and holds up nobody else', () => withEnv({ WST_QUEUE_LANES: '2', WORKSTATION_TOOLS_STATE: fs.mkdtempSync(path.join(os.tmpdir(), 'wst-twin-')) }, () => {
+  it('waits for the first to end, and holds up nobody else', () => withEnv({ WST_QUEUE_LANES: '2', WST_OWNER_CONFIG: path.join(process.env.WORKSTATION_TOOLS_STATE!, 'owner.config'), WORKSTATION_TOOLS_STATE: fs.mkdtempSync(path.join(os.tmpdir(), 'wst-twin-')) }, () => {
     expect(isTwin({ job: 'cs-app-linux', stream: 'o' }, [{ job: 'cs-app-linux', stream: 'g' }])).toBe(false);
     const first = enterQueue('cs-app-linux', { stream: 'o', ready: () => true });
     expect(() => enterQueue('cs-app-linux', { stream: 'o', ready: () => true, maxWaitMinutes: 0.02 })).toThrow(/Gave up waiting/);

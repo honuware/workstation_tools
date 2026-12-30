@@ -1,0 +1,17 @@
+=== RUN   TestEmpty
+--- PASS: TestEmpty (0.00s)
+PASS
+ok  	example.com/shop/cart	0.001s
+=== RUN   TestAddsAnItem
+--- PASS: TestAddsAnItem (0.00s)
+=== RUN   TestPays
+    shop_test.go:9: needs the bank
+--- SKIP: TestPays (0.00s)
+=== RUN   TestTotals
+=== RUN   TestTotals/with_tax
+=== RUN   TestTotals/without_tax
+--- PASS: TestTotals (0.00s)
+    --- PASS: TestTotals/with_tax (0.00s)
+    --- PASS: TestTotals/without_tax (0.00s)
+PASS
+ok  	example.com/shop/shop	0.001s

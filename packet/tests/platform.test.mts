@@ -3,6 +3,7 @@
 // identical text, time zone and language, the Tab-through's judging, the ARIA diff, text at 200%,
 // inline styles, the night's top three findings, and the commands. (packet/tests/platform-pages.test.mts
 // runs each check against the self-test pages.)
+import '../../core/src/testing/use-first-owner.mts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';

@@ -13,6 +13,7 @@ import { runHost, toRemote } from './hosts.ts';
 import { remotePorts, remoteStatus } from './remote.ts';
 import { comparisonFor, FINISHED, getItem, getRepo, list, listItems, prop, signedOff } from './items.ts';
 import type { Item } from './items.ts';
+import { labelFor } from './libraries.ts';
 import { flag, itemName, Refusal } from './kernel.ts';
 import { batchOf, leadsBatch } from './merge-batch.ts';
 import { findMerges } from './push.ts';
@@ -486,7 +487,7 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
         const not = batchItems(c.item).filter((i) => !signedOff(i)).map((i) => i.name);
         return not.length ? unmet(`${not.join(', ')} ${not.length > 1 ? "aren't" : "isn't"} signed off: merge nothing, and stop.`) : met(`${batchOf(c.item).join(', ')} are signed off.`);
       }
-      if (!asBool(c.item.props.signed_off) && signedOff(c.item)) return met(`${c.item.name} is signed off with ${linkTarget(c.item.props.signed_off_with)}, whose honuware commits it carries.`);
+      if (!asBool(c.item.props.signed_off) && signedOff(c.item)) return met(`${c.item.name} is signed off with ${linkTarget(c.item.props.signed_off_with)}, whose ${labelFor(linkTarget(c.item.props.repo))} commits it carries.`);
       return asBool(c.item.props.signed_off) ? met(`${c.item.name} is signed off.`) : unmet(`${c.item.name} isn't signed off: merge nothing, and stop.`);
     },
   },

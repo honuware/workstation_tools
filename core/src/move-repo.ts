@@ -32,7 +32,12 @@ export function movedNote(text: string, to: Address, name: string): string {
   return lines.join(nl);
 }
 
-const templateOf = (name: string): string => path.join(toolsDir(), 'vault', 'template', 'Repos', `${name}.md`);
+/** The copy of a repo's note this repo keeps, in its owner's folder (owners\\<owner>\\Repos). */
+function templateOf(name: string): string {
+  const owners = path.join(toolsDir(), 'owners');
+  const kept = fs.readdirSync(owners).map((o) => path.join(owners, o, 'Repos', `${name}.md`));
+  return kept.find((f) => fs.existsSync(f)) ?? path.join(owners, '(none)', 'Repos', `${name}.md`);
+}
 
 /** What a note still says about the old host, by line: words only a person can put right. */
 function leftovers(file: string, text: string, host: string): string[] {

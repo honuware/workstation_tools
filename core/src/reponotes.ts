@@ -3,10 +3,12 @@
 // lines into Status.md's `repo_problems`, and dispatchAgent refuses a repo named in one.
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadGates } from './gatedefs.ts';
+import { loadGates, testDatabaseMissing } from './gatedefs.ts';
 import { git } from './git.ts';
 import { listRepos, slotPlace } from './items.ts';
 import type { Repo } from './items.ts';
+import { coDevLibraries } from './libraries.ts';
+import { loadOwner } from './owner.ts';
 import { workVault } from './paths.ts';
 import { asList, asString, readNote } from './vault.ts';
 
@@ -22,6 +24,30 @@ function extras(repo: Repo, vault: string): NoteExtras {
   return { remote: asString(note.props.remote), database: asString(note.props.database), volumes: asList(note.props.linux_volumes), text: note.text };
 }
 
+/** The properties an unmerged library is taken by: all of them, or none (libraries.ts). */
+const UNMERGED = ['library_label', 'unmerged_define', 'unmerged_mount', 'unmerged_variable', 'pin_pattern', 'pin_files'];
+
+/** What's wrong with a note's library and volume properties. */
+function libraryProblems(r: Repo, repos: Repo[], vault: string): string[] {
+  const { props } = readNote(path.join(vault, 'Repos', `${r.name}.md`));
+  const problems: string[] = [];
+  const has = UNMERGED.filter((k) => asString(props[k]));
+  if (r.library) {
+    for (const u of r.usedBy) {
+      if (u === r.name) problems.push(`${r.name}: \`used_by\` names the repo itself.`);
+      else if (!repos.some((x) => x.name === u)) problems.push(`${r.name}: \`used_by\` names '${u}', which has no repo note.`);
+    }
+    if (has.length && !r.unmerged) problems.push(`${r.name}: it has ${has.map((k) => `\`${k}\``).join(', ')} and not ${UNMERGED.filter((k) => !has.includes(k)).map((k) => `\`${k}\``).join(', ')}; an app takes an unmerged library by all six.`);
+    if (r.unmerged) try { new RegExp(r.unmerged.pinPattern); } catch { problems.push(`${r.name}: \`pin_pattern\` isn't a pattern: ${r.unmerged.pinPattern}`); }
+  } else {
+    for (const k of ['used_by', ...has]) if (k !== 'used_by' || r.usedBy.length) problems.push(`${r.name}: \`${k}\` is a library's, and the note doesn't say \`library: true\`.`);
+  }
+  const mine = coDevLibraries(repos).filter((l) => l.usedBy.includes(r.name));
+  if (mine.length > 1) problems.push(`${r.name}: ${mine.map((l) => l.name).join(' and ')} both name it in \`used_by\` with an unmerged way in; an app can take one library unmerged.`);
+  for (const v of asList(props.volume_names)) if (!/^[\w.-]+\s*=\s*[\w.-]+$/.test(v)) problems.push(`${r.name}: \`volume_names\` should read like \`<key>=<volume>\`, not '${v}'.`);
+  return problems;
+}
+
 /** One sentence per problem, each starting with the repo's name and a colon; none when all is well. */
 export function repoNoteProblems(vault = workVault()): string[] {
   const repos = listRepos(vault);
@@ -32,6 +58,7 @@ export function repoNoteProblems(vault = workVault()): string[] {
 
   for (const r of repos) {
     const x = extras(r, vault);
+    problems.push(...libraryProblems(r, repos, vault));
     if (!r.shortName) problems.push(`${r.name}: no short_name.`);
     else if (shortNames.has(r.shortName)) problems.push(`${r.name}: short_name '${r.shortName}' is also ${shortNames.get(r.shortName)}'s.`);
     else shortNames.set(r.shortName, r.name);
@@ -39,6 +66,14 @@ export function repoNoteProblems(vault = workVault()): string[] {
     if (r.databasePrefix && !r.databasePrefix.startsWith('stream_')) problems.push(`${r.name}: database_prefix must start with stream_ (only those may be dropped unattended, D8), not '${r.databasePrefix}'.`);
     if (catalog) for (const g of r.gates.split(',').map((s) => s.trim()).filter(Boolean)) {
       if (!catalog.gates.has(g) && !catalog.groups.has(g)) problems.push(`${r.name}: gates '${g}' is neither a gate nor a group in any repo note's ## Gates.`);
+    }
+    // The night runs without a gate that's in no note; `wst gate` refuses any other group with one, by name.
+    if (catalog?.groupRepo.get('nightly-win') === r.name) for (const g of catalog.groups.get('nightly-win')!) {
+      if (!catalog.gates.has(g)) problems.push(`${r.name}: the group nightly-win names the gate ${g}, which no repo note's ## Gates has.`);
+    }
+    if (catalog && !loadOwner().test_database) for (const g of catalog.gates.values()) {
+      const missing = g.repo === r.name ? [g.script, g.sh ?? ''].map((s) => testDatabaseMissing(s.split('\n'), { name: r.name, variable: r.databaseHostVariable })).find(Boolean) : '';
+      if (missing) { problems.push(`${r.name}: ${g.name} can't run. ${missing}`); break; }
     }
     if (r.gates && !/^## Git\s*$/m.test(x.text)) problems.push(`${r.name}: no ## Git section (what Claude may do in git, and what a push to the main branch starts).`);
     if (!r.folder) { problems.push(`${r.name}: no folder.`); continue; }

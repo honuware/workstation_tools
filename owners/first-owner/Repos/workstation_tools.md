@@ -9,7 +9,7 @@ main_branch: master
 git_access: commit
 ci: none (wst gate tools-item)
 gates: tools-item
-slots: 2
+slots: 4
 server_port:
 ng_serve_port:
 walkthrough_port:
@@ -21,6 +21,7 @@ migrations:
 server_program:
 database_helper:
 claude_md: CLAUDE.md
+setup: npm ci --no-audit --no-fund
 ---
 ## Gates
 

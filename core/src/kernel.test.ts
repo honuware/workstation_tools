@@ -15,7 +15,7 @@ import { blockNotice, folderFor, tickFingerprint } from './tick.ts';
 import { onlyReads, ownershipProblems, phasesBuiltMeanwhile, stageContext, stageMarkdown, validate } from './validator.ts';
 import { createTask, madeTonight, nightOf, recordFinding, routeOf, withdrawFinding } from './tasks.ts';
 import { recordDocEdit } from './doc-edits.ts';
-import { makeWorld, writeItemNote } from './testing/world.ts';
+import { libraryProperties, makeWorld, writeItemNote } from './testing/world.ts';
 import type { World } from './testing/world.ts';
 import { getSection, linkTarget, readNote, setProperties, setSection, withLock, writeText } from './vault.ts';
 import { localStamp, workflowDir } from './paths.ts';
@@ -1491,7 +1491,7 @@ describe('findings (C6)', () => {
     const library = path.join(w.root, 'library');
     w.git(w.root, 'clone', '--quiet', w.repo, library);
     const note = fs.readFileSync(path.join(w.vault, 'Repos', 'app.md'), 'utf8');
-    fs.writeFileSync(path.join(w.vault, 'Repos', 'server_components.md'), note.replace(/^folder: .*$/m, `folder: ${JSON.stringify(library)}`).replace('short_name: ky', 'short_name: hw').replace(/^# app$/m, '# server_components'));
+    fs.writeFileSync(path.join(w.vault, 'Repos', 'server_components.md'), note.replace(/^folder: .*$/m, `folder: ${JSON.stringify(library)}`).replace('short_name: ky', `short_name: hw\n${libraryProperties(['app'])}`.trimEnd()).replace(/^# app$/m, '# server_components'));
     w.git(library, 'checkout', '--quiet', '-b', 'claude/hw/beta-1-hw');
     w.commit(library, 'csv.txt', 'csv\n', 'The library half');
     const tip = w.git(library, 'rev-parse', 'HEAD').trim();
@@ -1531,7 +1531,7 @@ describe('findings (C6)', () => {
     const library = path.join(w.root, 'library');
     w.git(w.root, 'clone', '--quiet', w.repo, library);
     const note = fs.readFileSync(path.join(w.vault, 'Repos', 'app.md'), 'utf8');
-    fs.writeFileSync(path.join(w.vault, 'Repos', 'server_components.md'), note.replace(/^folder: .*$/m, `folder: ${JSON.stringify(library)}`).replace('short_name: ky', 'short_name: hw').replace(/^# app$/m, '# server_components'));
+    fs.writeFileSync(path.join(w.vault, 'Repos', 'server_components.md'), note.replace(/^folder: .*$/m, `folder: ${JSON.stringify(library)}`).replace('short_name: ky', `short_name: hw\n${libraryProperties(['app'])}`.trimEnd()).replace(/^# app$/m, '# server_components'));
     w.git(library, 'checkout', '--quiet', '-b', 'claude/hw/beta-1-hw');
     w.commit(library, 'csv.txt', 'csv\n', 'The library half');
     w.git(library, 'checkout', '--quiet', 'master');
@@ -1556,7 +1556,7 @@ describe('findings (C6)', () => {
     const library = path.join(w.root, 'library');
     w.git(w.root, 'clone', '--quiet', w.repo, library);
     const note = fs.readFileSync(path.join(w.vault, 'Repos', 'app.md'), 'utf8');
-    fs.writeFileSync(path.join(w.vault, 'Repos', 'server_components.md'), note.replace(/^folder: .*$/m, `folder: ${JSON.stringify(library)}`).replace('short_name: ky', 'short_name: hw').replace(/^# app$/m, '# server_components'));
+    fs.writeFileSync(path.join(w.vault, 'Repos', 'server_components.md'), note.replace(/^folder: .*$/m, `folder: ${JSON.stringify(library)}`).replace('short_name: ky', `short_name: hw\n${libraryProperties(['app'])}`.trimEnd()).replace(/^# app$/m, '# server_components'));
     w.git(library, 'checkout', '--quiet', '-b', 'claude/hw/beta-1-hw');
     w.commit(library, 'csv.txt', 'csv\n', 'The library half');
     w.git(library, 'checkout', '--quiet', 'master');
@@ -1573,7 +1573,7 @@ describe('findings (C6)', () => {
     const library = path.join(w.root, 'library');
     w.git(w.root, 'clone', '--quiet', w.repo, library);
     const note = fs.readFileSync(path.join(w.vault, 'Repos', 'app.md'), 'utf8');
-    fs.writeFileSync(path.join(w.vault, 'Repos', 'server_components.md'), note.replace(/^folder: .*$/m, `folder: ${JSON.stringify(library)}`).replace('short_name: ky', 'short_name: hw').replace(/^# app$/m, '# server_components'));
+    fs.writeFileSync(path.join(w.vault, 'Repos', 'server_components.md'), note.replace(/^folder: .*$/m, `folder: ${JSON.stringify(library)}`).replace('short_name: ky', `short_name: hw\n${libraryProperties(['app'])}`.trimEnd()).replace(/^# app$/m, '# server_components'));
     const old = w.git(library, 'rev-parse', 'HEAD').trim();
     w.commit(library, 'video.h', 'video\n', 'The library half, merged');
     const merged = w.git(library, 'rev-parse', 'HEAD').trim();
@@ -1603,7 +1603,7 @@ describe('findings (C6)', () => {
     const library = path.join(w.root, 'library');
     w.git(w.root, 'clone', '--quiet', w.repo, library);
     const note = fs.readFileSync(path.join(w.vault, 'Repos', 'app.md'), 'utf8');
-    fs.writeFileSync(path.join(w.vault, 'Repos', 'server_components.md'), note.replace(/^folder: .*$/m, `folder: ${JSON.stringify(library)}`).replace('short_name: ky', 'short_name: hw').replace(/^# app$/m, '# server_components'));
+    fs.writeFileSync(path.join(w.vault, 'Repos', 'server_components.md'), note.replace(/^folder: .*$/m, `folder: ${JSON.stringify(library)}`).replace('short_name: ky', `short_name: hw\n${libraryProperties(['app'])}`.trimEnd()).replace(/^# app$/m, '# server_components'));
     const first = w.commit(library, 'one.h', 'one\n', 'The first half, merged');
     const second = w.commit(library, 'two.h', 'two\n', 'The second half, merged');
     const newest = w.commit(library, 'request_fields.h', 'later\n', 'What the app on the older pin does not compile with');

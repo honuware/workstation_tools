@@ -187,6 +187,28 @@ describe("an app item's own honuware commits", () => {
     expect(withLock(() => carryStrayBranches())).toEqual([]);
   });
 
+  it("carries for whichever library the app's note is named in, by that library's own names, and a batch pins it by its own pin", () => {
+    vamp12();
+    const notes = path.join(w.vault, 'Repos');
+    const asFlour = (usedBy: string): void => fs.writeFileSync(path.join(notes, 'flour.md'), text.replace('library_label: honuware', 'library_label: flour')
+      .replace('pin_pattern: (GIT_TAG|_PIN)', 'pin_pattern: (FLOUR_COMMIT|_PIN)').replace('used_by:\n  - app\n', `used_by:\n  - ${usedBy}\n`));
+    const text = fs.readFileSync(path.join(notes, 'server_components.md'), 'utf8');
+    fs.rmSync(path.join(notes, 'server_components.md'));
+    set('Beta 1 hw', { repo: '[[flour]]' });
+    // An app the library's note doesn't name builds on none: the same branch there is nothing of its items'.
+    asFlour('bakery');
+    expect(strayBranches(item('Beta 1'))).toEqual([]);
+    expect(withLock(() => carryStrayBranches(true))).toEqual([]);
+    expect(batchItemsText([item('Beta 1')], listItems())).not.toContain('It was built on');
+    asFlour('app');
+    expect(withLock(() => carryStrayBranches(true))).toEqual(["would carry Beta 1's 1 flour commit(s) on claude/hw/beta-1-breakit-fix: an item of flour that merges first"]);
+    const pushed = prop(item('Beta 1 hw'), 'pushed_commit');
+    expect(batchItemsText([item('Beta 1')], listItems())).toContain(`It was built on Beta 1 hw in flour: step 2a applies to it: pin \`FLOUR_COMMIT\` to \`${pushed}\``);
+    withLock(() => carryStrayBranches());
+    expect(linkTarget(item(CARRY).props.repo)).toBe('flour');
+    expect(fs.readFileSync(item(CARRY).path, 'utf8')).toContain('**Plan:** the flour commits of [[Beta 1]]');
+  });
+
   it('names a second carrying item apart from the first, and the bare branch "commits"', () => {
     vamp12();
     withLock(() => carryStrayBranches());
@@ -244,7 +266,7 @@ describe("an app item's own honuware commits", () => {
     expect(text).not.toContain(half);
     // Step 2a of the batch prompt says the same as the single merge's: every one of them, and the latest.
     const step = fs.readFileSync(path.join(workflowDir(), 'prompts', 'merge-batch.md'), 'utf8').split('\n').find((l) => l.startsWith('2a.'))!;
-    expect(step).toMatch(/every server_components item it was built on/);
+    expect(step).toMatch(/every `\{library\}` item it was built on/);
     expect(step).toMatch(/the `pushed_commit` of each of them .* set it to the latest of them/);
     // One not pushed yet: no pin named, and step 2a's own text decides.
     set(CARRY, { pushed_commit: '' });

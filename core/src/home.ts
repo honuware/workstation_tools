@@ -9,11 +9,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { mailPorts } from '../../streams/slot-mail.mts';
-import { CLOUD_LETTERS, hostNotePath, replaceMarkedBlock, setUpMachine, shq, sshDir, sshPath, sshRun } from './cloud.ts';
-import { GB_PER_SLOT, hostLetters, LIBRARY_REPOS, loadHosts, machineLimits, programFor, sshProgram } from './hosts.ts';
+import { CLOUD_LETTERS, databaseArgs, hostNotePath, replaceMarkedBlock, setUpMachine, shq, sshDir, sshPath, sshRun } from './cloud.ts';
+import { GB_PER_SLOT, hostLetters, loadHosts, machineLimits, programFor, sshProgram } from './hosts.ts';
 import type { Host } from './hosts.ts';
 import { getRepo, listRepos, SLOT_LETTERS, slotPlace } from './items.ts';
 import type { Repo } from './items.ts';
+import { coDevLibraries } from './libraries.ts';
 import { flag, flags, Refusal } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { workVault } from './paths.ts';
@@ -57,7 +58,7 @@ export function routerBetween(name: string, address: string, interfaces?: Interf
 /** The repos a machine gets slots for when none are named: those whose note says which images a host builds (`cloud_images`, even empty), and the libraries they're built with. */
 function preparedRepos(): string[] {
   const names = listRepos().filter((r) => 'cloud_images' in readNote(path.join(workVault(), 'Repos', `${r.name}.md`)).props).map((r) => r.name);
-  return names.length ? [...names, ...listRepos().map((r) => r.name).filter((n) => LIBRARY_REPOS.includes(n) && !names.includes(n))] : [];
+  return names.length ? [...names, ...coDevLibraries().map((r) => r.name).filter((n) => !names.includes(n))] : [];
 }
 
 /**
@@ -159,7 +160,7 @@ export function hostAdd(args: Args): string[] {
     out.push(`Hosts\\${name}.md: address ${address}; everything else in it is as it was.`);
   } else {
     const repos = args.repos === undefined ? preparedRepos() : flags(args, 'repos').map((r) => getRepo(r).name);
-    if (!repos.length) throw new Refusal('No repo note has a cloud_images property, so name the repos the machine gets slots for: --repos knottyyoga,server_components, say.');
+    if (!repos.length) throw new Refusal('No repo note has a cloud_images property, so name the repos the machine gets slots for: --repos <repo>,<repo>.');
     const letters = freeLetters(count, loadHosts(), listRepos());
     withLock(() => writeText(file, homeNoteText(name, { address, slots: repos.map((r) => `${r}=${letters.join(' ')}`).join(', ') })));
     out.push(`Hosts\\${name}.md: written, with ${count === 1 ? 'slot' : 'slots'} ${letters.join(', ')} for ${repos.join(', ')}.`);
@@ -216,7 +217,7 @@ export function hostSetup(args: Args): string[] {
   if (between) out.push(between);
 
   const check = (): void => {
-    const r = sshRun(host.ssh, ['bash ~/wst-setup/setup.sh check --home', ...slotPorts(host.slots).map((p) => `--port ${p}`)].join(' '), { timeoutMs: 5 * 60_000 });
+    const r = sshRun(host.ssh, ['bash ~/wst-setup/setup.sh check --home', ...slotPorts(host.slots).map((p) => `--port ${p}`), ...databaseArgs()].join(' '), { timeoutMs: 5 * 60_000 });
     if (r.code !== 0) throw new Refusal(`${name}: setup.sh check failed (exit ${r.code}). ${r.stderr.trim().split(/\r?\n/).pop() ?? ''}`);
     const said = (word: string): string[] => [...r.stdout.matchAll(new RegExp(`^${word} (.+?)\\r?$`, 'gm'))].map((m) => m[1]);
     const number = (key: string): number => Number(said('machine')[0]?.match(new RegExp(`\\b${key}=(\\d+)`))?.[1] ?? 0);

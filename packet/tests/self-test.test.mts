@@ -6,13 +6,14 @@
 //
 // Also the slow phone against a page whose spinner never ends, and the kit's own record of
 // the run (walkthrough.json). Skipped, saying why, without Playwright and both browsers.
+import '../../core/src/testing/use-first-owner.mts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, rmSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { FAULTS, formatOutcome, runSelfTest, DEFAULT_UI } from '../self-test/run.mts';
+import { FAULTS, formatOutcome, runSelfTest, productUi } from '../self-test/run.mts';
 import { startSelfTestSite } from '../self-test/site.mts';
 import { captureMatrix } from '../checks/sizes.mts';
 import { loadSizes } from '../checks/repo-modules.mts';
@@ -20,7 +21,12 @@ import { runSlowPhone } from '../checks/slow-phone.mts';
 import { layoutlensExecutable } from '../checks/layoutlens.mts';
 import { compareWithBaseline, promoteBaselines } from '../checks/baselines.mts';
 
-const ui = process.env.WALK_UI ?? DEFAULT_UI;
+test("the self-test borrows its packages from the product's site in the owner's repos folder", () => {
+  // The first owner's (use-first-owner.mts), with / as an import takes it.
+  assert.equal(productUi(), 'C:/Users/mason/source/repos/knottyyoga/ui');
+});
+
+const ui = process.env.WALK_UI ?? productUi();
 const playwrightFile = join(ui, 'node_modules', 'playwright', 'index.mjs');
 const missing = !existsSync(playwrightFile) ? `no Playwright at ${playwrightFile}`
   : !existsSync(join(ui, 'node_modules', '@axe-core', 'playwright')) ? 'no @axe-core/playwright in the ui'

@@ -15,8 +15,10 @@ import { option } from '../shared/slot.mts';
 import { PASSWORD, DOMAIN } from '../shared/world.mts';
 import { parseReport, planYaml, summarize, ZAP_IMAGE } from './zap.mts';
 import type { Accepted, ZapRequest } from './zap.mts';
+import { requirePack } from '../../core/src/packs.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
+requirePack('studio-checks', 'checks\\passive-scan');
 const args = process.argv.slice(2);
 const acceptedFile = option(args, 'accepted', join(here, 'accepted.json'));
 const accepted: Accepted[] = existsSync(acceptedFile) ? JSON.parse(readFileSync(acceptedFile, 'utf8')) : [];

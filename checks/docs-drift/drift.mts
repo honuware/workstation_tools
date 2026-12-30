@@ -11,6 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { requirePack } from '../../core/src/packs.ts';
 
 export type DriftFinding = { file: string; line: number; rule: string; message: string };
 
@@ -511,6 +512,7 @@ function main(): number {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
+    requirePack('studio-checks', 'checks\\docs-drift');
     process.exitCode = main();
   } catch (error) {
     process.stderr.write(`docs-drift: ${(error as Error).message}\n`);

@@ -1,0 +1,10 @@
+
+Running 4 tests using 1 worker
+
+  ✓  1 cart.spec.ts:2:5 › adds an item (7ms)
+  ✓  2 cart.spec.ts:4:7 › totals › with tax (2ms)
+  -  3 cart.spec.ts:6:6 › pays
+  ✓  4 cart.spec.ts:7:5 › counts the stock (1ms)
+
+  1 skipped
+  3 passed (415ms)

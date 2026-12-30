@@ -7,9 +7,12 @@
 //   -- <what a returned row means>
 // and the query returns one row per violation.
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { workVaultFolder } from '../../core/src/owner.ts';
 import { psql } from '../shared/slot.mts';
 
-export const DEFAULT_NOTE = 'C:\\Users\\mason\\Documents\\Obsidian\\Agent Work\\Repos\\knottyyoga.md';
+/** The note of the repo this pack was written for. */
+export const productNote = (): string => join(workVaultFolder(), 'Repos', 'knottyyoga.md');
 
 export interface Invariant { name: string; meaning: string; sql: string }
 export interface Violation { invariant: string; meaning: string; rows: string[][] }
@@ -35,7 +38,7 @@ export function parseInvariants(note: string): Invariant[] {
   return found;
 }
 
-export function loadInvariants(noteFile: string = DEFAULT_NOTE): Invariant[] {
+export function loadInvariants(noteFile: string = productNote()): Invariant[] {
   const invariants = parseInvariants(readFileSync(noteFile, 'utf8'));
   if (!invariants.length) throw new Error(`${noteFile} has no "Data health" section with queries.`);
   return invariants;

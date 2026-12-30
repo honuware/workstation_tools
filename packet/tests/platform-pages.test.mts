@@ -2,6 +2,7 @@
 // Plan 6d.3 and 6d.4, Done when C3 on the page: each check against the self-test site's clean page
 // (nothing) and its planted-fault page (the fault, named), in Playwright from knottyyoga's ui.
 // Skipped, saying why, without Playwright.
+import '../../core/src/testing/use-first-owner.mts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -9,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { startSelfTestSite, SECOND_STUDIO_THEME, SELF_TEST_PHRASES } from '../self-test/site.mts';
-import { DEFAULT_UI } from '../self-test/run.mts';
+import { productUi } from '../self-test/run.mts';
 import { loadLayoutChecksSource, loadSizes } from '../checks/repo-modules.mts';
 import { runInlineStyleCheck } from '../checks/inline-style.mts';
 import { runThemeCheck, themeFromRoles } from '../checks/theme.mts';
@@ -28,7 +29,7 @@ import { losingRequests } from './network-change.mjs';
 // A clock that starts at noon and runs on, so these tests pass at any hour (a walkthrough won't start near midnight).
 const fromNoon = () => { const started = Date.now(); return () => new Date(2026, 11, 8, 12).getTime() + Date.now() - started; };
 
-const ui = process.env.WALK_UI ?? DEFAULT_UI;
+const ui = process.env.WALK_UI ?? productUi();
 const playwrightFile = join(ui, 'node_modules', 'playwright', 'index.mjs');
 const missing = !existsSync(playwrightFile) ? `no Playwright at ${playwrightFile}` : false;
 

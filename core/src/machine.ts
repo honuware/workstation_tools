@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { loadOwner } from './owner.ts';
 import { workflowDir } from './paths.ts';
 import { codeWords } from './vault.ts';
 
@@ -104,6 +105,16 @@ export function quietRules(dir = workflowDir()): QuietRules {
     secondJobGB: Number(section.match(/at least \*\*(\d+(?:\.\d+)?) GB\*\* of Docker's memory/)?.[1] ?? 14),
     ciContainers: codeWords(line(/^\s+- a CI job on this machine/)),
   };
+}
+
+/**
+ * The same, with owner.config's own Postgres among the containers that always run: for what looks at the work on this
+ * machine. How many jobs it has room for needs none.
+ */
+export function workRules(): QuietRules {
+  const rules = quietRules();
+  const postgres = loadOwner().test_database?.container;
+  return postgres ? { ...rules, services: [...rules.services, postgres] } : rules;
 }
 
 /**

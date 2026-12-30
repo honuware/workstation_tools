@@ -12,7 +12,7 @@ import { useGitBash } from './testing/cloud-host.ts';
 import { makeWorld } from './testing/world.ts';
 
 const LINUX = path.join(import.meta.dirname, '..', '..', 'queue', 'linux').replace(/\\/g, '/');
-const TEMPLATE = path.join(import.meta.dirname, '..', '..', 'vault', 'template', 'Repos');
+const TEMPLATE = path.join(import.meta.dirname, '..', '..', 'owners', 'first-owner', 'Repos');
 
 describe('the queue looks for hidden names', () => {
   const APP = 'docker run --rm --name {container} --network none -v "{repo_folder_docker}:/src:ro" -v {volume_creator_app}:/build image:latest bash /src/docker/app_gate.sh{filter_arg}';

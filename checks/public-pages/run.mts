@@ -12,8 +12,10 @@ import { flag, option } from '../shared/slot.mts';
 import { buildUi, distFolder, serveUi } from '../shared/ui-server.mts';
 import { describe, LIGHTHOUSE_VERSION, loadBudget, overBudget, readReport, sitemapPaths } from './lighthouse.mts';
 import type { PageScores } from './lighthouse.mts';
+import { requirePack } from '../../core/src/packs.ts';
 
 const lastLines = (text: string, count: number): string => text.split(/\r?\n/).filter(Boolean).slice(-count).join(' | ');
+requirePack('studio-checks', 'checks\\public-pages');
 const args = process.argv.slice(2);
 const slotFolder = option(args, 'slot');
 const ui = join(slotFolder, 'ui');

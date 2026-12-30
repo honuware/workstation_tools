@@ -3,6 +3,7 @@
 // expected-findings rule, the step line, the error watch, email checks, spelling's string
 // extraction, baselines and the seen-before record, LayoutLens's command line, and the
 // repo's own layout checks loaded from knottyyoga's ui.
+import '../../core/src/testing/use-first-owner.mts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
@@ -595,4 +596,21 @@ test('a page too tall for a screenshot is taken at one pixel to a point, and any
   shots.length = 0;
   await assert.rejects(wholePage(pageThat('Target page has been closed'), 'c.png'), /has been closed/);
   assert.equal(shots.length, 1);
+});
+
+test("a page's studio checks run only with their pack on, and the others whatever is on", async () => {
+  const { checksThatAreOn } = await import('../checks/capture.mts');
+  const asked = { inlineStyle: true, theme: { fonts: ['Inter'] }, phrases: ['one'], locale: { lang: 'es' } } as unknown as Parameters<typeof checksThatAreOn>[0];
+  assert.deepEqual(checksThatAreOn(asked), asked);
+  const before = process.env.WST_OWNER_CONFIG!;
+  const folder = mkdtempSync(join(tmpdir(), 'packs-'));
+  try {
+    process.env.WST_OWNER_CONFIG = join(folder, 'owner.config');
+    writeFileSync(process.env.WST_OWNER_CONFIG, JSON.stringify({ ...JSON.parse(readFileSync(before, 'utf8')), packs: [] }));
+    const left = checksThatAreOn(asked);
+    assert.deepEqual([left.inlineStyle, left.theme, left.phrases, left.locale], [undefined, undefined, undefined, asked.locale]);
+  } finally {
+    process.env.WST_OWNER_CONFIG = before;
+    rmSync(folder, { recursive: true, force: true });
+  }
 });

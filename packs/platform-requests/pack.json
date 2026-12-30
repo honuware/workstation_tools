@@ -1,0 +1,6 @@
+{
+  "about": "Feature requests approved on the owner's own live site, each filed as a finding",
+  "files": [
+    "core/src/platform.ts"
+  ]
+}

@@ -343,7 +343,7 @@ export function createCarryItem(app: Item, lib: Repo, branch: string, suffix: st
     touches: safeMarkdown(`repos: ${lib.name} · hot files: none · migration: none · depends on: ${dependsOn.length ? dependsOn.join(', ') : 'nothing'}`),
   });
   const plan = [
-    `**Plan:** the honuware commits of [[${app.name}]], made after its library half merged (a break-it fix, a design fix or a tweak), on \`${branch}\`. Nothing else merges them, and [[${app.name}]]'s code calls them, so this merges and is pushed first, and its merge pins the commit it's pushed as (\`prompts\\merge.md\` step 2a).`,
+    `**Plan:** the ${lib.unmerged?.label ?? lib.name} commits of [[${app.name}]], made after its library half merged (a break-it fix, a design fix or a tweak), on \`${branch}\`. Nothing else merges them, and [[${app.name}]]'s code calls them, so this merges and is pushed first, and its merge pins the commit it's pushed as (\`prompts\\merge.md\` step 2a).`,
     '',
     `**Signed off with** [[${app.name}]]: the commits were in its packet and its reviews, so Mason's tick there covers them. Untick it there to hold both.`,
     '',

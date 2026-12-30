@@ -5,10 +5,9 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { testDatabase } from '../../core/src/owner.ts';
 
 export const TOOLS = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-export const DEFAULT_SLOT = 'C:\\Users\\mason\\wt\\ky\\b';
-export const POSTGRES_CONTAINER = 'knotty-postgres-docker';
 
 export interface SlotInfo {
   folder: string;
@@ -55,7 +54,7 @@ export function assertScratch(database: string): void {
 }
 
 /** Runs SQL in a scratch database through the Postgres container (psql), one value per cell, tab separated. */
-export function psql(database: string, sql: string, container: string = POSTGRES_CONTAINER): string[][] {
+export function psql(database: string, sql: string, container: string = testDatabase().container): string[][] {
   assertScratch(database);
   const out = execFileSync('docker', ['exec', '-i', container, 'psql', '-U', 'docker', '-d', database, '-v', 'ON_ERROR_STOP=1', '-At', '-F', '\t', '-f', '-'], { input: sql, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   return out.split(/\r?\n/).filter((line) => line.length).map((line) => line.split('\t'));
@@ -85,13 +84,13 @@ export async function startFreshSlot(slot: SlotInfo, extraEnv: Record<string, st
   step('remove old server');
   await removeServer(slot);
   step('drop and create database');
-  const admin = (sql: string) => execFileSync('docker', ['exec', POSTGRES_CONTAINER, 'psql', '-U', 'docker', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c', sql], { encoding: 'utf8' });
+  const admin = (sql: string) => execFileSync('docker', ['exec', testDatabase().container, 'psql', '-U', 'docker', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c', sql], { encoding: 'utf8' });
   admin(`DROP DATABASE IF EXISTS ${slot.database} WITH (FORCE)`);
   admin(`CREATE DATABASE ${slot.database}`);
   step('install schema');
-  await slotProgram(slot, 'databaseHelper', SHARED_DATABASE, { args: ['--install_schema'], name: `night-db-${slot.slot}` });
+  await slotProgram(slot, 'databaseHelper', sharedTarget(), { args: ['--install_schema'], name: `night-db-${slot.slot}` });
   step('start server');
-  await slotProgram(slot, 'server', SHARED_DATABASE, { name: await slotServerContainer(slot), detached: true });
+  await slotProgram(slot, 'server', sharedTarget(), { name: await slotServerContainer(slot), detached: true });
   step('wait for health');
   await waitForServer(slot.baseUrl);
 }
@@ -104,9 +103,12 @@ export async function stopSlot(slot: SlotInfo): Promise<void> {
   await removeServer(slot);
 }
 
-/** Where a slot's programs find Postgres. Default: the studio's container on the shared network (what slot-server.mts uses). */
+/** Where a slot's programs find Postgres. Default: owner.config's `test_database` (what slot-server.mts uses). */
 export interface DatabaseTarget { host: string; port: string; network: string }
-export const SHARED_DATABASE: DatabaseTarget = { host: 'postgresql', port: '5432', network: 'knotty-net' };
+export function sharedTarget(): DatabaseTarget {
+  const { host, network } = testDatabase();
+  return { host, port: '5432', network };
+}
 
 /**
  * One of the slot's programs (test helper, database helper, server) in a container from the slot's Linux
@@ -128,12 +130,12 @@ export async function slotProgram(slot: SlotInfo, which: 'testHelper' | 'databas
 }
 
 /** The knottyyoga_test_helper on the slot's database (create_test_user, set_secret, ...), through slot-server.mts. */
-let helperTarget: DatabaseTarget = SHARED_DATABASE;
+let helperTarget: DatabaseTarget | undefined;
 /** Points runTestHelper at another Postgres (a private one, or Toxiproxy) for the rest of the run. */
 export function useDatabaseTarget(target: DatabaseTarget): void { helperTarget = target; }
 
 export async function runTestHelper(slot: SlotInfo, ...args: string[]): Promise<string> {
-  return slotProgram(slot, 'testHelper', helperTarget, { args, name: `night-helper-${slot.slot}` });
+  return slotProgram(slot, 'testHelper', helperTarget ?? sharedTarget(), { args, name: `night-helper-${slot.slot}` });
 }
 
 export function gitCommit(folder: string): string {

@@ -11,10 +11,12 @@ import { finishNight } from '../shared/night.mts';
 import { option, flag } from '../shared/slot.mts';
 import { countByRule, overBaseline, parseClangTidy, parseCppcheck, parseGitleaks, parseNpmAudit, parseSemgrep, parseTrivy, summaryOf } from './parse.mts';
 import type { ToolResult } from './parse.mts';
+import { reposFolder } from '../../core/src/owner.ts';
+import { requirePack } from '../../core/src/packs.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const BASELINE = join(here, 'baseline.json');
-const MAIN_CHECKOUT = 'C:\\Users\\mason\\source\\repos\\knottyyoga';
+const mainCheckout = (): string => join(reposFolder(), 'knottyyoga');
 
 function run(command: string, args: string[], options: { cwd?: string; input?: string; timeoutMs?: number } = {}): { status: number; stdout: string; stderr: string } {
   const result = spawnSync(command, args, { cwd: options.cwd, input: options.input, encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, timeout: options.timeoutMs ?? 15 * 60 * 1000, shell: command === 'npm' });
@@ -47,7 +49,7 @@ function semgrepRegistry(slot: string): ToolResult {
 
 function gitleaks(): ToolResult {
   const script = 'git config --global --add safe.directory /repo; gitleaks detect --source /repo --no-banner --redact --exit-code 0 --report-format json --report-path /tmp/report.json >/dev/null 2>&1; cat /tmp/report.json';
-  const out = run('docker', ['run', '--rm', '--entrypoint', 'sh', '-v', `${MAIN_CHECKOUT}:/repo:ro`, 'zricethezav/gitleaks:latest', '-c', script]);
+  const out = run('docker', ['run', '--rm', '--entrypoint', 'sh', '-v', `${mainCheckout()}:/repo:ro`, 'zricethezav/gitleaks:latest', '-c', script]);
   if (out.status !== 0) return { name: 'gitleaks', ok: false, count: 0, detail: `gitleaks failed: ${(out.stderr || out.stdout).split('\n')[0]}`, lines: [] };
   return parseGitleaks(out.stdout);
 }
@@ -88,6 +90,7 @@ function trivy(): ToolResult {
   return parseTrivy(out.stdout);
 }
 
+requirePack('studio-checks', 'checks\\static-checks');
 const args = process.argv.slice(2);
 const slot = option(args, 'slot');
 const days = Number(option(args, 'days', '7'));

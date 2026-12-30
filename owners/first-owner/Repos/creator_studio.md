@@ -9,10 +9,11 @@ main_branch: master
 git_access: commit
 ci:
 gates: cs-item
-slots: 2
+slots: 4
 server_port: 18082
-ng_serve_port:
-walkthrough_port:
+ng_serve_port: 4202
+walkthrough_port: 4302
+walkthrough: app
 database: creator_studio
 database_prefix: stream_cs
 linux_volumes:
@@ -20,15 +21,31 @@ linux_volumes:
   - creator-server-codev
   - creator_app
   - obs_probe
-ui_folder:
+ui_folder: ui
 migrations:
 server_program:
 database_helper:
 claude_md: CLAUDE.md
+cloud_images:
+  - creator_studio_app_build:latest=docker/Dockerfile
+  - creator_studio_qt_build:latest=tools/obs_probe/docker/Dockerfile
+setup: npm ci --no-audit --no-fund
+make_database: node --no-warnings --experimental-strip-types {tools}\streams\slot-server.mts database {folder}
+start: node --no-warnings --experimental-strip-types {tools}\streams\slot-server.mts start {folder}
+stop: node --no-warnings --experimental-strip-types {tools}\streams\slot-server.mts stop {folder}
+server_log: node --experimental-strip-types {tools}\streams\slot-server.mts logs {folder}
+test_helper: node --experimental-strip-types {tools}\streams\slot-server.mts helper {folder}
+database_host_variable: HONUWARE_DB_HOST
+build_app: node --no-warnings --experimental-strip-types {tools}\streams\slot-app.mts build {folder}
+volume_names:
+  - creator-server-pinned=creator-studio-server-linux-build-pinned
+  - creator-server-codev=creator-studio-server-linux-build
+  - creator_app=creator-studio-app-linux-build
+  - obs_probe=creator-studio-obs-probe-linux-build
 ---
 Four parts, each with its own gate: the creator app (`creator_app\`, a Qt desktop program), its demo server (`server\`), its demo site (`ui\`) and the OBS probe (`tools\obs_probe\`).
 
-**`ng_serve_port` is empty on purpose:** the kernel then takes this repo as one with no website, so its items skip the browser walkthrough, break it and the design check. Most of them are desktop pages, which a browser can't open.
+**`walkthrough: app`** (12/23/2026): most items here are pages of the desktop app, so each gets a recorded walkthrough of the app on its made-up data, and skips break it and the design check, which only work on web pages. The demo site's items (W6 and W16) say `walkthrough: website` in their own notes and get all three.
 
 ## Gates
 
@@ -37,6 +54,8 @@ The build queue (`wst gate`, plan 8.3) reads this section: it fills in the place
 **A part that doesn't exist yet passes with `0 passed`,** and its result line says so (`creator_app not built (no creator_app folder yet)`). The first three parts are made by the plan's W4 (the app) and W6 (the server and site), in either order.
 
 The Linux scripts are in the repo's `docker\` folder, and each says at its top what it expects of its part.
+
+**On the AWS hosts** (12/22/2026) each Linux gate runs from its `sh` block. The app's and the probe's images are built there from the repo (`cloud_images`), again when their Dockerfile changes. The demo server uses `knottyyoga_build`, which is the same image as `communityfinder_build`.
 
 ### Placeholders
 
@@ -114,6 +133,10 @@ exit /b %FAILED%
 @echo off
 docker run --rm --name {container} --cpuset-cpus={cpuset} -v "{repo_folder_docker}/tools/obs_probe:/src" -v {volume_obs_probe}:/build creator_studio_qt_build:latest bash /src/docker/build_and_test.sh
 ```
+```sh
+docker image inspect creator_studio_qt_build:latest > /dev/null 2>&1 || docker build -q -t creator_studio_qt_build:latest "{repo_folder_docker}/tools/obs_probe/docker" > /dev/null
+docker run --rm --name {container} --cpuset-cpus={cpuset} -v "{repo_folder_docker}/tools/obs_probe:/src" -v {volume_obs_probe}:/build creator_studio_qt_build:latest bash /src/docker/build_and_test.sh
+```
 
 #### cs-win
 
@@ -153,6 +176,10 @@ exit /b 0
 @echo off
 docker run --rm --name {container} --network none --cpuset-cpus={cpuset} -v "{repo_folder_docker}:/src:ro" -v {volume_creator_app}:/build creator_studio_app_build:latest bash /src/docker/app_gate.sh{filter_arg}
 ```
+```sh
+docker image inspect creator_studio_app_build:latest > /dev/null 2>&1 || docker build -q -t creator_studio_app_build:latest "{repo_folder_docker}/docker" > /dev/null
+docker run --rm --name {container} --network none --cpuset-cpus={cpuset} -v "{repo_folder_docker}:/src:ro" -v {volume_creator_app}:/build creator_studio_app_build:latest bash /src/docker/app_gate.sh{filter_arg}
+```
 
 #### cs-server-linux
 
@@ -160,12 +187,42 @@ docker run --rm --name {container} --network none --cpuset-cpus={cpuset} -v "{re
 @echo off
 docker run --rm --name {container} --network knotty-net --cpuset-cpus={cpuset} -v "{repo_folder_docker}:/repo"{codev_mounts} -v honuware-conan2:/root/.conan2 -v {volume}:/build -v wst-ccache:/ccache -v "{tools_folder_docker}/queue/linux:/tools:ro" -e HONUWARE_DB_SSLMODE=disable -e GATE_BUILD_FUNCTION=cs_build -e GATE_TESTS=creator_server_tests -e "GATE_PROGRAMS=creator_database_helper creator_test_helper creator_server" -w / communityfinder_build:latest bash /repo/docker/server_gate.sh{filter_arg}
 ```
+```sh
+docker run --rm --name {container} --network knotty-net --cpuset-cpus={cpuset} -v "{repo_folder_docker}:/repo"{codev_mounts} -v honuware-conan2:/root/.conan2 -v {volume}:/build -v wst-ccache:/ccache -v "{tools_folder_docker}/queue/linux:/tools:ro" -e HONUWARE_DB_SSLMODE=disable -e GATE_BUILD_FUNCTION=cs_build -e GATE_TESTS=creator_server_tests -e "GATE_PROGRAMS=creator_database_helper creator_test_helper creator_server" -w / knottyyoga_build:latest bash /repo/docker/server_gate.sh{filter_arg}
+```
 
 #### cs-ui-linux
 
 ```bat
 @echo off
 docker run --rm --name {container} --cpuset-cpus={cpuset} -v "{repo_folder_docker}:/repo:ro" -v "{tools_folder_docker}/queue/linux:/tools:ro" -v {npm_cache_volume}:/root/.npm{karma_filter} -e GATE_CHROMIUM=0 -e "GATE_STEP_1=test=npx ng test --watch=false" -e "GATE_STEP_2=build=npx ng build" node:22-bookworm bash /repo/docker/ui_gate.sh
+```
+```sh
+docker run --rm --name {container} --cpuset-cpus={cpuset} -v "{repo_folder_docker}:/repo:ro" -v "{tools_folder_docker}/queue/linux:/tools:ro" -v {npm_cache_volume}:/root/.npm{karma_filter} -e GATE_CHROMIUM=0 -e "GATE_STEP_1=test=npx ng test --watch=false" -e "GATE_STEP_2=build=npx ng build" node:22-bookworm bash /repo/docker/ui_gate.sh
+```
+
+### Replays
+
+| Gate | Platform | Steps (in order, each a command) | Count pattern | Floor | Notes |
+|---|---|---|---|---|---|
+| `cs-replay` | Windows: `cmd.exe`, the slot's Linux build and server | The script in `#### cs-replay`: `checks\replay\run.mts` builds the slot's programs (at `{replay_commit}` when one is given, then back), starts its server on a fresh `stream_*` database, runs each script in `{replay_scripts}` and prints `REPLAY reproduced` (the script failed: the bug is there) or `REPLAY not reproduced` | none | None | Result label `creator_studio demo site replay`. Only `wst replay` and the fix checks run it (Workflow.md § Findings) |
+
+#### cs-replay
+
+```bat
+@echo off
+cd /d "{tools_folder}"
+node --no-warnings --experimental-strip-types "{tools_folder}\checks\replay\run.mts" --slot "{night_slot}" --script "{replay_scripts}" --commit "{replay_commit}"
+set CODE=%ERRORLEVEL%
+echo STEP replay exit=%CODE%
+exit /b %CODE%
+```
+```sh
+cd "{tools_folder}" || exit 1
+node --no-warnings --experimental-strip-types "{tools_folder}/checks/replay/run.mts" --slot "{night_slot}" --script "{replay_scripts}" --commit "{replay_commit}"
+code=$?
+echo "STEP replay exit=$code"
+exit $code
 ```
 
 ### Count patterns

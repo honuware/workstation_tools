@@ -6,6 +6,8 @@
 // Needs Playwright (with chromium and webkit installed) from the repo under test, by default
 // knottyyoga's ui. Exit code 0 only when every fault shows exactly where it should and the
 // clean page shows nothing.
+import { reposFolder } from '../../core/src/owner.ts';
+import { requirePack } from '../../core/src/packs.ts';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,7 +20,8 @@ import type { CaptureResult, StepChecks } from '../checks/summary.mts';
 import { distinctFindings } from '../checks/summary.mts';
 import { loadSizes } from '../checks/repo-modules.mts';
 
-export const DEFAULT_UI = 'C:/Users/mason/source/repos/knottyyoga/ui';
+/** The site whose packages this borrows: Playwright, and the pages' own look. */
+export const productUi = (): string => join(reposFolder(), 'knottyyoga', 'ui').replace(/\\/g, '/');
 
 export interface Fault {
   id: string;
@@ -58,7 +61,7 @@ export interface SelfTestOutcome {
 }
 
 export async function runSelfTest(options: { playwright?: string; ui?: string; out?: string; keep?: boolean; log?: (line: string) => void } = {}): Promise<SelfTestOutcome> {
-  const ui = options.ui ?? DEFAULT_UI;
+  const ui = options.ui ?? productUi();
   const playwrightUrl = options.playwright ?? pathToFileURL(join(ui, 'node_modules', 'playwright', 'index.mjs')).href;
   const { chromium, webkit } = await import(playwrightUrl);
   const log = options.log ?? (() => undefined);
@@ -147,8 +150,9 @@ export function formatOutcome(outcome: SelfTestOutcome, matrixCaptures: Capture[
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  requirePack('studio-checks', 'packet\\self-test');
   const arg = (name: string) => { const i = process.argv.indexOf(name); return i >= 0 ? process.argv[i + 1] : undefined; };
-  const ui = arg('--ui') ?? DEFAULT_UI;
+  const ui = arg('--ui') ?? productUi();
   const outcome = await runSelfTest({ playwright: arg('--playwright'), ui, out: arg('--out'), log: (l) => console.log(l) });
   console.log(formatOutcome(outcome, captureMatrix(await loadSizes(ui))));
   process.exit(outcome.wrong.length ? 1 : 0);

@@ -18,13 +18,23 @@ database_prefix: stream_cf
 linux_volumes:
   - communityfinder-pinned
   - communityfinder-codev
+cloud_images: communityfinder_build:latest=server/docker/Dockerfile
 ui_folder: ui
 migrations: server/communityfinder_server/src/business_logic/migration/app_migrations.cpp
 server_program: server\communityfinder_server\out\build\x64-Debug\communityfinder_server.exe
 database_helper: server\communityfinder_server\out\build\x64-Debug\src\database_helper\communityfinder_database_helper.exe
 claude_md: CLAUDE.md
 scheduler_program: server\communityfinder_server\out\build\x64-Debug\src\scheduler\communityfinder_helper.exe
-cloud_images: communityfinder_build:latest=server/docker/Dockerfile
+setup: npm ci --no-audit --no-fund
+make_database: node --no-warnings --experimental-strip-types {tools}\streams\slot-server.mts database {folder}
+start: node --no-warnings --experimental-strip-types {tools}\streams\slot-server.mts start {folder}
+stop: node --no-warnings --experimental-strip-types {tools}\streams\slot-server.mts stop {folder}
+server_log: node --experimental-strip-types {tools}\streams\slot-server.mts logs {folder}
+test_helper: node --experimental-strip-types {tools}\streams\slot-server.mts helper {folder}
+database_host_variable: HONUWARE_DB_HOST
+volume_names:
+  - communityfinder-pinned=communityfinder-linux-build-pinned
+  - communityfinder-codev=communityfinder-linux-build
 ---
 ## Gates
 
@@ -167,6 +177,30 @@ On a cloud host:
 
 ```sh
 docker run --rm --name {container} --cpuset-cpus={cpuset} -v "{repo_folder_docker}/ui:/src:ro" -v "{tools_folder_docker}/queue/linux:/tools:ro" -v {npm_cache_volume}:/root/.npm{karma_filter} -e GATE_CHROMIUM=0 -e "GATE_STEP_1=test=npx ng test --watch=false" node:22-bookworm bash /tools/angular_gate.sh
+```
+
+### Replays
+
+| Gate | Platform | Steps (in order, each a command) | Count pattern | Floor | Notes |
+|---|---|---|---|---|---|
+| `cf-replay` | Windows: `cmd.exe`, the slot's Linux build and server | The script in `#### cf-replay`: `checks\replay\run.mts` builds the slot's programs (at `{replay_commit}` when one is given, then back), starts its server on a fresh `stream_*` database, runs each script in `{replay_scripts}` and prints `REPLAY reproduced` (the script failed: the bug is there) or `REPLAY not reproduced` | none | None | Result label `CommunityFinder replay`. Only `wst replay` and the fix checks run it (Workflow.md § Findings) |
+
+#### cf-replay
+
+```bat
+@echo off
+cd /d "{tools_folder}"
+node --no-warnings --experimental-strip-types "{tools_folder}\checks\replay\run.mts" --slot "{night_slot}" --script "{replay_scripts}" --commit "{replay_commit}"
+set CODE=%ERRORLEVEL%
+echo STEP replay exit=%CODE%
+exit /b %CODE%
+```
+```sh
+cd "{tools_folder}" || exit 1
+node --no-warnings --experimental-strip-types "{tools_folder}/checks/replay/run.mts" --slot "{night_slot}" --script "{replay_scripts}" --commit "{replay_commit}"
+code=$?
+echo "STEP replay exit=$code"
+exit $code
 ```
 
 ### Count patterns

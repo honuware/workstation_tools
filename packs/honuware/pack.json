@@ -1,0 +1,26 @@
+{
+  "about": "An app built on the honuware framework: its servers, databases and builds in Linux containers",
+  "files": [
+    "packs/honuware/",
+    "dev/",
+    "streams/slot-server.mts",
+    "streams/slot-sites.mts",
+    "streams/slot-app.mts",
+    "streams/slot-mail.mts",
+    "streams/tests/",
+    "checks/replay/",
+    "checks/shared/slot.mts",
+    "checks/shared/bootstrap.mts",
+    "checks/shared/world.mts",
+    "checks/shared/client.mts",
+    "checks/shared/ui-server.mts",
+    "queue/linux/app_gate.sh",
+    "queue/linux/sanitizer_gate.sh",
+    "queue/linux/sanitizer.Dockerfile",
+    "queue/linux/test_databases.sh",
+    "queue/linux/wait_for_database.sh",
+    "queue/linux/hidden_names.sh",
+    "cloud/setup.sh",
+    "queue/linux/split_tests.sh"
+  ]
+}

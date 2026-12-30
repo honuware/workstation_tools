@@ -21,7 +21,7 @@ import { remoteStatus, runRemoteGate } from './remote.ts';
 import { getFinding, getItem, getRepo, list, listItems, num, prop, slotPlace } from './items.ts';
 import { appendJsonl, ctx, flag, Refusal, writeItem } from './kernel.ts';
 import type { Args } from './kernel.ts';
-import { busyReasons, dockerContainers, dockerHeadroomGB, dockerSpareGB, freeDockerCache, freeMemoryGB, heavyWork, processes, quietRules, runningFrom } from './machine.ts';
+import { busyReasons, dockerContainers, dockerHeadroomGB, dockerSpareGB, freeDockerCache, freeMemoryGB, heavyWork, processes, quietRules, runningFrom, workRules } from './machine.ts';
 import { displayTime, localStamp, now, resultsLog, stateDir, toolsDir, workVault } from './paths.ts';
 import { blockItem } from './state.ts';
 import { borrowHost } from './lend.ts';
@@ -198,7 +198,7 @@ export function quietCheck(o: { minFreeGB?: number; noWait?: boolean; say?: (l: 
   // memory, not Windows': Docker's share is capped (.wslconfig) and mostly cache (12/19: 7.8 GB free in Windows,
   // 24 GB held by Docker, 3.3 GB of it used by containers).
   if (process.env.WST_QUEUE_QUIET === '1') return () => true;
-  const rules = quietRules();
+  const rules = workRules();
   const minFree = o.minFreeGB ?? rules.minFreeGB;
   const start = Date.now();
   let last = '';
@@ -539,7 +539,7 @@ export function gateCommand(args: Args): { code: number; out: string[]; results?
   if (args.status) {
     const out = queueStatusLines();
     if (process.env.WST_QUEUE_QUIET !== '1') {
-      const busy = heavyWork(processes(), dockerContainers(), quietRules(), new Set([process.pid]));
+      const busy = heavyWork(processes(), dockerContainers(), workRules(), new Set([process.pid]));
       if (busy.length) out.push(`Heavy work outside the queue: ${busy.join('; ')}`);
       out.push(`Free memory: ${freeMemoryGB().toFixed(1)} GB`);
     }

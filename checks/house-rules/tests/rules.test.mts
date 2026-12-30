@@ -1,3 +1,4 @@
+import '../../../core/src/testing/use-first-owner.mts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { checkText, isAllowed } from '../engine.mts';

@@ -16,12 +16,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { git, isAncestor, revParse } from './git.ts';
-import { HostUnreachable, gitSshCommand, isHome, lostConnection, machineLimits, mapText, runHost, runToFiles, ssh, toLocal, toRemote, withSessionManagerPlugin } from './hosts.ts';
+import { HostUnreachable, gitSshCommand, isHome, lostConnection, machineLimits, mapText, ownerSentFile, runHost, runToFiles, ssh, toLocal, toRemote, withSessionManagerPlugin } from './hosts.ts';
 import type { Host } from './hosts.ts';
 import { getFinding, getItem, getProject, getRepo, itemSlug, list, listItems, prop, slotPlace } from './items.ts';
-import { LIBRARY } from './carry.ts';
+import { needLibraryOf } from './libraries.ts';
+import type { CoDevLibrary } from './libraries.ts';
 import type { Item } from './items.ts';
-import { stateDir, toolsDir, workVault } from './paths.ts';
+import { loadOwner, ownerFile } from './owner.ts';
+import { stateDir, toolsDir, workVault, worktreeRoot } from './paths.ts';
 import { remoteBundle, remoteGet, remoteGetWithCpus, remoteHas, remotePut } from './remote.ts';
 import { blockItem } from './state.ts';
 import type { FileMark, SentFile } from './remote.ts';
@@ -309,10 +311,35 @@ export function pushTools(host: Host): string {
   const here = revParse(toolsDir(), 'HEAD');
   const folder = toRemote(host, toolsDir());
   const there = gitThere(host, folder, ['rev-parse', 'HEAD']);
-  if (there.code === 0 && there.out.trim() === here) return '';
+  if (there.code === 0 && there.out.trim() === here) {
+    pushOwner(host, true);
+    return '';
+  }
   const r = gitHere(toolsDir(), ['push', '--quiet', url(host, folder), `+${here}:refs/heads/master`]);
   if (r.code !== 0) throw new Error(`workstation_tools didn't reach ${host.name}: ${r.out}`);
+  // After it: a new machine takes files through the workstation_tools it was just sent.
+  pushOwner(host, false);
   return here;
+}
+
+/** owner.config as a host has it: the same settings, with the folders it keeps things in there. */
+export function ownerOnHost(host: Host): string {
+  const owner = JSON.parse(readText(ownerFile())) as { folders: Record<string, string>; machine: Record<string, unknown> };
+  // The plugin is for reaching a host from here.
+  const { aws_session_plugin: _plugin, ...machine } = owner.machine;
+  return JSON.stringify({ ...owner, folders: { work_vault: toRemote(host, workVault()), repos: `${host.root.replace(/\/+$/, '')}/repos`, worktrees: toRemote(host, worktreeRoot()) }, machine }, null, 2) + '\n';
+}
+
+/** Sends it when it isn't what the host was last sent, or its workstation_tools isn't this one (a new machine has neither). */
+function pushOwner(host: Host, toolsThere: boolean): void {
+  loadOwner();
+  const text = ownerOnHost(host);
+  const mark = ownerSentFile(host.name);
+  const sha = createHash('sha256').update(text).digest('hex');
+  if (toolsThere && fs.existsSync(mark) && readText(mark).trim() === sha) return;
+  remotePut(host, [{ path: `${toRemote(host, stateDir())}/owner.config`, data: Buffer.from(text).toString('base64') }]);
+  fs.mkdirSync(path.dirname(mark), { recursive: true });
+  fs.writeFileSync(mark, sha + '\n');
 }
 
 /**
@@ -362,7 +389,7 @@ export function pushGit(t: SyncTarget, branch: string, main: string, base?: { br
 }
 
 /** The library's slot of the same letter: its shadow here (state.ts placeLibrary put it on the item's honuware branch). */
-const libraryTarget = (t: SyncTarget, slot: string): SyncTarget => ({ ...t, shadow: slotPlace(getRepo(LIBRARY), slot).folder });
+const libraryTarget = (t: SyncTarget, library: CoDevLibrary): SyncTarget => ({ ...t, shadow: slotPlace(library, path.basename(t.shadow)).folder });
 
 /**
  * Co-dev: the library's clone on the host where its shadow is, detached on the item's honuware branch, with the
@@ -370,8 +397,8 @@ const libraryTarget = (t: SyncTarget, slot: string): SyncTarget => ({ ...t, shad
  * other branches are noted as they are: takeLibrary brings back only what the session makes or moves.
  */
 export function pushLibrary(t: SyncTarget, item: Item): void {
-  const library = getRepo(LIBRARY);
-  const lt = libraryTarget(t, path.basename(t.shadow));
+  const library = needLibraryOf(linkTarget(item.props.repo));
+  const lt = libraryTarget(t, library);
   const clone = cloneOf(lt);
   const status = gitThere(t.host, clone, ['status', '--porcelain', '--untracked-files=no']);
   if (status.code === 0 && status.out) throw new SyncRefusal(`${t.host.name}'s ${clone} has uncommitted changes, so it can't be put on ${prop(item, 'honuware_branch')}.`);
@@ -393,9 +420,10 @@ function takeLibrary(t: SyncTarget, tips: Record<string, string>): string[] {
   if (!known) return [];
   const changed = Object.entries(tips).filter(([b, sha]) => known[b] !== sha);
   if (!changed.length) return [];
-  const lt = libraryTarget(t, path.basename(t.shadow));
+  const library = needLibraryOf(linkTarget(getItem(t.item).props.repo));
+  const lt = libraryTarget(t, library);
   const r = gitHere(lt.shadow, ['fetch', '--quiet', '--no-tags', url(t.host, cloneOf(lt)), ...changed.map(([b]) => `+refs/heads/${b}:refs/wst-cloud/${t.host.name}/${b}`)]);
-  if (r.code !== 0) throw new Error(`The honuware commits on ${t.host.name} didn't come back: ${r.out}`);
+  if (r.code !== 0) throw new Error(`The ${library.unmerged.label} commits on ${t.host.name} didn't come back: ${r.out}`);
   const moved: string[] = [];
   for (const [branch, sha] of changed) {
     const ref = `refs/heads/${branch}`;
@@ -404,7 +432,7 @@ function takeLibrary(t: SyncTarget, tips: Record<string, string>): string[] {
     if (here !== sha) {
       const took = here === old && git(lt.shadow, 'update-ref', '-m', `wst: from ${t.host.name}`, ref, sha, old || ZERO).code === 0;
       if (!took) {
-        const reason = `its honuware branch ${branch} moved here (to ${here.slice(0, 7) || 'nothing'}) while the session on ${t.host.name} worked on it (from ${old.slice(0, 7) || 'nothing'}): the host's ${sha.slice(0, 7)} wasn't taken, and nothing was overwritten`;
+        const reason = `its ${library.unmerged.label} branch ${branch} moved here (to ${here.slice(0, 7) || 'nothing'}) while the session on ${t.host.name} worked on it (from ${old.slice(0, 7) || 'nothing'}): the host's ${sha.slice(0, 7)} wasn't taken, and nothing was overwritten`;
         blockFromSync(t.item, reason);
         throw new SyncRefusal(`${t.item} is blocked: ${reason}.`);
       }
@@ -649,7 +677,7 @@ export function pullUp(t: SyncTarget, o: { final?: boolean } = {}): PullResult {
   const roots = [runRemote, toRemote(t.host, mediaDir(t.item))];
   const have = { ...manifest(t.host, t.run), ...manifest(t.host, mediaDir(t.item)) };
   const clone = cloneOf(t);
-  const b = remoteBundle(t.host, { roots, have, skip: o.final ? [] : LATE, slot: clone, ...(readState(t.run).library ? { library: cloneOf(libraryTarget(t, path.basename(t.shadow))) } : {}) });
+  const b = remoteBundle(t.host, { roots, have, skip: o.final ? [] : LATE, slot: clone, ...(readState(t.run).library ? { library: cloneOf(libraryTarget(t, needLibraryOf(linkTarget(getItem(t.item).props.repo)))) } : {}) });
   const files = unpack(t.host, b.root, b.files, b.tar, runRemote);
   const slot = b.slot ?? { head: '', branch: '', dirty: [] };
   let moved = false;

@@ -11,7 +11,9 @@ import { flag, option } from '../shared/slot.mts';
 import { buildUi, distFolder, serveUi } from '../shared/ui-server.mts';
 import { crawl, describeReport } from './crawl.mts';
 import type { CrawlReport } from './crawl.mts';
+import { requirePack } from '../../core/src/packs.ts';
 
+requirePack('studio-checks', 'checks\\monkey-crawl');
 const args = process.argv.slice(2);
 const slotFolder = option(args, 'slot');
 const ui = join(slotFolder, 'ui');

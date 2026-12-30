@@ -46,6 +46,20 @@ describe('the repo notes (wst check repos)', () => {
     expect((await runCheck('repos', parseArgs([]))).ok).toBe(false);
   });
 
+  it("name a gate of the night's group that no note has, once, though two notes have the group", () => {
+    const w = makeWorld({ gates: 'app-item' });
+    const gates = ['', '## Gates', '', '| Gate | Result label |', '| --- | --- |', '| `sh-win` | `shop Windows` |', '', '#### sh-win', '', '```bat', 'rem', '```', '',
+      '| Group | Gates |', '| --- | --- |', '| `nightly-win` | `sh-win`, `gone-win`: every night |', ''].join('\n');
+    const shop = (name: string, body: string) => fs.writeFileSync(note(w, name), `---\nfileClass: Repo\nshort_name: ${name}\nfolder: ${JSON.stringify(w.repo)}\nslots: 0\n---\n# ${name}\n${body}`);
+    shop('shop', gates);
+    shop('till', `\n## Gates\n${gates.slice(gates.indexOf('| Group'))}`);
+    const about = () => repoNoteProblems().filter((p) => p.includes('group'));
+    expect(about()).toEqual(["shop: the group nightly-win names the gate gone-win, which no repo note's ## Gates has."]);
+    shop('shop', gates.replace(', `gone-win`', ''));
+    shop('till', '');
+    expect(about()).toEqual([]);
+  });
+
   it('find a missing folder, a folder that is not a repo, and a server with no database prefix', () => {
     const w = makeWorld();
     edit(note(w, 'app'), /^database_prefix: .*$/m, 'database_prefix:');

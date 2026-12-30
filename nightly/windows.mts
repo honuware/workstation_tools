@@ -17,11 +17,11 @@
 // --ref <branch>, --gates <gate,...>, --force (run even when nothing merged).
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { TOOLS, WORKTREE_ROOT } from '../dev/apps.mts';
-import { appendNightResult, DEFAULT_VAULT } from '../checks/shared/night.mts';
+import { loadOwner, stateFolder, workVaultFolder, worktreesFolder } from '../core/src/owner.ts';
+import { appendNightResult } from '../checks/shared/night.mts';
 import type { NightResult } from '../checks/shared/night.mts';
 import { outboxPath } from '../core/src/paths.ts';
 import { createWorkItem, openItem, writeNote } from './work-item.mts';
@@ -32,15 +32,8 @@ export const ITEM_PRIORITY = '2 High';
 
 export interface NightRepo { repo: string; short: string; gates: string[]; ui?: string }
 
-/** In order: honuware first, as the apps build on it; each repo's C++ gate, then its UI's. */
-export const NIGHT_REPOS: NightRepo[] = [
-  { repo: 'server_components', short: 'hw', gates: ['hw-win'] },
-  { repo: 'knottyyoga', short: 'ky', gates: ['ky-win', 'ky-ui-win'], ui: 'ui' },
-  { repo: 'communityfinder', short: 'cf', gates: ['cf-win', 'cf-ui-win'], ui: 'ui' },
-  { repo: 'honuware-web-components', short: 'hwui', gates: ['hwui-win'], ui: '.' },
-  { repo: 'creator_studio', short: 'cs', gates: ['obs-win', 'cs-win'] },
-  { repo: 'workstation_tools', short: 'tools', gates: ['tools-core-win'] },
-];
+const TOOLS = join(dirname(fileURLToPath(import.meta.url)), '..');
+
 
 export interface RepoNote { name: string; short: string; folder: string; project: string; main: string }
 
@@ -50,6 +43,31 @@ export function readRepoNote(vault: string, name: string): RepoNote {
   const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? '';
   const get = (key: string) => (new RegExp(`^${key}:[ \\t]*(.*)$`, 'm').exec(front)?.[1] ?? '').trim().replace(/^"(.*)"$/, '$1');
   return { name, short: get('short_name'), folder: get('folder'), project: get('project').replace(/^\[\[(.*)\]\]$/, '$1'), main: get('main_branch') || 'master' };
+}
+
+/**
+ * The night's repos and gates: the group `nightly-win` in the repo notes' tables of groups, in the order it's written
+ * there (a library before the apps that build on it; each repo's server gate, then its UI's). A gate is the repo's whose
+ * note has its script, under a heading of its name; `missing` has the ones no note has a script for, each with the first
+ * note that names it.
+ */
+export function nightRepos(vault: string): { repos: NightRepo[]; missing: { gate: string; namedIn: string }[] } {
+  const folder = join(vault, 'Repos');
+  const notes = readdirSync(folder).filter((f) => f.endsWith('.md')).sort().map((f) => ({ name: f.slice(0, -3), text: readFileSync(join(folder, f), 'utf8') }));
+  const gates = new Map<string, string>();
+  for (const { name, text } of notes) for (const row of text.matchAll(/^\|\s*`nightly-win`\s*\|([^|]*)\|/gm)) for (const g of row[1].matchAll(/`([\w-]+)`/g)) if (!gates.has(g[1])) gates.set(g[1], name);
+  const repos = new Map<string, NightRepo>();
+  const missing: { gate: string; namedIn: string }[] = [];
+  for (const [gate, namedIn] of gates) {
+    const owner = notes.find(({ text }) => new RegExp(`^#{3,5} ${gate}\\s*$`, 'm').test(text));
+    if (!owner) { missing.push({ gate, namedIn }); continue; }
+    const { short } = readRepoNote(vault, owner.name);
+    const r = repos.get(owner.name) ?? { repo: owner.name, short, gates: [] };
+    r.gates.push(gate);
+    if (gate.includes('ui-')) r.ui = /^ui_folder:[ \t]*(\S.*?)\s*$/m.exec(owner.text)?.[1] ?? '.';
+    repos.set(owner.name, r);
+  }
+  return { repos: [...repos.values()], missing };
 }
 
 export interface RepoState { lastRun?: string; lastGreen?: string; lastRunAt?: string; uiLock?: string }
@@ -177,19 +195,18 @@ export function runGateThroughQueue(gate: string, folder: string): { stdout: str
 
 export function parseOptions(argv: string[]): Options {
   const value = (name: string) => { const i = argv.indexOf(`--${name}`); return i >= 0 ? argv[i + 1] : undefined; };
-  const local = process.env.LOCALAPPDATA ?? 'C:\\Users\\mason\\AppData\\Local';
   const worktrees: Record<string, string> = {};
   argv.forEach((a, i) => { if (a === '--worktree') { const [short, folder] = (argv[i + 1] ?? '').split('='); if (short && folder) worktrees[short] = folder; } });
   return {
-    vault: value('vault') ?? DEFAULT_VAULT,
-    state: value('state') ?? join(local, 'workstation_tools', 'nightly'),
+    vault: value('vault') ?? workVaultFolder(),
+    state: value('state') ?? join(stateFolder(), 'nightly'),
     held: value('held') ?? outboxPath(),
     ref: value('ref'), repos: value('repos')?.split(','), gates: value('gates')?.split(','),
     worktrees, force: argv.includes('--force'), dryRun: argv.includes('--dry-run'),
   };
 }
 
-/** The night worktree: made detached at the ref the first night; a slot's stream.json is never replaced, a night worktree's is written so `wst gate` runs it at priority 5. */
+/** The night worktree: made detached at the ref the first night; a slot's stream.json is never replaced; a night worktree's is written each night, so `wst gate` runs it at priority 5 and with the processors owner.config gives a build now. */
 function prepareWorktree(note: RepoNote, folder: string, commit: string, log: (l: string) => void): void {
   if (!existsSync(folder)) {
     log(`  making the night worktree ${folder}`);
@@ -200,8 +217,8 @@ function prepareWorktree(note: RepoNote, folder: string, commit: string, log: (l
     git(folder, ['checkout', '--detach', '--force', '--quiet', commit]);
   }
   const streamFile = join(folder, 'stream.json');
-  if (!existsSync(streamFile)) {
-    writeFileSync(streamFile, JSON.stringify({ name: 'night', slot: 'night', repo: note.name, priority: PRIORITY, repos: { [note.name]: folder }, honuwareCoDev: false, cpus: 12 }, null, 2));
+  if (!existsSync(streamFile) || (JSON.parse(readFileSync(streamFile, 'utf8').replace(/^\uFEFF/, '')) as { slot?: string }).slot === 'night') {
+    writeFileSync(streamFile, JSON.stringify({ name: 'night', slot: 'night', repo: note.name, priority: PRIORITY, repos: { [note.name]: folder }, honuwareCoDev: false, cpus: loadOwner().machine.cpus_per_build }, null, 2));
   }
 }
 
@@ -215,10 +232,24 @@ export async function runNight(o: Options, log: (l: string) => void = console.lo
   const statePath = join(o.state, 'windows.json');
   const state = readState(statePath);
   let failures = 0;
-  const repos = NIGHT_REPOS.filter((r) => !o.repos || o.repos.some((x) => x === r.repo || x === r.short));
+  const night = nightRepos(o.vault);
+  // A run of some repos or gates, by hand, is only about those.
+  for (const { gate, namedIn } of o.repos || o.gates ? [] : night.missing) {
+    // As below: it's told where Mason looks, and every other gate still runs.
+    const why = `the group nightly-win names ${gate}, and no note in ${join(o.vault, 'Repos')} has a script under a heading of that name`;
+    failures++;
+    log(`${gate} can't run: ${why}`);
+    if (o.dryRun) continue;
+    const note = readRepoNote(o.vault, namedIn);
+    let commit = 'none';
+    try { commit = git(note.folder, ['rev-parse', `${o.ref ?? note.main}^{commit}`]); } catch { /* the line is about the note, not a commit */ }
+    appendNightResult(o.vault, { check: `${CHECK}: ${gate}`, repo: namedIn, commit, status: 'failed', summary: `couldn't run: ${why}.`, finding: "none, it's the repo note that needs a change." }, now());
+    holdNotification(o.held, `Windows nightly ${gate}`, `Windows nightly: ${gate} couldn't run: ${why}.`, now());
+  }
+  const repos = night.repos.filter((r) => !o.repos || o.repos.some((x) => x === r.repo || x === r.short));
   for (const r of repos) {
     const note = readRepoNote(o.vault, r.repo);
-    const folder = o.worktrees[note.short] ?? join(WORKTREE_ROOT, note.short, 'night');
+    const folder = o.worktrees[note.short] ?? join(worktreesFolder(), note.short, 'night');
     const ref = o.ref ?? note.main;
     const commit = git(note.folder, ['rev-parse', `${ref}^{commit}`]);
     const short = commit.slice(0, 7);
@@ -241,7 +272,7 @@ export async function runNight(o: Options, log: (l: string) => void = console.lo
       holdNotification(o.held, `Windows nightly ${r.repo}`, `Windows nightly: ${r.repo} couldn't run on ${short}: ${why.slice(0, 160)}`, now());
       continue;
     }
-    if (r.ui && gates.some((g) => g.includes('ui-') || g.startsWith('hwui'))) {
+    if (r.ui && gates.some((g) => g.includes('ui-'))) {
       const ui = resolve(folder, r.ui);
       const hash = lockHash(ui);
       if (existsSync(join(ui, 'package.json')) && (!existsSync(join(ui, 'node_modules')) || state[r.repo]?.uiLock !== hash)) {

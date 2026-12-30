@@ -1,3 +1,4 @@
+import '../../../core/src/testing/use-first-owner.mts';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createServer, request as httpRequest } from 'node:http';

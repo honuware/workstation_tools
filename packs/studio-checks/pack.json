@@ -1,0 +1,23 @@
+{
+  "about": "Checks written for one studio product: its pages, words, colours, routes and live site",
+  "files": [
+    "checks/api-fuzzer/",
+    "checks/data-health/",
+    "checks/docs-drift/",
+    "checks/house-rules/",
+    "checks/live-site/",
+    "checks/monkey-crawl/",
+    "checks/mutation/",
+    "checks/network-faults/",
+    "checks/passive-scan/",
+    "checks/public-pages/",
+    "checks/races/",
+    "checks/slow-queries/",
+    "checks/static-checks/",
+    "checks/words/",
+    "packet/checks/theme.mts",
+    "packet/checks/phrases.mts",
+    "packet/checks/inline-style.mts",
+    "packet/self-test/"
+  ]
+}

@@ -1,10 +1,13 @@
+import '../../../core/src/testing/use-first-owner.mts';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { reposFolder } from '../../../core/src/owner.ts';
 import { Client } from '../../shared/client.mts';
 import { fuzzAll, fuzzRoute, uniqueFindings } from '../fuzz.mts';
-import { concreteUrl, parseRoutes } from '../routes.mts';
+import { concreteUrl, matrixFiles, parseRoutes } from '../routes.mts';
 import { listenLocal } from '../../shared/listen.mts';
 
 // A test double of a server: /api/good answers anything with 4xx, /api/empty_body_500 is the
@@ -81,4 +84,10 @@ test('the route list comes from the matrix rows, each route once, whichever row 
     { method: 'DELETE', rule: '/api/c/<string>', access: 'kSignedInAccess' },
   ]);
   assert.equal(concreteUrl('/api/b/<int>/x/<string>'), '/api/b/1/x/x');
+});
+
+test("the route lists are read from the checkouts in the owner's repos folder", () => {
+  const files = matrixFiles();
+  assert.deepEqual(files.map((f) => f.replace(/\\/g, '/').split('/').pop()), ['route_census_test.cpp', 'app_permission_matrix_test.cpp']);
+  assert.ok(files[0].startsWith(join(reposFolder(), 'server_components')) && files[1].startsWith(join(reposFolder(), 'knottyyoga')));
 });

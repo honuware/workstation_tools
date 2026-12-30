@@ -201,6 +201,9 @@ function waitFor(file: string, ms = 60_000): void {
 }
 
 describe('gates on the host', () => {
+  // As the kernel sends it before anything runs there (sync.ts pushOwner).
+  beforeEach(() => fs.copyFileSync(path.join(w.state, 'owner.config'), path.join(cloud.root, 'wst-state', 'owner.config')));
+
   it('run through the host queue and come back here: the log, the exit code and where the log is there', () => {
     const log = path.join(w.state, 'queue', 'logs', 'toy.log');
     const r = runRemoteGate(cloud.host(), { job: 'toy-linux', script: script(2, 3), lang, stream: 'k', priority: 2, asked: '2026-12-26T22:47:18.000Z', minutes: 5, log });

@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { formatGateResult, readGateLog } from './gatelog.ts';
+import { formatGateResult, libraryPatterns, readGateLog } from './gatelog.ts';
 
 const fixtures = path.join(import.meta.dirname, '..', '..', 'tests', 'fixtures');
 const fixture = (name: string): string => fs.readFileSync(path.join(fixtures, name), 'utf8');
@@ -28,7 +28,7 @@ describe('readGateLog on real logs', () => {
     expect(readGateLog('[==========] 3 tests from 1 test suite ran. (1 ms total)\n[  PASSED  ] 2 tests.\n[  SKIPPED ] 1 test.\n').failed).toBe(0);
   });
   it("reads the Linux app gate and its honuware 'pinned' line", () => {
-    expect(read('app_linux_pass.log')).toMatchObject({ passed: 6194, honuware: 'pinned' });
+    expect(readGateLog(fixture('app_linux_pass.log'), libraryPatterns('honuware'))).toMatchObject({ passed: 6194, library: 'pinned' });
   });
   it('reads Karma on Windows and Linux', () => {
     expect(read('karma_windows_pass.log')).toMatchObject({ kind: 'karma', passed: 5352, failed: 0 });
@@ -57,8 +57,13 @@ describe("readGateLog on the gate scripts' own lines", () => {
     expect(readGateLog('STEP knottyyoga_tests exit=-1\n').steps[0].exit).toBe(-1);
   });
   it('reads the honuware source the scripts print', () => {
-    expect(readGateLog('HONUWARE pinned a3fd7ef\n').honuware).toBe('pinned a3fd7ef');
-    expect(readGateLog('HONUWARE local C:/Users/mason/source/repos/server_components\n').honuware).toBe('local C:/Users/mason/source/repos/server_components');
+    expect(readGateLog('HONUWARE pinned a3fd7ef\n', libraryPatterns('honuware')).library).toBe('pinned a3fd7ef');
+    expect(readGateLog('HONUWARE local C:/Users/mason/source/repos/server_components\n', libraryPatterns('honuware')).library).toBe('local C:/Users/mason/source/repos/server_components');
+  });
+  it("reads another library's by its label, and none when a repo builds on none", () => {
+    expect(readGateLog('FRAME.KIT pinned a3fd7ef\n', libraryPatterns('frame.kit')).library).toBe('pinned a3fd7ef');
+    expect(formatGateResult('shop', readGateLog('3 passed in 1s\nSTEP tests exit=0\nHONUWARE pinned a3fd7ef\n', libraryPatterns('frame.kit')))).not.toContain('a3fd7ef');
+    expect(readGateLog('HONUWARE pinned a3fd7ef\n', libraryPatterns('')).library).toBeFalsy();
   });
   it('notices a Karma run that stopped part-way', () => {
     expect(readGateLog('Chrome Headless 157.0.0.0 (Windows 10): Executed 64 of 434 (1 FAILED) (0 secs / 0.433 secs)\n').stopped).toBe(64);
@@ -68,12 +73,59 @@ describe("readGateLog on the gate scripts' own lines", () => {
   });
 });
 
+describe('the logs of the tools other owners use', () => {
+  it.each([
+    ['pytest', 'pytest', 5, 4, ['test_cart.py::TestTotals::test_total_with_tax']],
+    ['junit', 'junit', 4, 2, ['shop.CartTest.totalWithTax', 'shop.StockTest.counts']],
+    ['go', 'go', 3, 2, ['TestTotals/with_tax']],
+    ['dotnet', 'dotnet', 4, 3, ['Shop.CartTests.TotalWithTax']],
+    ['cargo', 'cargo', 4, 3, ['tests::total_with_tax']],
+    ['playwright', 'playwright', 3, 2, ['cart.spec.ts:4:7 \u203a totals \u203a with tax']],
+  ] as const)('reads %s, passing and failing', (name, kind, passes, passesOfFailing, names) => {
+    const good = readGateLog(fixture(`${name}_pass.log`));
+    expect(good).toMatchObject({ kind, passed: passes, failed: 0, skipped: 1, total: passes + 1, failedTests: [] });
+    expect(formatGateResult('shop', good)).toBe(`shop: ${passes} passed, 1 skipped`);
+    const bad = readGateLog(fixture(`${name}_fail.log`));
+    expect(bad).toMatchObject({ kind, passed: passesOfFailing, failed: names.length, skipped: 1, total: passes + 1, failedTests: names });
+    expect(formatGateResult('shop', bad, 1)).toBe(`shop: FAILED: ${names.length} of ${passes + 1} failed (${names.join(', ')}), 1 skipped`);
+    // The same from a Windows machine.
+    expect(readGateLog(fixture(`${name}_fail.log`).replace(/\r?\n/g, '\r\n'))).toEqual(bad);
+  });
+  it("reads pytest's short form, and adds up several runs in one log", () => {
+    expect(readGateLog(fixture('pytest_quiet.log'))).toMatchObject({ kind: 'pytest', passed: 5, skipped: 1 });
+    expect(readGateLog(fixture('pytest_quiet.log') + fixture('pytest_fail.log'))).toMatchObject({ passed: 9, failed: 1, skipped: 2, total: 12 });
+    expect(readGateLog(fixture('junit_pass.log') + fixture('junit_fail.log'))).toMatchObject({ passed: 6, failed: 2, skipped: 2, total: 10 });
+  });
+  it("reads pytest's summary whatever else it counts: its subtests, and a plugin's words", () => {
+    const good = readGateLog(fixture('pytest_subtests_pass.log'));
+    expect(good).toMatchObject({ kind: 'pytest', passed: 3, failed: 0, skipped: 1, total: 4, failedTests: [] });
+    expect(formatGateResult('shop', good)).toBe('shop: 3 passed, 1 skipped');
+    const bad = readGateLog(fixture('pytest_subtests_fail.log'));
+    expect(bad).toMatchObject({ kind: 'pytest', passed: 2, failed: 2, skipped: 1, total: 5, failedTests: ['test_cart.py::test_prices'] });
+    expect(readGateLog('2 passed, 2 subtests passed in 0.04s\n')).toMatchObject({ passed: 2, total: 2 });
+    expect(readGateLog('2 rerun, 1 passed in 61.20s (0:01:01)\n')).toMatchObject({ passed: 1, total: 1 });
+    // Another tool's line of the same shape has none of pytest's words.
+    expect(readGateLog('123 modules transformed in 2.1s\n').kind).toBeNull();
+  });
+  it("finds no count in `go test` without -v, which names no test, and counts a package that didn't build as failed", () => {
+    expect(formatGateResult('shop', readGateLog(fixture('go_plain.log')))).toBe('shop: FAILED: no test count in the log');
+    expect(readGateLog(fixture('go_pass.log') + 'FAIL\texample.com/shop/pay [build failed]\n')).toMatchObject({ passed: 3, failed: 1, failedTests: ['example.com/shop/pay'] });
+  });
+  it('still fails one whose tests passed when a step or the exit code did not', () => {
+    expect(formatGateResult('shop', readGateLog(fixture('cargo_pass.log')), 101)).toBe('shop: FAILED: 4 passed, 1 skipped; exit code 101');
+    expect(formatGateResult('shop', readGateLog(`${fixture('pytest_pass.log')}STEP lint exit=1\n`))).toMatch(/^shop: FAILED: 5 passed, 1 skipped; lint failed$/);
+  });
+  it("leaves every kind it already knew to its own patterns: a vitest log with another tool's summary in it is vitest's", () => {
+    expect(readGateLog(fixture('vitest_linux_pass.log') + fixture('playwright_fail.log'))).toMatchObject({ kind: 'vitest', passed: 733, failed: 0 });
+  });
+});
+
 describe('formatGateResult', () => {
   it('says how many passed, and which honuware', () => {
-    expect(formatGateResult('knottyyoga Windows', readGateLog(fixture('gtest_windows_pass.log') + 'HONUWARE pinned a3fd7ef\n'))).toBe('knottyyoga Windows (pinned a3fd7ef): 6194 passed');
+    expect(formatGateResult('knottyyoga Windows', readGateLog(fixture('gtest_windows_pass.log') + 'HONUWARE pinned a3fd7ef\n', libraryPatterns('honuware')))).toBe('knottyyoga Windows (pinned a3fd7ef): 6194 passed');
   });
   it('says a local honuware build was used without the path', () => {
-    const s = readGateLog('[  PASSED  ] 3 tests.\n[==========] 3 tests from 1 test suite ran. (1 ms total)\nHONUWARE local /honuware\n');
+    const s = readGateLog('[  PASSED  ] 3 tests.\n[==========] 3 tests from 1 test suite ran. (1 ms total)\nHONUWARE local /honuware\n', libraryPatterns('honuware'));
     expect(formatGateResult('knottyyoga Linux', s)).toBe('knottyyoga Linux (local honuware): 3 passed');
   });
   it('names the failed tests', () => {

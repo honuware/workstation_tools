@@ -12,6 +12,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCpus, dockerPath } from '../dev/apps.mts';
 import type { HeavyJobs } from '../dev/apps.mts';
+import { requirePack } from '../core/src/packs.ts';
 import { enterQueue } from '../dev/queue.mts';
 import { readStreamFile } from './slot-mail.mts';
 
@@ -80,6 +81,7 @@ export async function buildApp(s: AppSlot, log: (line: string) => void = console
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   const [command, folder, out] = process.argv.slice(2);
   try {
+    requirePack('honuware', 'streams\\slot-app.mts');
     if (command === 'build' && folder) await buildApp(readAppSlot(folder));
     else if (command === 'pictures' && folder && out) {
       mkdirSync(out, { recursive: true });

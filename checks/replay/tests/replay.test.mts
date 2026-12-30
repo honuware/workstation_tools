@@ -1,4 +1,5 @@
 // node --no-warnings --experimental-strip-types --test checks/replay/tests/replay.test.mts
+import '../../../core/src/testing/use-first-owner.mts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -11,7 +12,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { moduleUrl, withFakeDocker, withHealth } from '../../../streams/tests/fake-docker.mts';
 import { slotFolder } from '../../../streams/tests/slot-commands.mts';
-import { CPUS } from '../../../dev/apps.mts';
+import { usualCpus } from '../../../dev/apps.mts';
 import { mailPorts } from '../../../streams/slot-mail.mts';
 import { parseSites, rememberSites } from '../../../streams/slot-sites.mts';
 
@@ -119,7 +120,7 @@ test("a replay on a machine at home builds on its own lane's processors, and one
   const home = await build({ heavyJobs: { lanes: 3, cpusEach: 10 } }, { WST_QUEUE_LANE: '2' });
   assert.ok(home.includes('--cpuset-cpus=10-19') && home.includes('JOBS=10'), home.join(' '));
   const usual = await build({}, { WST_QUEUE_LANE: '2' });
-  assert.ok(usual.includes(`--cpuset-cpus=0-${CPUS - 1}`) && usual.includes(`JOBS=${CPUS}`), usual.join(' '));
+  assert.ok(usual.includes(`--cpuset-cpus=0-${usualCpus() - 1}`) && usual.includes(`JOBS=${usualCpus()}`), usual.join(' '));
 });
 
 test('a script whose helper reads REPLAY_UI_URL gets the site (12/19: lib.mjs held it, and the replay ended with no result)', () => {

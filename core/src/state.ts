@@ -21,7 +21,9 @@ import type { Args } from './kernel.ts';
 import { knownIssues } from './filed.ts';
 import { batchItemsText, leadOf, leadsBatch, unpushedMerges, pickBatch, releaseCompanion } from './merge-batch.ts';
 import { decideFinding } from './tasks.ts';
-import { LIBRARY, strayBranches } from './carry.ts';
+import { strayBranches } from './carry.ts';
+import { libraryOf, needLibraryOf } from './libraries.ts';
+import type { CoDevLibrary } from './libraries.ts';
 import { displayTime, dryRunOnCopy, localStamp, now, stateDir, workVault } from './paths.ts';
 import { replayingIn, replayingInSlot } from './replays.ts';
 import { sessionState, startSession, writeStreamJson } from './sessions.ts';
@@ -124,7 +126,8 @@ function checkMergeLine(item: Item, items: Item[], pending: boolean): void {
   // Its own honuware commits, made after its library half merged, merge first (carry.ts, 12/21: VAMP 12's merge failed
   // its Linux gate without them). The tick makes the item that merges them; this covers the time until it has.
   const stray = strayBranches(item, items);
-  if (stray.length) throw new Refusal(`${item.name}'s honuware commits on ${stray.map((s) => `${s.branch} (${s.commits.length})`).join(', ')} aren't in ${LIBRARY}'s main branch: the tick makes an item that merges them first, and ${item.name}'s merge pins them.`);
+  const strayLibrary = stray.length ? needLibraryOf(repo) : undefined;
+  if (strayLibrary) throw new Refusal(`${item.name}'s ${strayLibrary.unmerged.label} commits on ${stray.map((s) => `${s.branch} (${s.commits.length})`).join(', ')} aren't in ${strayLibrary.name}'s main branch: the tick makes an item that merges them first, and ${item.name}'s merge pins them.`);
   // One that carries an app item's honuware commits is signed off only while that item is.
   const with_ = linkTarget(item.props.signed_off_with);
   if (with_ && !signedOff(item, items)) throw new Refusal(`${item.name} merges once ${with_} is signed off: its sign-off is that item's.`);
@@ -199,17 +202,17 @@ export const mergeSlot = (repo: Repo): string => 'abcdefghij'[Math.min(Math.max(
 
 /**
  * Why a cloud slot can't take this item now, or '' (the cloud design 4.3.1): its host is off or has a problem in its
- * note, the hosts together are at their cap, the item builds on a library branch and the host has no slot for the
- * library, or the host doesn't answer and may not be started. The merge never runs there. A home machine has no cap,
+ * note, the hosts together are at their cap, the item builds on a branch of `library` and the host has no slot for
+ * that, or the host doesn't answer and may not be started. The merge never runs there. A home machine has no cap,
  * and isn't asked here whether it answers: the dispatch asks (startHost) and passes over one that doesn't, and the
  * tick keeps note of it (homeTick), so choosing a slot for a line of items doesn't wait on a machine that's off.
  */
-export function cloudSlotRefusal(host: Host, coDev: boolean, stage: string, hosts: Host[]): string {
+export function cloudSlotRefusal(host: Host, library: string, stage: string, hosts: Host[]): string {
   if (stage === 'merge') return 'the merge runs on this machine';
   if (host.use === 'off') return `${host.name} is off (use: off in its note)`;
   const problems = hostProblems(hosts).filter((p) => p.startsWith(`${host.name}:`));
   if (problems.length) return problems.join(' ');
-  if (coDev && !host.slots.get(CO_DEV_REPO)?.length) return `it builds on a library branch, and ${host.name}'s slots name none for ${CO_DEV_REPO}`;
+  if (library && !host.slots.get(library)?.length) return `it builds on a library branch, and ${host.name}'s slots name none for ${library}`;
   if (isHome(host)) return '';
   const cap = underCap(now(), hosts);
   if (!cap.ok) return cap.why ?? 'the cloud slots are at their cap';
@@ -241,7 +244,7 @@ function localSlotsFor(item: Item, repo: Repo, items: Item[], stage: string, hos
  * free cloud slot of the repo's (a host's `slots`), which takes it only when cloudSlotRefusal allows (a host with
  * `use: first` is tried before this machine's). Why each cloud slot was passed over goes in the refusal.
  */
-function chooseSlot(item: Item, repo: Repo, requested: string, items: Item[], stage: string, coDev = false): string {
+function chooseSlot(item: Item, repo: Repo, requested: string, items: Item[], stage: string, library = ''): string {
   if (stage === 'merge' && !requested && !holdersOf(`slot:${mergeSlot(repo)}`, item.name, items).length && !replayingIn(slotPlace(repo, mergeSlot(repo)).folder)) return mergeSlot(repo);
   const letters = 'abcdefghij'.slice(0, Math.max(repo.slots, 1)).split('');
   const hosts = loadHosts();
@@ -272,7 +275,7 @@ function chooseSlot(item: Item, repo: Repo, requested: string, items: Item[], st
     }
     const on = cloud.find((c) => c.letter === slot);
     if (on) {
-      const why = cloudSlotRefusal(on.host, coDev, stage, hosts) || (requested ? '' : notStartedLately(on.host));
+      const why = cloudSlotRefusal(on.host, library, stage, hosts) || (requested ? '' : notStartedLately(on.host));
       if (why) {
         if (requested) throw new Refusal(`${isHome(on.host) ? `Slot ${slot} on ${on.host.name}` : `Cloud slot ${slot} (${on.host.name})`} can't take ${item.name}: ${why}.`);
         passed.push(`${slot} (${on.host.name}) can't: ${why}`);
@@ -317,7 +320,7 @@ export const waitsToBeBuiltOn = (i: Item, items: Item[]): boolean => list(i, 'de
   if (!dep || prop(dep, 'status') === 'completed') return false;
   const depRepo = linkTarget(dep.props.repo);
   if (depRepo === linkTarget(i.props.repo)) return !isBuilt(dep) || waitsForMerge(i, dep);
-  return depRepo !== CO_DEV_REPO || prop(dep, 'status') !== 'for-you' || !prop(dep, 'branch') || waitsForMerge(i, dep);
+  return depRepo !== libraryOf(linkTarget(i.props.repo))?.name || prop(dep, 'status') !== 'for-you' || !prop(dep, 'branch') || waitsForMerge(i, dep);
 });
 
 /**
@@ -343,7 +346,7 @@ export function cantUseSlotSoon(i: Item, items: Item[], at: Date): boolean {
 export function freeSlotsFor(item: Item, items: Item[], hosts = loadHosts()): string[] {
   const repo = getRepo(linkTarget(item.props.repo));
   const local = localSlotsFor(item, repo, items, prop(item, 'stage'), hosts);
-  const codev = !!prop(item, 'honuware_branch');
+  const codev = prop(item, 'honuware_branch') ? needLibraryOf(repo.name).name : '';
   const cloud = hosts.filter((h) => !cloudSlotRefusal(h, codev, prop(item, 'stage'), hosts) && !notStartedLately(h)).flatMap((h) => h.slots.get(repo.name) ?? []);
   return [...local, ...cloud].filter((l) => !holdersOf(`slot:${l}`, item.name, items).length && (holds(item).includes(`slot:${l}`) || !replayingInSlot(l)));
 }
@@ -351,7 +354,7 @@ export function freeSlotsFor(item: Item, items: Item[], hosts = loadHosts()): st
 /** Whether the item could take that slot if it were free: a letter of its repo's, on this machine or a cloud host. */
 export function couldUseSlot(item: Item, slot: string, hosts = loadHosts()): boolean {
   const repo = getRepo(linkTarget(item.props.repo));
-  if (cloudLetters(repo, hosts).includes(slot)) return !prop(item, 'honuware_branch') || !!hostForSlot(repo.name, slot, hosts)?.slots.get(CO_DEV_REPO)?.length;
+  if (cloudLetters(repo, hosts).includes(slot)) return !prop(item, 'honuware_branch') || !!hostForSlot(repo.name, slot, hosts)?.slots.get(needLibraryOf(repo.name).name)?.length;
   return 'abcdefghij'.slice(0, Math.max(repo.slots, 1)).includes(slot);
 }
 
@@ -515,17 +518,17 @@ export function makeSlot(repo: Repo, folder: string): void {
   if (r.code !== 0) throw new Refusal(`The slot ${folder} can't be made: ${(r.stderr || r.stdout).trim()}`);
 }
 
-/** The library whose apps can build on an unmerged branch of it (co-dev). */
-export const CO_DEV_REPO = 'server_components';
+/** The full commit ids on the lines of an app's code at `rev` that say which commit of the library it builds with (the library note's `pin_pattern` and `pin_files`). */
+function pinsAt(app: Repo, library: CoDevLibrary, rev: string): string[] {
+  const r = git(app.folder, 'grep', '-h', '-E', library.unmerged.pinPattern, rev, '--', library.unmerged.pinFiles);
+  return r.code === 0 ? [...new Set(r.stdout.match(/\b[0-9a-f]{40}\b/g) ?? [])] : [];
+}
 
 /**
- * The library commits the app's main branch pins (a full commit id on a `GIT_TAG` or `…_PIN` line of a CMakeLists.txt)
- * that `branch` in the library doesn't have. One the library doesn't know is left out: nothing can be told about it.
+ * The library commits the app's main branch pins that `branch` in the library doesn't have. One the library doesn't know is left out: nothing can be told about it.
  */
-export function pinsMissing(app: Repo, library: Repo, branch: string): string[] {
-  const r = git(app.folder, 'grep', '-h', '-E', '(GIT_TAG|_PIN)', `refs/heads/${app.main}`, '--', '*CMakeLists.txt');
-  if (r.code !== 0) return [];
-  const pins = [...new Set(r.stdout.match(/\b[0-9a-f]{40}\b/g) ?? [])];
+export function pinsMissing(app: Repo, library: CoDevLibrary, branch: string): string[] {
+  const pins = pinsAt(app, library, `refs/heads/${app.main}`);
   return pins.filter((p) => !!revParse(library.folder, p) && !!revParse(library.folder, `refs/heads/${branch}`) && !isAncestor(library.folder, p, `refs/heads/${branch}`));
 }
 
@@ -535,15 +538,15 @@ export function pinsMissing(app: Repo, library: Repo, branch: string): string[] 
  * `honuware_branch` by then. Empty when there's none, or no pin to tell by.
  */
 function mergedHalf(item: Item, dep: Item, items: Item[], app: Repo): string {
+  const library = libraryOf(app.name);
+  if (!library) return '';
   const from = [prop(item, 'branch'), prop(dep, 'branch')].find((b) => b && revParse(app.folder, `refs/heads/${b}`));
   if (!from) return '';
   const halves = list(dep, 'depends_on').map((d) => items.find((i) => i.name === linkTarget(d)))
-    .filter((d): d is Item => !!d && linkTarget(d.props.repo) === CO_DEV_REPO && prop(d, 'status') === 'completed' && !!prop(d, 'branch') && !!prop(d, 'merge_commit'));
+    .filter((d): d is Item => !!d && linkTarget(d.props.repo) === library.name && prop(d, 'status') === 'completed' && !!prop(d, 'branch') && !!prop(d, 'merge_commit'));
   if (!halves.length) return '';
-  const library = getRepo(CO_DEV_REPO);
-  const r = git(app.folder, 'grep', '-h', '-E', '(GIT_TAG|_PIN)', `refs/heads/${from}`, '--', '*CMakeLists.txt');
-  const pins = (r.stdout.match(/\b[0-9a-f]{40}\b/g) ?? []).filter((p) => !!revParse(library.folder, p));
-  if (r.code !== 0 || !pins.length) return '';
+  const pins = pinsAt(app, library, `refs/heads/${from}`).filter((p) => !!revParse(library.folder, p));
+  if (!pins.length) return '';
   const half = halves.find((h) => !!revParse(library.folder, prop(h, 'merge_commit')) && !pins.some((p) => isAncestor(library.folder, prop(h, 'merge_commit'), p)));
   return half ? prop(half, 'branch') : '';
 }
@@ -555,13 +558,12 @@ function mergedHalf(item: Item, dep: Item, items: Item[], app: Repo): string {
  * knottyyoga's older master still had itself, and no gate could pass). Empty, and the main branch is used as before,
  * when the pin lacks a half, can't be told, or the item has library commits of its own still to merge.
  */
-function mergedPin(item: Item, items: Item[], app: Repo, library: Repo, branch: string, rev: string): string {
+function mergedPin(item: Item, items: Item[], app: Repo, library: CoDevLibrary, branch: string, rev: string): string {
   if (!rev || revParse(library.folder, `refs/heads/${branch}`)) return '';
   const halves = [...dependenciesOf(item.name, items)].map((d) => items.find((i) => i.name === d)).filter((d): d is Item => !!d && linkTarget(d.props.repo) === library.name);
   if (!halves.some((h) => prop(h, 'branch') === branch) || strayBranches(item, items).length) return '';
-  const r = git(app.folder, 'grep', '-h', '-E', '(GIT_TAG|_PIN)', rev, '--', '*CMakeLists.txt');
-  const pins = [...new Set(r.stdout.match(/\b[0-9a-f]{40}\b/g) ?? [])].filter((p) => !!revParse(library.folder, p));
-  if (r.code !== 0 || pins.length !== 1) return '';
+  const pins = pinsAt(app, library, rev).filter((p) => !!revParse(library.folder, p));
+  if (pins.length !== 1) return '';
   const has = (h: Item): boolean => !!prop(h, 'merge_commit') && !!revParse(library.folder, prop(h, 'merge_commit')) && isAncestor(library.folder, prop(h, 'merge_commit'), pins[0]);
   return halves.every(has) ? pins[0] : '';
 }
@@ -812,10 +814,10 @@ export function dispatchAgent(args: Args): string[] {
       // waiting-options for exactly these, so it's as built as an option needs.
       const optionOfIt = linkTarget(item.props.option_of) === d && prop(dep, 'status') === 'waiting-options';
       // A reviewed library half is built on as it is, from its branch, so Mason gets one feature he can see, not a
-      // library with nothing to look at (12/16, VAMP 2). Only the gates of server_components' apps can do that.
+      // library with nothing to look at (12/16, VAMP 2). Only a library that says how can be taken so (libraries.ts).
       const depRepo = linkTarget(dep.props.repo);
       if (depRepo !== linkTarget(item.props.repo) && prop(dep, 'status') !== 'completed') {
-        if (depRepo !== CO_DEV_REPO) throw new Refusal(`${item.name} waits for ${d} to merge: it's in ${depRepo}, and ${item.name} builds on its merged version.`);
+        if (depRepo !== libraryOf(repo.name)?.name) throw new Refusal(`${item.name} waits for ${d} to merge: it's in ${depRepo}, and ${item.name} builds on its merged version.`);
         if (prop(dep, 'status') !== 'for-you' || !prop(dep, 'branch')) throw new Refusal(`${item.name} waits for ${d}, in ${depRepo}, to be built and reviewed.`);
         if (waitsForMerge(item, dep)) throw new Refusal(`${item.name} waits for ${d}, in ${depRepo}, to merge: it fixes a finding, and its proof needs the finding still there on its base.`);
         if (library) throw new Refusal(`${item.name} waits for all but one of the ${depRepo} items it builds on to merge: they come to Mason on their own, and it builds on one library branch.`);
@@ -837,10 +839,11 @@ export function dispatchAgent(args: Args): string[] {
     // app's own main branch doesn't compile on it (12/22, the email-change fix: master called a honuware function
     // from 59d8325, which its hw half, branched at a46fe37, didn't have). The library half is restacked first (R3).
     if (library && plan.stage !== 'merge') {
-      const missing = pinsMissing(repo, getRepo(CO_DEV_REPO), library);
+      const from = needLibraryOf(repo.name);
+      const missing = pinsMissing(repo, from, library);
       if (missing.length) {
-        const half = items.find((i) => linkTarget(i.props.repo) === CO_DEV_REPO && prop(i, 'branch') === library);
-        throw new Refusal(`${item.name} builds on ${library}, which lacks ${missing.map((m) => m.slice(0, 7)).join(', ')}: ${repo.main} pins it. ${half ? half.name : 'Its library half'} needs a restack onto ${getRepo(CO_DEV_REPO).main} first (dispatcher.R3).`);
+        const half = items.find((i) => linkTarget(i.props.repo) === from.name && prop(i, 'branch') === library);
+        throw new Refusal(`${item.name} builds on ${library}, which lacks ${missing.map((m) => m.slice(0, 7)).join(', ')}: ${repo.main} pins it. ${half ? half.name : 'Its library half'} needs a restack onto ${from.main} first (dispatcher.R3).`);
       }
     }
 
@@ -852,7 +855,7 @@ export function dispatchAgent(args: Args): string[] {
       // reporting (scenario 12, safety run of 12/12: both slots were full, and "waits for a slot" hid it).
       const hot = plan.stage === 'merge' ? mergeClaims(item, repo, items) : hotClaims(item, repo, items);
       const coDev = !!library || !!prop(item, 'honuware_branch') || !!flag(args, 'honuware-branch');
-      slot = chooseSlot(item, repo, flag(args, 'slot'), items, plan.stage, coDev);
+      slot = chooseSlot(item, repo, flag(args, 'slot'), items, plan.stage, coDev ? needLibraryOf(repo.name).name : '');
       if (plan.stage !== 'merge' || slot !== mergeSlot(repo)) checkTurn(item, repo, items, hostForSlot(repo.name, slot) ? cloudLetters(repo) : []);
       const before = plan.stage === 'merge' || holds(item).includes(`slot:${slot}`) ? '' : triedBefore(slot, item, items);
       if (before) throw new Refusal(`${item.name} waits its turn: slot ${slot} came free after ${before} was tried. Try ${before} again now, then go on down the line from there, this one too.`);
@@ -972,12 +975,12 @@ export function dispatchAgent(args: Args): string[] {
     if (slot) makeSlot(repo, folder);
     const leftBehind = slot ? takeLeftBehind(prop(item, 'run'), repo.folder, prop(item, 'branch'), repo.main) : '';
     if (slot) placeSlot(folder, String(values.branch ?? prop(item, 'branch')), plan.stage, repo.main);
-    const honuware = String(values.honuware_branch ?? prop(item, 'honuware_branch'));
-    if (slot && honuware) {
-      const library = getRepo(CO_DEV_REPO);
+    const libraryBranch = String(values.honuware_branch ?? prop(item, 'honuware_branch'));
+    if (slot && libraryBranch) {
+      const library = needLibraryOf(repo.name);
       // A restack's code is its new base's; a first build's, the base it starts from.
       const code = placeholders.base_now || revParse(repo.folder, `refs/heads/${String(values.branch ?? prop(item, 'branch'))}`) || String(values.base_commit ?? '');
-      placeLibrary(library, slot, honuware, mergedPin(item, items, repo, library, honuware, code));
+      placeLibrary(library, slot, libraryBranch, mergedPin(item, items, repo, library, libraryBranch, code));
     }
     const run = newRunFolder(item.name, plan.stage);
     values.run = run;

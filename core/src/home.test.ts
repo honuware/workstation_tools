@@ -179,10 +179,10 @@ describe('wst hostSetup', () => {
     const ran = commands().filter((c) => c !== 'true');
     expect(ran[0]).toBe('mkdir -p ~/wst-setup && cat > ~/wst-setup/setup.sh');
     expect(fs.readFileSync(path.join(hosts, 'wst-build-1', 'wst-setup', 'setup.sh'), 'utf8')).toBe(readText(setupScriptPath()).replace(/\r\n/g, '\n'));
-    expect(ran[1]).toMatch(/^bash ~\/wst-setup\/setup\.sh check --home( --port \d+)*$/);
-    expect(ran[2]).toBe("bash ~/wst-setup/setup.sh install --slot 'wt/ky/n' --git-name 'Kernel Test' --git-email 'kernel-test@example.com' --home");
+    expect(ran[1]).toMatch(/^bash ~\/wst-setup\/setup\.sh check --home( --port \d+)* --network 'knotty-net' --postgres 'knotty-postgres-docker' --postgres-host 'postgresql' --postgres-image 'postgres:13\.1'$/);
+    expect(ran[2]).toBe("bash ~/wst-setup/setup.sh install --slot 'wt/ky/n' --git-name 'Kernel Test' --git-email 'kernel-test@example.com' --home --network 'knotty-net' --postgres 'knotty-postgres-docker' --postgres-host 'postgresql' --postgres-image 'postgres:13.1'");
     expect(ran[3]).toBe("git-receive-pack '/home/ubuntu/wt/ky/n'");
-    expect(ran[4]).toBe("bash ~/wst-setup/setup.sh warm --slot 'wt/ky/n'");
+    expect(ran[4]).toBe("bash ~/wst-setup/setup.sh warm --slot 'wt/ky/n' --network 'knotty-net' --postgres 'knotty-postgres-docker' --postgres-host 'postgresql' --postgres-image 'postgres:13.1'");
     expect(w.git(clone, 'rev-parse', 'HEAD')).toBe(w.git(w.repo, 'rev-parse', 'master'));
     expect(readNote(hostNotePath('build-1')).props).toMatchObject({ cpus: 32, memory_gb: 62, set_up: expect.stringMatching(/^\d{4}-\d\d-\d\dT/) });
     expect(out).toContain('build-1: 32 processors, 62 GB of memory, 870 GB of disk free. 1 slot, and up to 3 heavy jobs at once.');

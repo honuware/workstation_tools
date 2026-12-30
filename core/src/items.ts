@@ -124,6 +124,28 @@ export interface Repo {
   migrations: string;
   liveSitePages: string[];
   slots: number;
+  /** A library: its work is seen through the apps in `used_by` (libraries.ts, which says what the rest are). */
+  library: boolean;
+  usedBy: string[];
+  /** How an app takes an unmerged branch of it; undefined for one whose apps wait for its merge. */
+  unmerged?: { label: string; define: string; mount: string; variable: string; pinPattern: string; pinFiles: string };
+  /** The Docker volume of each `linux_volumes` key (`volume_names`), without a slot's letter. */
+  volumeNames: Record<string, string>;
+  /** The environment variable that tells its programs which database server to use. */
+  databaseHostVariable: string;
+}
+
+/** A repo note's `key=value` list. */
+export function pairs(value: unknown): Record<string, string> {
+  return Object.fromEntries(asList(value).map((v) => v.split(/=(.*)/s)).filter((p) => p.length > 1).map(([k, v]) => [k.trim(), v.trim()]));
+}
+
+function unmergedFrom(p: Properties): Repo['unmerged'] {
+  const how = {
+    label: asString(p.library_label), define: asString(p.unmerged_define), mount: asString(p.unmerged_mount), variable: asString(p.unmerged_variable),
+    pinPattern: asString(p.pin_pattern), pinFiles: asString(p.pin_files),
+  };
+  return asBool(p.library) && Object.values(how).every(Boolean) ? how : undefined;
 }
 
 function notesOfClass(dir: string, fileClass: string): { name: string; props: Properties; text: string; path: string }[] {
@@ -159,6 +181,11 @@ export function listRepos(vault = workVault()): Repo[] {
     migrations: asString(n.props.migrations),
     liveSitePages: asList(n.props.live_site_pages),
     slots: asNumber(n.props.slots, 2),
+    library: asBool(n.props.library),
+    usedBy: asList(n.props.used_by).map(linkTarget),
+    unmerged: unmergedFrom(n.props),
+    volumeNames: pairs(n.props.volume_names),
+    databaseHostVariable: asString(n.props.database_host_variable),
   }));
 }
 

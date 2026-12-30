@@ -7,17 +7,19 @@
 import { execFileSync } from 'node:child_process';
 import { withSite } from '../shared/bootstrap.mts';
 import { finishNight } from '../shared/night.mts';
-import { option, slotProgram, slotServerContainer, waitForServer } from '../shared/slot.mts';
+import { option, sharedTarget, slotProgram, slotServerContainer, waitForServer } from '../shared/slot.mts';
 import { makeWorkshop, one, sql } from '../shared/world.mts';
 import type { World } from '../shared/world.mts';
-import { DEFAULT_NOTE, describeViolations, loadInvariants, runInvariants } from '../data-health/health.mts';
+import { productNote, describeViolations, loadInvariants, runInvariants } from '../data-health/health.mts';
 import { describeFaults, judge } from './faults.mts';
 import type { Outcome } from './faults.mts';
-import { CONTAINER, DATABASE_PORT, NETWORK, SCENARIOS, Toxiproxy, startContainer, stopContainer } from './toxiproxy.mts';
+import { CONTAINER, DATABASE_PORT, SCENARIOS, Toxiproxy, startContainer, stopContainer } from './toxiproxy.mts';
+import { requirePack } from '../../core/src/packs.ts';
 
+requirePack('studio-checks', 'checks\\network-faults');
 const args = process.argv.slice(2);
 const HANG_SECONDS = 20;
-const invariants = loadInvariants(option(args, 'note', DEFAULT_NOTE));
+const invariants = loadInvariants(option(args, 'note', '') || productNote());
 const docker = (...a: string[]) => execFileSync('docker', a, { encoding: 'utf8' });
 const outcomes: Outcome[] = [];
 const problems: string[] = [];
@@ -58,7 +60,7 @@ await withSite(args, { check: 'network-faults', members: 2 }, async ({ slot, wor
   const toxiproxy = new Toxiproxy();
   for (let tries = 0; tries < 30; tries++) { try { await toxiproxy.createProxy('db', DATABASE_PORT, 'postgresql:5432'); break; } catch (error) { if (tries === 29) throw error; await new Promise((r) => setTimeout(r, 1000)); } }
   docker('rm', '-f', serverName);
-  await slotProgram(slot, 'server', { host: CONTAINER, port: String(DATABASE_PORT), network: NETWORK }, { name: serverName, detached: true });
+  await slotProgram(slot, 'server', { host: CONTAINER, port: String(DATABASE_PORT), network: sharedTarget().network }, { name: serverName, detached: true });
   await waitForServer(slot.baseUrl);
   console.log(`Server ${serverName} now reaches Postgres through ${CONTAINER}:${DATABASE_PORT}.`);
 

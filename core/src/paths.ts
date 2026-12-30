@@ -1,9 +1,10 @@
 // Where things are (plan D17, state.md § Outside the vault). Each has an environment override,
-// so the tests run against a scratch world and never the real vault, state or worktrees.
+// so the tests run against a scratch world and never the real vault, state or worktrees. Without
+// one, the folders are the owner's, from owner.config (owner.ts).
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stateFolder, worktreesFolder, workVaultFolder } from './owner.ts';
 
 /** workstation_tools itself: core\src\ is two levels down. */
 export function toolsDir(): string {
@@ -15,7 +16,7 @@ export function workflowDir(): string {
 }
 
 export function workVault(): string {
-  return process.env.WORKSTATION_WORK_VAULT || 'C:\\Users\\mason\\Documents\\Obsidian\\Agent Work';
+  return workVaultFolder();
 }
 
 /** A copy of the vault made for a dry run (`wst tick --dry-run`): its root holds this file. */
@@ -31,12 +32,11 @@ export function dryRunOnCopy(): boolean {
 }
 
 export function stateDir(): string {
-  if (process.env.WORKSTATION_TOOLS_STATE) return process.env.WORKSTATION_TOOLS_STATE;
-  return path.join(process.env.LOCALAPPDATA || os.homedir(), 'workstation_tools');
+  return stateFolder();
 }
 
 export function worktreeRoot(): string {
-  return process.env.WORKSTATION_WORKTREE_ROOT || 'C:\\Users\\mason\\wt';
+  return worktreesFolder();
 }
 
 export const lockPath = (): string => path.join(stateDir(), 'wst.lock');

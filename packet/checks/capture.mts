@@ -41,6 +41,7 @@ import { phraseFindings, runPhraseCheck } from './phrases.mts';
 import { ariaBaselinePath, runAriaCheck, runKeyboardCheck } from './keyboard.mts';
 import { TEXT_ZOOM_HEIGHT, TEXT_ZOOM_WIDTH, runTextZoomCheck, sidewaysFinding } from './text-size.mts';
 import { runLocaleScan } from './locale.mts';
+import { packOn } from '../../core/src/packs.ts';
 
 /** The site-wide checks (plan 6d.3, 6d.4). Each is off unless it is named here. */
 export interface PlatformOptions {
@@ -136,6 +137,12 @@ export async function defaultSettle(page: any): Promise<void> {
   await page.waitForTimeout(400);
 }
 
+/** Without the checks of the pack 'studio-checks' when it's off: a walkthrough that names one goes on, and it adds nothing. */
+export function checksThatAreOn(p: PlatformOptions): PlatformOptions {
+  if (!(p.inlineStyle || p.theme || p.phrases?.length) || packOn('studio-checks')) return p;
+  return { ...p, inlineStyle: undefined, theme: undefined, phrases: undefined };
+}
+
 export async function createChecks(options: ChecksOptions) {
   const sizes = options.sizes ?? await loadSizes(options.uiFolder);
   const matrix = captureMatrix(sizes);
@@ -167,8 +174,8 @@ export async function createChecks(options: ChecksOptions) {
 
   /** The page-level site-wide checks, on the desktop capture's page. */
   async function platformOnPage(page: any): Promise<Finding[]> {
-    const p = options.platform;
-    if (!p) return [];
+    if (!options.platform) return [];
+    const p = checksThatAreOn(options.platform);
     const found: Finding[] = [];
     if (p.inlineStyle) found.push(...await runInlineStyleCheck(page, typeof p.inlineStyle === 'object' ? p.inlineStyle.allow : []));
     if (p.theme) found.push(...await runThemeCheck(page, p.theme, { alsoColours: p.themeAlsoColours }));

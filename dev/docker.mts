@@ -1,7 +1,7 @@
 // The `docker` commands `wst dev` (plan 6e.4) and the slots' servers (6e.3) run. Pure: each
 // returns the arguments, plus the values Docker reads from its own environment (`-e NAME` with no
 // value), so a printed command never holds a secret. Tested in dev\tests\dev.test.mts.
-import { CACHE_VOLUME, CONAN_VOLUME, CPUS, HONUWARE, buildCpus, cacheMount, dockerPath, programs, toolsMount } from './apps.mts';
+import { CACHE_VOLUME, CONAN_VOLUME, HONUWARE, buildCpus, cacheMount, dockerPath, programs, toolsMount } from './apps.mts';
 import type { App } from './apps.mts';
 
 export interface DockerCommand {
@@ -67,7 +67,7 @@ export function buildCommand(app: App, repoFolder: string, volume: string, honuw
 }
 
 export function testCommand(app: App, repoFolder: string, volume: string, database: Database, env: Record<string, string>, filter?: string, honuwareFolder?: string): DockerCommand {
-  const args = ['run', '--rm', '--name', `wst-dev-${app.name}-test`, '--network', database.network, `--cpuset-cpus=0-${CPUS - 1}`, '-e', `JOBS=${CPUS}`,
+  const args = ['run', '--rm', '--name', `wst-dev-${app.name}-test`, '--network', database.network, `--cpuset-cpus=${buildCpus().set}`, '-e', `JOBS=${buildCpus().count}`,
     ...sourceMounts(repoFolder, volume, honuwareFolder),
     '-e', `HONUWARE_DB_HOST=${database.host}`, '-e', `HONUWARE_DB_PORT=${database.port}`, '-e', 'HONUWARE_DB_SSLMODE=disable'];
   for (const key of Object.keys(env)) args.push('-e', key);
@@ -78,7 +78,7 @@ export function testCommand(app: App, repoFolder: string, volume: string, databa
 export function honuwareTestCommand(honuwareFolder: string, database: Database, filter?: string): DockerCommand {
   return {
     what: `the honuware component tests${filter ? ` (${filter})` : ''}, built first if they changed`,
-    args: ['run', '--rm', '--name', 'wst-dev-honuware-test', '--network', database.network, `--cpuset-cpus=0-${CPUS - 1}`,
+    args: ['run', '--rm', '--name', 'wst-dev-honuware-test', '--network', database.network, `--cpuset-cpus=${buildCpus().set}`,
       '-v', `${dockerPath(honuwareFolder)}:/src`, '-v', `${CONAN_VOLUME}:/root/.conan2`, '-v', `${HONUWARE.volume}:/build`,
       '-e', `HONUWARE_DB_HOST=${database.host}`, '-e', `HONUWARE_DB_PORT=${database.port}`, '-e', 'HONUWARE_DB_SSLMODE=disable',
       '-w', '/src', HONUWARE.image, 'bash', 'docker/build_and_test.sh', ...gtestFilter(filter)],
