@@ -15,7 +15,7 @@ import { getFinding, getRepo, prop } from './items.ts';
 import { recordFinding } from './tasks.ts';
 import { parseArgs } from './kernel.ts';
 import { effectivePriority, enterQueue, exitQueue, gatesForFilter, isDockerJob, isTwin, jobMinutes, mayJoin, normalizeGateArgs, queueOrder, refuseOtherWindowsGates, removeLeftContainer, replaysGive, runningJobs } from './queue.ts';
-import { busyReasons, ciJobs, dockerContainers, freeDockerCache, heavyWork, inContainer, namedContainers, PROCESS_LIST, parseProcesses, processes, quietRules, runnerHasJob, spareGB, usedGB } from './machine.ts';
+import { busyReasons, ciJobs, dockerContainers, freeDockerCache, heavyWork, inContainer, namedContainers, PROCESS_LIST, parseProcesses, processes, runnerHasJob, spareGB, usedGB, workRules } from './machine.ts';
 import { ownerAlive, selfStarted, setProperties, withLock } from './vault.ts';
 import type { Ticket } from './queue.ts';
 import { makeWorld, writeItemNote, writeOwner } from './testing/world.ts';
@@ -174,6 +174,7 @@ describe('taking the queue', () => {
     const state = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-queue-'));
     const before = process.env.WORKSTATION_TOOLS_STATE;
     process.env.WORKSTATION_TOOLS_STATE = state;
+    writeOwner(state, { work_vault: state, repos: state, worktrees: state });
     try {
       const waiting = path.join(state, 'queue', 'waiting');
       let asked = 0;
@@ -450,20 +451,20 @@ describe('two jobs at once (Mason, 12/19)', () => {
   beforeEach(() => { makeWorld(); });
 
   it("reads the lanes, the queue's own containers and the second job's memory from Workflow.md", () => {
-    const r = quietRules();
+    const r = workRules();
     expect(r.lanes).toBe(2);
     expect(r.secondJobGB).toBe(14);
     expect(r.queueContainers).toEqual(['wq-*', 'wst-build-*', 'wst-dev-*', 'wst-db-*', 'wst-helper-*']);
   });
 
   it("doesn't wait for a slot's programs that stay up: its server, scheduler, site worker and Mailpit", () => {
-    expect(heavyWork([], ['wst-server-ky-a', 'wst-scheduler-ky-a', 'wst-worker-ky-a', 'mailpit-a'], quietRules())).toEqual([]);
+    expect(heavyWork([], ['wst-server-ky-a', 'wst-scheduler-ky-a', 'wst-worker-ky-a', 'mailpit-a'], workRules())).toEqual([]);
   });
 
   it("doesn't wait for the owner's own Postgres, whatever its container is called, and does for another owner's", () => {
     const w = makeWorld();
     const base = { procs: [], ignorePids: new Set<number>(), queueJobs: 0, windowsJob: false, minFreeGB: 10, freeGB: () => 20, dockerRoomGB: () => 20 };
-    const reasons = (container: string): string[] => busyReasons({ ...base, containers: [container], rules: quietRules() });
+    const reasons = (container: string): string[] => busyReasons({ ...base, containers: [container], rules: workRules() });
     const folders = { work_vault: w.vault, repos: w.root, worktrees: w.wt };
     writeOwner(w.state, folders, { test_database: { network: 'shop-net', container: 'shop-postgres', host: 'db', image: 'postgres:16' } });
     expect(reasons('shop-postgres')).toEqual([]);
@@ -473,14 +474,14 @@ describe('two jobs at once (Mason, 12/19)', () => {
   });
 
   it("doesn't wait for the demo app a walkthrough drives, but does for an app build (12/26: a walkthrough's own gate waited for the app it had left open)", () => {
-    expect(heavyWork([], ['wst-app-drive-probe-cs-o', 'wst-app-drive-you-cs-a'], quietRules())).toEqual([]);
-    expect(heavyWork([], ['wst-app-build-cs-o'], quietRules())).toEqual(['container wst-app-build-cs-o']);
+    expect(heavyWork([], ['wst-app-drive-probe-cs-o', 'wst-app-drive-you-cs-a'], workRules())).toEqual([]);
+    expect(heavyWork([], ['wst-app-build-cs-o'], workRules())).toEqual(['container wst-app-build-cs-o']);
   });
 
   it("doesn't count the queue's own containers as outside work beside a running job, but still counts CI's and Mason's", () => {
     const containers = ['wq-ky-linux-a', 'wst-build-knottyyoga-linux-build-pinned-c', 'runner-abc-build', 'knotty-postgres-docker'];
-    expect(heavyWork([], containers, quietRules())).toEqual(['container wq-ky-linux-a', 'container wst-build-knottyyoga-linux-build-pinned-c', 'container runner-abc-build']);
-    expect(heavyWork([], containers, quietRules(), new Set(), true)).toEqual(['container runner-abc-build']);
+    expect(heavyWork([], containers, workRules())).toEqual(['container wq-ky-linux-a', 'container wst-build-knottyyoga-linux-build-pinned-c', 'container runner-abc-build']);
+    expect(heavyWork([], containers, workRules(), new Set(), true)).toEqual(['container runner-abc-build']);
   });
 
   it("knows a process in a container by its cgroup, however Docker names it", () => {
@@ -501,7 +502,7 @@ describe('two jobs at once (Mason, 12/19)', () => {
   });
 
   it('counts a CI job on this machine as one of the two jobs, not as work that stops both (12/21)', () => {
-    const rules = quietRules();
+    const rules = workRules();
     expect(rules.ciContainers).toEqual(['runner-*-project-*', 'github-job-*', 'job in github-runner*']);
     const ciA = ['runner-rctvdlgk6-project-19889610-concurrent-0-d967aa5db0c643d8-build', 'runner-rctvdlgk6-project-19889610-concurrent-0-d967aa5db0c643d8-postgres-0'];
     const ciB = ['runner-rctvdlgk6-project-19889610-concurrent-1-67a0638eac758b6c-build'];
@@ -555,7 +556,7 @@ exit 1
   });
 
   it("counts a GitHub job on this machine as one of the two jobs, as it does GitLab's", () => {
-    const rules = quietRules();
+    const rules = workRules();
     const base = { procs: [], rules, ignorePids: new Set<number>(), windowsJob: false, minFreeGB: 10, freeGB: () => 30, dockerRoomGB: () => 20 };
     // The runner waiting for work holds nothing up, a Windows job included.
     const idle = namedContainers('github-runner\tbridge', () => false);
@@ -608,7 +609,7 @@ exit 1
   it('counts the memory Docker holds and does not use for a job in Docker, never for a Windows one (12/27)', () => {
     expect(spareGB(14.3 * 1024 ** 3, 0.7)).toBe(11.6);
     expect(spareGB(0, 0.7)).toBe(0);
-    const base = { procs: [], containers: [], rules: quietRules(), ignorePids: new Set<number>(), queueJobs: 0, windowsJob: false, minFreeGB: 10, freeGB: () => 7.9, dockerRoomGB: () => 20 };
+    const base = { procs: [], containers: [], rules: workRules(), ignorePids: new Set<number>(), queueJobs: 0, windowsJob: false, minFreeGB: 10, freeGB: () => 7.9, dockerRoomGB: () => 20 };
     expect(busyReasons({ ...base, dockerSpareGB: () => 11.6 })).toEqual([]);
     expect(busyReasons({ ...base, dockerSpareGB: () => 1.5 })).toEqual(['only 7.9 GB free and 1.5 GB spare in Docker, needs 10']);
     expect(busyReasons({ ...base, dockerSpareGB: undefined })).toEqual(['only 7.9 GB free, needs 10']);
@@ -619,7 +620,7 @@ exit 1
 
   it("asks Docker for its file cache only when memory is all a Windows job waits for (12/30)", () => {
     let asked = 0;
-    const base = { procs: [], containers: [], rules: quietRules(), ignorePids: new Set<number>(), queueJobs: 0, windowsJob: true, minFreeGB: 10, freeGB: () => 7.5, dockerRoomGB: () => 20, freeDockerCache: () => { asked++; } };
+    const base = { procs: [], containers: [], rules: workRules(), ignorePids: new Set<number>(), queueJobs: 0, windowsJob: true, minFreeGB: 10, freeGB: () => 7.5, dockerRoomGB: () => 20, freeDockerCache: () => { asked++; } };
     // It still waits: only memory that Windows really has free starts it.
     expect(busyReasons(base)).toEqual(['only 7.5 GB free, needs 10']);
     expect(asked).toBe(1);
