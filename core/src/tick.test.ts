@@ -10,7 +10,7 @@ import { getItem, listItems, prop, readStatus, writeStatus } from './items.ts';
 import { parseArgs } from './kernel.ts';
 import { addLibrary, creditWorld, makeWorld, writeItemNote, settingOff } from './testing/world.ts';
 import type { World } from './testing/world.ts';
-import { stateDir } from './paths.ts';
+import { offsetStamp, stateDir } from './paths.ts';
 import { budget, loadWorkflow } from './definitions.ts';
 import { browserSession, buildPrompt, modelName } from './sessions.ts';
 import { answer, askFor } from './calls.ts';
@@ -814,9 +814,9 @@ describe("the tick and the claims (Workflow.md § The six calls)", () => {
     process.env.WST_NOW = '2026-12-11T14:00:00';
     // A dry run says nothing and takes nothing.
     await tick(parseArgs(['--dry-run']));
-    expect(readClaim(1)?.until).toBe('2026-12-11T09:15:00');
+    expect(readClaim(1)?.until).toBe(offsetStamp(new Date('2026-12-11T09:15:00')));
     await tick(parseArgs([]));
-    expect(readClaim(1)).toMatchObject({ state: 'open', until: '2026-12-11T14:15:00' });
+    expect(readClaim(1)).toMatchObject({ state: 'open', until: offsetStamp(new Date('2026-12-11T14:15:00')) });
     expect(getItem('Beta 1').props).toMatchObject({ stage_state: 'running' });
   });
 
