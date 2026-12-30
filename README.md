@@ -160,6 +160,10 @@ merged yet (`core\src\libraries.ts` says what each of the six properties is).
 `vault\template` to `folders.work_vault`; then copy its made-up project and repo notes (`Projects\Corner shop.md`,
 `Repos\corner_shop.md`) for your own, delete the made-up ones, and run `wst check repos`.
 
+**Before you let a session run, change `workflow\settings\*.json`.** They list the files a session may not read or
+write, as full paths of the first owner's machine, so on yours they protect nothing. `wst config` doesn't show them,
+and nothing makes them from `owner.config` yet.
+
 **Packs** are what fits one owner's product and nobody else's. Each is a folder in `packs\` whose `pack.json` names
 its files, which stay where they are. All are off unless `packs` names them, and a program of one that's off says so
 and stops: `honuware` (servers, databases and builds of an app on that framework), `studio-checks` (the checks written
