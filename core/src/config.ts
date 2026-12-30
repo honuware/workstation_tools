@@ -91,7 +91,10 @@ export function adoptOwner(args: Args): string[] {
   const vault = process.env.WORKSTATION_WORK_VAULT || owner.folders.work_vault;
   if (!fs.existsSync(path.join(vault, 'Repos'))) throw new Refusal(`${kept}: \`folders.work_vault\` is ${vault}, which has no Repos folder.`);
   const out: string[] = [];
-  return withLock(() => {
+  // Writing a note asks where the vault is, which owner.config says, and on a machine new to it that isn't there yet.
+  const vaultWas = process.env.WORKSTATION_WORK_VAULT;
+  process.env.WORKSTATION_WORK_VAULT = vault;
+  try { return withLock(() => {
     // The notes first: the kernel runs once owner.config is there, and then everything it needs is.
     const keptNotes = path.join(from, 'Repos');
     for (const f of fs.existsSync(keptNotes) ? fs.readdirSync(keptNotes).filter((x) => x.endsWith('.md')).sort() : []) {
@@ -115,5 +118,8 @@ export function adoptOwner(args: Args): string[] {
       out.push(`${dry ? 'would write' : 'wrote'} ${to}`);
     }
     return out;
-  });
+  }); } finally {
+    if (vaultWas === undefined) delete process.env.WORKSTATION_WORK_VAULT;
+    else process.env.WORKSTATION_WORK_VAULT = vaultWas;
+  }
 }

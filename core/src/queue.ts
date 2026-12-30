@@ -22,6 +22,7 @@ import { getFinding, getItem, getRepo, list, listItems, num, prop, slotPlace } f
 import { appendJsonl, ctx, flag, Refusal, writeItem } from './kernel.ts';
 import type { Args } from './kernel.ts';
 import { busyReasons, dockerContainers, dockerHeadroomGB, dockerSpareGB, freeDockerCache, freeMemoryGB, heavyWork, processes, quietRules, runningFrom, workRules } from './machine.ts';
+import type { QuietRules } from './machine.ts';
 import { displayTime, localStamp, now, resultsLog, stateDir, toolsDir, workVault } from './paths.ts';
 import { blockItem } from './state.ts';
 import { borrowHost } from './lend.ts';
@@ -189,16 +190,28 @@ export function exitQueue(h: QueueHandle): void {
   }
 }
 
+interface QuietOptions { minFreeGB?: number; noWait?: boolean; say?: (l: string) => void; job?: string; rules?: QuietRules }
+
+/**
+ * A job's two looks at the machine, in line and at its turn, by the rules as they were when it started. Read again at
+ * its turn, they could be of a newer version than the program: on 12/30 a merge moved the test database's container
+ * from Workflow.md to owner.config while a gate waited, and that gate held the queue, waiting for the database to end.
+ */
+export function quietFor(o: QuietOptions = {}): { ready: () => boolean; wait: () => void } {
+  const rules = process.env.WST_QUEUE_QUIET === '1' ? undefined : workRules();
+  return { ready: quietCheck({ ...o, rules }), wait: () => waitQuiet({ ...o, rules }) };
+}
+
 /**
  * Whether nothing heavy runs outside the queue and enough memory is free, looked at once every 15 seconds; refuses
  * after the wait (or at once with noWait).
  */
-export function quietCheck(o: { minFreeGB?: number; noWait?: boolean; say?: (l: string) => void; job?: string } = {}): () => boolean {
+export function quietCheck(o: QuietOptions = {}): () => boolean {
   // With another queue job running, its containers are the queue's own, and what limits a second job is Docker's
   // memory, not Windows': Docker's share is capped (.wslconfig) and mostly cache (12/19: 7.8 GB free in Windows,
   // 24 GB held by Docker, 3.3 GB of it used by containers).
   if (process.env.WST_QUEUE_QUIET === '1') return () => true;
-  const rules = workRules();
+  const rules = o.rules ?? workRules();
   const minFree = o.minFreeGB ?? rules.minFreeGB;
   const start = Date.now();
   let last = '';
@@ -230,7 +243,7 @@ export function quietCheck(o: { minFreeGB?: number; noWait?: boolean; say?: (l: 
 }
 
 /** Returns once nothing heavy runs outside the queue and enough memory is free; refuses after the wait (or at once with noWait). */
-export function waitQuiet(o: { minFreeGB?: number; noWait?: boolean; say?: (l: string) => void; job?: string } = {}): void {
+export function waitQuiet(o: QuietOptions = {}): void {
   const quiet = quietCheck(o);
   while (!quiet()) sleep(1_000);
 }
@@ -327,9 +340,10 @@ export function runQueuedJob(job: string, script: string, lang: 'bat' | 'sh', o:
   const log = jobLog(job, o.stream);
   // It waits for a quiet machine first in line, not holding the queue: on 12/19 a Someday crawl took the queue,
   // then waited 25 minutes for CI to end, and would have gone before the five High gates that came meanwhile.
-  const handle = enterQueue(job, { ...o, log, ready: quietCheck({ minFreeGB: o.minFreeGB, noWait: o.noWait, say: o.say, job }) });
+  const quiet = quietFor({ minFreeGB: o.minFreeGB, noWait: o.noWait, say: o.say, job });
+  const handle = enterQueue(job, { ...o, log, ready: quiet.ready });
   try {
-    waitQuiet({ minFreeGB: o.minFreeGB, noWait: o.noWait, say: o.say, job });
+    quiet.wait();
     if (process.env.WST_QUEUE_QUIET !== '1') removeLeftContainer(job, o.stream);
     const started = new Date();
     fs.writeFileSync(log, '');
@@ -571,9 +585,10 @@ export function holdQueue(args: Args): { code: number; out: string[] } {
   const minFreeGB = flag(args, 'min-free-gb') ? Number(flag(args, 'min-free-gb')) : undefined;
   // Like a gate (runQueuedJob), it waits for a quiet machine first in line: on 12/19 a dev build held the queue
   // while the pushed item's CI ran, and three High gates waited behind it.
-  const handle = enterQueue(job, { stream: flag(args, 'stream') || 'dev', priority, say, ready: quietCheck({ minFreeGB, say, job }) });
+  const quiet = quietFor({ minFreeGB, say, job });
+  const handle = enterQueue(job, { stream: flag(args, 'stream') || 'dev', priority, say, ready: quiet.ready });
   try {
-    waitQuiet({ minFreeGB, say, job });
+    quiet.wait();
     say(`WST-QUEUE-LANE ${handle.lane}`);
     say('WST-QUEUE-READY');
     try {

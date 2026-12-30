@@ -131,6 +131,27 @@ describe('wst adoptOwner, as a command', () => {
   });
 });
 
+describe('wst adoptOwner, on a machine new to owner.config', () => {
+  it("adds to the notes though nothing there says yet where the vault is (12/30: `There is no owner.config`)", () => {
+    const file = path.join(w.state, 'owner.config');
+    const from = path.join(w.root, 'kept');
+    fs.cpSync(FIRST_OWNER, from, { recursive: true });
+    const mine = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+    mine.folders.work_vault = w.vault;
+    fs.writeFileSync(path.join(from, 'owner.config'), JSON.stringify(mine));
+    fs.writeFileSync(note('knottyyoga'), '---\nfileClass: Repo\n---\n');
+    fs.rmSync(file);
+    delete process.env.WORKSTATION_WORK_VAULT;
+    try {
+      const out = adoptOwner(parseArgs(['--from', from]));
+      expect(out.join('\n')).toMatch(/added to Repos\\knottyyoga\.md: .*\bstart\b/);
+      expect(out.at(-1)).toBe(`wrote ${file}`);
+      expect(process.env.WORKSTATION_WORK_VAULT).toBeUndefined();
+    } finally { process.env.WORKSTATION_WORK_VAULT = w.vault; }
+    expect(readNote(note('knottyyoga')).props.start).toBeTruthy();
+  });
+});
+
 describe('the libraries the repo notes name', () => {
   it('are found by any name: which repos are one, which app takes which, and what its result line calls it', () => {
     writeLibraryNote(w, path.join(w.root, 'flour'), ['app'], 'flour');

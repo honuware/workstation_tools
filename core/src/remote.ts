@@ -226,9 +226,10 @@ async function runGate(id: string): Promise<number> {
   const started = new Date();
   let exitCode = 1;
   try {
-    const handle = q.enterQueue(spec.job, { stream: spec.stream, priority: spec.priority, asked: spec.asked, log, ready: q.quietCheck({ minFreeGB: spec.minFreeGB, job: spec.job }) });
+    const quiet = q.quietFor({ minFreeGB: spec.minFreeGB, job: spec.job });
+    const handle = q.enterQueue(spec.job, { stream: spec.stream, priority: spec.priority, asked: spec.asked, log, ready: quiet.ready });
     try {
-      q.waitQuiet({ minFreeGB: spec.minFreeGB, job: spec.job });
+      quiet.wait();
       // Which of the jobs at once this is: a home machine's script takes that lane's processors (gatedefs.ts, cpusEach).
       process.env.WST_QUEUE_LANE = String(handle.lane);
       if (process.env.WST_QUEUE_QUIET !== '1') q.removeLeftContainer(spec.job, spec.stream);

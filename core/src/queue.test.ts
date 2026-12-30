@@ -14,7 +14,7 @@ import { runCheck } from './checks.ts';
 import { getFinding, getRepo, prop } from './items.ts';
 import { recordFinding } from './tasks.ts';
 import { parseArgs } from './kernel.ts';
-import { effectivePriority, enterQueue, exitQueue, gatesForFilter, isDockerJob, isTwin, jobMinutes, mayJoin, normalizeGateArgs, queueOrder, refuseOtherWindowsGates, removeLeftContainer, replaysGive, runningJobs } from './queue.ts';
+import { effectivePriority, enterQueue, exitQueue, quietFor, gatesForFilter, isDockerJob, isTwin, jobMinutes, mayJoin, normalizeGateArgs, queueOrder, refuseOtherWindowsGates, removeLeftContainer, replaysGive, runningJobs } from './queue.ts';
 import { busyReasons, ciJobs, dockerContainers, freeDockerCache, heavyWork, inContainer, namedContainers, PROCESS_LIST, parseProcesses, processes, runnerHasJob, spareGB, usedGB, workRules } from './machine.ts';
 import { ownerAlive, selfStarted, setProperties, withLock } from './vault.ts';
 import type { Ticket } from './queue.ts';
@@ -195,6 +195,26 @@ describe('taking the queue', () => {
     } finally {
       if (before === undefined) delete process.env.WORKSTATION_TOOLS_STATE;
       else process.env.WORKSTATION_TOOLS_STATE = before;
+    }
+  });
+
+  it("a job goes by the rules it started with, though a merge changes them while it waits (12/30: a gate held the queue, waiting for the database to end)", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wst-rules-'));
+    const rules = (gb: string): void => fs.writeFileSync(path.join(dir, 'Workflow.md'), `## Build queue\n\n- at least **${gb} GB** free, after **1 hours**\n`);
+    const was = { dir: process.env.WST_WORKFLOW_DIR, quiet: process.env.WST_QUEUE_QUIET, state: process.env.WORKSTATION_TOOLS_STATE };
+    writeOwner(dir, { work_vault: dir, repos: dir, worktrees: dir });
+    Object.assign(process.env, { WST_WORKFLOW_DIR: dir, WST_QUEUE_QUIET: '0', WORKSTATION_TOOLS_STATE: dir });
+    try {
+      rules('100000');
+      const quiet = quietFor({ noWait: true });
+      expect(() => quiet.ready()).toThrow(/needs 100000/);
+      rules('0');
+      expect(() => quiet.wait()).toThrow(/needs 100000/);
+    } finally {
+      for (const [k, v] of [['WST_WORKFLOW_DIR', was.dir], ['WST_QUEUE_QUIET', was.quiet], ['WORKSTATION_TOOLS_STATE', was.state]] as const) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
     }
   });
 
