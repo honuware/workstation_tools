@@ -23,6 +23,17 @@ describe("the tweaks stage's before and after", () => {
     expect(template).toContain('"Before" is the last run made before this stage started');
     expect(template).not.toContain('<n-1>');
   });
+
+  // 12/31: the judge refused 6f three times, and 6g, for no picture of a reworded tool description. The walkthrough's model is
+  // a stand-in, so a picture would only show the answer the script gave it.
+  it("asks for no picture of a change to only the AI model's words, and still for one of anything the site shows", () => {
+    const c4 = parseDoneWhen(fs.readFileSync(path.join(workflowDir(), 'prompts', 'tweaks.md'), 'utf8')).find((c) => c.id === 'C4')!;
+    expect(c4.text).toContain('changes only words the AI model reads');
+    expect(c4.text).toContain('names the test, and says whether it was tried on the real model');
+    expect(c4.text).toContain('A change to what the site or a tool itself does or shows (a card, a page, a message) is never one of these');
+    const template = fs.readFileSync(path.join(workflowDir(), 'templates', 'sections', 'tweaks.md'), 'utf8');
+    expect(template).toContain('changed only words the AI model reads');
+  });
 });
 
 describe("the judge's tool-calls.txt", () => {
