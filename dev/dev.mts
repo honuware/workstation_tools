@@ -21,13 +21,13 @@ import type { App } from './apps.mts';
 import { buildCommand, formatCommand, honuwareTestCommand, programRun, testCommand } from './docker.mts';
 import type { Database, DockerCommand } from './docker.mts';
 import { enterQueue } from './queue.mts';
-import { launchDefaultsPath, programEnvironment, readLaunchDefaults, redact, secretValues } from './secrets.mts';
+import { launchDefaultsPath, programEnvironment, readLaunchDefaults, readTestKeys, redact, secretValues } from './secrets.mts';
 
 export const PRIORITY = 1; // your own runs: Urgent (6e.4)
 
 export const USAGE: [string, string][] = [
   ['wst dev <app> build', 'Builds every program (tests, database helper, scheduler, test helper, server) from your checkout, in <app>-linux-build-dev.'],
-  ['wst dev <app> db', 'The database helper on your local database: knottyyoga --recreate_database; communityfinder --recreate_database, then --populate_sample_data.'],
+  ['wst dev <app> db', 'The database helper on your local database: knottyyoga --recreate_database, then Square\'s test keys, so the card form loads; communityfinder --recreate_database, then --populate_sample_data.'],
   ['wst dev <app> test [filter]', 'The unit tests (built first if they changed); a filter such as ClassHelperTest.* is passed as --gtest_filter.'],
   ['wst dev <app> helper [args...]', 'The test helper, with whatever you pass it (--command=set_secret --key=... --value=...).'],
   ['wst dev <app> server', 'The server in the background, on its usual port (knottyyoga 18080, communityfinder 18081), so ng serve works unchanged.'],
@@ -108,9 +108,11 @@ export function refuseInStream(folders: string[]): void {
   }
 }
 
-export interface Context { launchDefaults?: ReturnType<typeof readLaunchDefaults> }
+export interface Context { launchDefaults?: ReturnType<typeof readLaunchDefaults>; testKeys?: Record<string, string> }
 
-/** What a command does, in order. Pure apart from reading launch_defaults.local.json (or Context's). */
+const TEST_KEY = 'WST_TEST_SECRET'; // its name has SECRET in it, so what a program prints of it is ***
+
+/** What a command does, in order. Pure apart from reading launch_defaults.local.json and the app's test keys (or Context's). */
 export function planSteps(p: Parsed, context: Context = {}): Step[] {
   if (p.app === 'honuware') {
     if (p.part !== 'test') throw new Error("honuware has one part: wst dev honuware test [filter].");
@@ -133,14 +135,23 @@ export function planSteps(p: Parsed, context: Context = {}): Step[] {
       ];
     case 'db': {
       const env = envFor(app.databaseHelper);
-      return app.dbSteps.map((args, i) => ({
-        kind: 'docker' as const, queue: `dev-${app.name}-db`,
+      // Read before the first step, which wipes the database: a key that can't be found stops it there (12/30: every
+      // reset left Square's test keys blank, and the site had no card form).
+      const keys = Object.entries(app.testKeys ? context.testKeys ?? readTestKeys(repo, app) : {});
+      const total = app.dbSteps.length + keys.length;
+      const step = (what: string, i: number, program: string, args: string[], hidden: Record<string, string>): Step => ({
+        kind: 'docker', queue: `dev-${app.name}-db`,
         command: {
-          what: `${app.databaseHelper} ${args.join(' ')} on ${p.database.host}:${p.database.port} (step ${i + 1} of ${app.dbSteps.length})`,
-          args: programRun({ app, volume, name: `wst-dev-${app.name}-db`, database: p.database, program: app.databaseHelper, args, hidden: env }),
-          env,
+          what: `${what} on ${p.database.host}:${p.database.port} (step ${i + 1} of ${total})`,
+          args: programRun({ app, volume, name: `wst-dev-${app.name}-db`, database: p.database, program, args, hidden }),
+          env: hidden,
         },
-      }));
+      });
+      return [
+        ...app.dbSteps.map((args, i) => step(`${app.databaseHelper} ${args.join(' ')}`, i, app.databaseHelper, args, env)),
+        ...keys.map(([name, value], i) => step(`set the test key ${name}`, app.dbSteps.length + i, app.testHelper,
+          ['--nosend_real_email', '--command=set_secret', `--key=${name}`, `--value=@env:${TEST_KEY}`], { ...envFor(app.testHelper), [TEST_KEY]: value })),
+      ];
     }
     case 'test':
       return [{ kind: 'docker', command: testCommand(app, repo, volume, p.database, envFor(app.tests), p.rest[0], honuware), queue: `dev-${app.name}-test` }];

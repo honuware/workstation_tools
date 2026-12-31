@@ -15,7 +15,7 @@ import { formatCommand, gtestFilter } from '../docker.mts';
 import { PRIORITY, USAGE, parseArgs, planSteps, refuseInStream, usageText } from '../dev.mts';
 import type { Step } from '../dev.mts';
 import { enterQueue, holderArgs } from '../queue.mts';
-import { programEnvironment, redact, secretValues, targetMatches } from '../secrets.mts';
+import { programEnvironment, readTestKeys, redact, secretValues, targetMatches } from '../secrets.mts';
 
 const DEV = fileURLToPath(new URL('../dev.mts', import.meta.url));
 const SECRET_MAIL = 'abcd efgh ijkl mnop';
@@ -29,7 +29,27 @@ const DEFAULTS = {
     '*tests.exe*': { args: ['--gtest_filter=*'] },
   },
 };
-const context = { launchDefaults: DEFAULTS };
+const SQUARE = { payment_square_test_access_token: 'square-token-1a2b3c', payment_square_test_application_id: 'sandbox-app-4d5e6f', payment_square_test_location_id: 'LOCATION7G8H' };
+const context = { launchDefaults: DEFAULTS, testKeys: SQUARE };
+/** app_secret_values.cpp as knottyyoga writes it: the token in a constant, the other two where they're added. */
+const SECRET_VALUES = `#ifdef _DEBUG
+inline constexpr std::string_view kSquareAccessTokenValue = "${SQUARE.payment_square_test_access_token}";
+#else
+inline constexpr std::string_view kSquareAccessTokenValue = "";
+#endif
+        addSecret(Payments::KeySecretName(squareTest, Payments::KeyField::SquareAccessToken),
+                  kSquareAccessTokenValue);
+        addSecret(Payments::KeySecretName(squareTest, Payments::KeyField::SquareApplicationId),
+                  "${SQUARE.payment_square_test_application_id}");
+        addSecret(Payments::KeySecretName(squareTest, Payments::KeyField::SquareLocationId),
+                  "${SQUARE.payment_square_test_location_id}");
+        {Payments::KeySecretName(squareTest, Payments::KeyField::SquareLocationId), ""},
+`;
+function writeSecretValues(repo: string, text = SECRET_VALUES): void {
+  const folder = join(repo, 'server', 'knottyyoga_server', 'src', 'business_logic');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'app_secret_values.cpp'), text);
+}
 
 function dockerSteps(steps: Step[]) {
   return steps.filter((s): s is Extract<Step, { kind: 'docker' }> => s.kind === 'docker');
@@ -71,16 +91,26 @@ test('build: every program in one container, from your checkout, in <app>-linux-
   assert.equal(programs(APPS.knottyyoga).length, 5);
 });
 
-test('db: knottyyoga runs --recreate_database; CommunityFinder runs --recreate_database, then --populate_sample_data', () => {
+test('db: knottyyoga runs --recreate_database, then sets Square\'s test keys; CommunityFinder runs --recreate_database, then --populate_sample_data', () => {
   const ky = dockerSteps(plan(['knottyyoga', 'db']));
-  assert.equal(ky.length, 1);
+  assert.equal(ky.length, 4);
   assert.deepEqual(ky[0].command.args.slice(-4), ['bash', '/tools/run.sh', 'knottyyoga_database_helper', '--recreate_database']);
   const cf = dockerSteps(plan(['communityfinder', 'db']));
   assert.deepEqual(cf.map((s) => s.command.args.slice(-2)), [
     ['communityfinder_database_helper', '--recreate_database'],
     ['communityfinder_database_helper', '--populate_sample_data'],
   ]);
-  for (const step of [...ky, ...cf]) {
+  Object.entries(SQUARE).forEach(([name, value], i) => {
+    const { args, env, what } = ky[i + 1].command;
+    assert.deepEqual(args.slice(-5), ['knottyyoga_test_helper', '--nosend_real_email', '--command=set_secret', `--key=${name}`, '--value=@env:WST_TEST_SECRET']);
+    assert.ok(after(args, '-e').includes('WST_TEST_SECRET'), 'by name');
+    assert.equal(env.WST_TEST_SECRET, value);
+    assert.ok(!formatCommand(args).includes(value) && !what.includes(value), 'never printed');
+    assert.equal(redact(`Secret '${name}' set to '${value}'.`, secretValues(env)), `Secret '${name}' set to '***'.`);
+    assert.equal(ky[i + 1].queue, 'dev-knottyyoga-db');
+    assert.equal(ky[i + 1].mayFail, undefined, 'a key that could not be saved fails the reset');
+  });
+  for (const step of [ky[0], ...cf]) {
     const args = step.command.args;
     assert.equal(step.queue?.endsWith('-db'), true);
     assert.deepEqual(after(args, '--network'), ['knotty-net']);
@@ -90,6 +120,22 @@ test('db: knottyyoga runs --recreate_database; CommunityFinder runs --recreate_d
     assert.ok(settings.includes('HONUWARE_MAIL_APP_PASSWORD') && settings.includes('SCHEDULER_SERVICE_ACCOUNT_PASSWORD') && settings.includes('HONUWARE_ALLOW_DESTRUCTIVE'), 'by name');
     assert.equal(step.command.env.HONUWARE_MAIL_APP_PASSWORD, SECRET_MAIL);
   }
+});
+
+test('db: the test keys come from the app\'s own code, and one that isn\'t there stops the reset before it wipes anything', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'wst-dev-keys-'));
+  try {
+    const app = appByName('knottyyoga');
+    writeSecretValues(repo);
+    assert.deepEqual(readTestKeys(repo, app), SQUARE);
+    assert.deepEqual(readTestKeys(repo, appByName('communityfinder')), {}, 'it has none');
+    const db = parseArgs(['knottyyoga', 'db', '--repo', repo]);
+    assert.equal(planSteps(db, { launchDefaults: DEFAULTS }).length, 4);
+    writeSecretValues(repo, SECRET_VALUES.replace(SQUARE.payment_square_test_application_id, ''));
+    assert.throws(() => planSteps(db, { launchDefaults: DEFAULTS }), /No value for payment_square_test_application_id in .*app_secret_values\.cpp.*Nothing was changed/);
+    rmSync(join(repo, 'server'), { recursive: true });
+    assert.throws(() => planSteps(db, { launchDefaults: DEFAULTS }), /No value for payment_square_test_access_token/);
+  } finally { rmSync(repo, { recursive: true, force: true }); }
 });
 
 test('db against another Postgres: --db-host, --db-port and --db-network (a scratch one, for testing)', () => {
@@ -216,12 +262,13 @@ test('the CLI\'s --dry-run prints every command, and a secret from launch_defaul
     const server = join(repo, app, 'server', `${app}_server`);
     mkdirSync(server, { recursive: true });
     writeFileSync(join(server, 'launch_defaults.local.json'), JSON.stringify(DEFAULTS));
+    if (app === 'knottyyoga') writeSecretValues(join(repo, app));
     for (const part of ['build', 'db', 'test', 'helper', 'server']) {
       const run = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', DEV, 'dev', app, part, '--dry-run', '--repo', join(repo, app)], { encoding: 'utf8', cwd: repo });
       assert.equal(run.status, 0, run.stderr);
       assert.match(run.stdout, /> docker /);
       const all = run.stdout + run.stderr;
-      assert.ok(!all.includes(SECRET_MAIL) && !all.includes(SECRET_SCHEDULER), `${app} ${part}`);
+      for (const secret of [SECRET_MAIL, SECRET_SCHEDULER, ...Object.values(SQUARE)]) assert.ok(!all.includes(secret), `${app} ${part}`);
     }
     const db = spawnSync(process.execPath, ['--no-warnings', '--experimental-strip-types', DEV, app, 'db', '--dry-run', '--repo', join(repo, app)], { encoding: 'utf8', cwd: repo });
     assert.match(db.stdout, /-e HONUWARE_MAIL_APP_PASSWORD /);

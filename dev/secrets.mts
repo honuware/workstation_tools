@@ -46,6 +46,20 @@ export function readLaunchDefaults(path: string): LaunchDefaults {
   return JSON.parse(readFileSync(path, 'utf8').replace(/^﻿/, '')) as LaunchDefaults;
 }
 
+/** The app's test keys (apps.json `testKeys`), read from its own code: each secret's name and value. Throws, naming the secret and the file, when one isn't there. */
+export function readTestKeys(repoFolder: string, app: App): Record<string, string> {
+  if (!app.testKeys) return {};
+  const path = join(repoFolder, 'server', app.serverFolder, app.testKeys.file);
+  const text = existsSync(path) ? readFileSync(path, 'utf8') : '';
+  const keys: Record<string, string> = {};
+  for (const [name, pattern] of Object.entries(app.testKeys.secrets)) {
+    const value = new RegExp(pattern).exec(text)?.[1];
+    if (!value) throw new Error(`No value for ${name} in ${path}, so the new database would have no card form. Nothing was changed. Where it's written is ${app.name}'s testKeys in packs\\honuware\\apps.json.`);
+    keys[name] = value;
+  }
+  return keys;
+}
+
 export const SECRET_KEY = /PASSWORD|SECRET|TOKEN|_KEY$/i;
 
 /** The values to hide: every password, secret, token or key, except one that's also a plain setting's value (the local database's `docker` user and password). */

@@ -23,7 +23,15 @@
         [
           "--recreate_database"
         ]
-      ]
+      ],
+      "testKeys": {
+        "file": "src/business_logic/app_secret_values.cpp",
+        "secrets": {
+          "payment_square_test_access_token": "kSquareAccessTokenValue\\s*=\\s*\"([^\"]+)\"",
+          "payment_square_test_application_id": "SquareApplicationId\\),\\s*\"(sandbox-[^\"]+)\"",
+          "payment_square_test_location_id": "SquareLocationId\\),\\s*\"([^\"]+)\""
+        }
+      }
     },
     "communityfinder": {
       "short": "cf",

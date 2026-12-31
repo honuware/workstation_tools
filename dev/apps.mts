@@ -52,6 +52,12 @@ export interface App {
   database: string; // the database the server and its helper use, App::kDatabaseName
   /** `wst dev <app> db`: the database helper's runs, in order. */
   dbSteps: string[][];
+  /**
+   * Test keys the app's own code puts in a new database only in a debug build. The containers' builds are release
+   * ones, so `wst dev <app> db` sets them itself: `file` (under serverFolder) holds them, and each secret's pattern
+   * finds its value there.
+   */
+  testKeys?: { file: string; secrets: Record<string, string> };
 }
 
 /** Written in packs\honuware\apps.json, in the order of these fields. creator_studio's image is the one its server gate uses on a cloud host: a host without a CommunityFinder slot has no communityfinder_build (12/23, W6's replays). */

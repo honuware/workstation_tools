@@ -116,7 +116,7 @@ it runs (secrets go by name only, and anything printed has them replaced by `***
 ```text
 wst dev                                    every command, one line each
 wst dev knottyyoga build                   every program, in the volume knottyyoga-linux-build-dev
-wst dev knottyyoga db                      --recreate_database on your database (communityfinder: then --populate_sample_data)
+wst dev knottyyoga db                      --recreate_database on your database, then Square's test keys (communityfinder: then --populate_sample_data)
 wst dev knottyyoga test ClassHelperTest.*  the unit tests, filter optional
 wst dev knottyyoga helper --command=...    the test helper, with what you pass
 wst dev knottyyoga server                  in the background on 18080 (communityfinder: 18081); ng serve works unchanged
