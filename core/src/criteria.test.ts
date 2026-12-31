@@ -6,8 +6,24 @@ import { CriterionError, fillCommand, fillPlaceholders, isDoneWhenLine, parseCom
 import type { ToolCall } from './criteria.ts';
 import { loadGuardRules } from './definitions.ts';
 import { guardCommand } from './guard.ts';
+import { workflowDir } from './paths.ts';
 import type { StageContext } from './validator.ts';
 import { checkCommand, checkTrace, clauseTimeoutMs, docProblems, judgeVerdict, restoreLineEndings, runFilesWritten, runJudge, ruleFor, DISPATCHER_OUTPUT, REFUSED_MARK, toolCallEvidence, whatItSaid } from './validator.ts';
+
+describe("the tweaks stage's before and after", () => {
+  // 12/31: 6a's judge took a new step's after screens alone, then refused them on the next try, as the try before had the
+  // step; 6f's refused a new step for having no before. The criterion didn't say what the template did.
+  it('is judged by the last run before the stage, and a new step needs its after only', () => {
+    const c4 = parseDoneWhen(fs.readFileSync(path.join(workflowDir(), 'prompts', 'tweaks.md'), 'utf8')).find((c) => c.id === 'C4')!;
+    expect(c4.kind).toBe('judge');
+    expect(c4.text).toContain('has before and after screenshots under it, of the steps it changed');
+    expect(c4.text).toContain('Before is the last run made before this stage started');
+    expect(c4.text).toContain('(a new step) needs its after screenshots only');
+    const template = fs.readFileSync(path.join(workflowDir(), 'templates', 'sections', 'tweaks.md'), 'utf8');
+    expect(template).toContain('"Before" is the last run made before this stage started');
+    expect(template).not.toContain('<n-1>');
+  });
+});
 
 describe("the judge's tool-calls.txt", () => {
   // Native paths: the gate runs on Linux too, where a C:\ path is one name.

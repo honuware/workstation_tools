@@ -10,9 +10,9 @@ Written by the tweaks stage under `## Anything you'd like different?` in the wor
    - ``Done in `<commit>`:`` what changed, and `Test:` with the test, when it changed behaviour;
    - `Not done:` why (and, if it's the owner's call, the same question under `## Decision needed`).
 4. Then, only for a tweak that changed what a screen shows, the before-and-after lines, one pair per step it changed, in the order the steps were given:
-   - `  - <step>, before (run <n-1>) and after (run <n>):` then on the next line, four spaces in, the before run's screenshots then the after run's, each `![[media/<item>/run-<k>/<file>|360]]`, separated by single spaces;
-   - when the step isn't in the run before (a new step), or there's no run before: `  - <step>, after (run <n>):` and the after screenshots only.
-5. "Before" is the run just before the latest, "after" the latest. So the tweaks stage runs the walkthrough **once**, after all its tweaks; a second run would make "before" a run that already has the tweak.
+   - `  - <step>, before (run <b>) and after (run <n>):` then on the next line, four spaces in, the before run's screenshots then the after run's, each `![[media/<item>/run-<k>/<file>|360]]`, separated by single spaces;
+   - when the step isn't in the last run before this stage (a new step), or there's no such run: `  - <step>, after (run <n>):` and the after screenshots only.
+5. "Before" is the last run made before this stage started, "after" the latest. The tweaks stage runs the walkthrough **once**, after all its tweaks. When it has to run it again (the judge sent it back), "before" stays the same run: never an earlier try of this stage, which has the tweak already. A step that is new in this stage stays new, after only, however many tries it takes. A run made in this stage of the code as it was before it may be "before" too.
 6. Width is always `|360`. Embeds are vault-relative (`media/…`), never `C:\` paths.
 7. He may tick a line himself to say he means it. The kernel unticks it for you when he hasn't signed off, and files it as a follow-up when he has (`Filed: [[…]]` under it; leave that line).
 8. The owner's blank `- [ ] ` placeholder line (nothing after the box) is left alone; it isn't a tweak.
@@ -56,6 +56,6 @@ A tweak that wasn't done:
 ## Facts it must agree with
 
 - Each `Done in` commit is on the item's branch and after the commit the packet was recorded on.
-- The run numbers and screenshot names come from the two runs' `walkthrough.json` files (`steps[].id`, `steps[].shots`): the latest run and the one before it. Every embedded file exists.
+- The run numbers and screenshot names come from the two runs' `walkthrough.json` files (`steps[].id`, `steps[].shots`): the latest run and the "before" run of rule 5. Every embedded file exists.
 - A step named in a before-and-after line exists in the latest run (`Step <id> isn't in run <n>` otherwise).
 - After the stage, `## Walkthrough` and `## Gates` are rewritten from the new run and the gate results (see `walkthrough.md`, `gates.md`), and no line under this heading is still `- [ ]` with text after it.
