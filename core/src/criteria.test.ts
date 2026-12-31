@@ -28,11 +28,20 @@ describe("the tweaks stage's before and after", () => {
   // a stand-in, so a picture would only show the answer the script gave it.
   it("asks for no picture of a change to only the AI model's words, and still for one of anything the site shows", () => {
     const c4 = parseDoneWhen(fs.readFileSync(path.join(workflowDir(), 'prompts', 'tweaks.md'), 'utf8')).find((c) => c.id === 'C4')!;
-    expect(c4.text).toContain('changes only words the AI model reads');
+    expect(c4.text).toContain('changes only what the AI model reads');
     expect(c4.text).toContain('names the test, and says whether it was tried on the real model');
-    expect(c4.text).toContain('A change to what the site or a tool itself does or shows (a card, a page, a message) is never one of these');
+    expect(c4.text).toContain('A change to what the site or a tool itself does or shows to a person (a card, a page, a message, what it saves, or a report it opens and the rows in it) is never one of these');
     const template = fs.readFileSync(path.join(workflowDir(), 'templates', 'sections', 'tweaks.md'), 'utf8');
-    expect(template).toContain('changed only words the AI model reads');
+    expect(template).toContain('changed only what the AI model reads');
+  });
+
+  // 12/31, again 6g: rows that a look-up gives only the model were refused as "what a tool does", and two page changes had no
+  // picture because no step of the walkthrough showed them.
+  it("counts a tool's answer that only the model reads as its words, and gives a visible change without a step a new one", () => {
+    const prompt = fs.readFileSync(path.join(workflowDir(), 'prompts', 'tweaks.md'), 'utf8');
+    const c4 = parseDoneWhen(prompt).find((c) => c.id === 'C4')!;
+    expect(c4.text).toContain("the data and notes a tool's answer gives the model and no person sees");
+    expect(prompt).toContain('A visible change that no step shows gets a new step that shows it.');
   });
 });
 
