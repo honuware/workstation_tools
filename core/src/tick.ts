@@ -23,6 +23,7 @@ import { appendJsonl, newRunFolder, parseArgs, Refusal, releaseSlot, writeItem }
 import type { Args } from './kernel.ts';
 import { libraryOf } from './libraries.ts';
 import { takeBackLate } from './calls.ts';
+import { endCapped } from './capped.ts';
 import { leadOf, lineOrder, settleBatches } from './merge-batch.ts';
 import { keepUp } from './worker.ts';
 import { deliver, isQuiet, queueNotice } from './notify.ts';
@@ -1055,7 +1056,7 @@ export async function tick(args: Args): Promise<{ code: number; out: string[] }>
     // worker was heard about in its time waits for one again. In that order, so a restart never takes back this PC's own.
     if (!dry) out.push(...keepUp(at), ...takeBackLate(at));
     out.push(...cloudTick(interrupted, state, at, dry, saveTick));
-    out.push(...neverStarted(at, dry));
+    out.push(...neverStarted(at, dry), ...endCapped(dry));
 
     // The repo notes' problems (state.md `repo_problems`): checked when a note changed, and every 10 minutes
     // for what changes in the repos themselves. A change is news to the dispatcher.
