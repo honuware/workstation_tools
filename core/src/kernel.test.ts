@@ -361,6 +361,32 @@ describe('dispatchAgent and claims', () => {
     expect(() => checkTurn(item('A2'), getRepo('app'), listItems())).not.toThrow();
   });
 
+  it('counts an item in For you with open tweaks: its tweaks stage wants a slot (12/31, Helpdesk useful 7a)', () => {
+    for (const n of ['Top', 'A1', 'A2', 'New']) task(n);
+    const set = (name: string, values: Parameters<typeof setProperties>[1]): void => withLock(() => writeText(item(name).path, setProperties(fs.readFileSync(item(name).path, 'utf8'), values)));
+    const box = (from: string, to: string): void => withLock(() => writeText(item('Top').path, fs.readFileSync(item('Top').path, 'utf8').replace(from, to)));
+    const turn = (name: string) => (): void => checkTurn(item(name), getRepo('app'), listItems());
+    dispatchAgent(args('A1'));
+    set('A2', { status: 'active', stage: 'walkthrough', stage_state: 'pending', branch: 'claude/ky/a2', base: 'master' });
+    set('Top', { priority: '1 Urgent', status: 'for-you', stage: 'design', stage_state: 'done', slot: '', holds: [], branch: 'claude/ky/top', base: 'master' });
+    // Nothing asked of it, it waits for the owner and wants no slot.
+    withLock(() => writeText(item('Top').path, `${fs.readFileSync(item('Top').path, 'utf8').replace(/## Anything you'd like different\?[\s\S]*?(?=\n## |$)/, '')}\n## Anything you'd like different?\n- [x] Done already\n`));
+    expect(turn('A2')).not.toThrow();
+    box('- [x] Done already', '- [ ] Make it blue');
+    expect(turn('A2')).toThrow(/A2 waits its turn: the free slot is kept for Top/);
+    expect(turn('Top')).not.toThrow();
+    // Not urgent, it keeps no slot from a started item, but a new one still waits for it.
+    set('Top', { priority: '3 Normal' });
+    expect(turn('A2')).not.toThrow();
+    set('A2', { status: 'completed' });
+    expect(turn('New')).toThrow(/New waits its turn: .*Top.* started first/);
+    // Not due yet, or signed off with the line left for a follow-up, it wants none.
+    set('Top', { not_before: localStamp(new Date(Date.now() + 3 * 60 * 60_000)) });
+    expect(turn('New')).not.toThrow();
+    set('Top', { not_before: '', signed_off: true });
+    expect(turn('New')).not.toThrow();
+  });
+
   it("doesn't count an item that waits for one not built yet (12/21: VAMP 12 and the Person merge fix waited for each other)", () => {
     for (const n of ['Top', 'Lib', 'A1', 'A2']) task(n);
     const set = (name: string, values: Parameters<typeof setProperties>[1]): void => withLock(() => writeText(item(name).path, setProperties(fs.readFileSync(item(name).path, 'utf8'), values)));

@@ -385,11 +385,15 @@ export function checkTurn(item: Item, repo: Repo, items: Item[], cloud: string[]
   // a slot, and counted it would keep that very item waiting behind it: VAMP 12 waited for Fix Person merge, which
   // waited for VAMP 12 to finish first, and kept two knottyyoga slots from five items besides, overnight (12/21).
   const waitsOnDependency = (i: Item): boolean => waitsToBeBuiltOn(i, items);
+  // In For you with a list of tweaks, it's as started as one between two stages: its tweaks stage wants a slot. Not
+  // counted, urgent Helpdesk useful 7a waited 80 minutes and a new item took the slot that came free (12/31).
+  const wantsTweaks = (i: Item): boolean => prop(i, 'status') === 'for-you' && !signedOff(i, items) && openTweaks(i).length > 0
+    && !(prop(i, 'not_before') && new Date(prop(i, 'not_before')) > now());
   // An urgent item between two stages (a batch out, a put-back) has its slot kept: another's walkthrough in it would
   // hold it up for an hour (the owner, 12/16: VAMP 1 comes before everything else).
   if (!urgent(item) && !holds(item).some((c) => c.startsWith('slot:'))) {
     const between = items.filter((i) => i.name !== item.name && urgent(i) && linkTarget(i.props.repo) === repo.name && !prop(i, 'slot') && !leadOf(i)
-      && ((prop(i, 'status') === 'active' && prop(i, 'stage') !== 'ci') || prop(i, 'status') === 'waiting-batch') && !waitsTooLong(i, now()) && !waitsOnDependency(i));
+      && ((prop(i, 'status') === 'active' && prop(i, 'stage') !== 'ci') || prop(i, 'status') === 'waiting-batch' || wantsTweaks(i)) && !waitsTooLong(i, now()) && !waitsOnDependency(i));
     // Taking a cloud slot, the free cloud slots count: with this machine's four taken, three free ones on the hosts stayed
     // empty all evening for one urgent item (12/22).
     const free = cloud.length ? freeSlotsFor(item, items) : 'abcdefghij'.slice(0, Math.max(repo.slots, 1)).split('').filter((l) => !holdersOf(`slot:${l}`, item.name, items).length);
@@ -407,9 +411,9 @@ export function checkTurn(item: Item, repo: Repo, items: Item[], cloud: string[]
   const workflow = loadWorkflow();
   const onlySlotUsers = budget(workflow, 'turn_counts_only_slot_users') === 1;
   const wantsSlot = (i: Item): boolean => holds(i).some((c) => c.startsWith('slot:') && letters.includes(c.slice(5)))
-    || (prop(i, 'status') === 'active' && prop(i, 'stage_state') === 'pending' && !!workflow.stages.get(prop(i, 'stage'))?.needsSlot);
+    || (prop(i, 'status') === 'active' && prop(i, 'stage_state') === 'pending' && !!workflow.stages.get(prop(i, 'stage'))?.needsSlot) || wantsTweaks(i);
   // A merge batch's other items are in the merge slot with their lead: they want none of these.
-  const started = items.filter((i) => i.name !== item.name && ['active', 'waiting-batch'].includes(prop(i, 'status')) && prop(i, 'stage') !== 'ci' && !leadOf(i) && !waitsTooLong(i, now()) && !cantUseSlotSoon(i, items, now()) && !waitsOnDependency(i) && (!urgent(item) || urgent(i)) && !elsewhere(i) && (!onlySlotUsers || wantsSlot(i)));
+  const started = items.filter((i) => i.name !== item.name && (['active', 'waiting-batch'].includes(prop(i, 'status')) || wantsTweaks(i)) && prop(i, 'stage') !== 'ci' && !leadOf(i) && !waitsTooLong(i, now()) && !cantUseSlotSoon(i, items, now()) && !waitsOnDependency(i) && (!urgent(item) || urgent(i)) && !elsewhere(i) && (!onlySlotUsers || wantsSlot(i)));
   if (started.length >= Math.max(repo.slots, 1) + cloud.length) throw new Refusal(`${item.name} waits its turn: ${started.map((i) => i.name).join(' and ')} started first and finish first.`);
 }
 
