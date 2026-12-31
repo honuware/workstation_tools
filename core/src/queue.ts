@@ -270,6 +270,14 @@ export function jobMinutes(gate: string, file = resultsLog()): number {
   return passed.length ? Math.min(120, Math.max(20, Math.ceil(4 * Math.max(...passed)))) : 120;
 }
 export const STOPPED_AT_LIMIT = 124;
+/** A program of the gate crashed and waited on Windows' error box (limited.ts). */
+export const STOPPED_ON_CRASH = 123;
+
+/** The result of a gate limited.ts stopped, or '' when it ended by itself. */
+export function stoppedLine(label: string, exitCode: number, minutes: number): string {
+  if (exitCode === STOPPED_AT_LIMIT) return `${label}: FAILED: stopped after ${minutes} minutes, the limit for one gate`;
+  return exitCode === STOPPED_ON_CRASH ? `${label}: FAILED: a program crashed and waited on Windows' error box; the end of the log names it` : '';
+}
 
 /** Runs a script with all its output in the log, and a time limit (limited.ts); returns its exit code. */
 export function runScript(script: string, lang: 'bat' | 'sh', log: string, minutes: number): number {
@@ -506,7 +514,7 @@ export function runGates(names: string[], o: { stream?: string; filter?: string;
       out.push({ gate: name, line: lost, exitCode: 1, log: run.log, minutes: 0 });
       continue;
     }
-    const line = run.exitCode === STOPPED_AT_LIMIT ? `${gate.label}: FAILED: stopped after ${limit} minutes, the limit for one gate` : formatGateResult(gate.label, readGateLog(readText(run.log), gate.patterns), run.exitCode);
+    const line = stoppedLine(gate.label, run.exitCode, limit) || formatGateResult(gate.label, readGateLog(readText(run.log), gate.patterns), run.exitCode);
     const minutes = Math.round((run.ended.getTime() - run.started.getTime()) / 6000) / 10;
     fs.mkdirSync(path.dirname(resultsLog()), { recursive: true });
     fs.appendFileSync(resultsLog(), [localStamp(run.started).replace('T', ' ').slice(0, 16), settings.name, name, run.exitCode, minutes, line, run.log, item, settings.branch, dirty ? `uncommitted changes on ${commit}` : commit, ...(o.filter ? [o.filter] : [])].join('\t') + '\n', 'utf8');

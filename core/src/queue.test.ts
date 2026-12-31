@@ -14,7 +14,7 @@ import { runCheck } from './checks.ts';
 import { getFinding, getRepo, prop } from './items.ts';
 import { recordFinding } from './tasks.ts';
 import { parseArgs } from './kernel.ts';
-import { effectivePriority, enterQueue, exitQueue, quietFor, gatesForFilter, isDockerJob, isTwin, jobMinutes, mayJoin, normalizeGateArgs, queueOrder, refuseOtherWindowsGates, removeLeftContainer, replaysGive, runningJobs } from './queue.ts';
+import { stoppedLine, effectivePriority, enterQueue, exitQueue, quietFor, gatesForFilter, isDockerJob, isTwin, jobMinutes, mayJoin, normalizeGateArgs, queueOrder, refuseOtherWindowsGates, removeLeftContainer, replaysGive, runningJobs } from './queue.ts';
 import { busyReasons, ciJobs, dockerContainers, freeDockerCache, heavyWork, inContainer, namedContainers, PROCESS_LIST, parseProcesses, processes, runnerHasJob, spareGB, usedGB, workRules } from './machine.ts';
 import { ownerAlive, selfStarted, setProperties, withLock } from './vault.ts';
 import type { Ticket } from './queue.ts';
@@ -1083,4 +1083,12 @@ for (const s of all) {
     expect(prop(getFinding('2026-12-11 bug One'), 'reproduced')).toBe('reproduced');
     expect(prop(getFinding('2026-12-11 bug Two'), 'status')).toBe('dropped');
   }, 60_000);
+});
+
+describe("a gate limited.ts stopped", () => {
+  it('says why in its result, and nothing for one that ended by itself', () => {
+    expect(stoppedLine('creator_app Windows', 124, 20)).toBe('creator_app Windows: FAILED: stopped after 20 minutes, the limit for one gate');
+    expect(stoppedLine('creator_app Windows', 123, 20)).toContain("FAILED: a program crashed and waited on Windows' error box");
+    for (const code of [0, 1, 127]) expect(stoppedLine('x', code, 20)).toBe('');
+  });
 });
