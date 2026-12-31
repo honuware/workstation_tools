@@ -776,6 +776,11 @@ describe('wst gate', () => {
     // A run a worker reported (calls.ts) says nothing of how long one takes here.
     fs.appendFileSync(file, [row('usual', 0, 25), '', 'laptop'].join('\t') + '\n');
     expect(jobMinutes('usual', file)).toBe(54);
+    // A pass with no tests to run says nothing of how long the tests take.
+    const empty = row('empty', 0, 0).split('\t');
+    empty[5] = 'creator_app Windows: 0 passed; creator_app not built (no creator_app folder yet)';
+    fs.appendFileSync(file, empty.join('\t') + '\n');
+    expect(jobMinutes('empty', file)).toBe(120);
   });
 
   it('refuses an unknown gate', async () => {

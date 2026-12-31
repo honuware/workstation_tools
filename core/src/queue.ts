@@ -257,14 +257,16 @@ export function withoutKey(base: NodeJS.ProcessEnv = process.env): NodeJS.Proces
 
 /**
  * How many minutes one gate may run (Workflow.md § Build queue): four times its longest passing run on record,
- * never under 20 or over 120; 120 with no record. On 12/15 a 90-second gate hung, and the 2 hours every gate had
- * would have held the pilot's gates behind it all that time.
+ * never under 20 or over 120; 120 with no record. A run that had no tests to run is no record: the creator app's
+ * Windows gate passed in no time while there was no app yet, and was then stopped at 20 minutes (12/30).
+ * On 12/15 a 90-second gate hung, and the 2 hours every gate had would have held the pilot's gates behind it all
+ * that time.
  */
 export function jobMinutes(gate: string, file = resultsLog()): number {
   const set = Number(process.env.WST_GATE_MINUTES);
   if (set) return set;
   if (!fs.existsSync(file)) return 120;
-  const passed = readText(file).split(/\r?\n/).map((l) => l.split('\t')).filter((f) => f[2] === gate && f[3] === '0' && !f[11]).map((f) => Number(f[4]) || 0);
+  const passed = readText(file).split(/\r?\n/).map((l) => l.split('\t')).filter((f) => f[2] === gate && f[3] === '0' && !f[11] && !/: 0 passed\b/.test(f[5] ?? '')).map((f) => Number(f[4]) || 0);
   return passed.length ? Math.min(120, Math.max(20, Math.ceil(4 * Math.max(...passed)))) : 120;
 }
 export const STOPPED_AT_LIMIT = 124;
