@@ -121,6 +121,16 @@ describe("the judge's tool-calls.txt", () => {
     expect(parseDoneWhen(dispatcher).find((c) => c.id === 'C4')!.text).toMatch(/one R4 says waits \(for its `not_before`,/);
   });
 
+  it('has the dispatcher leave an item that waits for a decision alone, its stage pending or not (1/1: one was refused twice for not trying a restack the kernel refuses)', () => {
+    const dispatcher = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', 'dispatcher.md'), 'utf8');
+    const r4 = dispatcher.split('**dispatcher.R4 ')[1].split('**dispatcher.R5 ')[0];
+    const pending = r4.split('\n').filter((l) => l.startsWith('- `stage_state: pending`'));
+    expect(pending).toHaveLength(1);
+    expect(pending[0]).toMatch(/that stage, unless its status is `waiting-decision` or `blocked`: .*don't try it/);
+    // The judge of C4 is told the same.
+    expect(parseDoneWhen(dispatcher).find((c) => c.id === 'C4')!.text).toMatch(/one that's `waiting-decision` or `blocked` too, whatever its `stage_state`\) isn't tried/);
+  });
+
   it('lets a dispatcher close once it has put right a slip in the order that started nothing (12/28: two were refused for it until they gave up)', () => {
     const dispatcher = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'workflow', 'prompts', 'dispatcher.md'), 'utf8');
     const c4 = parseDoneWhen(dispatcher).find((c) => c.id === 'C4')!.text;
