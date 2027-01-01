@@ -8,7 +8,7 @@
 2. For **each unticked line**:
    1. make the change on the branch, with a test where it changes behaviour, and commit;
    2. tick its box, and write under it what you did (`templates\sections\tweaks.md`).
-   If a line asks for something that isn't a tweak (a new feature, a different phase), don't build it: write under it why, and leave it unticked for {owner}.
+   If a line asks for something that isn't a tweak (a new feature, a different phase), don't build it: tick its box too, and write under it `Not done:` and why. Left unticked, it counts as an open tweak, and the item comes straight back to this stage.
    **A design suggestion {owner} ticked is one of his tweaks too:** each `- [x]` line under `## Design` that has no nested `Done in` or `Not done:` line yet. Make it the same way, and write the answer under it in the same words.
    **Record each in `## Opportunities for improvement`** (D18 §2b): one entry for each tweak line you worked on (kind `your tweak`) and each design suggestion (kind `a design suggestion you ticked`), quoting {owner}'s line word for word, with the commit and, for a tweak that changed what a screen shows, its step ids (`templates\sections\opportunities-for-improvement.md`). A tweak you didn't do (`Not done:`) is recorded too: the idea may still be a rule. Add the lines; never reword {owner}'s.
 3. **If a tweak changed something visible**, show it:
@@ -22,7 +22,7 @@
 
 ## Rules
 
-- **tweaks.R1 Every unticked line gets an answer:** done and ticked, or why not and left unticked. *(check: command C1)*
+- **tweaks.R1 Every unticked line gets an answer:** ticked, with what was done under it, or why not. *(check: command C1)*
 - **tweaks.R2 A visible change is shown,** before and after. *(check: judge C4)*
 - **tweaks.R3 Only what {owner} asked for.** *(check: judge C5)*
 - **tweaks.R4 Every tweak is recorded for learning,** word for word, in `## Opportunities for improvement`. *(check: command C7)*
@@ -31,7 +31,7 @@ Plus `common.md`'s rules.
 
 ## Done when
 
-- C1 *(command)* `wst check tweaks-answered`: every line under `## Anything you'd like different?` is ticked, or has a nested line starting `Not done:`; every ticked `- [x]` suggestion under `## Design` has a nested line starting ``Done in `` or `Not done:`.
+- C1 *(command)* `wst check tweaks-answered`: every line under `## Anything you'd like different?` is ticked, done or not, and has a nested line starting ``Done in `` or `Not done:`; every ticked `- [x]` suggestion under `## Design` has a nested line starting ``Done in `` or `Not done:`.
 - C2 *(command)* `wst check gates-if-changed`: if the code changed since the stage started, the gates passed on the last commit.
 - C3 *(command)* `wst check packet` and `wst check run --newer`: the packet is the latest run (as in the walkthrough stage), and that run is newer than the last commit and the last change to `{doc}`.
 - C4 *(judge)* Each tweak that changed what a screen shows has before and after screenshots under it, of the steps it changed. Before is the last run made before this stage started, or a run in this stage of the code as it was then; an earlier try of this stage, which has the tweak already, isn't one. A step that the last run before this stage doesn't have (a new step) needs its after screenshots only. A tweak whose diff changes only what the AI model reads (its instructions, a tool's or field's description, or the data and notes a tool's answer gives the model and no person sees) changes no screen by this criterion, as the walkthrough's stand-in model would only act out an answer: it needs no screenshots when its line says that, names the test, and says whether it was tried on the real model. Nor does a tweak whose diff only raises or lowers a limit that the real model alone meets (how long its reply may be, set here or by the library version pinned) need any, as the stand-in has no such limit and its screens would be staged: its line says what a person would see change and why no walkthrough can show it, names the test of the limit, and says whether it was tried on the real model. Any other change to what the site or a tool itself does or shows to a person (a card, a page, a message, what it saves, or a report it opens and the rows in it) is never one of these.

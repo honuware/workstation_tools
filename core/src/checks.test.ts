@@ -8,7 +8,7 @@ import { expectText, isChangedStep, latestRun, runCheck, stepProblems, walkthrou
 import { parseDoneWhen } from './criteria.ts';
 import { resetTime, stopFailureHook } from './hooks.ts';
 import { parseArgs } from './kernel.ts';
-import { getItem, readStatus } from './items.ts';
+import { getItem, openTweaks, readStatus } from './items.ts';
 import { recordFinding } from './tasks.ts';
 import { makeWorld, writeItemNote, writeOwner } from './testing/world.ts';
 import { setSection, withLock } from './vault.ts';
@@ -60,6 +60,25 @@ describe('wst check opportunities', () => {
     expect(missing.lines).toEqual([`No entry quotes "${name}- not at checkout".`]);
     fs.writeFileSync(file, setSection(fs.readFileSync(file, 'utf8'), 'Opportunities for improvement', [`- "${name}- not at checkout"`]));
     expect((await run()).lines.join()).toMatch(/1 lines quoted/);
+  });
+});
+
+describe('wst check tweaks-answered', () => {
+  it('wants every line ticked, done or not, as the kernel takes an unticked one for an open tweak (12/31, Helpdesk 7a)', async () => {
+    const w = makeWorld();
+    const file = writeItemNote(w, 'Beta 1', { status: 'active', stage: 'tweaks', stage_state: 'running' }, 'Active');
+    const check = (lines: string[]): ReturnType<typeof runCheck> => {
+      fs.writeFileSync(file, setSection(fs.readFileSync(file, 'utf8'), "Anything you'd like different?", lines));
+      return runCheck('tweaks-answered', parseArgs(['--item', 'Beta 1']));
+    };
+    const done = ['- [x] Make it red.', '  - Done in `abc1234`: it is.'];
+    const left = await check([...done, '- [ ] Search twice.', '  - Not done: it wants its own work item.']);
+    expect(left.ok).toBe(false);
+    expect(left.lines.join(' ')).toMatch(/Still unticked: tick it, done or not.*Search twice/);
+    expect((await check([...done, '- [x] Search twice.'])).lines.join(' ')).toMatch(/Ticked, with no "Done in" or "Not done:" under it: - \[x\] Search twice/);
+    // What it lets through, the kernel doesn't send back to the stage.
+    expect(await check([...done, '- [x] Search twice.', '  - Not done: it wants its own work item.', '- [ ] '])).toMatchObject({ ok: true, lines: ['2 tweaks answered.'] });
+    expect(openTweaks(getItem('Beta 1'))).toEqual([]);
   });
 });
 

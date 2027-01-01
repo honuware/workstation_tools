@@ -11,7 +11,7 @@ import { gateLines, gatesPassedOn, groupGates, latestPerGate, provenRows, readGa
 import { git, isAncestor, parents, revParse } from './git.ts';
 import { runHost, toRemote } from './hosts.ts';
 import { remotePorts, remoteStatus } from './remote.ts';
-import { comparisonFor, FINISHED, getItem, getRepo, list, listItems, prop, signedOff } from './items.ts';
+import { comparisonFor, FINISHED, getItem, getRepo, list, listItems, openTweaks, prop, signedOff } from './items.ts';
 import type { Item } from './items.ts';
 import { labelFor } from './libraries.ts';
 import { flag, itemName, Refusal } from './kernel.ts';
@@ -801,12 +801,15 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
     },
   },
   'tweaks-answered': {
-    what: 'every tweak is ticked or has "Not done:" under it, and every ticked design suggestion has "Done in" or "Not done:"',
+    what: 'every tweak is ticked, done or not, with "Done in" or "Not done:" under it, and so is every ticked design suggestion',
     run(args) {
       const c = context(args);
       const problems: string[] = [];
       const tweaks = entries(getSection(c.item.text, "Anything you'd like different?") ?? [], /^- \[[ x]\]\s+\S/);
-      for (const t of tweaks) if (t.line.startsWith('- [ ]') && !t.nested.some((n) => /^\s+- Not done:/.test(n))) problems.push(`Unticked, with no "Not done:": ${t.line}`);
+      // One left unticked is an open tweak to the kernel, whatever is under it: answered "Not done:" and left so, it brought
+      // Helpdesk useful 7a back to this stage as soon as it was the owner's, and no sign-off could merge it (12/31).
+      for (const l of openTweaks(c.item)) problems.push(`Still unticked: tick it, done or not, with "Done in" or "Not done:" and why under it (left unticked, it brings the item straight back to this stage): ${l.trim()}`);
+      for (const t of tweaks) if (t.line.startsWith('- [x]') && !t.nested.some((n) => /^\s+- (Done in `|Not done:|Filed: \[\[)/.test(n))) problems.push(`Ticked, with no "Done in" or "Not done:" under it: ${t.line}`);
       for (const s of entries(getSection(c.item.text, 'Design') ?? [], /^- \[x\] /)) if (!s.nested.some((n) => /^\s+- (Done in `|Not done:)/.test(n))) problems.push(`Ticked suggestion with no "Done in" or "Not done:": ${s.line}`);
       return problems.length ? unmet(...problems) : met(`${tweaks.length} tweaks answered.`);
     },
