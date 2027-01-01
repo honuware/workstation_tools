@@ -30,7 +30,7 @@ describe("the tweaks stage's before and after", () => {
     const c4 = parseDoneWhen(fs.readFileSync(path.join(workflowDir(), 'prompts', 'tweaks.md'), 'utf8')).find((c) => c.id === 'C4')!;
     expect(c4.text).toContain('changes only what the AI model reads');
     expect(c4.text).toContain('names the test, and says whether it was tried on the real model');
-    expect(c4.text).toContain('A change to what the site or a tool itself does or shows to a person (a card, a page, a message, what it saves, or a report it opens and the rows in it) is never one of these');
+    expect(c4.text).toContain('Any other change to what the site or a tool itself does or shows to a person (a card, a page, a message, what it saves, or a report it opens and the rows in it) is never one of these');
     const template = fs.readFileSync(path.join(workflowDir(), 'templates', 'sections', 'tweaks.md'), 'utf8');
     expect(template).toContain('changed only what the AI model reads');
   });
@@ -42,6 +42,15 @@ describe("the tweaks stage's before and after", () => {
     const c4 = parseDoneWhen(prompt).find((c) => c.id === 'C4')!;
     expect(c4.text).toContain("the data and notes a tool's answer gives the model and no person sees");
     expect(prompt).toContain('A visible change that no step shows gets a new step that shows it.');
+  });
+
+  // 12/31, 7a: the judge wanted a picture of a longer reply limit, which only the real model meets; no slot has its key.
+  it('asks for no picture of a limit only the real model meets, when its line says what would change and names the test', () => {
+    const c4 = parseDoneWhen(fs.readFileSync(path.join(workflowDir(), 'prompts', 'tweaks.md'), 'utf8')).find((c) => c.id === 'C4')!;
+    expect(c4.text).toContain('only raises or lowers a limit that the real model alone meets');
+    expect(c4.text).toContain('says what a person would see change and why no walkthrough can show it, names the test of the limit');
+    const template = fs.readFileSync(path.join(workflowDir(), 'templates', 'sections', 'tweaks.md'), 'utf8');
+    expect(template).toContain('only raises or lowers a limit the real model alone meets');
   });
 });
 
