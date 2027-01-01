@@ -319,10 +319,11 @@ export function putBack(args: Args): string[] {
     }
     const run = prop(item, 'run');
     if (run && fs.existsSync(run)) fs.writeFileSync(path.join(run, 'put-back.json'), JSON.stringify({ at: localStamp(), note: reason }));
-    // A review that ran out of rounds left findings open: they get fixed, not found again by another review.
+    // A review that ran out of rounds left findings open: they get fixed, not found again by another review. Its
+    // rounds start again too: still at the limit, the next review that found anything blocked it at once (Helpdesk 6d, 12/31).
     const fixes = /^the review found problems /.test(prop(item, 'blocked_reason'));
     const after = writeItem(item, {
-      ...STAGE_BUDGETS, ...(fixes ? { stage: 'fix' } : {}), status: prop(item, 'stage') ? 'active' : 'queued', stage_state: prop(item, 'stage') ? 'pending' : '', blocked_reason: '', waiting: '', waiting_since: '',
+      ...STAGE_BUDGETS, ...(fixes ? { stage: 'fix', review_rounds: 0 } : {}), status: prop(item, 'stage') ? 'active' : 'queued', stage_state: prop(item, 'stage') ? 'pending' : '', blocked_reason: '', waiting: '', waiting_since: '',
     });
     writeState({ ...state, putBacks: { ...(state.putBacks ?? {}), [name]: [...before, localStamp()] } });
     appendJsonl(checkupRun() && path.join(checkupRun(), 'done.jsonl'), { at: localStamp(), did: 'putBack', item: name, reason });

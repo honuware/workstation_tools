@@ -250,7 +250,7 @@ The owner, or a session he's in, does this; no stage does. In order:
 
 | Budget | Property | Limit | When it runs out |
 |---|---|---|---|
-| Review rounds per item (VAMP 1's second review found six more real bugs: a second round isn't a loop) | `review_rounds` | 4 | blocked: "the review found problems 4 times; the findings are open in its note". Put back, it goes to the fix stage |
+| Review rounds per item (VAMP 1's second review found six more real bugs: a second round isn't a loop) | `review_rounds` | 4 | blocked: "the review found problems 4 times; the findings are open in its note". Put back, it goes to the fix stage, with its review rounds at 0 |
 | Attempts per stage (a refused closer, or a session that ended without its closer) | `attempts` | 3 | blocked: the unmet criteria |
 | Turns per session | (Claude Code) | **Stages** | counts one attempt |
 | Spend per session | (Claude Code) | **Stages** | counts one attempt |

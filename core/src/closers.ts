@@ -166,9 +166,13 @@ export const EFFECTS: Record<string, Effect> = {
     const values = { findings, review_rounds: rounds };
     // The kernel copies the findings into the note (review-findings.md): a later round goes after the earlier ones.
     const lines = text.split(/\r?\n/);
-    const section: [string, string[]] = ['Review findings', rounds > 1 ? [...(getSection(item.text, 'Review findings') ?? []), '', `**Round ${rounds}, ${displayTime().split(' ')[0]}:**`, ...lines] : lines];
+    // Put back after its last round, an item counts from 0 again: what the note holds says which round this is, and is kept.
+    const earlier = getSection(item.text, 'Review findings') ?? [];
+    const inNote = earlier.reduce((n, l) => Math.max(n, Number(/^\*\*Round (\d+), /.exec(l)?.[1] ?? (/^- \*\*Finding \d+\.\*\*/.test(l) ? 1 : 0))), 0);
+    const round = Math.max(rounds, inNote + 1);
+    const section: [string, string[]] = ['Review findings', round > 1 ? [...earlier, '', `**Round ${round}, ${displayTime().split(' ')[0]}:**`, ...lines] : lines];
     if (findings && rounds >= budget(loadWorkflow(), 'review_rounds')) {
-      return { key: null, values, block: `the review found problems ${rounds} times; the findings are open in its note`, lines: [], section };
+      return { key: null, values, block: `the review found problems ${round} times; the findings are open in its note`, lines: [], section };
     }
     return {
       ...(findings

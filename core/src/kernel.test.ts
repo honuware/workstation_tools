@@ -1010,7 +1010,17 @@ describe("the review's findings in the note", () => {
     expect(review('- **Finding 3.** `greeting.txt:1`: still short.\n')[0]).toMatch(/blocked: the review found problems 4 times/);
     for (const k of ['WST_ITEM', 'WST_STAGE', 'WST_RUN']) delete process.env[k];
     expect(putBack(args('Beta 1', '--reason', 'fix what it found'))[0]).toContain('is back at fix');
-    expect(item('Beta 1').props).toMatchObject({ status: 'active', stage: 'fix', stage_state: 'pending', blocked_reason: null });
+    expect(item('Beta 1').props).toMatchObject({ status: 'active', stage: 'fix', stage_state: 'pending', blocked_reason: null, review_rounds: 0 });
+
+    // Its rounds start again, so the next review's finding goes to the fix stage, not straight back to blocked
+    // (Helpdesk useful 6d, 12/31); and the earlier rounds stay in the note, numbered on.
+    const before = getSection(item('Beta 1').text, 'Review findings') ?? [];
+    set({ stage: 'review', stage_state: 'pending' });
+    process.env.WST_ITEM = 'Beta 1';
+    const third = '- **Finding 4.** `greeting.txt:1`: no full stop.';
+    expect(review(`${third}\n`)[0]).toMatch(/goes to the fix stage/);
+    expect(item('Beta 1').props).toMatchObject({ status: 'active', stage: 'fix', review_rounds: 1 });
+    expect(getSection(item('Beta 1').text, 'Review findings')).toEqual([...before, '', expect.stringMatching(/^\*\*Round 5, /), third]);
   });
 });
 
