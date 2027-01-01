@@ -157,6 +157,23 @@ describe('a later check of a criterion', () => {
     expect(verdict).toMatchObject({ ok: true, head: git('rev-parse', 'HEAD') });
   });
 
+  it('says so when no code changed since the last check, rather than leave an empty patch unexplained (Helpdesk 6h, 1/1/2027)', () => {
+    const base = commit('base.txt');
+    const first = commit('one.txt');
+    const second = commit('two.txt');
+    const run = runFolder(1, [judged(false, 'no test of one', first), judged(true, '', second), judged(false, 'x', second, 'C8')]);
+    const { asked } = ask(run, base);
+    expect(fs.readFileSync(path.join(run, 'evidence', 'since.patch'), 'utf8')).toBe('');
+    expect(asked).toContain('## A later check');
+    expect(asked).toContain(`nothing in the code. The last check was of ${second.slice(0, 7)}`);
+    expect(asked).toContain('What the earlier checks named');
+    expect(asked).not.toContain('Check all of it');
+    commit('three.txt');
+    const changed = ask(run, base).asked;
+    expect(changed).toContain('Check all of it, as strictly as a first check would');
+    expect(changed).not.toContain('nothing in the code');
+  });
+
   it("searches the whole diff when it can't tell what changed since", () => {
     const base = commit('base.txt');
     const old = commit('one.txt');

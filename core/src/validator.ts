@@ -557,17 +557,24 @@ function laterCheck(c: Criterion, ctx: StageContext): string {
     ].join('\n');
   }
   if (earlier.length < FULL_CHECKS || !last || git(ctx.folder, 'merge-base', '--is-ancestor', last, 'HEAD').code !== 0) return '';
+  const changed = git(ctx.folder, 'diff', `${last}..HEAD`);
+  if (changed.code !== 0) return '';
   const dir = path.join(ctx.run, 'evidence');
   fs.mkdirSync(dir, { recursive: true });
   const since = path.join(dir, 'since.patch');
-  fs.writeFileSync(since, git(ctx.folder, 'diff', `${last}..HEAD`).stdout, 'utf8');
+  fs.writeFileSync(since, changed.stdout, 'utf8');
+  // A stage sent back for its note alone closes again on the same code. The judge took the empty file for missing evidence, and
+  // blocked Helpdesk 6h's tweaks on a commit it had passed two minutes before (1/1/2027).
+  const sinceLast = changed.stdout.trim()
+    ? `\`${since}\`. Check all of it, as strictly as a first check would.`
+    : `nothing in the code. The last check was of ${last.slice(0, 7)}, and the code is the same now, so \`${since}\` is rightly empty: that is no missing evidence, and no reason to fail. Commits you see in the history were there at that check.`;
   const named = path.join(dir, `earlier-${c.id}.md`);
   fs.writeFileSync(named, earlier.filter((v) => !v.ok).map((v, i) => `${i + 1}. ${v.why}`).join('\n') || 'Nothing: the earlier checks passed it.', 'utf8');
   return [
     '', '## A later check', '',
     `This criterion has been checked ${earlier.length} times in this stage, and the whole diff was searched for it. This time, search the diff only in these two places:`, '',
     `1. **What the earlier checks named:** \`${named}\`. Each part has to be met now, or be answered in the note.`,
-    `2. **What changed since the last one:** \`${since}\`. Check all of it, as strictly as a first check would. \`diff.patch\` still has the whole diff, for reading these in place.`, '',
+    `2. **What changed since the last one:** ${sinceLast} \`diff.patch\` still has the whole diff, for reading these in place.`, '',
     "The note, the phase and the session's other files are judged whole, as they stand now.", '',
     'Another gap in the diff, which was there at the earlier checks and which they missed, is no fail now, unless it can lose data or let someone see or do what they mustn\'t. If you notice one, pass, and name it on the same line, for the code review: `VERDICT: pass; also seen: <each gap, with its file>`.', '',
   ].join('\n');
