@@ -1772,6 +1772,19 @@ describe('findings (C6)', () => {
     expect(recordDecision(args('--item', name, '--waiting', 'waits for Mason (review)'))[0]).toMatch(/waits for Mason/);
   });
 
+  it("doesn't record an item that has reached Mason as still waiting for its design batch (Helpdesk 6e, 12/31)", () => {
+    const name = task('Beta 1');
+    const set = (v: Record<string, unknown>): void => withLock(() => writeText(item(name).path, setProperties(fs.readFileSync(item(name).path, 'utf8'), v as never)));
+    const say = (reason: string): string[] => recordDecision(args('--item', name, '--waiting', reason));
+    const request = 'waits for the design request (sent once its screenshot batches are in)';
+    set({ status: 'waiting-batch', stage: 'design', stage_state: 'done' });
+    expect(say(request)[0]).toMatch(/design request/);
+    set({ status: 'for-you', waiting: '', waiting_since: '' });
+    for (const reason of [request, 'waits for the design recheck', 'waits for triage of 2 finding(s)']) expect(() => say(reason)).toThrow(/it's for-you/);
+    expect(item(name).props.waiting || '').toBe('');
+    expect(say('waits for Mason')[0]).toMatch(/waits for Mason/);
+  });
+
   it('replays a break-it finding in the slot break it ran in, unless another item has taken it since', () => {
     const name = task('Beta 1');
     const folder = w.slot('a');

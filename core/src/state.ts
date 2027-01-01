@@ -1260,6 +1260,10 @@ export function recordDecision(args: Args): string[] {
       // for the owner" five minutes later (12/22), which the next dispatcher can take for its state (clearPutBack).
       if (prop(item, 'status') === 'active' && prop(item, 'stage_state') === 'pending' && (/^blocked\b/i.test(flag(args, 'waiting')) || waitsForOwner(flag(args, 'waiting'))))
         throw new Refusal(`${name} isn't blocked any more: it's active, and its ${prop(item, 'stage')} is pending. Dispatch it, and record the kernel's refusal if it gives one.`);
+      // It reached the owner while a dispatcher worked from an older list: Helpdesk 6e, for-you at 11:55 PM, was recorded as
+      // "waits for the design request" a minute later (12/31), and the next two dispatchers copied it.
+      if (prop(item, 'status') === 'for-you' && /^waits for (the design re(quest|check)|triage of)\b/i.test(flag(args, 'waiting')))
+        throw new Refusal(`${name} has no batch to wait for any more: it's for-you. Read its state again with \`wst getTaskStatus "${name}"\`, and record what it waits for now (dispatcher.R4).`);
       // The same wait keeps its start, and so does a wait on a batch however it's worded: the hour it may hold others up runs from there.
       const same = prop(item, 'waiting_since') && (prop(item, 'waiting') === flag(args, 'waiting') || prop(item, 'status') === 'waiting-batch');
       writeItem(item, { waiting: flag(args, 'waiting'), waiting_since: same ? prop(item, 'waiting_since') : localStamp() });
