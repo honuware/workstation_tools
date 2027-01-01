@@ -495,6 +495,7 @@ describe('two jobs at once (Mason, 12/19)', () => {
 
   it("doesn't wait for the demo app a walkthrough drives, but does for an app build (12/26: a walkthrough's own gate waited for the app it had left open)", () => {
     expect(heavyWork([], ['wst-app-drive-probe-cs-o', 'wst-app-drive-you-cs-a'], workRules())).toEqual([]);
+    expect(heavyWork([], ['eval-scenarios-all', 'eval-postgres-scenarios-all', 'sl-build'], workRules())).toEqual(['container sl-build']);   // tries on the real model, not a build
     expect(heavyWork([], ['wst-app-build-cs-o'], workRules())).toEqual(['container wst-app-build-cs-o']);
   });
 
