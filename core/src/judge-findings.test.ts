@@ -64,6 +64,33 @@ describe("a judge's evidence", () => {
     expect(fs.readdirSync(evidence).filter((f) => f.startsWith('finding-'))).toEqual(['finding-1-replay.mjs.txt', 'finding-1.md']);
   });
 
+  // 6h's tweaks (1/1) and 6e's (12/31): the judge looked for the screenshots beside the plan doc, and said they didn't exist.
+  it('lists the files the note embeds by their full paths, and says which are missing', () => {
+    const shots = path.join(root, 'vault', 'media', 'Toy 2.1', 'run-2');
+    fs.mkdirSync(shots, { recursive: true });
+    fs.writeFileSync(path.join(shots, '01-a1.png'), 'x');
+    const seen = path.join(root, 'stdin.txt');
+    const fake = path.join(root, 'fake-claude.mjs');
+    fs.writeFileSync(fake, `import fs from 'node:fs';\nfs.writeFileSync(${JSON.stringify(seen)}, fs.readFileSync(0, 'utf8'));\nprocess.stdout.write('VERDICT: pass\\n');\n`);
+    process.env.WST_CLAUDE = fake;
+    const prompt = path.join(root, 'prompt.md');
+    fs.writeFileSync(prompt, '# Tweaks\n');
+    const note = path.join(root, 'Toy 2.1.md');
+    const c = parseDoneWhen('## Done when\n- C4 *(judge)* Each tweak has its screenshots.')[0];
+    const item = { name: 'Toy 2.1', path: note, props: {} } as unknown as Item;
+    const judged = (run: string, text: string): string => {
+      fs.writeFileSync(note, text);
+      fs.mkdirSync(run, { recursive: true });
+      runJudge(c, { item, stage: 'tweaks', closer: 'submitTweaks', promptFile: prompt, run, folder: '', values: {}, conditions: new Set() }, []);
+      return path.join(run, 'evidence', 'note-media.txt');
+    };
+    const list = judged(path.join(root, 'run'), '# Toy 2.1\n![[media/Toy 2.1/run-2/01-a1.png|360]] ![[media/Toy 2.1/run-2/02-a2.png]]\n![[media/Toy 2.1/run-2/01-a1.png]]\n');
+    expect(fs.readFileSync(seen, 'utf8')).toContain(list);
+    expect(fs.readFileSync(list, 'utf8').split('\n').filter((l) => /^(there|MISSING): /.test(l)))
+      .toEqual([`there: ${path.join(shots, '01-a1.png')}`, `MISSING: ${path.join(shots, '02-a2.png')}`]);
+    expect(fs.existsSync(judged(path.join(root, 'run-none'), '# Toy 2.1\n'))).toBe(false);
+  });
+
   it("is asked with the owner's name filled in, and with settings of its own once the general rules are on", () => {
     const run = path.join(root, 'run');
     fs.mkdirSync(run, { recursive: true });

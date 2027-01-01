@@ -334,6 +334,14 @@ function stageStartHead(ctx: StageContext): string {
   }
 }
 
+/** Each file the note embeds, once, by its full path, and whether it's there; '' when it embeds none. */
+function noteMedia(note: string): string {
+  const links = [...new Set([...note.matchAll(/!\[\[(media\/[^\]|\\]+)/g)].map((m) => m[1].trim()))];
+  if (!links.length) return '';
+  const lines = links.map((l) => path.join(workVault(), l)).map((f) => `${fs.existsSync(f) ? 'there' : 'MISSING'}: ${f}`);
+  return `The files note.md embeds (![[media/...]]), by their full paths. Open the ones you need from here:\n\n${lines.join('\n')}\n`;
+}
+
 function evidence(ctx: StageContext, calls: ToolCall[], judgedBy = ''): string[] {
   const dir = path.join(ctx.run || fs.mkdtempSync(path.join(os.tmpdir(), 'wst-judge-')), 'evidence');
   fs.mkdirSync(dir, { recursive: true });
@@ -350,6 +358,10 @@ function evidence(ctx: StageContext, calls: ToolCall[], judgedBy = ''): string[]
     if (started) write('stage.patch', git(ctx.folder, 'diff', `${started}..HEAD`).stdout);
   }
   if (ctx.item) write('note.md', readText(ctx.item.path));
+  // Where the note's pictures are. Its links start at the work vault, which nothing here names: a judge looked beside the plan
+  // doc instead, and sent 6h's tweaks back for screenshots that were there (1/1).
+  const media = ctx.item ? noteMedia(readText(ctx.item.path)) : '';
+  if (media) write('note-media.txt', media);
   const doc = ctx.values.doc;
   if (doc && fs.existsSync(doc) && ctx.values.phase) {
     const lines = readText(doc).split(/\r?\n/);
