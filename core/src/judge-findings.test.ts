@@ -170,6 +170,9 @@ describe('a phase split between repos (Helpdesk 3, 12/23)', () => {
     // A new feature is in the AI helpdesk too (Mason, 12/23): asked of a finished feature build, never of a fix or an unfinished one, and the hand-over has a place for it.
     expect(parseDoneWhen(build).find((x) => x.id === 'C13')!.text).toContain('**Helpdesk:**');
     expect(build).toMatch(/- C13 \*\(judge; not: options-path, finding\)\*/);
+    // 1/2/2027, Six small things: C13 had the bullet marker dropped and C9 wanted it back, which was the fourth send-back and blocked finished work.
+    expect(parseDoneWhen(build).find((x) => x.id === 'C13')!.text).toContain("`- **Helpdesk:** …`; its layout is C9's, never a reason to fail this one");
+    expect(build).toMatch(/build\.R7 .*has a bullet `- \*\*Helpdesk:\*\*`/);
     // Mason, 12/24: "Manage data should NOT be required for any feature." The rule was only in Design rules.md, which no build reads.
     expect(build).toContain('**build.R8 Every task has a real page.**');
     expect(parseDoneWhen(build).find((x) => x.id === 'C8')!.text).toMatch(/sends anyone to Manage Data \(build\.R8\)/);
