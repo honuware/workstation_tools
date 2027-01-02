@@ -7,6 +7,7 @@ import { putBack } from './checkup.ts';
 import { closeClaim, openClaim } from './claims.ts';
 import { close, EFFECTS, refuse } from './closers.ts';
 import { getFinding, getItem, getRepo, list, listItems, num, openTweaks, prop, readStatus, slotPlace } from './items.ts';
+import type { Item } from './items.ts';
 import { parseArgs, Refusal, today, writeItem, writeNoteBody } from './kernel.ts';
 import { stopHook } from './hooks.ts';
 import { loadWorkflow } from './definitions.ts';
@@ -1287,6 +1288,28 @@ describe('findings (C6)', () => {
     const name = withLock(() => recordFinding(args('--kind', 'bug', '--source', 'explore', '--page', '/roster', '--element', 'list:attendees', '--title', 'Roster empty', '--body-file', body, '--replay', path.join(dir, 'roster.mjs'))));
     const copied = path.dirname(path.join(w.vault, prop(getFinding(name), 'replay_script')));
     expect(fs.readdirSync(copied).sort()).toEqual(['lib.mjs', 'roster.mjs', 'seed.mjs']);
+  });
+
+  it("sends the findings of an explore item's earlier, blocked run to triage when a later run closes it (persona 3, 1/1/2027)", () => {
+    const first = path.join(w.state, 'runs', '2027-01-01', 'explore-1-explore-1');
+    const second = path.join(w.state, 'runs', '2027-01-02', 'explore-1-explore-2');
+    const other = path.join(w.state, 'runs', '2027-01-01', 'explore-10-explore-1');
+    for (const r of [first, second, other]) fs.mkdirSync(r, { recursive: true });
+    const saved = process.env.WST_RUN;
+    try {
+      process.env.WST_RUN = first;
+      const early = finding('Pay twice');
+      process.env.WST_RUN = other;
+      finding('Not its own', 'bug', '/my/classes');
+      process.env.WST_RUN = second;
+      const late = finding('Late', 'bug', '/shop');
+      fs.writeFileSync(path.join(second, 'explore.md'), '**Plan**');
+      const effect = EFFECTS.submitExplore({ name: 'Explore 1', props: {} } as Item, args('--file', path.join(second, 'explore.md')), second);
+      expect(effect.due).toEqual([{ purpose: 'triage', findings: [late, early] }]);
+    } finally {
+      if (saved === undefined) delete process.env.WST_RUN;
+      else process.env.WST_RUN = saved;
+    }
   });
 
   it('needs a replay script for a bug', () => {

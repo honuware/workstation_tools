@@ -579,18 +579,26 @@ export const CHECKS: Record<string, { what: string; run: Check }> = {
       const file = path.join(c.run, 'wst.jsonl');
       if (!fs.existsSync(file)) return met('No wst calls recorded.');
       const problems: string[] = [];
+      const recorded: { args: string[]; name: string }[] = [];
       for (const line of readText(file).trim().split(/\r?\n/)) {
-        let r;
         try {
-          r = JSON.parse(line);
+          const r = JSON.parse(line);
+          if (r.command === 'recordFinding' && !r.code) recorded.push({ args: r.args ?? [], name: String(r.out?.[0] ?? '').trim() });
         } catch {
           continue;
         }
-        if (r.command !== 'recordFinding' || r.code) continue;
-        const a: string[] = r.args ?? [];
-        const kind = a[a.indexOf('--kind') + 1];
-        const replay = a.includes('--replay') ? a[a.indexOf('--replay') + 1] : '';
-        if ((kind === 'bug' || kind === 'security') && (!replay || !fs.existsSync(replay))) problems.push(`A ${kind} finding without a replay script that exists (${replay || 'none given'}).`);
+      }
+      const given = (a: string[], name: string): string => (a.includes(name) ? a[a.indexOf(name) + 1] ?? '' : '');
+      // One recorded again with --replaces was dropped: only its replacement counts. And a relative path was given from
+      // the session's folder, which the closer doesn't run in: it's looked for in the run folder too. Explore persona 3
+      // (1/1/2027) was blocked over five scripts that were there, and recording them again couldn't clear it.
+      const replaced = new Set(recorded.map((r) => linkTarget(given(r.args, '--replaces'))).filter(Boolean));
+      for (const { args: a, name } of recorded) {
+        if (replaced.has(name)) continue;
+        const kind = given(a, '--kind');
+        const replay = given(a, '--replay');
+        const exists = !!replay && (fs.existsSync(replay) || fs.existsSync(path.resolve(c.run, replay)));
+        if ((kind === 'bug' || kind === 'security') && !exists) problems.push(`A ${kind} finding without a replay script that exists (${replay || 'none given'}).`);
       }
       return problems.length ? unmet(...problems) : met('Every bug and security finding has its replay script.');
     },

@@ -542,6 +542,27 @@ describe('wst check explored-head', () => {
   });
 });
 
+describe('wst check finding-replays', () => {
+  it('counts only the replacement of a finding recorded again, finds a relative path in the run folder, and still refuses a script that is not there (Explore persona 3, 1/1/2027)', async () => {
+    const w = makeWorld();
+    const run = path.join(w.root, 'run-explore-1');
+    fs.mkdirSync(path.join(run, 'replays'), { recursive: true });
+    fs.writeFileSync(path.join(run, 'replays', 'there.mjs'), '// replay');
+    writeItemNote(w, 'Explore 1', { status: 'active', stage: 'explore', run, kind: 'explore' });
+    const call = (name: string, replay: string, ...more: string[]): string => JSON.stringify({ command: 'recordFinding', args: ['--kind', 'bug', '--replay', replay, ...more], code: 0, out: [name] });
+    const check = (...lines: string[]): ReturnType<typeof runCheck> => {
+      fs.writeFileSync(path.join(run, 'wst.jsonl'), lines.join('\n') + '\n');
+      return runCheck('finding-replays', parseArgs(['--item', 'Explore 1']));
+    };
+    expect((await check(call('One', 'replays/there.mjs'))).ok).toBe(true);
+    expect((await check(call('One', 'elsewhere/gone.mjs'), call('One 2', path.join(run, 'replays', 'there.mjs'), '--replaces', 'One'))).ok).toBe(true);
+    const gone = await check(call('One', 'replays/there.mjs'), call('One 2', 'replays/gone.mjs', '--replaces', 'One'));
+    expect(gone.ok).toBe(false);
+    expect(gone.lines).toHaveLength(1);
+    expect(gone.lines[0]).toMatch(/gone\.mjs/);
+  });
+});
+
 describe('wst check merge-shape', () => {
   it("accepts the branch's earlier merge already in master (its push was held)", async () => {
     const w = makeWorld();

@@ -9,13 +9,13 @@ import { budget, loadWorkflow } from './definitions.ts';
 import { ownClaimProblem } from './claims.ts';
 import { groupGates, provenRows } from './gates.ts';
 import { git, revParse } from './git.ts';
-import { comparisonFor, getItem, getRepo, list, listFindings, listItems, num, prop, readStatus, signedOff, slotPlace, walkthroughOf } from './items.ts';
+import { comparisonFor, getItem, getRepo, itemSlug, list, listFindings, listItems, num, prop, readStatus, signedOff, slotPlace, walkthroughOf } from './items.ts';
 import type { Item } from './items.ts';
 import { appendJsonl, flag, flags, holds, itemName, Refusal, releaseSlot, STAGE_BUDGETS, tell, today, writeItem, writeNoteBody } from './kernel.ts';
 import { BY_RULE } from './signoff.ts';
 import type { Args } from './kernel.ts';
 import { itemBudget, overHours, overHoursLine } from './hours.ts';
-import { displayTime, localStamp, now } from './paths.ts';
+import { displayTime, localStamp, now, runsDir } from './paths.ts';
 import { opportunityEntries, queueDue } from './batch.ts';
 import { batchOf, leadOf, leadsBatch, releaseCompanion } from './merge-batch.ts';
 import type { Purpose } from './batch.ts';
@@ -62,15 +62,26 @@ const keep = (item: Item): string[] => holds(item).filter((c) => !c.startsWith('
  * The findings to triage: those this run recorded (`wst recordFinding` writes each to the run's findings.jsonl)
  * and, for an item, those an earlier run of its break-it stage did before it was blocked or stopped (recordFinding
  * refuses them a second time). One already decided, or replaced by another, has had its triage.
+ * An explore finding names no item, so its earlier runs' are read from their own folders (`runs`).
  */
-function recordedFindings(run: string, item = ''): string[] {
-  const file = path.join(run, 'findings.jsonl');
-  const here = fs.existsSync(file) ? readText(file).trim().split(/\r?\n/).filter(Boolean).map((l) => String(JSON.parse(l).name)) : [];
+function recordedFindings(run: string, item = '', runs: string[] = []): string[] {
+  const here = [...new Set([run, ...runs])].map((r) => path.join(r, 'findings.jsonl')).filter((f) => fs.existsSync(f))
+    .flatMap((f) => readText(f).trim().split(/\r?\n/).filter(Boolean).map((l) => String(JSON.parse(l).name)));
   const findings = listFindings();
   const earlier = item ? findings.filter((f) => prop(f, 'source') === 'breakit' && linkTarget(f.props.related_item) === item).map((f) => f.name) : [];
   return [...new Set([...here, ...earlier])].filter((name) => {
     const f = findings.find((x) => x.name === name);
     return !!f && prop(f, 'status') === 'open' && !prop(f, 'decision');
+  });
+}
+
+/** Every run folder of an item's stage, whatever its day (kernel.ts, newRunFolder). */
+function runsOf(name: string, stage: string): string[] {
+  if (!fs.existsSync(runsDir())) return [];
+  const stem = `${itemSlug(name)}-${stage}-`;
+  return fs.readdirSync(runsDir(), { withFileTypes: true }).filter((day) => day.isDirectory()).flatMap((day) => {
+    const dir = path.join(runsDir(), day.name);
+    return fs.readdirSync(dir).filter((r) => r.startsWith(stem) && /^\d+$/.test(r.slice(stem.length))).map((r) => path.join(dir, r));
   });
 }
 
@@ -236,7 +247,8 @@ export const EFFECTS: Record<string, Effect> = {
 
   submitExplore: (item, args, run) => {
     readFileArg(args, 'file', run);
-    const recorded = recordedFindings(run);
+    // A run blocked or stopped after it recorded its findings left them to the one that closes the item.
+    const recorded = recordedFindings(run, '', runsOf(item.name, 'explore'));
     return {
       key: 'explore', due: recorded.length ? [{ purpose: 'triage', findings: recorded }] : [],
       values: { status: 'completed', stage: 'explore', stage_state: 'done', completed_on: today() },
