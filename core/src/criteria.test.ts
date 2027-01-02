@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CriterionError, fillCommand, fillPlaceholders, isDoneWhenLine, parseCommand, parseDoneWhen, parseTrace, partHappened, splitCommand, toolCalls } from './criteria.ts';
 import type { ToolCall } from './criteria.ts';
-import { loadGuardRules } from './definitions.ts';
+import { loadGuardRules, loadState } from './definitions.ts';
 import { guardCommand } from './guard.ts';
 import { workflowDir } from './paths.ts';
 import type { StageContext } from './validator.ts';
@@ -51,6 +51,22 @@ describe("the tweaks stage's before and after", () => {
     expect(c4.text).toContain('says what a person would see change and why no walkthrough can show it, names the test of the limit');
     const template = fs.readFileSync(path.join(workflowDir(), 'templates', 'sections', 'tweaks.md'), 'utf8');
     expect(template).toContain('only raises or lowers a limit the real model alone meets');
+  });
+});
+
+describe('the Hand-over', () => {
+  // 1/2/2027, Helpdesk 6c: hand-over.md let a tweaks stage leave a part, state.md didn't, and its finished work was blocked for
+  // one. 15 walkthroughs were refused for the same from 12/27 to 12/30.
+  it("is left alone by each stage state.md doesn't give it to, and their prompts and its format say so", () => {
+    const rule = loadState().sections.find((s) => s.section === 'Hand-over')!;
+    const read = (...at: string[]): string => fs.readFileSync(path.join(workflowDir(), ...at), 'utf8');
+    for (const [stage, prompt] of [['tweaks', 'tweaks'], ['walkthrough', 'walkthrough'], ['walkthrough', 'walkthrough-app']]) {
+      expect(rule.stages.includes(stage), stage).toBe(false);
+      expect(read('prompts', `${prompt}.md`), prompt).toContain('**Leave `## Hand-over` exactly as it is');
+    }
+    const format = read('templates', 'sections', 'hand-over.md');
+    expect(format).toContain("The walkthrough and tweaks stages don't write here");
+    expect(format).not.toMatch(/stage names:[^)]*Tweaks/);
   });
 });
 

@@ -17,6 +17,7 @@
    3. Under each such tweak's line, put its screens before and after: the steps it changed, from the last run before this stage and the new run; a step that earlier run doesn't have gets its after screens only (`templates\sections\tweaks.md`). A tweak with several visible parts shows each of them (choosing and taking off, say): a test alone doesn't show one.
 4. **Gates** through the queue (`wst gate {gates}`) if code changed; otherwise rerun only the affected tests.
 5. **Update** `## Walkthrough` and `## Gates` to the new run and counts (`walkthrough.md`, `gates.md`), and add the tweaks to `## What I did and why`.
+   **Leave `## Hand-over` exactly as it is,** also a part of it that is out of date or that an earlier try of this stage wrote: it isn't this stage's, and the closer is refused for any change to it. What the next session of this stage must know, if you stop before the close (too close to midnight, say), goes under the tweak's own line, and the session that finishes brings that line up to date.
 6. **Stop** what you started, and **leave the slot:** `git checkout --detach`.
 7. **Close:** `wst submitTweaks`.
 

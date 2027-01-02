@@ -26,6 +26,7 @@
    - `## What I did and why`: each change and the plan items it ticks; each choice you made without asking, its reason, the setting for it (D10), and whether it's easy or hard to change later (`what-i-did-and-why.md`);
    - `## Try it yourself`: what the demo can't show (real cameras, OBS, YouTube, sound), step by step on {owner}'s PC, each with what to look for; or "Nothing: the recording shows it all." (`try-it-yourself.md`).
    - `## Opportunities for improvement` (D18 §2b): one entry for each code commit you made in step 5 because the walkthrough caught it, kind `caught by the walkthrough`, with the step id, what was wrong and the commit (`templates\sections\opportunities-for-improvement.md`). A walkthrough that caught nothing writes nothing here.
+   **Leave `## Hand-over` exactly as it is** (only an option of a decision writes there, as said above): it isn't this stage's, and the closer is refused for any change to it. What {owner} should know goes in `## What I did and why`.
 8. **Report:** `wst report --changed-steps 0`. The design check compares web pages at many sizes, so there's none for the app: step 5's look is what there is.
 9. **Leave the slot:** the kit closes the app itself; then `git checkout --detach` in `{folder}`.
 10. **Close:** `wst submitWalkthrough`.
